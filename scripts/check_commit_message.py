@@ -222,7 +222,7 @@ def main() -> int:
         if not (args.pr_number and args.token):
             return 0
 
-    if args.repository or args.pr_number or args.token:
+    if args.pr_number or args.token:
         if not (args.repository and args.pr_number and args.token):
             parser.error("--repository, --pr-number, and --token are all required for PR validation")
         return validate_pull_request(args.repository, args.pr_number, args.token)
