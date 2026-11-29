@@ -62,6 +62,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
+      - name: Validate commit message policy fixtures
+        run: python3 scripts/check_commit_message.py --self-test
       - name: Validate PR title and every commit subject
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -69,7 +71,6 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ -f scripts/check_commit_message.py ]; then
-            python3 scripts/check_commit_message.py --self-test
             python3 scripts/check_commit_message.py
           else
             # One-time bootstrap: validate the rollout PR with the exact policy
