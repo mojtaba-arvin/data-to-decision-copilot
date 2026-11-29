@@ -51,3 +51,40 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 scripts/check_commit_identity.py
+
+  commit-message:
+    name: Commit message
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out trusted base-branch validator
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Validate commit message policy fixtures
+        run: python3 scripts/check_commit_message.py --self-test
+      - name: Validate PR title and every commit subject
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/check_commit_message.py
+
+  commit-governance:
+    name: Commit governance
+    if: always()
+    needs: [commit-identity, commit-message]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both governance checks
+        env:
+          IDENTITY_RESULT: ${{ needs.commit-identity.result }}
+          MESSAGE_RESULT: ${{ needs.commit-message.result }}
+        run: |
+          printf 'Commit identity: %s\nCommit message: %s\n' "$IDENTITY_RESULT" "$MESSAGE_RESULT"
+          if [ "$IDENTITY_RESULT" != "success" ] || [ "$MESSAGE_RESULT" != "success" ]; then
+            echo "ERROR: commit governance did not pass"
+            exit 1
+          fi
+          echo "PASS: commit governance"
