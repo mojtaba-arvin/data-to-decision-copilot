@@ -219,7 +219,7 @@ def main() -> int:
 
     if args.self_test:
         self_test()
-        if not (args.message is not None or args.message_file or args.repository or args.pr_number):
+        if not (args.pr_number and args.token):
             return 0
 
     if args.repository or args.pr_number or args.token:
