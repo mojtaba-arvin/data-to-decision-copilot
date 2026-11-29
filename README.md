@@ -40,7 +40,7 @@ uv run pyright
 
 ### Commit messages
 
-Follow the [canonical commit message policy](docs/governance/commit-message-policy.md). Install the local `commit-msg` hook with `uvx pre-commit install --hook-type commit-msg`; run `python3 scripts/check_commit_message.py --self-test` to verify the validator. The trusted Commit governance workflow checks every PR title and commit subject. See the [historical baseline audit](docs/governance/commit-message-legacy-audit.md); legacy history is preserved, not rewritten.
+Follow the [canonical commit message policy](docs/governance/commit-message-policy.md). Install the local `commit-msg` hook with `uvx pre-commit install --hook-type commit-msg`; run `python3 scripts/check_commit_message.py --self-test` to verify the validator. The trusted Commit identity workflow's Commit governance gate checks every PR title and commit subject. See the [historical baseline audit](docs/governance/commit-message-legacy-audit.md); legacy history is preserved, not rewritten.
 
 ## Local Ollama smoke test
 Install Ollama and pull a local model before running this optional check:
