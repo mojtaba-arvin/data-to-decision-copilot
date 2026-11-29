@@ -46,6 +46,39 @@ jobs:
         run: python scripts/check_commit_identity.py --self-test
       - name: Commit message policy self-tests
         run: python scripts/check_commit_message.py --self-test
+      - name: Verify commit-msg hook in a disposable repository
+        run: |
+          temp_repo="$(mktemp -d)"
+          trap 'rm -rf "$temp_repo"' EXIT
+          mkdir -p "$temp_repo/scripts"
+          cp scripts/check_commit_message.py "$temp_repo/scripts/"
+          cp .pre-commit-config.yaml "$temp_repo/"
+          git -C "$temp_repo" init --quiet
+          git -C "$temp_repo" config user.name "Commit Hook Test"
+          git -C "$temp_repo" config user.email "commit-hook-test@example.invalid"
+          (
+            cd "$temp_repo"
+            uvx pre-commit install --hook-type commit-msg
+          )
+          printf 'fixture\n' > "$temp_repo/fixture.txt"
+          git -C "$temp_repo" add fixture.txt
+          printf 'not a conventional message\n' > "$temp_repo/invalid-message.txt"
+          if git -C "$temp_repo" commit -F "$temp_repo/invalid-message.txt"; then
+            echo "ERROR: commit-msg hook accepted an invalid subject"
+            exit 1
+          fi
+          printf 'feat: verify commit message hook\n' > "$temp_repo/valid-message.txt"
+          git -C "$temp_repo" commit -F "$temp_repo/valid-message.txt"
+      - name: Validate trusted governance workflow YAML
+        run: |
+          uv run --with pyyaml python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          path = Path(".github/workflows/commit-identity.yml")
+          yaml.safe_load(path.read_text(encoding="utf-8"))
+          print(f"PASS: {path} parses as YAML")
+          PY
       - name: Install dependencies
         run: uv sync --locked --all-groups
       - name: Ruff
