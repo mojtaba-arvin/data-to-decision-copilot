@@ -26,6 +26,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate pull request branch name
+        if: github.event_name == 'pull_request'
+        env:
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: python3 scripts/validate_branch_name.py "$PR_HEAD_REF"
+      - name: Validate branch policy self-tests
+        run: python3 scripts/validate_branch_name.py --self-test
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
