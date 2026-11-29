@@ -1,4 +1,4 @@
-name: Commit governance
+name: Commit identity
 
 on:
   pull_request_target:
@@ -10,7 +10,7 @@ permissions:
 
 # Superseded synchronize/metadata events for one PR do not need parallel validators.
 concurrency:
-  group: d2d-commit-governance-${{ github.event.pull_request.number }}
+  group: d2d-commit-identity-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -138,7 +138,7 @@ jobs:
 
           pr = get_json(f"{base}/pulls/{number}")
           failures = validate(
-              (pr.get("title") or "") + ("\n\n" + pr.get("body", "") if pr.get("body") else ""),
+              (pr.get("title") or "") + ("\n\n" + (pr.get("body") or "") if pr.get("body") else ""),
               "PR title",
           )
           page = 1
