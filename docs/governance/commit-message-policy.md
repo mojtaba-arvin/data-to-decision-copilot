@@ -72,13 +72,13 @@ The repository's `.pre-commit-config.yaml` runs the validator against the propos
 
 ## CI enforcement
 
-The `Commit governance` workflow uses `pull_request_target` with read-only `contents` and `pull-requests` permissions. It checks out the trusted PR base revision, never the untrusted PR head, and invokes the validator from that trusted revision. It validates:
+The existing `Commit identity` workflow uses `pull_request_target` with read-only `contents` and `pull-requests` permissions. It checks out the trusted PR base revision, never the untrusted PR head, and invokes the validator from that trusted revision. It validates:
 - the PR title (and the PR body when a breaking marker requires its footer);
 - every PR commit subject and any breaking-change footer;
 - all commit pages, not only the first 100;
 - merge commits separately using GitHub's parent metadata.
 
-The existing `Commit identity` validator remains separate and unchanged. The `Commit governance` aggregate job fails if either identity or message validation fails.
+The existing `Commit identity` validator remains separate and unchanged. The new `Commit governance` aggregate job in that workflow fails if either identity or message validation fails.
 
 A workflow check is not automatically a required merge check. GitHub's active `Protect main` ruleset must explicitly require the `Commit governance` check for merge-time enforcement. The ruleset currently has only deletion and non-fast-forward protections; its required-status-check list is absent. The branch-protection endpoint was not readable by the available integration (HTTP 403). Do not describe this policy as fully merge-enforced until an authorized maintainer adds and verifies the required check in GitHub settings.
 
