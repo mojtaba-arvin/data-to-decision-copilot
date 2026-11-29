@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from scripts.check_commit_message import validate_message
-
 ROOT = Path(__file__).resolve().parents[1]
 VALID = (
     "feat: add evidence export",
@@ -35,27 +33,47 @@ INVALID = (
 )
 
 
+def run_message(message: str, *extra_args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "check_commit_message.py"),
+            "--message",
+            message,
+            *extra_args,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
 @pytest.mark.parametrize("message", VALID)
 def test_accepts_valid_commit_messages(message: str) -> None:
-    assert validate_message(message) == []
+    result = run_message(message)
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize("message", INVALID)
 def test_rejects_invalid_commit_messages(message: str) -> None:
-    assert validate_message(message)
+    result = run_message(message)
+    assert result.returncode == 1
+    assert "ERROR:" in result.stderr
 
 
 def test_merge_commit_metadata_is_exempt() -> None:
-    assert validate_message("Merge pull request #123 from owner/topic", merge_commit=True) == []
+    result = run_message("Merge pull request #123 from owner/topic", "--merge-commit")
+    assert result.returncode == 0, result.stderr
 
 
 def test_merge_like_subject_is_not_exempt_without_parent_evidence() -> None:
-    assert validate_message("Merge pull request #123 from owner/topic")
+    result = run_message("Merge pull request #123 from owner/topic")
+    assert result.returncode == 1
 
 
 def test_subject_length_boundary() -> None:
-    assert validate_message("feat: " + ("a" * 94)) == []
-    assert validate_message("feat: " + ("a" * 95))
+    assert run_message("feat: " + ("a" * 94)).returncode == 0
+    assert run_message("feat: " + ("a" * 95)).returncode == 1
 
 
 def test_message_file_cli(tmp_path: Path) -> None:
