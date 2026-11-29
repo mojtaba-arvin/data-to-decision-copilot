@@ -44,6 +44,8 @@ jobs:
           python-version: "3.13"
       - name: Commit identity policy self-tests
         run: python scripts/check_commit_identity.py --self-test
+      - name: Commit message policy self-tests
+        run: python scripts/check_commit_message.py --self-test
       - name: Install dependencies
         run: uv sync --locked --all-groups
       - name: Ruff
