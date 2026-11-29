@@ -29,7 +29,7 @@ Read `COMMIT_IDENTITY.md` before creating, amending, or reviewing commits. Maint
 
 ## Commit messages
 
-Follow the canonical [commit message policy](docs/governance/commit-message-policy.md) for every new commit subject and PR title. Run `python3 scripts/check_commit_message.py --self-test` when changing the validator. Install the local `commit-msg` hook with `uvx pre-commit install --hook-type commit-msg`. The trusted Commit governance workflow validates the PR title and every PR commit; historical messages are documented in [the baseline audit](docs/governance/commit-message-legacy-audit.md) and must not be rewritten. Commit-message syntax is separate from the author/committer identity policy above.
+Follow the canonical [commit message policy](docs/governance/commit-message-policy.md) for every new commit subject and PR title. Run `python3 scripts/check_commit_message.py --self-test` when changing the validator. Install the local `commit-msg` hook with `uvx pre-commit install --hook-type commit-msg`. The trusted Commit identity workflow's Commit governance gate validates the PR title and every PR commit; historical messages are documented in [the baseline audit](docs/governance/commit-message-legacy-audit.md) and must not be rewritten. Commit-message syntax is separate from the author/committer identity policy above.
 
 ## Evidence-gated PR review and merge
 
