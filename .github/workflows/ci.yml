@@ -71,7 +71,7 @@ jobs:
           git -C "$temp_repo" commit -F "$temp_repo/valid-message.txt"
       - name: Validate trusted governance workflow YAML
         run: |
-          uv run --with pyyaml python - <<'PY'
+          uv run --no-project --with pyyaml python - <<'PY'
           from pathlib import Path
           import yaml
 
