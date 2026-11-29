@@ -26,6 +26,25 @@ jobs:
           persist-credentials: false
       - name: Validate policy fixtures
         run: python3 scripts/check_commit_identity.py --self-test
+      - name: Validate pull request branch name
+        env:
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ -f scripts/validate_branch_name.py ]; then
+            # Trusted validator from the PR base branch after policy rollout.
+            python3 scripts/validate_branch_name.py "$PR_HEAD_REF"
+          else
+            # One-time bootstrap: the first rollout PR's base predates the validator.
+            python3 - "$PR_HEAD_REF" <<'PY'
+          import re
+          import sys
+
+          pattern = r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*)$"
+          if re.fullmatch(pattern, sys.argv[1], flags=re.ASCII) is None:
+              raise SystemExit("ERROR: invalid pull request head branch name")
+          print("PASS: pull request head branch name")
+          PY
+          fi
       - name: Validate pull request commit authors
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
