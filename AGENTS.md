@@ -27,6 +27,10 @@ The validator and [canonical policy](docs/governance/branch-naming.md) are autho
 
 Read `COMMIT_IDENTITY.md` before creating, amending, or reviewing commits. Maintainer-directed AI-assisted work must use the verified maintainer author identity; preserve real human contributor identities; do not use AI/bot authors or bot co-author trailers. Follow the documented, narrowly approved genuine-automation exception. Do not rewrite historical commits. Repository-specific Git, workflow, review, and merge restrictions in this file remain authoritative.
 
+## Commit messages
+
+Follow the canonical [commit message policy](docs/governance/commit-message-policy.md) for every new commit subject and PR title. Run `python3 scripts/check_commit_message.py --self-test` when changing the validator. Install the local `commit-msg` hook with `uvx pre-commit install --hook-type commit-msg`. The trusted Commit governance workflow validates the PR title and every PR commit; historical messages are documented in [the baseline audit](docs/governance/commit-message-legacy-audit.md) and must not be rewritten. Commit-message syntax is separate from the author/committer identity policy above.
+
 ## Evidence-gated PR review and merge
 
 The implementer may perform and document a complete self-review and merge their own PR when all required status checks pass on the exact head SHA, targeted and relevant regression tests pass, the complete diff and security/data-integrity implications are recorded, material review threads are resolved, and the branch is up to date and mergeable. A formal GitHub approval from the PR author is not possible and is not required by repository policy; never fabricate an approval or describe self-review as independent peer review. Independent specialist review may be requested for high-risk changes but is not a universal merge gate. Never bypass branch protection, rulesets, required checks, or merge queues. Merge does not imply feature acceptance, release readiness, multi-tenant safety, or external deployment acceptance.
