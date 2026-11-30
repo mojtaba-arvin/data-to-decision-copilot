@@ -556,7 +556,7 @@ jobs:
       - name: Verify deployment cleanup
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/d2d-deployment/server.pid" ] || [ -f "$RUNNER_TEMP/d2d-deployment/slow-ollama.pid" ]; then
+          if [ -f "$RUNNER_TEMP/d2d-deployment/server.pid" ] || [ -f "$RUNNER_TEMP/d2d-deployment/slow-ollama.pid" ] || [ -f "$RUNNER_TEMP/d2d-deployment/abstaining-ollama.pid" ]; then
             echo "ERROR: deployment drill left a tracked process running"
             exit 1
           fi
