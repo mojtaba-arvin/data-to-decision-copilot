@@ -4,7 +4,7 @@ from __future__ import annotations
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 
 def inspect_storage(
@@ -104,12 +104,14 @@ class StoragePressureMonitor:
     def observe(self, report: Mapping[str, Any]) -> list[dict[str, object]]:
         """Return redacted state-transition events for one storage sample."""
         events: list[dict[str, object]] = []
-        filesystems = report.get("filesystems", [])
-        if not isinstance(filesystems, list):
+        filesystems_raw = report.get("filesystems", [])
+        if not isinstance(filesystems_raw, list):
             raise ValueError("storage report filesystems must be a list")
-        for item in filesystems:
-            if not isinstance(item, Mapping):
+        filesystems = cast(list[object], filesystems_raw)
+        for raw_item in filesystems:
+            if not isinstance(raw_item, Mapping):
                 continue
+            item = cast(Mapping[str, object], raw_item)
             name = str(item.get("name", "unknown"))
             observed = str(item.get("status", "unavailable"))
             if observed not in {"ok", "warning", "critical", "unavailable"}:
