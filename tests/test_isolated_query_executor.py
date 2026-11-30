@@ -46,7 +46,12 @@ def test_isolated_worker_rejects_invalid_sql(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_isolated_worker_enforces_parent_wall_clock_deadline(tmp_path: Path) -> None:
+def test_isolated_worker_enforces_parent_wall_clock_deadline(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("WARNING", logger="d2d.worker")
+
     async def scenario() -> None:
         executor = IsolatedDuckDBQueryExecutor(
             tmp_path / "isolated.duckdb",
@@ -57,6 +62,7 @@ def test_isolated_worker_enforces_parent_wall_clock_deadline(tmp_path: Path) -> 
             await executor.execute("SELECT sum(i) FROM range(100000000000) AS t(i)")
 
     asyncio.run(scenario())
+    assert "query_worker_timeout" in caplog.text
 
 
 def test_worker_limits_reject_unsafe_values() -> None:
