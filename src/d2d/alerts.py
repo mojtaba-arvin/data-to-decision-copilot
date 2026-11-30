@@ -31,9 +31,41 @@ _SEVERITY = {
     "journal_probe_recovered": "info",
     "journal_probe_unavailable": "warning",
 }
-class _NoRedirectHandler(HTTPRedirectHandler):
-    def redirect_request(self, request: Request, response: Any, code: int, message: str, headers: Any, new_url: str) -> None:
+class NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
         return None
+
+
+def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
+    """Build the deliberately small, redacted webhook payload."""
+    code = event.get("event")
+    if not isinstance(code, str) or code not in _ALLOWED_EVENTS:
+        raise ValueError("unsupported operational alert event")
+    context: dict[str, object] = {}
+    filesystem = event.get("filesystem")
+    if isinstance(filesystem, str) and filesystem and len(filesystem) <= 64:
+        context["filesystem"] = filesystem
+    for key in ("status", "previous_status"):
+        value = event.get(key)
+        if isinstance(value, str) and value in {
+            "ok", "warning", "critical", "unavailable"
+        }:
+            context[key] = value
+    free_percent = event.get("free_percent")
+    if (
+        isinstance(free_percent, (int, float))
+        and not isinstance(free_percent, bool)
+        and 0 <= float(free_percent) <= 100
+    ):
+        context["free_percent"] = round(float(free_percent), 2)
+    return {
+        "event": code,
+        "severity": _SEVERITY[code],
+        "timestamp": datetime.now(UTC).isoformat(),
+        "context": context,
+    }
 
 
 class RedactedAlertDispatcher:
@@ -78,49 +110,20 @@ class RedactedAlertDispatcher:
         self._token = bearer_token
         self._timeout = timeout_seconds
         self._retries = retries
-        self._queue: queue.Queue[dict[str, Any] | object] = queue.Queue(maxsize=queue_size)
+        self._queue: queue.Queue[dict[str, object]] = queue.Queue(maxsize=queue_size)
         self._closed = False
         self._stop_requested = threading.Event()
-        self._opener = build_opener(_NoRedirectHandler())
+        self._opener = build_opener(NoRedirectHandler())
         self._thread = threading.Thread(
             target=self._run, name="d2d-alert-delivery", daemon=True
         )
         self._thread.start()
 
-    @staticmethod
-    def _payload(event: dict[str, object]) -> dict[str, object]:
-        code = event.get("event")
-        if not isinstance(code, str) or code not in _ALLOWED_EVENTS:
-            raise ValueError("unsupported operational alert event")
-        context: dict[str, object] = {}
-        filesystem = event.get("filesystem")
-        if isinstance(filesystem, str) and filesystem and len(filesystem) <= 64:
-            context["filesystem"] = filesystem
-        for key in ("status", "previous_status"):
-            value = event.get(key)
-            if isinstance(value, str) and value in {
-                "ok", "warning", "critical", "unavailable"
-            }:
-                context[key] = value
-        free_percent = event.get("free_percent")
-        if (
-            isinstance(free_percent, (int, float))
-            and not isinstance(free_percent, bool)
-            and 0 <= float(free_percent) <= 100
-        ):
-            context["free_percent"] = round(float(free_percent), 2)
-        return {
-            "event": code,
-            "severity": _SEVERITY[code],
-            "timestamp": datetime.now(UTC).isoformat(),
-            "context": context,
-        }
-
     def submit(self, event: dict[str, object]) -> bool:
         """Queue one redacted event; return False rather than blocking when full."""
         if self._closed:
             return False
-        payload = self._payload(event)
+        payload = build_alert_payload(event)
         try:
             self._queue.put_nowait(payload)
         except queue.Full:
@@ -128,7 +131,7 @@ class RedactedAlertDispatcher:
             return False
         return True
 
-    def _deliver(self, payload: dict[str, Any]) -> bool:
+    def _deliver(self, payload: dict[str, object]) -> bool:
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
         headers = {"Content-Type": "application/json"}
         if self._token is not None:
@@ -156,10 +159,16 @@ class RedactedAlertDispatcher:
                     return
                 continue
             try:
-                if isinstance(item, dict):
-                    self._deliver(item)
+                self._deliver(item)
             finally:
                 self._queue.task_done()
+
+    def wait_for_idle(self, *, timeout_seconds: float = 2.0) -> bool:
+        """Wait for queued work to finish; intended for deterministic operator tests."""
+        deadline = time.monotonic() + max(0.0, timeout_seconds)
+        while self._queue.unfinished_tasks and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return self._queue.unfinished_tasks == 0
 
     def close(self, *, drain_timeout_seconds: float = 2.0) -> None:
         """Bound shutdown; pending in-memory events are dropped after the deadline."""
