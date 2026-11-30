@@ -139,6 +139,7 @@ def test_doctor_watch_maps_sigterm_to_normal_cleanup(
     monkeypatch.setattr(d2d.cli.signal, "signal", fake_signal)
     monkeypatch.setattr(d2d.cli, "StoragePressureMonitor", FakeMonitor)
     monkeypatch.setattr(d2d.cli, "JournalIntegrityMonitor", FakeMonitor)
+
     def fake_inspect_storage(
         *_args: object, **_kwargs: object
     ) -> dict[str, object]:
