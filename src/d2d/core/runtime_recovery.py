@@ -124,6 +124,17 @@ def _manifest_digest(document: dict[str, object]) -> str:
     return hashlib.sha256(_canonical(payload)).hexdigest()
 
 
+def _finalize_sqlite_snapshot(path: Path) -> None:
+    """Checkpoint an offline snapshot and remove WAL sidecars before publication."""
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        mode = connection.execute("PRAGMA journal_mode = DELETE").fetchone()
+    if mode is None or mode[0] != "delete":
+        raise ValueError("could not finalize SQLite recovery snapshot")
+    if Path(f"{path}-wal").exists() or Path(f"{path}-shm").exists():
+        raise ValueError("SQLite recovery snapshot retained WAL sidecars")
+
+
 def _verify_sqlite_stores(directory: Path) -> tuple[int, str, int, str, int, int]:
     evidence_path = directory / ARTIFACTS["evidence"]
     trace_path = directory / ARTIFACTS["decision_trace"]
@@ -254,6 +265,8 @@ def backup_runtime(
             raise ValueError("catalog schema fingerprint changed during backup")
 
         counts = _verify_sqlite_stores(staged)
+        for role in ("evidence", "decision_trace", "query_history"):
+            _finalize_sqlite_snapshot(paths[role])
         artifact_manifest = {
             role: {"file": name, "bytes": paths[role].stat().st_size, "sha256": _sha256(paths[role])}
             for role, name in ARTIFACTS.items()
@@ -423,18 +436,18 @@ def restore_runtime(
     bundle_path: str | Path, output: str | Path
 ) -> RuntimeRecoveryReport:
     """Verify a bundle and atomically publish all four databases into a new directory."""
-    supplied_bundle = Path(bundle_path)
-    if supplied_bundle.is_symlink() or not supplied_bundle.is_dir():
-        raise ValueError("recovery bundle must be a regular directory")
-    bundle = supplied_bundle.resolve(strict=True)
-    manifest = _load_manifest(bundle)
-
     supplied_target = Path(output)
     if supplied_target.is_symlink():
         raise FileExistsError("restore destination already exists")
     target = supplied_target.resolve(strict=False)
     if target.exists() or target.name in {"", ".", ".."}:
         raise FileExistsError(f"restore destination already exists or is invalid: {target}")
+
+    supplied_bundle = Path(bundle_path)
+    if supplied_bundle.is_symlink() or not supplied_bundle.is_dir():
+        raise ValueError("recovery bundle must be a regular directory")
+    bundle = supplied_bundle.resolve(strict=True)
+    manifest = _load_manifest(bundle)
     if target == bundle or bundle in target.parents:
         raise ValueError("restore destination must be outside the source recovery bundle")
 
