@@ -115,7 +115,7 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument("--port", type=int, default=8765)
             command.add_argument(
                 "--shutdown-timeout-seconds", type=float, default=20.0,
-                help="Absolute POSIX supervisor deadline for graceful REST shutdown",
+                help="Absolute Linux supervisor deadline for bounded REST shutdown",
             )
             command.add_argument(
                 "--_supervised-child", action="store_true", help=argparse.SUPPRESS,
