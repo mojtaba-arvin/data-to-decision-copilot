@@ -12,6 +12,7 @@ import d2d.cli
 def test_serve_uses_parent_supervisor_before_opening_database_handles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv("D2D_SUPERVISED_CHILD", raising=False)
     captured: dict[str, Any] = {}
 
     def fake_supervise(
