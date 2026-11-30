@@ -279,6 +279,7 @@ jobs:
       - name: Run installed TLS browser golden path and full-runtime restore
         env:
           D2D_BASE_URL: https://127.0.0.1:8765
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           venv="$RUNNER_TEMP/d2d-venv"
@@ -329,7 +330,8 @@ jobs:
           - Result: $drill_status
           - Drill exit status: $exit_status
           - Cleanup: $cleanup_status
-          - Commit: $GITHUB_SHA
+          - Workflow trigger/merge commit: $GITHUB_SHA
+          - PR head commit: ${PR_HEAD_SHA:-$GITHUB_SHA}
           - Workflow run: $GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)
           - Workflow: $GITHUB_WORKFLOW (#$GITHUB_RUN_NUMBER)
           - Runner OS: $os_version
