@@ -76,6 +76,7 @@ def test_query_history_backup_is_verified_and_independent(tmp_path: Path) -> Non
         assert report.records == 2
         assert report.bytes == backup_path.stat().st_size
         assert len(report.sha256) == 64
+        assert {path.name for path in backup_path.parent.iterdir()} == {"history.sqlite"}
 
         store.append(item(3))
         restored = SQLiteQueryHistoryStore(backup_path)
