@@ -26,7 +26,12 @@ from d2d.core.query_planning import QueryInputError
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
 from d2d.demo import create_demo_catalog
-from d2d.diagnostics import StoragePressureMonitor, inspect_storage
+from d2d.diagnostics import (
+    JournalIntegrityMonitor,
+    StoragePressureMonitor,
+    inspect_journal_integrity,
+    inspect_storage,
+)
 from d2d.mcp import run_stdio
 from d2d.runtime_supervisor import supervise_process
 
@@ -84,6 +89,12 @@ def _parser() -> argparse.ArgumentParser:
     doctor.add_argument("--critical-free-percent", type=float, default=5.0)
     doctor.add_argument("--watch", action="store_true", help="Continuously monitor storage and emit JSONL transitions")
     doctor.add_argument("--interval-seconds", type=float, default=30.0, help="Storage polling interval for --watch")
+    doctor.add_argument(
+        "--integrity-interval-seconds",
+        type=float,
+        default=300.0,
+        help="Read-only SQLite integrity-check cadence for --watch",
+    )
 
     for name in ("query", "serve", "mcp", "schema", "demo"):
         command = subparsers.add_parser(name)
@@ -168,13 +179,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1 if report["status"] in {"critical", "unavailable"} else 0
         if not math.isfinite(args.interval_seconds) or args.interval_seconds <= 0:
             raise ValueError("storage watch interval must be a finite value greater than zero")
+        if (
+            not math.isfinite(args.integrity_interval_seconds)
+            or args.integrity_interval_seconds <= 0
+        ):
+            raise ValueError(
+                "journal integrity interval must be a finite value greater than zero"
+            )
         monitor = StoragePressureMonitor(
             warning_free_percent=args.warning_free_percent,
             critical_free_percent=args.critical_free_percent,
         )
+        journal_monitor = JournalIntegrityMonitor()
+        journal_paths = {
+            "evidence_journal": args.evidence_db,
+            "decision_trace_journal": args.trace_db,
+            "query_history": args.history_db,
+        }
+        next_integrity_check = 0.0
         print(json.dumps({
             "event": "storage_monitor_started",
             "interval_seconds": args.interval_seconds,
+            "integrity_interval_seconds": args.integrity_interval_seconds,
             "mode": "foreground_polling",
         }, separators=(",", ":")), flush=True)
         try:
@@ -186,6 +212,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 for event in monitor.observe(report):
                     print(json.dumps(event, separators=(",", ":")), flush=True)
+                now = time.monotonic()
+                if now >= next_integrity_check:
+                    integrity = inspect_journal_integrity(journal_paths)
+                    for event in journal_monitor.observe(integrity):
+                        print(json.dumps(event, separators=(",", ":")), flush=True)
+                    next_integrity_check = now + args.integrity_interval_seconds
                 time.sleep(args.interval_seconds)
         except KeyboardInterrupt:
             print(json.dumps({"event": "storage_monitor_stopped"}, separators=(",", ":")), flush=True)
