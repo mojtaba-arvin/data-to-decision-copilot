@@ -3,12 +3,14 @@ from __future__ import annotations
 import errno
 import json
 import sqlite3
+from pathlib import Path
 from typing import cast
 
 import pytest
 
 from d2d.application import CopilotService
 from d2d.cli import main
+from d2d.core.journal_restore import PairedJournalVerificationReport
 from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError
 from d2d.core.query_planning import QueryInputError
@@ -70,3 +72,51 @@ def test_cli_query_failures_are_machine_readable_and_redacted(
     assert str(failure) not in output.out
     assert output.err == ""
     assert service.closed is True
+
+
+
+def test_cli_journal_verify_reports_full_chain_summary(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import d2d.cli
+
+    expected = PairedJournalVerificationReport(
+        evidence_segments_checked=2,
+        evidence_records_verified=7,
+        evidence_head_sha256="a" * 64,
+        trace_segments_checked=2,
+        trace_records_verified=3,
+        trace_head_sha256="b" * 64,
+        traces_evidence_checked=3,
+    )
+    captured: dict[str, object] = {}
+
+    def fake_verify(evidence_archive: Path, trace_archive: Path) -> PairedJournalVerificationReport:
+        captured["evidence_archive"] = evidence_archive
+        captured["trace_archive"] = trace_archive
+        return expected
+
+    monkeypatch.setattr(d2d.cli, "verify_paired_journal_archives", fake_verify)
+    exit_code = main([
+        "journal", "verify",
+        "--evidence-archive", "./backup/evidence",
+        "--trace-archive", "./backup/traces",
+    ])
+
+    output = capsys.readouterr()
+    assert exit_code == 0
+    assert captured == {
+        "evidence_archive": Path("backup/evidence"),
+        "trace_archive": Path("backup/traces"),
+    }
+    assert json.loads(output.out) == {
+        "evidence_segments_checked": 2,
+        "evidence_records_verified": 7,
+        "evidence_head_sha256": "a" * 64,
+        "trace_segments_checked": 2,
+        "trace_records_verified": 3,
+        "trace_head_sha256": "b" * 64,
+        "traces_evidence_checked": 3,
+    }
+    assert output.err == ""
