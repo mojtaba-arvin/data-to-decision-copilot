@@ -28,10 +28,11 @@ template at `contrib/systemd/storage-monitor.env.example`.
    ```
 
 The unit runs as an unprivileged user, has a read-only filesystem view, no
-Linux capabilities, and sends JSONL transition events to the system journal.
-It restarts on failure and handles SIGINT for a clean stop. Forward journald
-events to the deployment's configured alerting system if external notification
-is required; this unit does not send email, webhooks, or cloud alerts.
+Linux capabilities, and emits JSONL transition events to the system journal.
+It restarts on failure and handles SIGINT for a clean stop. With the example
+`PrivateNetwork=true` setting it cannot send external notifications. Webhook
+delivery requires an explicit alert destination/host allowlist and a separately
+reviewed network-sandbox override; journald forwarding remains available.
 
 The watch process also runs read-only SQLite structural checks for the Evidence,
 DecisionTrace, and query-history databases every 300 seconds by default
@@ -75,7 +76,7 @@ is explicitly required and reviewed. Enabling webhooks requires a deliberate
 network-sandbox override plus an outbound firewall allowlist; configure the
 existing HTTPS destination, exact-host allowlist, and token environment
 variable only after that review. The dispatcher remains opt-in and does not
-block query execution.
+block monitor polling or query execution.
 
 This monitor integration covers isolated DuckDB worker failures. Other
 non-worker non-REST subsystem failures and cross-platform service integration
