@@ -59,9 +59,12 @@ or persists a DecisionTrace.
 
 A successful generation result carries provider and model revision, SHA-256
 prompt digest, planner artifact SHA-256, content-addressed policy reference,
-semantic verifier identity/version, and evaluation profile. A persistence
-integration must bind these exact fields into the immutable trace before it can
-be enabled; caller-supplied free-form labels are not deployment attestation.
+semantic verifier identity/version, and evaluation profile. This implementation
+returns that provenance in memory; it does not persist model-generated plans or
+provenance into `DecisionTrace`. A separately reviewed persistence integration
+must bind these exact fields into the immutable trace before activation; caller-
+supplied free-form labels are not deployment attestation. Issue #35 therefore
+remains open after this contract slice is merged.
 
 ## Limits and release gate
 
