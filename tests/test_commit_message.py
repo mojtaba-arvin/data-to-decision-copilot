@@ -187,10 +187,14 @@ def test_pull_request_validation_rejects_invalid_commit_on_later_page(monkeypatc
 def test_pull_request_validation_fails_closed_on_invalid_page_response(monkeypatch: pytest.MonkeyPatch) -> None:
     validator = _load_validator()
 
+    requested_pages: list[int] = []
+
     def fake_get_json(url: str, token: str) -> object:
         if url.endswith("/pulls/125"):
             return {"title": "test(governance): reject incomplete pagination", "body": ""}
-        if "page=1" in url:
+        page = int(url.rsplit("page=", 1)[1])
+        requested_pages.append(page)
+        if page == 1:
             return [_fake_commit(index) for index in range(100)]
         return {"message": "API response was not a commit list"}
 
@@ -198,3 +202,4 @@ def test_pull_request_validation_fails_closed_on_invalid_page_response(monkeypat
 
     with pytest.raises(RuntimeError, match="non-list commit response"):
         validator.validate_pull_request("owner/repo", 125, "test-token")
+    assert requested_pages == [1, 2]
