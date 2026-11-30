@@ -1,4 +1,4 @@
-"""Optional, read-only monitoring of redacted isolated-worker lifecycle events."""
+"""Optional, read-only monitoring of redacted worker and subsystem events."""
 from __future__ import annotations
 
 import json
@@ -31,6 +31,17 @@ _ALLOWED_SUBSYSTEM_EVENTS = {
     "decision_trace_persistence_failed",
     "query_history_persistence_failed",
     "background_task_failed",
+}
+_SUBSYSTEM_SEVERITY = {
+    "provider_unavailable": "warning",
+    "provider_timeout": "warning",
+    "provider_malformed_response": "critical",
+    "catalog_open_failed": "critical",
+    "catalog_validation_failed": "critical",
+    "evidence_persistence_failed": "critical",
+    "decision_trace_persistence_failed": "critical",
+    "query_history_persistence_failed": "warning",
+    "background_task_failed": "critical",
 }
 _ALLOWED_SUBSYSTEM_COMPONENTS = {
     "ollama_provider",
@@ -261,6 +272,10 @@ class WorkerEventMonitor:
             error_type = raw.get("error_type")
             if isinstance(error_type, str) and error_type in _ALLOWED_ERROR_TYPES:
                 normalized["error_type"] = error_type
+            normalized["severity"] = _SUBSYSTEM_SEVERITY[code]
+            timestamp = raw.get("timestamp")
+            if isinstance(timestamp, str) and len(timestamp) <= 40:
+                normalized["timestamp"] = timestamp
             return normalized
 
         failure = raw.get("failure")
@@ -347,6 +362,7 @@ def emit_subsystem_event(event: str, *, component: str, error: BaseException) ->
         "schema_version": 1,
         "timestamp": datetime.now(UTC).isoformat(),
         "event": event,
+        "severity": _SUBSYSTEM_SEVERITY[event],
         "component": component,
     }
     if error_type in _ALLOWED_ERROR_TYPES:
