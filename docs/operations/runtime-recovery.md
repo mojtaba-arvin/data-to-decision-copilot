@@ -160,3 +160,35 @@ alert delivery integration, or a service-manager unit. It checks filesystem
 capacity only; it does not yet verify journal integrity or monitor worker
 lifecycle. Keep the existing one-shot `d2d doctor` command for a single
 snapshot.
+
+
+## POSIX REST shutdown supervision
+
+On POSIX systems, `d2d serve` runs under a parent supervisor. The child owns
+the server and database handles; the parent enforces an absolute shutdown
+deadline:
+
+```bash
+d2d serve --catalog ./analytics.duckdb \
+  --shutdown-drain-warning-seconds 10 \
+  --shutdown-timeout-seconds 20
+```
+
+The parent forwards SIGINT/SIGTERM to the server child so active requests can
+drain. If the child does not exit by the configured deadline, the parent kills
+the child process group, including supervised query-worker descendants. Exit
+status 124 indicates forced termination. The default deadline is 20 seconds;
+the accepted range is 0.1–300 seconds.
+
+For a systemd deployment, keep the service-manager stop timeout longer than
+the CLI deadline plus cleanup tolerance. Use a final cgroup kill as a backstop;
+for example, with a 20-second CLI deadline, configure `TimeoutStopSec=25s`
+and `KillMode=mixed` so the initial SIGTERM reaches the supervisor and
+systemd retains a final process-tree cleanup. Configure `Restart=on-failure`
+if automatic restart is desired; restart policy is owned by systemd, not by
+the CLI supervisor. Validate the complete unit on the target distribution.
+
+The hard-bounded guarantee is currently POSIX-only. Windows does not have
+Job Object containment in this release and remains graceful-only; do not
+represent its shutdown as hard-bounded. This supervisor does not replace
+journal recovery, backup verification, or a customer restore drill.
