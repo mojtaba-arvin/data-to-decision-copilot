@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
 
 
 _MODEL = "d2d-ci-abstaining-model"
@@ -13,7 +12,7 @@ _ABSTENTION = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send_json(self, payload: dict[str, Any]) -> None:
+    def _send_json(self, payload: dict[str, object]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
