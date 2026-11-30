@@ -73,6 +73,7 @@ def test_worker_event_monitor_tails_only_allowlisted_failure_fields(
             }))
         before = path.read_bytes()
         events = monitor.poll()
+        assert monitor.poll() == []
         after = path.read_bytes()
     finally:
         monitor.close()
@@ -92,7 +93,7 @@ def test_worker_event_monitor_tails_only_allowlisted_failure_fields(
             "stderr_bytes": 32,
         },
     ]
-    assert monitor.poll() == []
+
 
 
 def test_worker_event_monitor_reads_first_file_created_after_start(
