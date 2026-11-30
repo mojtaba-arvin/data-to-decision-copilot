@@ -21,10 +21,12 @@ The bundle contains exactly:
   package version, and sanitized provider/model/history-retention settings.
 
 All three SQLite databases pass `PRAGMA integrity_check`; both journal chains
-and every DecisionTrace-to-Evidence reference are verified. The catalog is
-checkpointed, copied only after the DuckDB connection closes, and independently
-opened read-only to recompute its schema fingerprint. The complete bundle is
-published atomically without replacing an existing destination.
+and every DecisionTrace-to-Evidence reference are verified. SQLite snapshots
+are checkpointed and finalized as standalone database files before publication;
+WAL/SHM sidecars and temporary backup files are not part of the bundle. The
+catalog is checkpointed, copied only after the DuckDB connection closes, and
+independently opened read-only to recompute its schema fingerprint. The complete
+bundle is published atomically without replacing an existing destination.
 
 ## Create a bundle
 
