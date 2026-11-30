@@ -46,7 +46,6 @@ def test_paired_lock_uses_stable_order_for_reversed_inputs(tmp_path: Path) -> No
         second.result(timeout=3)
 
 
-
 def test_writer_waits_for_rotation_lock_across_processes(tmp_path: Path) -> None:
     database = tmp_path / "evidence.sqlite"
     started = tmp_path / "writer-started"
@@ -64,7 +63,14 @@ def test_writer_waits_for_rotation_lock_across_processes(tmp_path: Path) -> None
     try:
         with journal_write_lock(database):
             process = subprocess.Popen(
-                [sys.executable, "-c", script, str(database), str(started), str(acquired)]
+                [
+                    sys.executable,
+                    "-c",
+                    script,
+                    str(database),
+                    str(started),
+                    str(acquired),
+                ]
             )
             deadline = time.monotonic() + 5
             while not started.exists() and time.monotonic() < deadline:
