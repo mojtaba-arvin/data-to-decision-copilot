@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +111,16 @@ def test_policy_self_test_cli() -> None:
 
 
 
+def _load_validator():
+    spec = importlib.util.spec_from_file_location(
+        "check_commit_message", ROOT / "scripts" / "check_commit_message.py"
+    )
+    assert spec is not None and spec.loader is not None
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    return validator
+
+
 def _fake_commit(index: int, message: str | None = None) -> dict[str, object]:
     return {
         "sha": f"{index:040x}",
@@ -121,7 +132,7 @@ def _fake_commit(index: int, message: str | None = None) -> dict[str, object]:
 def test_pull_request_validation_fetches_every_commit_page(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts import check_commit_message as validator
+    validator = _load_validator()
 
     commits = [_fake_commit(index) for index in range(205)]
     requested_pages: list[int] = []
