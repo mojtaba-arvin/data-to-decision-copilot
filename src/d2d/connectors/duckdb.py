@@ -9,8 +9,6 @@ from typing import Self
 
 import duckdb
 
-from d2d.operational_events import emit_subsystem_event
-
 from d2d.connectors.base import (
     ColumnInfo,
     DiscoveryLimits,
