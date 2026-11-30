@@ -90,6 +90,12 @@ _WORKER_ERROR_TYPES = {
     "RuntimeError",
     "WorkerProtocolError",
     "WorkerError",
+    "URLError",
+    "HTTPError",
+    "DuckDBConnectorError",
+    "DatabaseError",
+    "OperationalError",
+    "IntegrityError",
 }
 
 
