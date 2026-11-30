@@ -28,7 +28,7 @@ def test_launchd_monitor_template_is_non_secret_and_least_privilege() -> None:
     assert "token" not in str(document).lower()
 
 
-def test_windows_monitor_template_uses_virtual_service_identity_and_bounded_logs() -> None:
+def test_windows_monitor_template_uses_dedicated_account_and_bounded_logs() -> None:
     path = ROOT / "contrib/windows/d2d-storage-monitor.xml"
     root = ET.fromstring(path.read_text(encoding="utf-8"))
 
@@ -41,7 +41,7 @@ def test_windows_monitor_template_uses_virtual_service_identity_and_bounded_logs
     assert root.findtext("executable", "").endswith("Scripts\\d2d.exe")
     assert "doctor --watch" in root.findtext("arguments", "")
     assert root.findtext("logpath") == "C:\\ProgramData\\d2d\\logs"
-    assert root.findtext("log/sizeThreshold") == "1048576"
+    assert root.findtext("log/sizeThreshold") == "1024"
     assert root.findtext("log/keepFiles") == "3"
     assert root.find("serviceaccount/password") is None
     assert "password" not in path.read_text(encoding="utf-8").lower()
