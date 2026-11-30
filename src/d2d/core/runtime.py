@@ -21,6 +21,7 @@ from d2d.core.contracts import (
     Evidence,
 )
 from d2d.core.decision_trace import EvidenceStore, create_decision_trace
+from d2d.operational_events import emit_subsystem_event
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 
 _NUMBER = re.compile(
@@ -408,5 +409,11 @@ class DecisionRuntime:
             policy_version=self._policy.reference,
             evidence_store=self._evidence_store,
         )
-        sequence = self._trace_store.append(trace)
+        try:
+            sequence = self._trace_store.append(trace)
+        except Exception as exc:
+            emit_subsystem_event(
+                "decision_trace_persistence_failed", component="decision_trace_store", error=exc
+            )
+            raise
         return RuntimeResult(trace=trace, sequence=sequence, policy_report=report)
