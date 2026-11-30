@@ -192,27 +192,3 @@ The hard-bounded guarantee is currently POSIX-only. Windows does not have
 Job Object containment in this release and remains graceful-only; do not
 represent its shutdown as hard-bounded. This supervisor does not replace
 journal recovery, backup verification, or a customer restore drill.
-
-
-## Customer RPO/RTO acceptance
-
-The recovery procedure describes the application-level bundle and restore
-checks; it does not define a customer's acceptable data-loss interval or
-recovery-time commitment. Before a production exercise, obtain customer
-approval for the RPO/RTO targets, backup cadence, source-data snapshot/rebuild
-method, off-host copy, encryption/key custody, credential recovery, downtime
-window, rollback authority, and success criteria using the
-[customer RPO/RTO acceptance record](customer-rpo-rto-acceptance.md).
-
-During the exercise, record the exact bundle/manifest and artifact SHA-256
-digests, source cutoff and recovery-trigger timestamps, restore start/end,
-journal verification and trace/evidence replay, and the first successful
-agreed query-to-evidence-to-decision journey. Calculate observed RPO/RTO from
-the customer's approved definitions; do not infer them from process startup,
-database open, or synthetic CI measurements.
-
-The worksheet is a blank customer-owned template. Repository CI and
-maintainers must not supply customer objectives, production evidence, or
-sign-off. An untested, failed, or unapproved target remains an open release
-gate. Off-host encrypted delivery and key custody remain separate deployment
-responsibilities (Issue #159).

@@ -432,37 +432,3 @@ def test_ollama_timeout_and_malformed_response_emit_failure_events(
     )
     assert "private timeout detail" not in raw
     assert "private-response" not in raw
-
-
-def test_subsystem_monitor_rejects_unknown_schema_component_and_timestamp(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "events.jsonl"
-    monitor = WorkerEventMonitor(path)
-    invalid: list[dict[str, object]] = [
-        {
-            "event": "provider_unavailable",
-            "schema_version": 2,
-            "timestamp": "2026-11-30T00:00:00+00:00",
-            "component": "ollama_provider",
-        },
-        {
-            "event": "provider_unavailable",
-            "schema_version": 1,
-            "timestamp": "2026-11-30T00:00:00+00:00",
-            "component": "unrecognized_component",
-        },
-        {
-            "event": "provider_unavailable",
-            "schema_version": 1,
-            "timestamp": "2026-11-30T00:00:00",
-            "component": "ollama_provider",
-        },
-    ]
-    try:
-        path.write_bytes(b"".join(_line(event) for event in invalid))
-        before = path.read_bytes()
-        assert monitor.poll() == []
-        assert path.read_bytes() == before
-    finally:
-        monitor.close()

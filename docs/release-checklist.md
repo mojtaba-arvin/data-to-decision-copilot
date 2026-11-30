@@ -200,7 +200,8 @@ recovery procedure is documented in
   into a new directory (PR #98; synthetic end-to-end tests and all five required
   CI jobs passed on exact head; customer-environment restore drill remains open).
 - [ ] A clean deployment-environment restore/re-query drill is recorded with
-  customer-approved RPO/RTO targets using the [customer RPO/RTO acceptance record](operations/customer-rpo-rto-acceptance.md) and [full runtime recovery runbook](operations/runtime-recovery.md); off-host encryption and authenticity remain deployment responsibilities.
+  deployment-specific RPO/RTO targets; off-host encryption and authenticity
+  remain deployment responsibilities.
 - [x] Define schema-version-1 baselines for Evidence and DecisionTrace and add
   an additive, transactional unversioned-to-version-1 migration for query
   history; unsupported future versions fail closed (ADR 0018).
