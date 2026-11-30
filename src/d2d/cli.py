@@ -21,7 +21,7 @@ from d2d.api import create_server, validate_server_config
 from d2d.application import build_service
 from d2d.core.journal_restore import backup_paired_journals, restore_paired_journals
 from d2d.core.model_planning import QueryAbstainedError
-from d2d.core.ollama_provider import OllamaProviderError
+from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
@@ -115,6 +115,10 @@ def _parser() -> argparse.ArgumentParser:
         )
         command.add_argument("--provider", choices=("rules", "ollama"), default="rules")
         command.add_argument("--model", default="qwen3:8b")
+        command.add_argument(
+            "--ollama-timeout-seconds", type=float, default=30.0,
+            help="Bounded Ollama structured-generation request timeout",
+        )
         command.add_argument(
             "--isolated-worker", action="store_true",
             help="Execute each DuckDB query in a resource-limited child process (POSIX only)",
@@ -282,6 +286,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         trace_path=args.trace_db,
         provider=args.provider,
         model=args.model,
+        ollama_timeout_seconds=args.ollama_timeout_seconds,
         isolated_worker=args.isolated_worker,
     )
     try:
@@ -301,7 +306,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ))
                 return 2
             except Exception as exc:
-                if isinstance(exc, OllamaProviderError):
+                if isinstance(exc, OllamaProviderTimeoutError):
+                    code = "query_timeout"
+                elif isinstance(exc, OllamaProviderError):
                     code = "model_unavailable"
                 elif isinstance(exc, QueryTimeoutError):
                     code = "query_timeout"
