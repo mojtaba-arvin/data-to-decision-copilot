@@ -191,6 +191,9 @@ separately managed external dependencies; do not claim they are included.
   complete sandbox.
 - [ ] Autonomous decision generation remains disabled until the Persian/English
   semantic-verification release thresholds are met.
+  - [ ] PR #97 adds an isolated structured DecisionPlan contract only; no default
+    wiring, DecisionTrace persistence, or production semantic verifier is supplied.
+    Issue #31 remains the release gate and Issue #35 remains open.
 - [ ] Journal rotation and retention remain disabled until archive-chain
   verification, crash recovery, restore drills, redundant copies, and audited
   deletion policy are complete.
