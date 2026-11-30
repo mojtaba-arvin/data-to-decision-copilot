@@ -259,7 +259,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -491,7 +490,7 @@ jobs:
 
           unauthenticated="$(curl --insecure --silent -o /dev/null -w "%{http_code}" "$D2D_BASE_URL/v1/schema")"
           test "$unauthenticated" = "401"
-          D2D_TOKEN="$D2D_TOKEN" node tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
           if grep -F "$D2D_TOKEN" "$data/d2d.log"; then
             echo "ERROR: service log exposed the bearer token"
             exit 1
@@ -503,10 +502,10 @@ jobs:
           stop_service
 
           start_service "$data" ollama d2d-ci-unavailable-model 0.5
-          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=model_unavailable node tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=model_unavailable node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
           stop_service
 
-          python tests/fixtures/slow_ollama_server.py >"$data/slow-ollama.log" 2>&1 &
+          python deployment-bundle/ci-harness/tests/fixtures/slow_ollama_server.py >"$data/slow-ollama.log" 2>&1 &
           echo $! > "$data/slow-ollama.pid"
           for attempt in $(seq 1 10); do
             if curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null; then
@@ -516,14 +515,14 @@ jobs:
           done
           curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null
           start_service "$data" ollama d2d-ci-slow-model 0.25
-          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=query_timeout node tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=query_timeout node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
           stop_service
           kill "$(cat "$data/slow-ollama.pid")" || true
           wait "$(cat "$data/slow-ollama.pid")" || true
           rm -f "$data/slow-ollama.pid"
 
           # A deterministic local Ollama endpoint exercises abstention through the installed REST/browser path.
-          "$venv/bin/python" tests/fixtures/abstaining_ollama_server.py >"$data/abstaining-ollama.log" 2>&1 &
+          "$venv/bin/python" deployment-bundle/ci-harness/tests/fixtures/abstaining_ollama_server.py >"$data/abstaining-ollama.log" 2>&1 &
           echo $! > "$data/abstaining-ollama.pid"
           for attempt in $(seq 1 10); do
             if curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null; then
@@ -533,8 +532,8 @@ jobs:
           done
           curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null
           start_service "$data" ollama d2d-ci-abstaining-model
-          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=invalid_input node tests/browser/deployment.spec.mjs
-          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=query_abstained node tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=invalid_input node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=query_abstained node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
           stop_service
           kill "$(cat "$data/abstaining-ollama.pid")" || true
           wait "$(cat "$data/abstaining-ollama.pid")" || true
@@ -556,7 +555,7 @@ jobs:
           echo "Observed synthetic backup+restore duration: $recovery_duration_seconds seconds"
 
           start_service "$data/restored"
-          D2D_TOKEN="$D2D_TOKEN" D2D_VERIFY_RESTORE=1 node tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" D2D_VERIFY_RESTORE=1 node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
           stop_service
       - name: Verify deployment cleanup
         if: always()
