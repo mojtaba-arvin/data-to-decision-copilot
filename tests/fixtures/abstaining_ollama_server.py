@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import http.server
 import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 _MODEL = "d2d-ci-abstaining-model"
@@ -11,7 +11,7 @@ _ABSTENTION = {
 }
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(http.server.BaseHTTPRequestHandler):
     def _send_json(self, payload: dict[str, object]) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self.send_response(200)
@@ -49,4 +49,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", 11434), Handler).serve_forever()
+    http.server.ThreadingHTTPServer(("127.0.0.1", 11434), Handler).serve_forever()
