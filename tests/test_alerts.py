@@ -411,3 +411,28 @@ def test_subsystem_failure_alerts_use_existing_duplicate_suppression(
         "component": "ollama_provider",
         "error_type": "TimeoutError",
     }
+
+
+
+def test_supervisor_alert_payload_is_allowlisted_and_redacted() -> None:
+    payload = build_alert_payload({
+        "event": "shutdown_forced_termination",
+        "component": "runtime_supervisor",
+        "signal": "SIGTERM",
+        "child_exit_code": -9,
+        "supervisor_exit_code": 124,
+        "shutdown_timeout_seconds": 20.0,
+        "command": "/private/customer/app --token secret",
+        "environment": {"TOKEN": "secret"},
+    })
+    assert payload["severity"] == "critical"
+    assert payload["context"] == {
+        "component": "runtime_supervisor",
+        "child_exit_code": -9,
+        "supervisor_exit_code": 124,
+        "signal": "SIGTERM",
+        "shutdown_timeout_seconds": 20.0,
+    }
+    encoded = json.dumps(payload)
+    assert "private/customer" not in encoded
+    assert "secret" not in encoded
