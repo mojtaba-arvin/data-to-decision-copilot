@@ -54,7 +54,13 @@ def test_installed_browser_shell_is_public_but_api_remains_authenticated(
             assert response.status == 200
 
         try:
-            urlopen(base + "/%2e%2e/%2e%2e/pyproject.toml", timeout=5)
+            urlopen(
+                Request(
+                    base + "/%2e%2e/%2e%2e/pyproject.toml",
+                    headers={"Authorization": f"Bearer {token}"},
+                ),
+                timeout=5,
+            )
         except HTTPError as exc:
             assert exc.code == 404
         else:
