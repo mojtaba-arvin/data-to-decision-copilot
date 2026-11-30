@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -76,7 +77,7 @@ def test_query_history_backup_is_verified_and_independent(tmp_path: Path) -> Non
         report = store.backup(backup_path)
         assert report.records == 2
         assert report.bytes == backup_path.stat().st_size
-        assert len(report.sha256) == 64
+        assert report.sha256 == hashlib.sha256(backup_path.read_bytes()).hexdigest()
         assert {path.name for path in backup_path.parent.iterdir()} == {"history.sqlite"}
 
         store.append(item(3))
