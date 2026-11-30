@@ -1,12 +1,13 @@
-""""Cross-process writer coordination for append-only journal rotation."""
+"""Cross-process writer coordination for append-only journal rotation."""
 
 from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import Any, cast
 
 try:
     import fcntl
@@ -15,6 +16,7 @@ except ImportError:  # pragma: no cover - exercised on Windows
 
 try:
     import msvcrt
+    msvcrt = cast(Any, msvcrt)
 except ImportError:  # pragma: no cover - exercised on POSIX
     msvcrt = None  # type: ignore[assignment]
 
@@ -25,7 +27,7 @@ def _lock_path(database_path: str | Path) -> Path:
 
 
 @contextmanager
-def journal_write_lock(database_path: str | Path) -> Iterator[None]:
+def journal_write_lock(database_path: str | Path) -> Generator[None, None, None]:
     """Serialize journal writers with offline archive/rotation operations.
 
     The lock is advisory and must be used by every writer. Lock files are kept
@@ -46,7 +48,7 @@ def journal_write_lock(database_path: str | Path) -> Iterator[None]:
             fcntl.flock(descriptor, fcntl.LOCK_EX)
         elif msvcrt is not None:  # pragma: no cover - exercised on Windows
             if os.fstat(descriptor).st_size == 0:
-                os.write(descriptor, b"\\0")
+                os.write(descriptor, b"\0")
             while True:
                 try:
                     os.lseek(descriptor, 0, os.SEEK_SET)
@@ -71,7 +73,7 @@ def journal_write_lock(database_path: str | Path) -> Iterator[None]:
 @contextmanager
 def paired_journal_write_lock(
     database_paths: tuple[str | Path, str | Path],
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """Lock both journals in stable path order to prevent cross-journal deadlocks."""
     paths = sorted({str(Path(path).resolve()) for path in database_paths})
     with ExitStack() as stack:
