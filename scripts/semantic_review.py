@@ -138,11 +138,12 @@ def export_review_packets(
                 ],
             }
             packet_path = output_dir / f"reviewer-{slot.lower()}.json"
-            packet_bytes = _write_json_exclusive(packet_path, packet)
             created.append(packet_path)
+            packet_bytes = _write_json_exclusive(packet_path, packet)
             packet_hashes[packet_path.name] = hashlib.sha256(packet_bytes).hexdigest()
 
         private_map_path = output_dir / "private-map.json"
+        created.append(private_map_path)
         map_bytes = _write_json_exclusive(
             private_map_path,
             {
@@ -154,8 +155,8 @@ def export_review_packets(
                 },
             },
         )
-        created.append(private_map_path)
         manifest_path = output_dir / "manifest.json"
+        created.append(manifest_path)
         manifest_bytes = _write_json_exclusive(
             manifest_path,
             {
@@ -169,7 +170,6 @@ def export_review_packets(
                 "release_eligible": False,
             },
         )
-        created.append(manifest_path)
     except BaseException:
         for path in created:
             path.unlink(missing_ok=True)
@@ -215,8 +215,19 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
         }:
             raise ValueError("review case contains unsupported or identifying fields")
         review_id = item.get("review_id")
-        if not isinstance(review_id, str) or not review_id.startswith("case-") or review_id in cases:
+        if (
+            not isinstance(review_id, str)
+            or not review_id.startswith("case-")
+            or review_id in cases
+        ):
             raise ValueError("review packet contains an invalid or duplicate opaque case ID")
+        if (
+            item.get("language") not in {"en", "fa"}
+            or not isinstance(item.get("category"), str)
+            or not isinstance(item.get("premise"), str)
+            or not isinstance(item.get("hypothesis"), str)
+        ):
+            raise ValueError(f"review case {review_id} has invalid source fields")
         review = item.get("review")
         if not isinstance(review, dict) or set(review) != {
             "label", "confidence", "rationale", "evidence_quotes"
@@ -226,9 +237,9 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
         confidence = review.get("confidence")
         rationale = review.get("rationale")
         quotes = review.get("evidence_quotes")
-        if label not in LABELS:
+        if not isinstance(label, str) or label not in LABELS:
             raise ValueError(f"review {review_id} has an invalid label")
-        if confidence not in CONFIDENCE:
+        if not isinstance(confidence, str) or confidence not in CONFIDENCE:
             raise ValueError(f"review {review_id} has an invalid confidence")
         if not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
             raise ValueError(f"review {review_id} requires a bounded rationale")
@@ -270,8 +281,8 @@ def adjudicate_reviews(
         or private_map.get("corpus_sha256") != packet_a["corpus_sha256"]
         or not isinstance(mapping, dict)
         or set(mapping) != set(cases_a)
-        or len(set(mapping.values())) != len(mapping)
         or any(not isinstance(value, str) or not value for value in mapping.values())
+        or len(set(mapping.values())) != len(mapping)
     ):
         raise ValueError("private ID mapping does not match the reviewed corpus")
 
@@ -287,7 +298,8 @@ def adjudicate_reviews(
         adjudicator_id_value = adjudication_doc.get("adjudicator_id")
         adjudication_cases = adjudication_doc.get("cases")
         if (
-            not isinstance(adjudicator_id_value, str)
+            set(adjudication_doc) != {"adjudicator_id", "cases"}
+            or not isinstance(adjudicator_id_value, str)
             or not adjudicator_id_value.strip()
             or adjudicator_id_value.casefold() in {reviewer_a.casefold(), reviewer_b.casefold()}
             or not isinstance(adjudication_cases, dict)
@@ -298,7 +310,7 @@ def adjudicate_reviews(
         for review_id, item in adjudication_cases.items():
             if not isinstance(item, dict) or set(item) != {"label", "rationale", "evidence_quotes"}:
                 raise ValueError(f"adjudication {review_id} has an invalid schema")
-            if item.get("label") not in LABELS:
+            if not isinstance(item.get("label"), str) or item.get("label") not in LABELS:
                 raise ValueError(f"adjudication {review_id} has an invalid label")
             rationale = item.get("rationale")
             quotes = item.get("evidence_quotes")
