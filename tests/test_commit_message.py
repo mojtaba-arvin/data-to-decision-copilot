@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -98,12 +99,20 @@ def test_message_file_cli(tmp_path: Path) -> None:
     assert "expected" in result.stderr
 
 
-def test_policy_self_test_cli() -> None:
+def test_policy_self_test_cli_is_offline_even_with_pr_environment() -> None:
+    environment = os.environ.copy()
+    environment.update({
+        "GITHUB_REPOSITORY": "owner/repo",
+        "PR_NUMBER": "123",
+        "GITHUB_TOKEN": "test-token",
+    })
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "check_commit_message.py"), "--self-test"],
         check=False,
         capture_output=True,
         text=True,
+        env=environment,
     )
     assert result.returncode == 0, result.stderr
     assert "PASS:" in result.stdout
+    assert "Checked PR title" not in result.stdout
