@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import http.server
 import json
+import http.server
 
 
 _MODEL = "d2d-ci-abstaining-model"
