@@ -18,7 +18,6 @@ from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_restore import backup_paired_journals, restore_paired_journals
 from d2d.core.sql_executor import QueryResult
-import d2d.core.journal_restore as journal_restore
 
 
 def make_evidence(value: int) -> Evidence:
