@@ -1,0 +1,262 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from d2d.operational_events import (
+    WorkerEventMonitor,
+    close_worker_event_log,
+    configure_worker_event_log,
+    validate_worker_event_log_path,
+)
+
+
+def _line(event: dict[str, object]) -> bytes:
+    return (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def test_configure_worker_event_log_creates_owner_only_rotating_jsonl(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "events.jsonl"
+    logger = logging.getLogger("d2d.worker")
+    previous_level = logger.level
+    try:
+        assert configure_worker_event_log(path) == path.resolve()
+        logger.info(json.dumps({
+            "event": "query_worker_timeout",
+            "duration_seconds": 2.5,
+            "timeout_seconds": 2.0,
+        }))
+        for handler in logger.handlers:
+            handler.flush()
+        assert path.is_file()
+        assert json.loads(path.read_text(encoding="utf-8"))["event"] == "query_worker_timeout"
+        if os.name == "posix":
+            assert path.stat().st_mode & 0o777 == 0o600
+    finally:
+        close_worker_event_log()
+        logger.setLevel(previous_level)
+
+
+def test_worker_event_monitor_tails_only_allowlisted_failure_fields(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(_line({"event": "query_worker_started"}))
+    monitor = WorkerEventMonitor(path)
+    try:
+        with path.open("ab") as stream:
+            stream.write(_line({
+                "event": "query_worker_timeout",
+                "duration_seconds": 3.12549,
+                "timeout_seconds": 3.0,
+                "sql": "SELECT private_customer_data",
+                "catalog_path": "/private/customer/catalog.duckdb",
+                "stderr": "bearer-secret",
+            }))
+            stream.write(_line({
+                "event": "query_worker_finished",
+                "outcome": "success",
+            }))
+            stream.write(_line({
+                "event": "query_worker_failed",
+                "failure": "malformed_response",
+                "error_type": "JSONDecodeError",
+                "response_bytes": 128,
+                "stderr_bytes": 32,
+                "raw_message": "private",
+            }))
+        before = path.read_bytes()
+        events = monitor.poll()
+        assert monitor.poll() == []
+        after = path.read_bytes()
+    finally:
+        monitor.close()
+
+    assert before == after
+    assert events == [
+        {
+            "event": "query_worker_timeout",
+            "duration_seconds": 3.125,
+            "timeout_seconds": 3.0,
+        },
+        {
+            "event": "query_worker_failed",
+            "failure": "malformed_response",
+            "error_type": "JSONDecodeError",
+            "response_bytes": 128,
+            "stderr_bytes": 32,
+        },
+    ]
+
+
+
+def test_worker_event_monitor_reads_first_file_created_after_start(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "events.jsonl"
+    monitor = WorkerEventMonitor(path)
+    try:
+        path.write_bytes(_line({
+            "event": "query_worker_start_failed",
+            "error_type": "FileNotFoundError",
+        }))
+        events = monitor.poll()
+    finally:
+        monitor.close()
+    assert events == [
+        {"event": "query_worker_start_failed", "error_type": "FileNotFoundError"}
+    ]
+
+
+def test_worker_event_monitor_reads_old_tail_and_new_file_after_rotation(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "events.jsonl"
+    rotated = tmp_path / "events.jsonl.1"
+    path.write_bytes(_line({"event": "query_worker_started"}))
+    monitor = WorkerEventMonitor(path)
+    try:
+        with path.open("ab") as stream:
+            stream.write(_line({
+                "event": "query_worker_failed",
+                "failure": "response_limit_exceeded",
+                "response_bytes": 1000,
+            }))
+        path.replace(rotated)
+        path.write_bytes(_line({
+            "event": "query_worker_start_failed",
+            "error_type": "PermissionError",
+        }))
+        events = monitor.poll()
+    finally:
+        monitor.close()
+
+    assert [event["event"] for event in events] == [
+        "query_worker_failed",
+        "query_worker_start_failed",
+    ]
+
+
+def test_worker_event_monitor_skips_oversized_and_malformed_lines(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "events.jsonl"
+    path.touch()
+    monitor = WorkerEventMonitor(path)
+    try:
+        with path.open("ab") as stream:
+            stream.write(_line({
+                "event": "query_worker_failed",
+                "raw": "x" * 5000,
+            }))
+            stream.write(b"not-json\n")
+            stream.write(_line({"event": "query_worker_timeout", "timeout_seconds": 2.0}))
+        events = monitor.poll()
+    finally:
+        monitor.close()
+    assert events == [{"event": "query_worker_timeout", "timeout_seconds": 2.0}]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="symlink behavior is platform-dependent")
+def test_worker_event_log_rejects_symbolic_links(tmp_path: Path) -> None:
+    target = tmp_path / "target.jsonl"
+    target.touch()
+    link = tmp_path / "events.jsonl"
+    link.symlink_to(target)
+
+    with pytest.raises(ValueError, match="symbolic link"):
+        configure_worker_event_log(link)
+    with pytest.raises(ValueError, match="symbolic link"):
+        WorkerEventMonitor(link)
+
+
+def test_doctor_watch_reads_worker_failures_without_leaking_raw_fields(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    import d2d.cli
+
+    event_log = tmp_path / "worker-events.jsonl"
+    wrote_event = False
+
+    def fake_inspect_storage(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        nonlocal wrote_event
+        if not wrote_event:
+            event_log.write_bytes(_line({
+                "event": "query_worker_timeout",
+                "timeout_seconds": 3.0,
+                "duration_seconds": 3.0,
+                "sql": "SELECT customer_secret",
+                "catalog_path": "/private/customer/catalog.duckdb",
+            }))
+            wrote_event = True
+        return {
+            "status": "ok",
+            "filesystems": [
+                {"name": "catalog", "status": "ok", "free_percent": 90.0}
+            ],
+        }
+
+    def fake_integrity(_paths: object) -> dict[str, object]:
+        return {
+            "status": "ok",
+            "journals": [
+                {"journal": name, "status": "ok"}
+                for name in (
+                    "evidence_journal",
+                    "decision_trace_journal",
+                    "query_history",
+                )
+            ],
+        }
+
+    def stop_watch(_interval: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(d2d.cli, "inspect_storage", fake_inspect_storage)
+    monkeypatch.setattr(d2d.cli, "inspect_journal_integrity", fake_integrity)
+    monkeypatch.setattr(d2d.cli.time, "sleep", stop_watch)
+
+    assert d2d.cli.main([
+        "doctor",
+        "--watch",
+        "--interval-seconds",
+        "1",
+        "--worker-event-log",
+        str(event_log),
+        "--worker-event-interval-seconds",
+        "0.1",
+    ]) == 0
+    output = capsys.readouterr().out
+    assert '"event":"query_worker_timeout"' in output
+    assert "customer_secret" not in output
+    assert "/private/customer" not in output
+
+
+
+def test_worker_event_log_rejects_runtime_path_aliases(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    path.touch()
+    with pytest.raises(ValueError, match="separate from runtime data paths"):
+        validate_worker_event_log_path(path, protected_paths=[path])
+
+    alias = tmp_path / "alias.jsonl"
+    path.write_bytes(_line({"event": "query_worker_timeout"}))
+    os.link(path, alias)
+    with pytest.raises(ValueError, match="hard-link alias"):
+        validate_worker_event_log_path(alias, protected_paths=[path])
+
+
+def test_worker_event_log_rejects_existing_non_event_file(tmp_path: Path) -> None:
+    path = tmp_path / "not-a-log"
+    path.write_text("arbitrary content", encoding="utf-8")
+    with pytest.raises(ValueError, match="valid JSONL event file"):
+        configure_worker_event_log(path)
