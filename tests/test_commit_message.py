@@ -78,16 +78,25 @@ def test_subject_length_boundary() -> None:
     assert run_message("feat: " + ("a" * 95)).returncode == 1
 
 
-def test_message_file_cli(tmp_path: Path) -> None:
+def test_message_file_cli_ignores_inherited_pr_environment(tmp_path: Path) -> None:
     message_file = tmp_path / "COMMIT_EDITMSG"
+    environment = os.environ.copy()
+    environment.update({
+        "GITHUB_REPOSITORY": "owner/repo",
+        "PR_NUMBER": "123",
+        "GITHUB_TOKEN": "test-token",
+    })
     message_file.write_text("feat(api): add evidence export\n", encoding="utf-8")
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "check_commit_message.py"), "--message-file", str(message_file)],
         check=False,
         capture_output=True,
         text=True,
+        env=environment,
     )
     assert result.returncode == 0, result.stderr
+    assert "PASS:" in result.stdout
+    assert "Checked PR title" not in result.stdout
 
     message_file.write_text("not a conventional message\n", encoding="utf-8")
     result = subprocess.run(
@@ -95,9 +104,11 @@ def test_message_file_cli(tmp_path: Path) -> None:
         check=False,
         capture_output=True,
         text=True,
+        env=environment,
     )
     assert result.returncode == 1
     assert "expected" in result.stderr
+    assert "Checked PR title" not in result.stdout
 
 
 def test_policy_self_test_cli_is_offline_even_with_pr_environment() -> None:
