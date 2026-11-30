@@ -31,23 +31,33 @@ and rotate the credential at the destination.
 ## Delivery contract
 
 The dispatcher sends only an allowlisted event code, derived severity, UTC
-timestamp, and minimal context (filesystem logical name, status transition,
-and free-space percentage when available). Paths, SQL, query contents,
-evidence, exception messages, database values, and credentials are discarded
-before serialization.
+timestamp, and minimal context (filesystem or journal logical name, status
+transition, and free-space percentage when available). Journal events preserve
+the bounded states `integrity_failure`, `transient_busy`, and `storage_full`
+so an operator can distinguish corruption from contention and capacity failure.
+Paths, SQL, query contents, evidence, exception messages, database values, and
+credentials are discarded before serialization. Serialized payloads are capped
+at 4 KiB.
 
 Delivery runs on a bounded in-memory worker queue and does not block the
 monitor's polling loop. Defaults are a three-second request timeout, two
-retries with bounded exponential backoff, and a queue capacity of 100 events.
-Queue saturation and terminal delivery failures are logged locally without
-changing journal state. Shutdown drains for at most two seconds by default;
-pending in-memory notifications may be dropped after that deadline. There is
-no durable delivery guarantee, exactly-once guarantee, or replay queue.
+retries with bounded exponential backoff, a queue capacity of 100 events, a
+30-second duplicate-suppression window, and a bounded 1,024-key deduplication
+cache. Duplicate state-transition payloads are dropped within that window;
+the timestamp is excluded from the fingerprint. If the queue is full, submit
+returns immediately and the rejected event is not recorded as deduplicated, so
+a later retry can be accepted. Queue saturation and terminal delivery failures
+are logged locally without changing journal state. Shutdown drains for at most
+two seconds by default; pending in-memory notifications may be dropped after
+that deadline. There is no durable delivery guarantee, exactly-once guarantee,
+or replay queue.
 
 The destination must accept HTTPS POST requests with application/json.
-Configure its authentication and event retention policy separately. Only
-storage transition events currently have producers; journal-integrity and
-worker events will be added when their local event contracts exist.
+Certificate and hostname verification are explicitly enabled; redirects are
+rejected. Configure destination authentication and event retention separately.
+Storage and journal-integrity transition events currently have producers.
+Isolated query-worker lifecycle events remain application-process logs and are
+not yet forwarded by this dispatcher.
 
 ## Security and operations
 
