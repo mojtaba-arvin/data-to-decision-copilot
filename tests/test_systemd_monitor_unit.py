@@ -14,6 +14,9 @@ def test_systemd_storage_monitor_is_unprivileged_and_read_only() -> None:
     assert "Group=d2d" in unit
     assert "ProtectSystem=strict" in unit
     assert "ProtectHome=true" in unit
+    assert "PrivateNetwork=true" in unit
+    assert "RestrictAddressFamilies=AF_UNIX" in unit
+    assert "PYTHONDONTWRITEBYTECODE=1" in unit
     assert "NoNewPrivileges=true" in unit
     assert "CapabilityBoundingSet=" in unit
     assert "SystemCallFilter=@system-service" in unit
