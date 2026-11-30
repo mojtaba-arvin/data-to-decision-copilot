@@ -9,12 +9,22 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import signal
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
+
+_LOGGER = logging.getLogger("d2d.worker")
+
+
+def _emit_worker_event(event: str, *, level: int = logging.INFO, **fields: object) -> None:
+    """Emit bounded worker lifecycle metadata without query or path details."""
+    _LOGGER.log(level, json.dumps({"event": event, **fields}, separators=(",", ":")))
+
 
 from d2d.core.sql_executor import (
     ExecutionLimits,
@@ -87,18 +97,32 @@ class IsolatedDuckDBQueryExecutor:
             raise QueryExecutionError("isolated worker request exceeds configured IPC limit")
 
         supervised_child = os.environ.get("D2D_SUPERVISED_CHILD") == "1"
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "d2d.core.isolated_worker",
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=not supervised_child,
-        )
         timeout = (
             self._limits.timeout_seconds
             + self._worker_limits.startup_grace_seconds
+        )
+        started_at = time.monotonic()
+        try:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "d2d.core.isolated_worker",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                start_new_session=not supervised_child,
+            )
+        except OSError as exc:
+            _emit_worker_event(
+                "query_worker_start_failed",
+                level=logging.ERROR,
+                error_type=type(exc).__name__,
+            )
+            raise QueryWorkerError("isolated DuckDB worker could not start") from exc
+        _emit_worker_event(
+            "query_worker_started",
+            worker_pid=process.pid,
+            timeout_seconds=timeout,
         )
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -106,34 +130,67 @@ class IsolatedDuckDBQueryExecutor:
             )
         except TimeoutError as exc:
             await self._terminate(process)
+            _emit_worker_event(
+                "query_worker_timeout",
+                level=logging.WARNING,
+                duration_seconds=round(time.monotonic() - started_at, 6),
+                timeout_seconds=timeout,
+            )
             raise QueryTimeoutError(
                 f"isolated DuckDB worker exceeded {timeout:g}s wall-clock limit"
             ) from exc
         except asyncio.CancelledError:
             await self._terminate(process)
+            _emit_worker_event(
+                "query_worker_cancelled",
+                duration_seconds=round(time.monotonic() - started_at, 6),
+            )
             raise
 
         if len(stdout) > self._limits.max_bytes + 65_536:
-            raise QueryExecutionError("isolated worker response exceeded IPC limit")
+            _emit_worker_event(
+                "query_worker_failed",
+                level=logging.ERROR,
+                failure="response_limit_exceeded",
+                response_bytes=len(stdout),
+            )
+            raise QueryWorkerError("isolated worker response exceeded IPC limit")
         if process.returncode != 0:
-            detail = stderr.decode("utf-8", errors="replace")[:2048]
+            _emit_worker_event(
+                "query_worker_failed",
+                level=logging.ERROR,
+                exit_code=process.returncode,
+                stderr_bytes=len(stderr),
+            )
             raise QueryWorkerError(
-                f"isolated DuckDB worker exited with status {process.returncode}: {detail}"
+                f"isolated DuckDB worker exited with status {process.returncode}"
             )
         try:
             parsed: Any = json.loads(stdout)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            detail = stderr.decode("utf-8", errors="replace")[:512]
-            raise QueryWorkerError(
-                f"isolated DuckDB worker returned malformed IPC: {detail}"
-            ) from exc
+            _emit_worker_event(
+                "query_worker_failed",
+                level=logging.ERROR,
+                failure="malformed_response",
+                error_type=type(exc).__name__,
+                stderr_bytes=len(stderr),
+            )
+            raise QueryWorkerError("isolated DuckDB worker returned malformed IPC") from exc
         if not isinstance(parsed, dict):
+            _emit_worker_event(
+                "query_worker_failed", level=logging.ERROR, failure="invalid_response_type"
+            )
             raise QueryWorkerError("WorkerProtocolError: response must be an object")
         response = cast(dict[str, Any], parsed)
         if not response.get("ok"):
             error_type = str(response.get("error_type", "WorkerError"))
-            message = str(response.get("error", "worker failed"))
-            raise QueryWorkerError(f"{error_type}: {message}")
+            _emit_worker_event(
+                "query_worker_failed",
+                level=logging.ERROR,
+                failure="worker_reported_error",
+                error_type=error_type[:80],
+            )
+            raise QueryWorkerError(f"isolated DuckDB worker reported {error_type}")
 
         try:
             columns_raw = response["columns"]
@@ -146,6 +203,12 @@ class IsolatedDuckDBQueryExecutor:
             output_bytes = int(response["output_bytes"])
             truncated = bool(response["truncated"])
         except (KeyError, TypeError, ValueError) as exc:
+            _emit_worker_event(
+                "query_worker_failed",
+                level=logging.ERROR,
+                failure="invalid_response_schema",
+                error_type=type(exc).__name__,
+            )
             raise QueryWorkerError("isolated worker response schema is invalid") from exc
         if (
             captured_rows != len(rows)
@@ -153,7 +216,17 @@ class IsolatedDuckDBQueryExecutor:
             or output_bytes > self._limits.max_bytes
             or output_bytes < 0
         ):
+            _emit_worker_event(
+                "query_worker_failed", level=logging.ERROR, failure="output_limit_violation"
+            )
             raise QueryWorkerError("isolated worker violated output limits")
+        _emit_worker_event(
+            "query_worker_finished",
+            outcome="success",
+            duration_seconds=round(time.monotonic() - started_at, 6),
+            captured_rows=captured_rows,
+            output_bytes=output_bytes,
+        )
         return QueryResult(
             columns=columns,
             rows=rows,
