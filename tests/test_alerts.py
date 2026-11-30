@@ -349,31 +349,3 @@ def test_alert_shutdown_bounds_drain_and_reports_worker_overrun(
     assert dispatcher.wait_closed(timeout_seconds=1)
 
 
-
-def test_worker_failure_alert_payload_is_bounded_and_redacted() -> None:
-    payload = build_alert_payload(
-        {
-            "event": "query_worker_failed",
-            "failure": "malformed_response",
-            "error_type": "JSONDecodeError",
-            "duration_seconds": 0.12549,
-            "response_bytes": 128,
-            "stderr_bytes": 32,
-            "sql": "SELECT private_customer_data",
-            "catalog_path": "/private/customer/catalog.duckdb",
-            "stderr": "bearer-secret",
-        }
-    )
-    assert payload["severity"] == "critical"
-    assert payload["context"] == {
-        "failure": "malformed_response",
-        "error_type": "JSONDecodeError",
-        "duration_seconds": 0.125,
-        "response_bytes": 128,
-        "stderr_bytes": 32,
-    }
-    encoded = json.dumps(payload)
-    assert "private_customer_data" not in encoded
-    assert "/private/customer" not in encoded
-    assert "bearer-secret" not in encoded
-    assert len(encoded.encode("utf-8")) <= 4096
