@@ -45,7 +45,7 @@ class QueryHistoryItem:
 
 def _verify_history_database(path: Path) -> QueryHistoryVerificationReport:
     try:
-        with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as connection:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
             integrity = connection.execute("PRAGMA integrity_check").fetchone()
             if integrity is None or integrity[0] != "ok":
                 return QueryHistoryVerificationReport(
