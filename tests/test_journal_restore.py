@@ -5,7 +5,7 @@ import pytest
 
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.journal_restore import backup_paired_journals, restore_paired_journals
+from d2d.core.journal_restore import (\n    backup_paired_journals,\n    restore_paired_journals,\n    verify_paired_journal_archives,\n)
 
 
 def _empty_journal_pair(directory: Path) -> tuple[Path, Path]:
@@ -111,3 +111,33 @@ def test_paired_backup_parent_fsync_failure_keeps_complete_published_bundle(
     assert (destination / "traces" / "segment-000001.sqlite").is_file()
     assert (destination / "traces" / "segment-000001.manifest.json").is_file()
     assert not list(tmp_path.glob(".backup-parent-fsync-failure.backup-*"))
+
+
+
+def test_paired_archive_verification_is_read_only_and_checks_both_genesis_chains(
+    tmp_path: Path,
+) -> None:
+    evidence, traces = _empty_journal_pair(tmp_path)
+    archive = tmp_path / "archive"
+    backup_paired_journals(evidence, traces, archive)
+    before = {
+        path.relative_to(archive): path.read_bytes()
+        for path in archive.rglob("*")
+        if path.is_file()
+    }
+
+    report = verify_paired_journal_archives(archive / "evidence", archive / "traces")
+
+    after = {
+        path.relative_to(archive): path.read_bytes()
+        for path in archive.rglob("*")
+        if path.is_file()
+    }
+    assert report.evidence_segments_checked == 1
+    assert report.evidence_records_verified == 0
+    assert report.trace_segments_checked == 1
+    assert report.trace_records_verified == 0
+    assert report.traces_evidence_checked == 0
+    assert report.evidence_head_sha256 == "0" * 64
+    assert report.trace_head_sha256 == "0" * 64
+    assert after == before
