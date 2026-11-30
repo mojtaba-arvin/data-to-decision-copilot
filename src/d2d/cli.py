@@ -89,7 +89,12 @@ def _parser() -> argparse.ArgumentParser:
     doctor.add_argument("--critical-free-percent", type=float, default=5.0)
     doctor.add_argument("--watch", action="store_true", help="Continuously monitor storage and emit JSONL transitions")
     doctor.add_argument("--interval-seconds", type=float, default=30.0, help="Storage polling interval for --watch")
-    doctor.add_argument("--integrity-interval-seconds", type=float, default=300.0, help="Read-only SQLite integrity-check cadence for --watch")
+    doctor.add_argument(
+        "--integrity-interval-seconds",
+        type=float,
+        default=300.0,
+        help="Read-only SQLite integrity-check cadence for --watch",
+    )
 
     for name in ("query", "serve", "mcp", "schema", "demo"):
         command = subparsers.add_parser(name)
@@ -174,8 +179,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1 if report["status"] in {"critical", "unavailable"} else 0
         if not math.isfinite(args.interval_seconds) or args.interval_seconds <= 0:
             raise ValueError("storage watch interval must be a finite value greater than zero")
-        if not math.isfinite(args.integrity_interval_seconds) or args.integrity_interval_seconds <= 0:
-            raise ValueError("journal integrity interval must be a finite value greater than zero")
+        if (
+            not math.isfinite(args.integrity_interval_seconds)
+            or args.integrity_interval_seconds <= 0
+        ):
+            raise ValueError(
+                "journal integrity interval must be a finite value greater than zero"
+            )
         monitor = StoragePressureMonitor(
             warning_free_percent=args.warning_free_percent,
             critical_free_percent=args.critical_free_percent,
