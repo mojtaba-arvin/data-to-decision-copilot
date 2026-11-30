@@ -66,7 +66,7 @@ def create_verified_backup(
             backup_connection.commit()
 
         # Make the completed SQLite image durable before it can be published.
-        file_descriptor = os.open(temporary, os.O_RDONLY)
+        file_descriptor = os.open(temporary, os.O_RDWR)
         try:
             os.fsync(file_descriptor)
         finally:
@@ -90,15 +90,32 @@ def create_verified_backup(
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
 
-        # A hard-link publication is atomic and fails rather than replacing a backup.
-        os.link(temporary, target)
-        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-        directory_descriptor = os.open(target.parent, directory_flags)
-        try:
-            os.fsync(directory_descriptor)
-        finally:
-            os.close(directory_descriptor)
-        temporary.unlink()
+        # Same-volume MoveFileExW is atomic, fails if the destination exists,
+        # and requests write-through metadata publication on Windows.
+        if os.name == "nt":
+            import ctypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            move_file_ex = kernel32.MoveFileExW
+            move_file_ex.argtypes = [
+                ctypes.c_wchar_p,
+                ctypes.c_wchar_p,
+                ctypes.c_uint32,
+            ]
+            move_file_ex.restype = ctypes.c_int
+            if not move_file_ex(str(temporary), str(target), 0x00000008):
+                raise ctypes.WinError(ctypes.get_last_error())
+        else:
+            # A hard-link publication is atomic and fails rather than replacing
+            # an existing backup. Flush the containing directory after linking.
+            os.link(temporary, target)
+            directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            directory_descriptor = os.open(target.parent, directory_flags)
+            try:
+                os.fsync(directory_descriptor)
+            finally:
+                os.close(directory_descriptor)
+            temporary.unlink()
         return JournalBackupReport(
             path=str(target),
             records=records,
