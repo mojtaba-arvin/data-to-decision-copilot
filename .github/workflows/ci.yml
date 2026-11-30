@@ -133,6 +133,23 @@ jobs:
           python-version: "3.13"
       - name: Build wheel and source distribution
         run: uv build
+      - name: Verify browser UI is present in wheel and source distribution
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import tarfile
+          import zipfile
+
+          wheels = list(Path("dist").glob("*.whl"))
+          sdists = list(Path("dist").glob("*.tar.gz"))
+          assert len(wheels) == 1, wheels
+          assert len(sdists) == 1, sdists
+          with zipfile.ZipFile(wheels[0]) as wheel:
+              assert "d2d/web/index.html" in wheel.namelist()
+          with tarfile.open(sdists[0]) as sdist:
+              assert any(name.endswith("/src/d2d/web/index.html") for name in sdist.getnames())
+          print("PASS: browser UI is included in wheel and source distribution")
+          PY
       - name: Verify installed wheel CLI
         if: hashFiles('src/d2d/cli.py') != ''
         run: uv run --no-project --with dist/*.whl d2d --help
