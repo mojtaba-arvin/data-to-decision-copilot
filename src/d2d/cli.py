@@ -236,11 +236,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             critical_free_percent=args.critical_free_percent,
         )
         journal_monitor = JournalIntegrityMonitor()
-        worker_monitor = (
-            WorkerEventMonitor(args.worker_event_log)
-            if args.worker_event_log is not None
-            else None
-        )
         journal_paths = {
             "evidence_journal": args.evidence_db,
             "decision_trace_journal": args.trace_db,
@@ -249,6 +244,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         next_storage_check = 0.0
         next_integrity_check = 0.0
         next_worker_event_check = 0.0
+        if args.alert_allowed_host and not args.alert_webhook_url:
+            raise ValueError("--alert-allowed-host requires --alert-webhook-url")
+        if (
+            not math.isfinite(args.alert_drain_timeout_seconds)
+            or not 0 <= args.alert_drain_timeout_seconds <= 10
+        ):
+            raise ValueError("alert drain timeout must be between 0 and 10 seconds")
         dispatcher = None
         if args.alert_webhook_url:
             dispatcher = RedactedAlertDispatcher(
@@ -259,10 +261,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 retries=args.alert_retries,
                 queue_size=args.alert_queue_size,
             )
-        elif args.alert_allowed_host:
-            raise ValueError("--alert-allowed-host requires --alert-webhook-url")
-        if not math.isfinite(args.alert_drain_timeout_seconds) or not 0 <= args.alert_drain_timeout_seconds <= 10:
-            raise ValueError("alert drain timeout must be between 0 and 10 seconds")
+        worker_monitor = None
+        try:
+            if args.worker_event_log is not None:
+                worker_monitor = WorkerEventMonitor(args.worker_event_log)
+        except Exception:
+            if dispatcher is not None:
+                dispatcher.close(drain_timeout_seconds=0)
+            raise
         print(json.dumps({
             "event": "storage_monitor_started",
             "interval_seconds": args.interval_seconds,
