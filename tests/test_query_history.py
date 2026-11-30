@@ -248,3 +248,120 @@ def test_query_history_snapshot_is_a_stable_point_in_time_copy(tmp_path: Path) -
         assert store.verify().records_checked == 2
     finally:
         store.close()
+
+def test_query_history_additive_baseline_migrates_unversioned_database(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "legacy-history.sqlite"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE query_history (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                question TEXT NOT NULL,
+                evidence_id TEXT NOT NULL,
+                evidence_sequence INTEGER NOT NULL,
+                schema_fingerprint TEXT NOT NULL,
+                planner_reference TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO query_history (
+                question, evidence_id, evidence_sequence, schema_fingerprint,
+                planner_reference, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            ("count rows", "evidence-1", 1, "a" * 64, "planner@1", "2026-11-30T00:00:00Z"),
+        )
+
+    store = SQLiteQueryHistoryStore(path)
+    try:
+        assert [record.evidence_id for record in store.list(limit=10)] == ["evidence-1"]
+        assert store.verify().valid
+        with sqlite3.connect(path) as connection:
+            version = connection.execute(
+                "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
+            ).fetchone()[0]
+        assert version == "1"
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+    finally:
+        store.close()
+
+
+def test_query_history_rejects_unsupported_future_schema_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "future-history.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.append(item(1))
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE query_history_meta SET value = '999' WHERE key = 'schema_version'"
+        )
+
+    with pytest.raises(RuntimeError, match="unsupported query-history schema version: 999"):
+        SQLiteQueryHistoryStore(path)
+
+    with sqlite3.connect(path) as connection:
+        version = connection.execute(
+            "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
+        ).fetchone()[0]
+        count = connection.execute("SELECT COUNT(*) FROM query_history").fetchone()[0]
+        user_version = connection.execute("PRAGMA user_version").fetchone()[0]
+    assert version == "999"
+    assert user_version == 1
+    assert count == 1
+
+
+def test_query_history_rejects_incomplete_schema_metadata(tmp_path: Path) -> None:
+    path = tmp_path / "incomplete-history.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("DELETE FROM query_history_meta")
+
+    with pytest.raises(RuntimeError, match="schema version metadata is missing"):
+        SQLiteQueryHistoryStore(path)
+
+
+
+def test_query_history_rejects_removed_version_metadata_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "removed-history-metadata.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE query_history_meta")
+
+    with pytest.raises(RuntimeError, match="metadata is missing or inconsistent"):
+        SQLiteQueryHistoryStore(path)
+
+    with sqlite3.connect(path) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert "query_history_meta" not in tables
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+
+def test_query_history_verifier_detects_user_version_mismatch(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "mismatched-user-version.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.append(item(1))
+    with sqlite3.connect(path) as connection:
+        connection.execute("PRAGMA user_version = 999")
+
+    report = store.verify()
+    assert not report.valid
+    assert report.error == "query-history SQLite user_version mismatch"
+    store.close()
+
