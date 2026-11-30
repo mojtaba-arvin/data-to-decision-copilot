@@ -6,6 +6,7 @@ import logging
 import math
 import os
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from io import TextIOWrapper
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -19,6 +20,25 @@ _ALLOWED_WORKER_EVENTS = {
     "query_worker_start_failed",
     "query_worker_timeout",
     "query_worker_failed",
+}
+_ALLOWED_SUBSYSTEM_EVENTS = {
+    "provider_unavailable",
+    "provider_timeout",
+    "provider_malformed_response",
+    "catalog_open_failed",
+    "catalog_validation_failed",
+    "evidence_persistence_failed",
+    "decision_trace_persistence_failed",
+    "query_history_persistence_failed",
+    "background_task_failed",
+}
+_ALLOWED_SUBSYSTEM_COMPONENTS = {
+    "ollama_provider",
+    "duckdb_catalog",
+    "evidence_store",
+    "decision_trace_store",
+    "query_history_store",
+    "background_task",
 }
 _ALLOWED_FAILURES = {
     "response_limit_exceeded",
@@ -84,7 +104,7 @@ def _is_worker_event_log(path: Path) -> bool:
         return False
     decoded_object = cast(dict[str, Any], decoded)
     event = decoded_object.get("event")
-    return isinstance(event, str) and event.startswith("query_worker_")
+    return isinstance(event, str) and (event in _ALLOWED_WORKER_EVENTS or event in _ALLOWED_SUBSYSTEM_EVENTS)
 
 
 def validate_worker_event_log_path(
@@ -226,9 +246,19 @@ class WorkerEventMonitor:
     @staticmethod
     def _normalize(raw: dict[str, Any]) -> dict[str, object] | None:
         code = raw.get("event")
-        if not isinstance(code, str) or code not in _ALLOWED_WORKER_EVENTS:
+        if not isinstance(code, str) or (
+            code not in _ALLOWED_WORKER_EVENTS and code not in _ALLOWED_SUBSYSTEM_EVENTS
+        ):
             return None
         normalized: dict[str, object] = {"event": code}
+        if code in _ALLOWED_SUBSYSTEM_EVENTS:
+            component = raw.get("component")
+            if isinstance(component, str) and component in _ALLOWED_SUBSYSTEM_COMPONENTS:
+                normalized["component"] = component
+            error_type = raw.get("error_type")
+            if isinstance(error_type, str) and error_type in _ALLOWED_ERROR_TYPES:
+                normalized["error_type"] = error_type
+            return normalized
 
         failure = raw.get("failure")
         if isinstance(failure, str) and failure in _ALLOWED_FAILURES:
@@ -296,3 +326,26 @@ class WorkerEventMonitor:
             self._stream = None
             self._identity = None
         self._closed = True
+
+
+def emit_subsystem_event(event: str, *, component: str, error: BaseException) -> None:
+    """Emit one bounded, versioned and redacted non-worker operational event.
+
+    Only stable event/component codes and the exception class allowlist are
+    serialized. Exception messages, paths, SQL, query text, credentials, and
+    arbitrary context are deliberately excluded.
+    """
+    if event not in _ALLOWED_SUBSYSTEM_EVENTS:
+        raise ValueError("unsupported subsystem operational event")
+    if component not in _ALLOWED_SUBSYSTEM_COMPONENTS:
+        raise ValueError("unsupported subsystem component")
+    error_type = type(error).__name__
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "event": event,
+        "component": component,
+    }
+    if error_type in _ALLOWED_ERROR_TYPES:
+        payload["error_type"] = error_type
+    _WORKER_LOGGER.warning(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
