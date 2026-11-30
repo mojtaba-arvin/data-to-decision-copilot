@@ -98,6 +98,10 @@ This contract does not claim semantic correctness or general model quality.
 The browser translates these same stable codes into English and Persian
 operator-facing messages. Provider details and exception text remain redacted.
 
+The Playwright golden path also checks LTR and RTL layouts at 320, 360, 768,
+1024, and 1440 CSS pixels. These are automated viewport/geometry assertions,
+not a substitute for human visual review.
+
 
 Before starting or during operation, inspect the filesystems that hold the catalog and
 SQLite stores with the read-only operator diagnostic:
