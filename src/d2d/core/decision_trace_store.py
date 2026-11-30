@@ -12,6 +12,7 @@ from typing import Any
 from d2d.core.contracts import DecisionTrace
 from d2d.core.decision_trace import EvidenceStore, verify_decision_trace
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
+from d2d.core.journal_lock import journal_write_lock
 
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
@@ -166,6 +167,11 @@ class SQLiteDecisionTraceStore:
                 raise
 
     def append(self, trace: DecisionTrace) -> int:
+        """Append one journal record while holding the cross-process rotation lock."""
+        with journal_write_lock(self.path):
+            return self._append_unlocked(trace)
+
+    def _append_unlocked(self, trace: DecisionTrace) -> int:
         """Append a self-consistent trace atomically and return its sequence."""
         if _trace_digest(trace) != trace.trace_sha256:
             raise ValueError("decision trace digest mismatch")
