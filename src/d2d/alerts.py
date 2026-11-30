@@ -218,9 +218,12 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
             and 0 <= value <= 1_048_576
         ):
             context[key] = value
+    severity = _SEVERITY[code]
+    if code == "supervised_child_exited" and event.get("child_exit_code") == 0:
+        severity = "info"
     payload: dict[str, object] = {
         "event": code,
-        "severity": _SEVERITY[code],
+        "severity": severity,
         "timestamp": datetime.now(UTC).isoformat(),
         "context": context,
     }
