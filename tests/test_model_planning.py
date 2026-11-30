@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import duckdb
 import pytest
@@ -89,7 +90,7 @@ def test_model_output_becomes_only_a_typed_plan(snapshot: SchemaSnapshot) -> Non
     assert "DROP TABLE" not in provider.requests[0].system_prompt
     assert snapshot.fingerprint in provider.requests[0].user_prompt
     assert provider.requests[0].response_schema["title"] == "QueryPlanOrAbstention"
-    alternatives = provider.requests[0].response_schema["oneOf"]
+    alternatives = cast(list[object], provider.requests[0].response_schema["oneOf"])
     assert isinstance(alternatives, list)
     assert len(alternatives) == 2
 
