@@ -63,6 +63,9 @@ _ALLOWED_ERROR_TYPES = {
     "RuntimeError",
     "WorkerProtocolError",
     "WorkerError",
+    "DatabaseError",
+    "OperationalError",
+    "IntegrityError",
 }
 
 
