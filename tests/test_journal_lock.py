@@ -60,15 +60,21 @@ def test_writer_waits_for_rotation_lock_across_processes(tmp_path: Path) -> None
         "    Path(sys.argv[3]).write_text('acquired', encoding='utf-8')\n"
     )
 
-    with journal_write_lock(database):
-        process = subprocess.Popen(
-            [sys.executable, "-c", script, str(database), str(started), str(acquired)]
-        )
-        deadline = time.monotonic() + 5
-        while not started.exists() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert started.exists()
-        assert not acquired.exists()
+    process: subprocess.Popen[bytes] | None = None
+    try:
+        with journal_write_lock(database):
+            process = subprocess.Popen(
+                [sys.executable, "-c", script, str(database), str(started), str(acquired)]
+            )
+            deadline = time.monotonic() + 5
+            while not started.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert started.exists()
+            assert not acquired.exists()
 
-    assert process.wait(timeout=5) == 0
-    assert acquired.read_text(encoding="utf-8") == "acquired"
+        assert process.wait(timeout=5) == 0
+        assert acquired.read_text(encoding="utf-8") == "acquired"
+    finally:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            process.wait(timeout=2)
