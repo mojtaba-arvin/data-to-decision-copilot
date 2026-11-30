@@ -203,3 +203,25 @@ def test_checkpoint_metadata_initialization_refuses_invalid_journal(tmp_path: Pa
             "SELECT COUNT(*) FROM journal_meta WHERE key LIKE 'checkpoint_%'"
         ).fetchone()[0]
     assert keys == 0
+
+def test_evidence_store_rejects_unsupported_future_schema_version(tmp_path: Path) -> None:
+    path = tmp_path / "future-evidence.sqlite"
+    SQLiteEvidenceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        version = connection.execute(
+            "SELECT value FROM journal_meta WHERE key = 'schema_version'"
+        ).fetchone()[0]
+        assert version == "1"
+        connection.execute(
+            "UPDATE journal_meta SET value = '999' WHERE key = 'schema_version'"
+        )
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="unsupported evidence journal schema version: 999"):
+        SQLiteEvidenceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT value FROM journal_meta WHERE key = 'schema_version'"
+        ).fetchone()[0] == "999"
+
