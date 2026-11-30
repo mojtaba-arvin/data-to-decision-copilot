@@ -134,6 +134,7 @@ from d2d.api import create_server
 
 class BlockingService:
     async def query(self, question):
+        print("query-started", flush=True)
         await asyncio.sleep(60)
     def readiness(self):
         return {"status": "ready"}
@@ -174,7 +175,7 @@ finally:
         + b"Connection: close\\r\\n\\r\\n"
         + body
     )
-    time.sleep(0.1)
+    assert supervisor.stdout.readline().strip() == "query-started"
 
     started = time.monotonic()
     os.kill(supervisor.pid, signal.SIGTERM)
