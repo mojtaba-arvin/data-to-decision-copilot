@@ -164,7 +164,7 @@ class StoragePressureMonitor:
         return events
 
 
-def _journal_error_status(exc: BaseException) -> str:
+def classify_journal_error(exc: BaseException) -> str:
     """Map SQLite/filesystem failures to stable, non-sensitive operator states."""
     code = getattr(exc, "sqlite_errorcode", None)
     if isinstance(code, int):
@@ -220,7 +220,7 @@ def inspect_journal_integrity(
                             ).fetchone()
                             status = "ok" if found is not None else "integrity_failure"
             except (OSError, sqlite3.DatabaseError) as exc:
-                status = _journal_error_status(exc)
+                status = classify_journal_error(exc)
         statuses.append(status)
         journals.append({"journal": name, "status": status})
     overall = (
@@ -243,10 +243,12 @@ class JournalIntegrityMonitor:
         raw = report.get("journals", [])
         if not isinstance(raw, list):
             raise ValueError("journal integrity report journals must be a list")
+        raw_items = cast(list[object], raw)
         events: list[dict[str, object]] = []
-        for item in raw:
-            if not isinstance(item, Mapping):
+        for raw_item in raw_items:
+            if not isinstance(raw_item, Mapping):
                 continue
+            item = cast(Mapping[str, object], raw_item)
             name = str(item.get("journal", "unknown"))
             status = str(item.get("status", "unavailable"))
             if status not in {
