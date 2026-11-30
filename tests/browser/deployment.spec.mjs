@@ -40,11 +40,17 @@ try {
   }
 
   if (expectedError) {
-    await page.locator("#question").fill("count rows in sales");
+    const question = expectedError === "invalid_input" ? "   " : "count rows in sales";
+    await page.locator("#question").fill(question);
     await page.getByRole("button", { name: "Run query" }).click();
-    const expectedMessage = expectedError === "query_timeout"
-      ? "Query timed out. Reduce the query scope or retry later."
-      : "The configured model is unavailable. Check Ollama and the exact configured model tag.";
+    const expectedMessages = {
+      invalid_input: "Enter a non-empty question and check the request format and size.",
+      query_abstained: "The model abstained because the request is unsupported or ambiguous. Refine the question and try again.",
+      query_timeout: "Query timed out. Reduce the query scope or retry later.",
+      model_unavailable: "The configured model is unavailable. Check Ollama and the exact configured model tag.",
+    };
+    const expectedMessage = expectedMessages[expectedError];
+    assert.ok(expectedMessage, `Unsupported deployed error state: ${expectedError}`);
     await page.getByText(expectedMessage).waitFor({ timeout: 10000 });
     console.log(`PASS: installed browser surfaced ${expectedError} from the deployed REST endpoint`);
   } else if (verifyRestore) {
