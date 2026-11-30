@@ -262,3 +262,25 @@ def test_build_service_rejects_in_memory_journals(tmp_path: Path) -> None:
             history_path=str(tmp_path / "history.sqlite"),
             trace_path=str(tmp_path / "traces.sqlite"),
         )
+
+
+
+def test_isolated_worker_rejects_in_memory_catalog_before_store_creation(
+    tmp_path: Path,
+) -> None:
+    evidence_path = tmp_path / "evidence.sqlite"
+    history_path = tmp_path / "history.sqlite"
+    trace_path = tmp_path / "traces.sqlite"
+
+    with pytest.raises(ValueError, match="persistent catalog file"):
+        application.build_service(
+            catalog_path=":memory:",
+            evidence_path=str(evidence_path),
+            history_path=str(history_path),
+            trace_path=str(trace_path),
+            isolated_worker=True,
+        )
+
+    assert not evidence_path.exists()
+    assert not history_path.exists()
+    assert not trace_path.exists()
