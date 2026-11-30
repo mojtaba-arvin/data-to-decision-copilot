@@ -87,7 +87,10 @@ def test_doctor_watch_emits_transition_events_and_stops_cleanly(
         ]},
     ])
 
-    monkeypatch.setattr(d2d.cli, "inspect_storage", lambda *args, **kwargs: next(samples))
+    def fake_inspect_storage(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        return next(samples)
+
+    monkeypatch.setattr(d2d.cli, "inspect_storage", fake_inspect_storage)
 
     def stop_watch(_interval: float) -> None:
         raise KeyboardInterrupt
