@@ -103,3 +103,12 @@ untrusted users or networks.
   tag, and hardware alongside any benchmark results.
 
 A model tag is descriptive metadata, not a cryptographic model attestation.
+
+
+## Supported platform boundary
+
+The current verified target and explicitly unverified OS/architecture/Python
+combinations are listed in the [supported platform matrix](support/platform-matrix.md).
+Prepare each offline wheelhouse for the exact target platform; do not infer
+Windows, macOS, ARM64, or later Python support from the pure-Python application
+wheel name.
