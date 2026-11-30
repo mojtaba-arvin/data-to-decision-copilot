@@ -21,8 +21,8 @@ from d2d.core.contracts import (
     Evidence,
 )
 from d2d.core.decision_trace import EvidenceStore, create_decision_trace
-from d2d.operational_events import emit_subsystem_event
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.operational_events import emit_subsystem_event
 
 _NUMBER = re.compile(
     r"(?<![A-Za-z0-9_.])[-+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?%?(?![A-Za-z0-9_]|[.][0-9])"
