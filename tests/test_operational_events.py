@@ -12,6 +12,7 @@ from d2d.operational_events import (
     WorkerEventMonitor,
     close_worker_event_log,
     configure_worker_event_log,
+    validate_worker_event_log_path,
 )
 
 
@@ -245,8 +246,6 @@ def test_worker_event_log_rejects_runtime_path_aliases(tmp_path: Path) -> None:
     path = tmp_path / "events.jsonl"
     path.touch()
     with pytest.raises(ValueError, match="separate from runtime data paths"):
-        from d2d.operational_events import validate_worker_event_log_path
-
         validate_worker_event_log_path(path, protected_paths=[path])
 
     alias = tmp_path / "alias.jsonl"
