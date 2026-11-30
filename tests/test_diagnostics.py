@@ -201,4 +201,9 @@ def test_journal_error_classifier_separates_busy_and_storage_full() -> None:
     assert _journal_error_status(sqlite3.OperationalError("database is locked")) == "transient_busy"
     assert _journal_error_status(sqlite3.OperationalError("database is busy")) == "transient_busy"
     assert _journal_error_status(OSError(28, "No space left on device")) == "storage_full"
-    assert _journal_error_status(sqlite3.DatabaseError("database disk image is malformed")) == "integrity_failure"
+    assert (
+        _journal_error_status(
+            sqlite3.DatabaseError("database disk image is malformed")
+        )
+        == "integrity_failure"
+    )
