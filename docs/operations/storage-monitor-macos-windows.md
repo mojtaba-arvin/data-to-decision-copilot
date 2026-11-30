@@ -70,7 +70,16 @@ Templates:
    `C:\Program Files\d2d\venv`. Create
    `C:\ProgramData\d2d` and populate the four database files. Create a
    dedicated local non-administrator account named `d2d-monitor`; give it no
-   interactive logon rights.
+   interactive logon rights. Create it from an elevated PowerShell prompt
+   without putting its password in command history:
+
+   ```powershell
+   $password = Read-Host "Service account password" -AsSecureString
+   New-LocalUser -Name "d2d-monitor" -Password $password -PasswordNeverExpires -UserMayNotChangePassword
+   ```
+
+   Apply the host's local security policy to deny interactive and Remote
+   Desktop logon for this account; retain only the service-logon right.
 2. Obtain WinSW v3 from its official release channel, pin the exact release
    and verify its published SHA-256 in the deployment change record. Do not
    download or auto-update the wrapper from the service at runtime. Place the
@@ -107,6 +116,9 @@ Templates:
    do not run automatic journal repair.
 
 The Windows template does not enable webhook delivery and contains no secret.
+WinSW's interactive console prompt obtains the local service account password
+at installation time; it is passed to the Service Control Manager rather than
+stored in the XML or command arguments.
 If outbound alerting is later approved, use a separately reviewed
 OS-protected secret-injection mechanism and explicit network egress policy;
 never add tokens to WinSW XML or service command arguments.
