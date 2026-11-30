@@ -346,7 +346,8 @@ def _load_manifest(bundle: Path) -> dict[str, object]:
     expected_names = {MANIFEST_NAME, *ARTIFACTS.values()}
     actual_names = {item.name for item in bundle.iterdir()}
     if actual_names != expected_names:
-        raise ValueError("recovery bundle contains missing or unexpected files")
+        unexpected = sorted(actual_names ^ expected_names)
+        raise ValueError(f"recovery bundle contains missing or unexpected files: {unexpected}")
     for role, expected_name in ARTIFACTS.items():
         entry_value = artifacts[role]
         if not isinstance(entry_value, dict):
