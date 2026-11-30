@@ -64,7 +64,7 @@ def journal_write_lock(database_path: str | Path) -> Generator[None]:
         finally:
             if fcntl is not None:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
-            elif msvcrt is not None:  # pragma: no cover - exercised on Windows
+            elif msvcrt_api is not None:  # pragma: no cover - exercised on Windows
                 os.lseek(descriptor, 0, os.SEEK_SET)
                 msvcrt.locking(descriptor, msvcrt_api.LK_UNLCK, 1)
     finally:
@@ -74,7 +74,7 @@ def journal_write_lock(database_path: str | Path) -> Generator[None]:
 @contextmanager
 def paired_journal_write_lock(
     database_paths: tuple[str | Path, str | Path],
-) -> Iterator[None]:
+) -> Generator[None]:
     """Lock both journals in stable path order to prevent cross-journal deadlocks."""
     paths = sorted({str(Path(path).resolve()) for path in database_paths})
     with ExitStack() as stack:
