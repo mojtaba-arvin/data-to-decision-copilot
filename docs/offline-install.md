@@ -22,7 +22,8 @@ The bundle should contain:
 - The application wheel and source distribution at the bundle root.
 - `wheelhouse/` with all runtime dependency wheels.
 - The exact `requirements-runtime.txt` used to prepare the wheelhouse.
-- `SHA256SUMS` covering the application distributions, dependency manifest, and every dependency wheel.
+- `build-metadata.json` recording the exact commit, workflow run/attempt, OS, architecture, Python version, and per-artifact SHA-256 values.
+- `SHA256SUMS` covering the application distributions, dependency manifest, build metadata, and every dependency wheel.
 - The application source archive if source-level inspection is required.
 - This project's documentation and the intended catalog/data files.
 
