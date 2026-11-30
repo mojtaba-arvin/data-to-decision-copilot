@@ -1,4 +1,4 @@
-"""Cross-process writer coordination for append-only journal rotation."""
+"""Coordinate same-process and cross-process writers for append-only journals."""
 
 from __future__ import annotations
 
