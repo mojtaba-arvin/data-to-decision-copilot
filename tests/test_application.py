@@ -284,3 +284,79 @@ def test_isolated_worker_rejects_in_memory_catalog_before_store_creation(
     assert not evidence_path.exists()
     assert not history_path.exists()
     assert not trace_path.exists()
+
+
+def test_query_history_append_failure_emits_redacted_subsystem_event(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import logging
+
+    from d2d.application import CopilotService
+    from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+    from d2d.core.evidence_store import SQLiteEvidenceStore
+    from d2d.core.query_planning import DeterministicQueryPlanner, QueryPlan
+    from d2d.core.sql_executor import DuckDBQueryExecutor
+    from d2d.operational_events import (
+        WorkerEventMonitor,
+        close_worker_event_log,
+        configure_worker_event_log,
+    )
+
+    catalog = tmp_path / "analytics.duckdb"
+    connection = duckdb.connect(str(catalog))
+    connection.execute("CREATE TABLE orders (id INTEGER)")
+    connection.execute("INSERT INTO orders VALUES (1), (2)")
+    connection.close()
+
+    source = DuckDBConnector(catalog)
+    source.open()
+    snapshot = source.snapshot()
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    history_store = SQLiteQueryHistoryStore(tmp_path / "history.sqlite")
+    trace_store = SQLiteDecisionTraceStore(tmp_path / "traces.sqlite")
+    planner = DeterministicQueryPlanner(
+        QueryPlan(
+            schema_name="main",
+            table_name="orders",
+            schema_fingerprint=snapshot.fingerprint,
+            columns=("id",),
+            limit=10,
+        )
+    )
+    service = CopilotService(
+        source=source,
+        executor=DuckDBQueryExecutor(catalog),
+        evidence_store=evidence_store,
+        planner=planner,
+        source_id="sales",
+        history_store=history_store,
+        trace_store=trace_store,
+    )
+
+    def fail_append(_item: object) -> None:
+        raise OSError("private history path /srv/customer/history.sqlite")
+
+    monkeypatch.setattr(history_store, "append", fail_append)
+    event_path = tmp_path / "events.jsonl"
+    configure_worker_event_log(event_path)
+    monitor = WorkerEventMonitor(event_path)
+    try:
+        with pytest.raises(OSError):
+            asyncio.run(service.query("List order identifiers"))
+        for handler in logging.getLogger("d2d.worker").handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = event_path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+        history_store.close()
+        source.close()
+
+    assert len(events) == 1
+    assert events[0]["event"] == "query_history_persistence_failed"
+    assert events[0]["component"] == "query_history_store"
+    assert events[0]["severity"] == "warning"
+    assert "/srv/customer" not in raw

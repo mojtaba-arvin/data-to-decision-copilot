@@ -32,6 +32,15 @@ _ALLOWED_EVENTS = {
     "query_worker_start_failed",
     "query_worker_timeout",
     "query_worker_failed",
+    "provider_unavailable",
+    "provider_timeout",
+    "provider_malformed_response",
+    "catalog_open_failed",
+    "catalog_validation_failed",
+    "evidence_persistence_failed",
+    "decision_trace_persistence_failed",
+    "query_history_persistence_failed",
+    "background_task_failed",
 }
 _SEVERITY = {
     "storage_pressure_warning": "warning",
@@ -47,6 +56,15 @@ _SEVERITY = {
     "query_worker_start_failed": "critical",
     "query_worker_timeout": "warning",
     "query_worker_failed": "critical",
+    "provider_unavailable": "warning",
+    "provider_timeout": "warning",
+    "provider_malformed_response": "critical",
+    "catalog_open_failed": "critical",
+    "catalog_validation_failed": "critical",
+    "evidence_persistence_failed": "critical",
+    "decision_trace_persistence_failed": "critical",
+    "query_history_persistence_failed": "warning",
+    "background_task_failed": "critical",
 }
 _MAX_PAYLOAD_BYTES = 4096
 _WORKER_FAILURES = {
@@ -72,6 +90,12 @@ _WORKER_ERROR_TYPES = {
     "RuntimeError",
     "WorkerProtocolError",
     "WorkerError",
+    "URLError",
+    "HTTPError",
+    "DuckDBConnectorError",
+    "DatabaseError",
+    "OperationalError",
+    "IntegrityError",
 }
 
 
@@ -111,6 +135,12 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
     if not isinstance(code, str) or code not in _ALLOWED_EVENTS:
         raise ValueError("unsupported operational alert event")
     context: dict[str, object] = {}
+    component = event.get("component")
+    if isinstance(component, str) and component in {
+        "ollama_provider", "duckdb_catalog", "evidence_store",
+        "decision_trace_store", "query_history_store", "background_task",
+    }:
+        context["component"] = component
     filesystem = event.get("filesystem")
     if isinstance(filesystem, str) and filesystem and len(filesystem) <= 64:
         context["filesystem"] = filesystem

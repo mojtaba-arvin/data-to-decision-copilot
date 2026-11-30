@@ -16,11 +16,31 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 
 
 def _emit(event: str, **fields: object) -> None:
+    severity = {
+        "supervisor_start_failed": "critical",
+        "supervisor_started": "info",
+        "shutdown_signal_received": "info",
+        "supervisor_force_termination_incomplete": "critical",
+        "shutdown_forced_termination": "critical",
+        "shutdown_graceful": "info",
+        "supervised_child_exited": (
+            "info" if fields.get("child_exit_code") == 0 else "warning"
+        ),
+        "supervisor_cleanup_incomplete": "critical",
+    }.get(event, "warning")
+    record = {
+        "event": event,
+        **fields,
+        "schema_version": 1,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "severity": severity,
+    }
     print(
-        json.dumps({"event": event, **fields}, separators=(",", ":")),
+        json.dumps(record, separators=(",", ":")),
         file=sys.stderr,
         flush=True,
     )

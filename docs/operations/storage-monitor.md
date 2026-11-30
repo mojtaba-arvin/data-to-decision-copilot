@@ -81,7 +81,10 @@ existing HTTPS destination, exact-host allowlist, and token environment
 variable only after that review. The dispatcher remains opt-in and does not
 block monitor polling or query execution.
 
-This monitor integration covers isolated DuckDB worker failures. Other
-non-worker non-REST subsystem failures and cross-platform service integration
-remain open (see Issues #125 and #153). No data is deleted or mutated by the
-event monitor or SQLite integrity probes.
+This monitor integration covers isolated DuckDB worker failures and the
+provider, catalog, and persistence failure events documented in the
+[non-worker subsystem monitoring contract](subsystem-monitor.md). The current
+application has no scheduled ingestion or background maintenance writer; new
+background jobs must add explicit event producers and deterministic tests.
+Cross-platform service integration remains tracked in Issue #153. No data is
+deleted or mutated by the event monitor or SQLite integrity probes.

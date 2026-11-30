@@ -15,6 +15,7 @@ from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.sql_executor import QueryResult
 from d2d.core.sql_guard import validate_read_only_sql
+from d2d.operational_events import emit_subsystem_event
 
 _MAX_LIMIT = 1_000
 _MAX_FILTER_VALUES = 100
@@ -374,7 +375,13 @@ class QueryPlanningRuntime:
             schema_fingerprint=query.schema_fingerprint,
             execution_ms=execution_ms,
         )
-        sequence = self._evidence_store.append(evidence)
+        try:
+            sequence = self._evidence_store.append(evidence)
+        except Exception as exc:
+            emit_subsystem_event(
+                "evidence_persistence_failed", component="evidence_store", error=exc
+            )
+            raise
         return QueryPlanningResult(
             query=query,
             result=result,
