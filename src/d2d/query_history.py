@@ -64,6 +64,11 @@ def _verify_history_database(path: Path) -> QueryHistoryVerificationReport:
                 return QueryHistoryVerificationReport(
                     False, 0, f"unsupported query-history schema version: {version_row[0]}"
                 )
+            user_version = connection.execute("PRAGMA user_version").fetchone()
+            if user_version is None or int(user_version[0]) != QUERY_HISTORY_SCHEMA_VERSION:
+                return QueryHistoryVerificationReport(
+                    False, 0, "query-history SQLite user_version mismatch"
+                )
             columns = {
                 str(row[1]) for row in connection.execute("PRAGMA table_info(query_history)")
             }
