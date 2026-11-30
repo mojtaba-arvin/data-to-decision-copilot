@@ -32,3 +32,24 @@ def test_worker_failure_alert_payload_is_bounded_and_redacted() -> None:
     assert "/private/customer" not in encoded
     assert "bearer-secret" not in encoded
     assert len(encoded.encode("utf-8")) <= 4096
+
+
+def test_subsystem_alert_payload_is_bounded_and_excludes_exception_details() -> None:
+    payload = build_alert_payload(
+        {
+            "event": "catalog_open_failed",
+            "component": "duckdb_catalog",
+            "error_type": "OSError",
+            "exception": "private path /srv/customer/catalog.duckdb",
+            "credentials": "secret",
+        }
+    )
+    assert payload["severity"] == "critical"
+    assert payload["context"] == {
+        "component": "duckdb_catalog",
+        "error_type": "OSError",
+    }
+    encoded = json.dumps(payload)
+    assert "/srv/customer" not in encoded
+    assert "secret" not in encoded
+    assert len(encoded.encode("utf-8")) <= 4096
