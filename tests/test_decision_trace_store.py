@@ -850,3 +850,89 @@ def test_paired_backup_includes_committed_wal_state(
     finally:
         evidence_wal.close()
         trace_wal.close()
+
+
+def test_paired_backup_cleans_partial_second_snapshot_and_allows_safe_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    evidence_path = tmp_path / "partial-evidence.sqlite"
+    trace_path = tmp_path / "partial-traces.sqlite"
+    evidence_store = SQLiteEvidenceStore(evidence_path)
+    trace_store = SQLiteDecisionTraceStore(trace_path)
+    trace_store.append(make_trace(evidence_store, 912))
+    destination = tmp_path / "partial-write-backup"
+    original_backup = SQLiteDecisionTraceStore.backup
+
+    def fail_after_partial_write(
+        store: SQLiteDecisionTraceStore, snapshot_path: str | Path,
+    ) -> None:
+        Path(snapshot_path).write_bytes(b"partial sqlite snapshot")
+        raise OSError(28, "injected ENOSPC during second snapshot write")
+
+    monkeypatch.setattr(SQLiteDecisionTraceStore, "backup", fail_after_partial_write)
+    with pytest.raises(OSError, match="ENOSPC"):
+        journal_restore.backup_paired_journals(
+            evidence_path, trace_path, destination
+        )
+
+    assert not destination.exists()
+    assert list(tmp_path.glob(".partial-write-backup.backup-*")) == []
+    assert evidence_store.verify().valid
+    assert trace_store.verify(evidence_store=evidence_store).valid
+
+    monkeypatch.setattr(SQLiteDecisionTraceStore, "backup", original_backup)
+    report = journal_restore.backup_paired_journals(
+        evidence_path, trace_path, destination
+    )
+    assert report.evidence_records == 1
+    assert report.trace_records == 1
+    assert report.traces_evidence_checked == 1
+    restored = tmp_path / "partial-write-restored"
+    restore_paired_journals(
+        destination / "evidence", destination / "traces", restored
+    )
+    restored_evidence = SQLiteEvidenceStore(restored / "evidence.sqlite")
+    restored_traces = SQLiteDecisionTraceStore(restored / "decision-traces.sqlite")
+    assert restored_evidence.verify().valid
+    assert restored_traces.verify(evidence_store=restored_evidence).valid
+
+
+def test_paired_backup_never_overwrites_previously_valid_backup(
+    tmp_path: Path,
+):
+    evidence_path = tmp_path / "preserve-evidence.sqlite"
+    trace_path = tmp_path / "preserve-traces.sqlite"
+    evidence_store = SQLiteEvidenceStore(evidence_path)
+    trace_store = SQLiteDecisionTraceStore(trace_path)
+    trace_store.append(make_trace(evidence_store, 913))
+    destination = tmp_path / "known-good-backup"
+
+    journal_restore.backup_paired_journals(
+        evidence_path, trace_path, destination
+    )
+    before = {
+        path.relative_to(destination).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in destination.rglob("*")
+        if path.is_file()
+    }
+    assert before
+
+    with pytest.raises(FileExistsError):
+        journal_restore.backup_paired_journals(
+            evidence_path, trace_path, destination
+        )
+
+    after = {
+        path.relative_to(destination).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in destination.rglob("*")
+        if path.is_file()
+    }
+    assert after == before
+    restored = tmp_path / "known-good-restored"
+    restore_paired_journals(
+        destination / "evidence", destination / "traces", restored
+    )
+    restored_evidence = SQLiteEvidenceStore(restored / "evidence.sqlite")
+    restored_traces = SQLiteDecisionTraceStore(restored / "decision-traces.sqlite")
+    assert restored_evidence.verify().valid
+    assert restored_traces.verify(evidence_store=restored_evidence).valid
