@@ -1,5 +1,7 @@
+import hashlib
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,7 +77,7 @@ def test_query_history_backup_is_verified_and_independent(tmp_path: Path) -> Non
         report = store.backup(backup_path)
         assert report.records == 2
         assert report.bytes == backup_path.stat().st_size
-        assert len(report.sha256) == 64
+        assert report.sha256 == hashlib.sha256(backup_path.read_bytes()).hexdigest()
         assert {path.name for path in backup_path.parent.iterdir()} == {"history.sqlite"}
 
         store.append(item(3))
@@ -114,5 +116,135 @@ def test_query_history_verification_detects_schema_corruption(tmp_path: Path) ->
         report = store.verify()
         assert not report.valid
         assert report.error == "query-history schema mismatch"
+    finally:
+        store.close()
+
+
+def _assert_no_backup_staging_files(directory: Path, destination: Path) -> None:
+    assert not list(directory.glob(f".{destination.name}.*.backup-tmp"))
+
+
+def test_query_history_backup_cleans_up_interrupted_snapshot_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import d2d.query_history as query_history
+
+    store = SQLiteQueryHistoryStore(tmp_path / "history.sqlite")
+    store.append(item(1))
+    destination = tmp_path / "backup.sqlite"
+    original_connect = sqlite3.connect
+
+    def fail_staging_connect(database: str | Path, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if str(database).endswith(".backup-tmp"):
+            raise sqlite3.OperationalError("injected interrupted snapshot write")
+        return original_connect(database, *args, **kwargs)
+
+    monkeypatch.setattr(query_history.sqlite3, "connect", fail_staging_connect)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="interrupted"):
+            store.backup(destination)
+        assert not destination.exists()
+        _assert_no_backup_staging_files(tmp_path, destination)
+    finally:
+        store.close()
+
+
+def test_query_history_backup_rejects_corrupt_staged_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import d2d.query_history as query_history
+
+    store = SQLiteQueryHistoryStore(tmp_path / "history.sqlite")
+    store.append(item(1))
+    destination = tmp_path / "backup.sqlite"
+    original_verify = query_history.__dict__["_verify_history_database"]
+
+    def reject_staged_snapshot(path: Path) -> query_history.QueryHistoryVerificationReport:
+        if path.name.endswith(".backup-tmp"):
+            return query_history.QueryHistoryVerificationReport(
+                False, 0, "injected snapshot corruption"
+            )
+        return original_verify(path)
+
+    monkeypatch.setattr(query_history, "_verify_history_database", reject_staged_snapshot)
+    try:
+        with pytest.raises(ValueError, match="injected snapshot corruption"):
+            store.backup(destination)
+        assert not destination.exists()
+        _assert_no_backup_staging_files(tmp_path, destination)
+    finally:
+        store.close()
+
+
+def test_query_history_backup_cleans_up_atomic_publication_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import d2d.query_history as query_history
+
+    store = SQLiteQueryHistoryStore(tmp_path / "history.sqlite")
+    store.append(item(1))
+    destination = tmp_path / "backup.sqlite"
+
+    def fail_link(source: str | Path, target: str | Path) -> None:
+        raise OSError("injected atomic publication failure")
+
+    monkeypatch.setattr(query_history.os, "link", fail_link)
+    try:
+        with pytest.raises(OSError, match="atomic publication"):
+            store.backup(destination)
+        assert not destination.exists()
+        _assert_no_backup_staging_files(tmp_path, destination)
+    finally:
+        store.close()
+
+
+def test_query_history_backup_rolls_back_when_directory_fsync_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import d2d.query_history as query_history
+
+    store = SQLiteQueryHistoryStore(tmp_path / "history.sqlite")
+    store.append(item(1))
+    destination = tmp_path / "backup.sqlite"
+    original_fsync = query_history.os.fsync
+    calls = 0
+
+    def fail_publication_fsync(descriptor: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("injected directory fsync failure")
+        original_fsync(descriptor)
+
+    monkeypatch.setattr(query_history.os, "fsync", fail_publication_fsync)
+    try:
+        with pytest.raises(OSError, match="directory fsync"):
+            store.backup(destination)
+        assert calls >= 3  # file fsync, failed directory fsync, rollback fsync
+        assert not destination.exists()
+        _assert_no_backup_staging_files(tmp_path, destination)
+    finally:
+        store.close()
+
+
+def test_query_history_snapshot_is_a_stable_point_in_time_copy(tmp_path: Path) -> None:
+    source_path = tmp_path / "history.sqlite"
+    destination = tmp_path / "backup.sqlite"
+    store = SQLiteQueryHistoryStore(source_path)
+    try:
+        store.append(item(1))
+        report = store.backup(destination)
+        store.append(item(2))
+
+        restored = SQLiteQueryHistoryStore(destination)
+        try:
+            records = restored.list(limit=10)
+            assert [record.evidence_id for record in records] == ["evidence-1"]
+            assert restored.verify().valid
+            assert report.records == 1
+        finally:
+            restored.close()
+
+        assert store.verify().records_checked == 2
     finally:
         store.close()
