@@ -29,8 +29,11 @@ def test_serve_uses_parent_supervisor_before_opening_database_handles(
     def unexpected_build_service(**_kwargs: object) -> object:
         raise AssertionError("supervisor parent must not open database handles")
 
+    def fake_validate_server_config(**_kwargs: Any) -> None:
+        return None
+
     monkeypatch.setattr(d2d.cli, "supervise_process", fake_supervise)
-    monkeypatch.setattr(d2d.cli, "validate_server_config", lambda **_kwargs: None)
+    monkeypatch.setattr(d2d.cli, "validate_server_config", fake_validate_server_config)
     monkeypatch.setattr(d2d.cli, "build_service", unexpected_build_service)
 
     result = d2d.cli.main([
