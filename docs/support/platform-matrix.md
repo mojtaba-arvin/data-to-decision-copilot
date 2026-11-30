@@ -7,7 +7,7 @@ installed-wheel smoke, and offline wheelhouse installation is:
 
 | OS / runner | Architecture | Python | Status | Evidence |
 |---|---|---|---|---|
-| GitHub-hosted Ubuntu `ubuntu-latest` | x86_64 | CPython 3.13 | CI-verified target | CI quality, wheel build, installed CLI smoke, and offline wheelhouse demo |
+| GitHub-hosted Ubuntu `ubuntu-24.04` | x86_64 | CPython 3.13 | CI-verified target | CI quality, wheel build, installed CLI smoke, and offline wheelhouse demo |
 
 The browser UI workflow separately pins `ubuntu-24.04` and Node.js 22 for
 Chromium tests. This is browser-test infrastructure evidence, not a claim that
@@ -44,8 +44,8 @@ records all of the following against the release candidate SHA:
    is included in the target.
 
 Record the runner image/version, architecture, Python patch version, artifact
-SHA-256, and workflow run URL. A moving `ubuntu-latest` label is CI evidence
-for that run, not a long-term pin to a specific Ubuntu release.
+SHA-256, and workflow run URL. The primary CI jobs are pinned to `ubuntu-24.04` so the supported validation
+image does not move when GitHub changes the `ubuntu-latest` alias.
 
 Issue #124 owns expanding this matrix and adding previous-release database
 upgrade fixtures. Issue #127 owns the integrated disposable-environment
