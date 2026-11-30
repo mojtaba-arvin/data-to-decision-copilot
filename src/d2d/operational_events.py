@@ -7,7 +7,7 @@ import math
 import os
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, BinaryIO, cast
+from typing import Any, BinaryIO, TextIO, cast
 
 _WORKER_LOGGER = logging.getLogger("d2d.worker")
 _WORKER_HANDLER: SecureRotatingFileHandler | None = None
@@ -47,7 +47,7 @@ _ALLOWED_ERROR_TYPES = {
 class SecureRotatingFileHandler(RotatingFileHandler):
     """Rotating JSONL handler that creates and retains owner-only file permissions."""
 
-    def _open(self) -> Any:
+    def _open(self) -> TextIO:
         flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
         flags |= getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(self.baseFilename, flags, 0o600)
@@ -120,16 +120,23 @@ class WorkerEventMonitor:
         self._stream: BinaryIO | None = None
         self._identity: tuple[int, int] | None = None
         self._start_at_end = self._path.exists()
+        self._closed = False
         if self._start_at_end:
             if not self._path.is_file():
                 raise ValueError("worker event log must be a regular file")
             self._open(start_at_end=True)
 
     def _open(self, *, start_at_end: bool) -> None:
-        stream = self._path.open("rb")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(self._path, flags)
+        try:
+            stream = os.fdopen(descriptor, "rb")
+        except BaseException:
+            os.close(descriptor)
+            raise
         if start_at_end:
             stream.seek(0, os.SEEK_END)
-        file_stat = self._path.stat()
+        file_stat = os.fstat(descriptor)
         self._stream = stream
         self._identity = (file_stat.st_dev, file_stat.st_ino)
 
@@ -194,6 +201,8 @@ class WorkerEventMonitor:
 
     def poll(self) -> list[dict[str, object]]:
         """Return new allowlisted failure events without modifying the source log."""
+        if self._closed:
+            return []
         if self._path.is_symlink():
             raise ValueError("worker event log must not be a symbolic link")
         if not self._path.exists():
@@ -222,3 +231,4 @@ class WorkerEventMonitor:
             self._stream.close()
             self._stream = None
             self._identity = None
+        self._closed = True
