@@ -17,6 +17,7 @@ from dataclasses import asdict
 from pathlib import Path
 from threading import Thread
 
+from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
 from d2d.application import build_service
 from d2d.core.journal_restore import backup_paired_journals, restore_paired_journals
@@ -84,6 +85,13 @@ def _parser() -> argparse.ArgumentParser:
     doctor.add_argument("--critical-free-percent", type=float, default=5.0)
     doctor.add_argument("--watch", action="store_true", help="Continuously monitor storage and emit JSONL transitions")
     doctor.add_argument("--interval-seconds", type=float, default=30.0, help="Storage polling interval for --watch")
+    doctor.add_argument("--alert-webhook-url", help="Explicit HTTPS alert endpoint (disabled by default)")
+    doctor.add_argument("--alert-allowed-host", action="append", default=[], help="Exact allowed alert hostname; may be repeated")
+    doctor.add_argument("--alert-token-env", default="D2D_ALERT_BEARER_TOKEN", help="Environment variable containing the optional alert bearer token")
+    doctor.add_argument("--alert-timeout-seconds", type=float, default=3.0)
+    doctor.add_argument("--alert-retries", type=int, default=2)
+    doctor.add_argument("--alert-queue-size", type=int, default=100)
+    doctor.add_argument("--alert-drain-timeout-seconds", type=float, default=2.0)
 
     for name in ("query", "serve", "mcp", "schema", "demo"):
         command = subparsers.add_parser(name)
@@ -172,10 +180,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             warning_free_percent=args.warning_free_percent,
             critical_free_percent=args.critical_free_percent,
         )
+        dispatcher = None
+        if args.alert_webhook_url:
+            dispatcher = RedactedAlertDispatcher(
+                args.alert_webhook_url,
+                allowed_hosts=tuple(args.alert_allowed_host),
+                bearer_token=os.environ.get(args.alert_token_env),
+                timeout_seconds=args.alert_timeout_seconds,
+                retries=args.alert_retries,
+                queue_size=args.alert_queue_size,
+            )
+        elif args.alert_allowed_host:
+            raise ValueError("--alert-allowed-host requires --alert-webhook-url")
+        if not math.isfinite(args.alert_drain_timeout_seconds) or not 0 <= args.alert_drain_timeout_seconds <= 10:
+            raise ValueError("alert drain timeout must be between 0 and 10 seconds")
         print(json.dumps({
             "event": "storage_monitor_started",
             "interval_seconds": args.interval_seconds,
             "mode": "foreground_polling",
+            "external_alerts": "enabled" if dispatcher else "disabled",
         }, separators=(",", ":")), flush=True)
         try:
             while True:
@@ -186,10 +209,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 for event in monitor.observe(report):
                     print(json.dumps(event, separators=(",", ":")), flush=True)
+                    if dispatcher is not None:
+                        dispatcher.submit(event)
                 time.sleep(args.interval_seconds)
         except KeyboardInterrupt:
             print(json.dumps({"event": "storage_monitor_stopped"}, separators=(",", ":")), flush=True)
             return 0
+        finally:
+            if dispatcher is not None:
+                dispatcher.close(drain_timeout_seconds=args.alert_drain_timeout_seconds)
     if args.command == "demo":
         destination = create_demo_catalog(args.output)
         print(f"Created synthetic demo catalog: {destination}")
