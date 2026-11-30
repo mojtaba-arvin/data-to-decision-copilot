@@ -6,6 +6,7 @@ import asyncio
 import errno
 import json
 import logging
+import math
 import os
 import signal
 import sqlite3
@@ -156,8 +157,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 1 if report["status"] in {"critical", "unavailable"} else 0
-        if args.interval_seconds <= 0:
-            raise ValueError("storage watch interval must be greater than zero")
+        if not math.isfinite(args.interval_seconds) or args.interval_seconds <= 0:
+            raise ValueError("storage watch interval must be a finite value greater than zero")
         monitor = StoragePressureMonitor(
             warning_free_percent=args.warning_free_percent,
             critical_free_percent=args.critical_free_percent,
