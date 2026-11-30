@@ -78,9 +78,12 @@ TLS certificate, and its private key. The CLI accepts --tls-certfile and
 --tls-keyfile; it never accepts the secret as a command-line argument. TLS
 is enforced by the server with TLS 1.2 or newer, and all HTTP routes require the
 same bearer credential. Keep the service behind a network firewall and rotate
-credentials through the deployment secret manager. This is single-credential
-service authentication, not per-user identity, role-based authorization, or
-tenant isolation; do not expose it as a multi-tenant service.
+credentials through the deployment secret manager using the
+[REST credential and TLS rotation runbook](operations/secret-rotation.md).
+Rotation requires a controlled service restart; there is no old/new token
+overlap or hot reload. This is single-credential service authentication, not
+per-user identity, role-based authorization, or tenant isolation; do not expose
+it as a multi-tenant service.
 
 
 ## Verified journal backups (E9 groundwork)

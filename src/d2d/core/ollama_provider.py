@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 from dataclasses import dataclass
 from typing import cast
 from urllib.error import HTTPError, URLError
@@ -42,8 +43,8 @@ class OllamaStructuredPlanProvider(StructuredPlanProvider):
     def __post_init__(self) -> None:
         if not self.model.strip() or len(self.model) > 256:
             raise ValueError("model must contain between 1 and 256 characters")
-        if not 0.1 <= self.timeout_seconds <= 120:
-            raise ValueError("timeout_seconds must be between 0.1 and 120")
+        if not math.isfinite(self.timeout_seconds) or not 0.1 <= self.timeout_seconds <= 120:
+            raise ValueError("timeout_seconds must be finite and between 0.1 and 120")
         if not 1 <= self.max_output_tokens <= 8_192:
             raise ValueError("max_output_tokens must be between 1 and 8192")
         _validate_loopback_url(self.base_url)
