@@ -90,6 +90,7 @@ def test_worker_process_group_depends_on_supervisor_environment(
     captured: dict[str, object] = {}
 
     class FakeProcess:
+        pid = 12345
         returncode = 0
 
         async def communicate(self, _payload: bytes) -> tuple[bytes, bytes]:
@@ -151,3 +152,56 @@ def test_supervised_worker_timeout_kills_only_worker_process(
 
     asyncio.run(scenario())
     assert process.killed
+
+
+
+def test_isolated_worker_emits_redacted_lifecycle_events(
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "private-catalog.duckdb"
+    connection = duckdb.connect(str(database))
+    connection.close()
+    caplog.set_level("INFO", logger="d2d.worker")
+
+    async def scenario() -> None:
+        executor = IsolatedDuckDBQueryExecutor(database)
+        result = await executor.execute("SELECT 'private-question'")
+        assert result.rows == (("private-question",),)
+
+    asyncio.run(scenario())
+
+    assert "query_worker_started" in caplog.text
+    assert "query_worker_finished" in caplog.text
+    assert "private-question" not in caplog.text
+    assert str(database) not in caplog.text
+
+
+def test_isolated_worker_failure_event_redacts_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    class FailedProcess:
+        pid = 54321
+        returncode = 17
+
+        async def communicate(self, _payload: bytes) -> tuple[bytes, bytes]:
+            return b"", b"private-token /private/operator/catalog"
+
+    async def fake_create_subprocess_exec(*_args: object, **_kwargs: object) -> FailedProcess:
+        return FailedProcess()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+    caplog.set_level("ERROR", logger="d2d.worker")
+
+    async def scenario() -> None:
+        executor = IsolatedDuckDBQueryExecutor(tmp_path / "private-catalog.duckdb")
+        with pytest.raises(QueryExecutionError, match="exited with status 17"):
+            await executor.execute("SELECT 1")
+
+    asyncio.run(scenario())
+
+    assert "query_worker_failed" in caplog.text
+    assert "private-token" not in caplog.text
+    assert "/private/operator/catalog" not in caplog.text
