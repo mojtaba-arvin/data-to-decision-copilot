@@ -3,11 +3,25 @@
 ## Intended deployment
 
 Data-to-Decision Copilot is a local, read-only analytics tool. The REST server
-binds to loopback by default. Remote binds are gated by TLS and a 32+ character
-shared bearer token; this is not per-user authentication, RBAC, tenant isolation,
-or a substitute for a hardened reverse proxy. The MCP server uses stdio. Keep
-remote deployments single-tenant and trusted until identity, authorization,
-quotas, and tenant isolation are implemented.
+binds to loopback by default. A non-loopback bind requires a shared bearer token
+of at least 32 characters, a PEM TLS certificate, and its private key; the server
+enforces TLS 1.2 or newer. The token is read from `D2D_REST_BEARER_TOKEN` by
+default (or the environment variable selected with `--bearer-token-env`). The
+same process-wide credential is compared in constant time on each implemented
+REST API route. Rotate it by changing the deployment secret and restarting the
+service.
+
+This is authentication of one trusted service boundary, not individual callers.
+There is no per-user identity, credential revocation, audit identity, RBAC,
+tenant scoping/isolation, request quota, or rate limiting. The service-wide
+concurrent-query limit is only a capacity guard. Keep remote deployments
+single-tenant, restrict access with a network firewall, and allow only trusted
+clients. Do not expose the service to untrusted users or networks. Multi-user
+and multi-tenant remote deployment are unsupported until Issue #33's identity,
+authorization, tenant-isolation, and adversarial integration-test requirements
+are implemented and verified. TLS and a shared token are not a substitute for
+a hardened reverse proxy or deployment-level network policy. The MCP server
+uses stdio.
 
 ## Trust boundaries
 
