@@ -92,9 +92,10 @@ def validate_worker_event_log_path(
     if requested.is_symlink():
         raise ValueError("worker event log must not be a symbolic link")
     target = requested.resolve(strict=False)
-    if target.exists():
-        if not target.is_file() or not _is_worker_event_log(target):
-            raise ValueError("existing worker event log is not a valid JSONL event file")
+    if target.exists() and (
+        not target.is_file() or not _is_worker_event_log(target)
+    ):
+        raise ValueError("existing worker event log is not a valid JSONL event file")
     parent = target.parent
     while not parent.exists() and parent != parent.parent:
         parent = parent.parent
