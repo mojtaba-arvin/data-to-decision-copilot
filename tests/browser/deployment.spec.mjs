@@ -8,11 +8,35 @@ assert.ok(token && token.length >= 32, "D2D_TOKEN must be supplied by the workfl
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ ignoreHTTPSErrors: true });
+page.on("requestfailed", (request) => {
+  console.error("Browser request failed:", request.url(), request.failure()?.errorText);
+});
+page.on("console", (message) => {
+  if (message.type() === "error") console.error("Browser console error:", message.text());
+});
 try {
   await page.goto(baseUrl);
   await page.locator("#api-token").fill(token);
+  const refreshType = await page.evaluate(() => typeof window.refresh);
+  console.log("Browser refresh hook:", refreshType);
   await page.evaluate(() => refresh());
-  await page.getByText("API ready").waitFor({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  const statusText = await page.locator("#status").innerText();
+  if (statusText !== "API ready") {
+    const health = await page.evaluate(async () => {
+      const response = await fetch("/health", {
+        headers: { Authorization: "Bearer " + document.querySelector("#api-token").value },
+      });
+      return { status: response.status, body: await response.text() };
+    });
+    const ready = await page.evaluate(async () => {
+      const response = await fetch("/ready", {
+        headers: { Authorization: "Bearer " + document.querySelector("#api-token").value },
+      });
+      return { status: response.status, body: await response.text() };
+    });
+    throw new Error(`API status was ${statusText}; refresh=${refreshType}; health=${JSON.stringify(health)}; ready=${JSON.stringify(ready)}`);
+  }
 
   if (verifyRestore) {
     await page.locator("#history li button").first().waitFor({ timeout: 10000 });
