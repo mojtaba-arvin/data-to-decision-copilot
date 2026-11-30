@@ -286,6 +286,7 @@ def test_query_history_additive_baseline_migrates_unversioned_database(
                 "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
             ).fetchone()[0]
         assert version == "1"
+            assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
     finally:
         store.close()
 
@@ -324,3 +325,26 @@ def test_query_history_rejects_incomplete_schema_metadata(tmp_path: Path) -> Non
     with pytest.raises(RuntimeError, match="schema version metadata is missing"):
         SQLiteQueryHistoryStore(path)
 
+
+
+def test_query_history_rejects_removed_version_metadata_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "removed-history-metadata.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE query_history_meta")
+
+    with pytest.raises(RuntimeError, match="metadata is missing or inconsistent"):
+        SQLiteQueryHistoryStore(path)
+
+    with sqlite3.connect(path) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert "query_history_meta" not in tables
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
