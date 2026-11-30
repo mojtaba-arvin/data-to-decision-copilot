@@ -238,3 +238,26 @@ def test_doctor_watch_reads_worker_failures_without_leaking_raw_fields(
     assert '"event":"query_worker_timeout"' in output
     assert "customer_secret" not in output
     assert "/private/customer" not in output
+
+
+
+def test_worker_event_log_rejects_runtime_path_aliases(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    path.touch()
+    with pytest.raises(ValueError, match="separate from runtime data paths"):
+        from d2d.operational_events import validate_worker_event_log_path
+
+        validate_worker_event_log_path(path, protected_paths=[path])
+
+    alias = tmp_path / "alias.jsonl"
+    path.write_bytes(_line({"event": "query_worker_timeout"}))
+    os.link(path, alias)
+    with pytest.raises(ValueError, match="hard-link alias"):
+        validate_worker_event_log_path(alias, protected_paths=[path])
+
+
+def test_worker_event_log_rejects_existing_non_event_file(tmp_path: Path) -> None:
+    path = tmp_path / "not-a-log"
+    path.write_text("arbitrary content", encoding="utf-8")
+    with pytest.raises(ValueError, match="valid JSONL event file"):
+        configure_worker_event_log(path)
