@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -108,7 +108,6 @@ def test_policy_self_test_cli() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "PASS:" in result.stdout
-
 
 
 def _load_validator():
