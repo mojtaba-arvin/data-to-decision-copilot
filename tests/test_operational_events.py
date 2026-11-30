@@ -297,3 +297,72 @@ def test_subsystem_event_monitor_emits_versioned_redacted_provider_failure(
     assert record["schema_version"] == 1
     assert record["event"] == "provider_unavailable"
     assert record["timestamp"]
+
+
+def test_ollama_provider_failure_is_reported_without_url_or_error_text(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from urllib.error import URLError
+    from urllib.request import Request
+
+    from d2d.core.model_planning import StructuredGenerationRequest
+    from d2d.core.ollama_provider import OllamaProviderError, OllamaStructuredPlanProvider
+
+    path = tmp_path / "events.jsonl"
+    configure_worker_event_log(path)
+    monitor = WorkerEventMonitor(path)
+
+    def offline(_request: Request, timeout: float) -> None:
+        raise URLError("https://private.example/token=secret")
+
+    monkeypatch.setattr("d2d.core.ollama_provider.urlopen", offline)
+    provider = OllamaStructuredPlanProvider(model="qwen3:8b")
+    request = StructuredGenerationRequest(
+        system_prompt="Return JSON only.",
+        user_prompt="Count rows.",
+        response_schema={"type": "object"},
+        max_output_bytes=4096,
+    )
+    try:
+        with pytest.raises(OllamaProviderError):
+            provider.generate(request)
+        for handler in logging.getLogger("d2d.worker").handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+
+    assert len(events) == 1
+    assert events[0]["event"] == "provider_unavailable"
+    assert events[0]["component"] == "ollama_provider"
+    assert events[0]["severity"] == "warning"
+    assert "private.example" not in raw
+    assert "token=secret" not in raw
+
+
+def test_catalog_open_failure_is_reported_without_database_path(tmp_path: Path) -> None:
+    from d2d.connectors.duckdb import DuckDBConnector, DuckDBConnectorError
+
+    path = tmp_path / "private-customer-catalog.duckdb"
+    event_path = tmp_path / "events.jsonl"
+    configure_worker_event_log(event_path)
+    monitor = WorkerEventMonitor(event_path)
+    try:
+        with pytest.raises(DuckDBConnectorError):
+            DuckDBConnector(path).open()
+        for handler in logging.getLogger("d2d.worker").handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = event_path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+
+    assert len(events) == 1
+    assert events[0]["event"] == "catalog_open_failed"
+    assert events[0]["component"] == "duckdb_catalog"
+    assert events[0]["severity"] == "critical"
+    assert str(path) not in raw
