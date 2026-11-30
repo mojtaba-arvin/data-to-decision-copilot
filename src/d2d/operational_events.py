@@ -76,11 +76,10 @@ def _is_worker_event_log(path: Path) -> bool:
         decoded: Any = json.loads(first_line)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return False
-    return (
-        isinstance(decoded, dict)
-        and isinstance(decoded.get("event"), str)
-        and decoded["event"].startswith("query_worker_")
-    )
+    if not isinstance(decoded, dict):
+        return False
+    event = decoded.get("event")
+    return isinstance(event, str) and event.startswith("query_worker_")
 
 
 def validate_worker_event_log_path(
