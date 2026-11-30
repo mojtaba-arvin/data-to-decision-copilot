@@ -159,7 +159,7 @@ autonomous decision generation.
     and bounded operational metadata; SQL, parameters, catalog paths, stderr,
     and results are excluded (PR #154).
   - [x] Independent worker-event monitoring/optional alert forwarding is implemented in PR #163.
-  - [ ] Provider, catalog, and persistence failure events are implemented in PR #170 (pending exact-head CI); see the [subsystem monitoring contract](operations/subsystem-monitor.md). The current application has no scheduled ingestion/background maintenance writer. Cross-platform service integration remains Issue #153.
+  - [x] Provider, catalog, and persistence failure events are implemented in PR #170; see the [subsystem monitoring contract](operations/subsystem-monitor.md). The current application has no scheduled ingestion/background maintenance writer; future producers must add an event code and redaction tests. Cross-platform service-manager integration remains Issue #153.
 - [ ] SQLite busy/locked errors, disk pressure, corrupt journals, query
   timeouts, and worker crashes have actionable operator signals.
   - [x] REST distinguishes SQLite contention, storage-full, query timeout,
@@ -173,9 +173,11 @@ autonomous decision generation.
     events are logged locally with redacted bounded metadata (PR #154).
   - [x] The independent worker-event monitor and optional failure-alert
     forwarding are implemented in PR #163.
-  - [ ] Provider, catalog, and persistence failure events are implemented in
-    PR #170 (pending exact-head CI); see
-    [the subsystem monitoring contract](operations/subsystem-monitor.md).
+  - [x] Provider, catalog, and persistence failure events are implemented in
+    PR #170; see [the subsystem monitoring contract](operations/subsystem-monitor.md).
+    No scheduled ingestion/background maintenance writer currently exists;
+    future producers must add event codes and redaction tests. Cross-platform
+    service-manager integration remains Issue #153.
 - [ ] Query-history and journal data lifecycle/retention behavior is explicit;
   no implicit deletion is allowed.
   - [x] Query history now retains all records by default; automatic pruning is
