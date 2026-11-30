@@ -71,3 +71,17 @@ The paired operator backup now has regression coverage for selected failure wind
 - A paired online backup captures committed Evidence and DecisionTrace pages in WAL mode while independent read transactions remain open; the restored pair verifies and historical trace replay succeeds (PR #69).
 
 These tests do not establish a globally atomic point-in-time snapshot across two independent SQLite databases. Operators requiring one business-time cut must quiesce writes. They also do not complete process/power-loss injection at every durability boundary, concurrent-writer stress during backup/rotation, lock-contention testing, checkpoint transition recovery, or idempotent rotation. Rotation and retention remain disabled.
+
+
+## Cross-process writer coordination (PR #172)
+
+Evidence and DecisionTrace appends now acquire persistent advisory lock files.
+Paired archive backup takes both locks in stable path order and holds them across
+the two SQLite online snapshots, cross-journal verification, and durable
+publication. Cooperating SDK writers therefore cannot commit between snapshots.
+The locks are advisory: external SQLite writers and older SDK versions are not
+coordinated, and must be stopped before archive/rotation work.
+
+This is a concurrency foundation only. It does not advance checkpoints, replace
+active databases, or enable rotation/retention. Those operations remain disabled
+until the durable state machine and crash-recovery tests are complete.
