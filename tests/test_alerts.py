@@ -124,9 +124,9 @@ def test_alert_configuration_bounds_timeout_retries_and_queue() -> None:
 
 
 def test_redirect_handler_refuses_redirects() -> None:
-    from d2d.alerts import NoRedirectHandler
-
     from urllib.request import Request
+
+    from d2d.alerts import NoRedirectHandler
 
     handler = NoRedirectHandler()
     assert handler.redirect_request(
