@@ -32,6 +32,21 @@ _ALLOWED_SUBSYSTEM_EVENTS = {
     "query_history_persistence_failed",
     "background_task_failed",
 }
+_ALLOWED_SUPERVISOR_EVENTS = {
+    "supervisor_start_failed", "supervisor_started", "shutdown_signal_received",
+    "supervisor_force_termination_incomplete", "shutdown_forced_termination",
+    "shutdown_graceful", "supervised_child_exited", "supervisor_cleanup_incomplete",
+}
+_SUPERVISOR_SEVERITY = {
+    "supervisor_start_failed": "critical",
+    "supervisor_started": "info",
+    "shutdown_signal_received": "info",
+    "supervisor_force_termination_incomplete": "critical",
+    "shutdown_forced_termination": "critical",
+    "shutdown_graceful": "info",
+    "supervised_child_exited": "warning",
+    "supervisor_cleanup_incomplete": "critical",
+}
 _SUBSYSTEM_SEVERITY = {
     "provider_unavailable": "warning",
     "provider_timeout": "warning",
@@ -50,6 +65,7 @@ _ALLOWED_SUBSYSTEM_COMPONENTS = {
     "decision_trace_store",
     "query_history_store",
     "background_task",
+    "runtime_supervisor",
 }
 _ALLOWED_FAILURES = {
     "response_limit_exceeded",
@@ -264,10 +280,50 @@ class WorkerEventMonitor:
     def _normalize(raw: dict[str, Any]) -> dict[str, object] | None:
         code = raw.get("event")
         if not isinstance(code, str) or (
-            code not in _ALLOWED_WORKER_EVENTS and code not in _ALLOWED_SUBSYSTEM_EVENTS
+            code not in _ALLOWED_WORKER_EVENTS
+            and code not in _ALLOWED_SUBSYSTEM_EVENTS
+            and code not in _ALLOWED_SUPERVISOR_EVENTS
         ):
             return None
         normalized: dict[str, object] = {"event": code}
+        if code in _ALLOWED_SUPERVISOR_EVENTS:
+            if raw.get("schema_version") != 1 or raw.get("component") != "runtime_supervisor":
+                return None
+            timestamp = raw.get("timestamp")
+            if not isinstance(timestamp, str) or len(timestamp) > 40:
+                return None
+            try:
+                parsed_timestamp = datetime.fromisoformat(timestamp)
+            except ValueError:
+                return None
+            if parsed_timestamp.tzinfo is None:
+                return None
+            normalized["component"] = "runtime_supervisor"
+            child_exit = raw.get("child_exit_code")
+            severity = _SUPERVISOR_SEVERITY[code]
+            if code == "supervised_child_exited" and child_exit == 0:
+                severity = "info"
+            normalized["severity"] = severity
+            normalized["timestamp"] = timestamp
+            error_type = raw.get("error_type")
+            if isinstance(error_type, str) and error_type in _ALLOWED_ERROR_TYPES:
+                normalized["error_type"] = error_type
+            signal_name = raw.get("signal")
+            if signal_name in {"SIGINT", "SIGTERM"}:
+                normalized["signal"] = signal_name
+            for key in ("child_exit_code", "supervisor_exit_code"):
+                value = raw.get(key)
+                if isinstance(value, int) and not isinstance(value, bool) and -255 <= value <= 255:
+                    normalized[key] = value
+            timeout = raw.get("shutdown_timeout_seconds")
+            if (
+                isinstance(timeout, (int, float))
+                and not isinstance(timeout, bool)
+                and math.isfinite(float(timeout))
+                and 0 < float(timeout) <= 300
+            ):
+                normalized["shutdown_timeout_seconds"] = round(float(timeout), 3)
+            return normalized
         if code in _ALLOWED_SUBSYSTEM_EVENTS:
             if raw.get("schema_version") != 1:
                 return None
@@ -381,3 +437,47 @@ def emit_subsystem_event(event: str, *, component: str, error: BaseException) ->
     if error_type in _ALLOWED_ERROR_TYPES:
         payload["error_type"] = error_type
     _WORKER_LOGGER.warning(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def emit_supervisor_event(
+    event: str,
+    *,
+    error_type: str | None = None,
+    signal_name: str | None = None,
+    child_exit_code: int | None = None,
+    supervisor_exit_code: int | None = None,
+    shutdown_timeout_seconds: float | None = None,
+) -> None:
+    """Write one allowlisted supervisor lifecycle record when the optional sink is active."""
+    if _worker_handler is None:
+        return
+    if event not in _ALLOWED_SUPERVISOR_EVENTS:
+        raise ValueError("unsupported supervisor operational event")
+    severity = _SUPERVISOR_SEVERITY[event]
+    if event == "supervised_child_exited" and child_exit_code == 0:
+        severity = "info"
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "event": event,
+        "severity": severity,
+        "component": "runtime_supervisor",
+    }
+    if error_type in _ALLOWED_ERROR_TYPES:
+        payload["error_type"] = error_type
+    if signal_name in {"SIGINT", "SIGTERM"}:
+        payload["signal"] = signal_name
+    for key, value in (
+        ("child_exit_code", child_exit_code),
+        ("supervisor_exit_code", supervisor_exit_code),
+    ):
+        if isinstance(value, int) and not isinstance(value, bool) and -255 <= value <= 255:
+            payload[key] = value
+    if (
+        isinstance(shutdown_timeout_seconds, (int, float))
+        and not isinstance(shutdown_timeout_seconds, bool)
+        and math.isfinite(float(shutdown_timeout_seconds))
+        and 0 < float(shutdown_timeout_seconds) <= 300
+    ):
+        payload["shutdown_timeout_seconds"] = round(float(shutdown_timeout_seconds), 3)
+    _WORKER_LOGGER.info(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
