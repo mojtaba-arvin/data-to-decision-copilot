@@ -322,10 +322,12 @@ jobs:
             else
               drill_status=failed
             fi
+            graceful_shutdown_events="$(grep -c -F '"event":"shutdown_graceful"' "$data/d2d.log" 2>/dev/null || true)"
             cat > "$data/operator-report.md" <<EOF
           # Installed deployment acceptance report
 
           - Result: $drill_status
+          - Drill exit status: $exit_status
           - Cleanup: $cleanup_status
           - Commit: $GITHUB_SHA
           - Workflow run: $GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)
@@ -337,6 +339,7 @@ jobs:
           - Installation checksum-manifest SHA-256: $bundle_manifest_sha256
           - Service starts: $service_start_count
           - Graceful service stops: $service_stop_count
+          - Supervisor graceful-shutdown events: $graceful_shutdown_events
           - Synthetic full-runtime backup + restore duration (seconds): $recovery_duration_seconds
           - Configuration shape: loopback-only bind (127.0.0.1), TLS enabled, shared bearer token injected through environment, synthetic single-tenant catalog, isolated temporary data directory
           - Recovery boundary: catalog, Evidence, DecisionTrace, and query-history databases only; original source files, model weights, TLS key/certificate, bearer token, environment secrets, and host/network configuration are excluded
