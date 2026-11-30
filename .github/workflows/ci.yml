@@ -230,6 +230,22 @@ jobs:
           offline-venv/bin/d2d demo --output ./offline_demo.duckdb
           offline-venv/bin/d2d schema --catalog ./offline_demo.duckdb
           offline-venv/bin/d2d query --catalog ./offline_demo.duckdb --question "count rows in sales"
+      - name: Verify installed query persisted evidence and history
+        run: |
+          offline-venv/bin/python - <<'PY'
+          from d2d.core.evidence_store import SQLiteEvidenceStore
+          from d2d.query_history import SQLiteQueryHistoryStore
+
+          evidence = SQLiteEvidenceStore("d2d-evidence.sqlite")
+          evidence_report = evidence.verify()
+          assert evidence_report.valid and evidence_report.records_checked >= 1, evidence_report
+
+          history = SQLiteQueryHistoryStore("d2d-history.sqlite")
+          history_report = history.verify()
+          assert history_report.valid and history_report.records_checked >= 1, history_report
+          assert history.list(limit=1), "query history did not persist the demo query"
+          print("PASS: installed query persisted verifiable evidence and query history")
+          PY
 
   browser-ui:
     name: Browser UI localization and golden path
