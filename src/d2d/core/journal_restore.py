@@ -20,13 +20,13 @@ from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.journal_lock import paired_journal_write_lock
 from d2d.core.journal_chain import (
     GENESIS,
     ArchiveChainRestoreReport,
     restore_archive_chain,
     verify_archive_chain,
 )
+from d2d.core.journal_lock import paired_journal_write_lock
 
 
 @dataclass(frozen=True, slots=True)
