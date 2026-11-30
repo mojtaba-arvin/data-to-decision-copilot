@@ -120,9 +120,12 @@ def test_doctor_watch_maps_sigterm_to_normal_cleanup(
     import signal
 
     handlers: dict[int, Any] = {}
+    registered_sigterm_handlers: list[Any] = []
 
     def fake_signal(signum: int, handler: Any) -> Any:
         previous = handlers.get(signum, signal.SIG_DFL)
+        if signum == signal.SIGTERM and handler is signal.default_int_handler:
+            registered_sigterm_handlers.append(handler)
         handlers[signum] = handler
         return previous
 
@@ -158,5 +161,6 @@ def test_doctor_watch_maps_sigterm_to_normal_cleanup(
     result = d2d.cli.main(["doctor", "--watch", "--interval-seconds", "1"])
 
     assert result == 0
-    assert handlers[signal.SIGTERM] is signal.default_int_handler
+    assert registered_sigterm_handlers == [signal.default_int_handler]
+    assert handlers[signal.SIGTERM] is signal.SIG_DFL
     assert '"event":"storage_monitor_stopped"' in capsys.readouterr().out
