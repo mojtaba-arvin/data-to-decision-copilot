@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import os
+from collections.abc import Sequence
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO, cast
@@ -61,16 +62,72 @@ class SecureRotatingFileHandler(RotatingFileHandler):
         )
 
 
-def configure_worker_event_log(path: str | Path) -> Path:
-    """Attach a bounded, owner-only JSONL sink to the isolated-worker logger."""
-    global _WORKER_HANDLER
+def _is_worker_event_log(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            first_line = stream.readline(_MAX_EVENT_LINE_BYTES + 1)
+    except OSError:
+        return False
+    if not first_line:
+        return True
+    if len(first_line) > _MAX_EVENT_LINE_BYTES:
+        return False
+    try:
+        decoded: Any = json.loads(first_line)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return (
+        isinstance(decoded, dict)
+        and isinstance(decoded.get("event"), str)
+        and decoded["event"].startswith("query_worker_")
+    )
 
+
+def validate_worker_event_log_path(
+    path: str | Path,
+    *,
+    protected_paths: Sequence[str | Path] = (),
+) -> Path:
+    """Reject worker-log paths that alias stores, directories, or non-event files."""
     requested = Path(path).expanduser()
     if requested.is_symlink():
         raise ValueError("worker event log must not be a symbolic link")
     target = requested.resolve(strict=False)
-    if target.exists() and not target.is_file():
-        raise ValueError("worker event log must be a regular file")
+    if target.exists():
+        if not target.is_file() or not _is_worker_event_log(target):
+            raise ValueError("existing worker event log is not a valid JSONL event file")
+    parent = target.parent
+    while not parent.exists() and parent != parent.parent:
+        parent = parent.parent
+    if not parent.is_dir():
+        raise ValueError("worker event log parent must be a directory")
+
+    target_key = os.path.normcase(str(target))
+    for raw_protected in protected_paths:
+        protected = Path(raw_protected).expanduser().resolve(strict=False)
+        protected_key = os.path.normcase(str(protected))
+        if (
+            target_key == protected_key
+            or target in protected.parents
+            or protected in target.parents
+        ):
+            raise ValueError("worker event log path must be separate from runtime data paths")
+        if target.exists() and protected.exists():
+            try:
+                if target.samefile(protected):
+                    raise ValueError(
+                        "worker event log path must not be a hard-link alias of a runtime store"
+                    )
+            except OSError:
+                continue
+    return target
+
+
+def configure_worker_event_log(path: str | Path) -> Path:
+    """Attach a bounded, owner-only JSONL sink to the isolated-worker logger."""
+    global _WORKER_HANDLER
+
+    target = validate_worker_event_log_path(path)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     if _WORKER_HANDLER is not None:
@@ -114,9 +171,7 @@ class WorkerEventMonitor:
     """
 
     def __init__(self, path: str | Path) -> None:
-        self._path = Path(path).expanduser()
-        if self._path.is_symlink():
-            raise ValueError("worker event log must not be a symbolic link")
+        self._path = validate_worker_event_log_path(path)
         self._stream: BinaryIO | None = None
         self._identity: tuple[int, int] | None = None
         self._start_at_end = self._path.exists()
