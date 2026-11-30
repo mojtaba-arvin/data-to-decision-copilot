@@ -490,9 +490,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     signal.signal(signal.SIGTERM, previous_sigterm)
             return 0 if drained else 1
     finally:
-        service.close()
-        if worker_event_log_configured:
-            close_worker_event_log()
+        try:
+            service.close()
+        finally:
+            if worker_event_log_configured:
+                close_worker_event_log()
     return 2
 
 
