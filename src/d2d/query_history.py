@@ -195,13 +195,33 @@ class SQLiteQueryHistoryStore:
                 os.close(file_descriptor)
             os.link(temporary, target)
             if os.name != "nt":
-                directory_descriptor = os.open(
-                    target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-                )
                 try:
-                    os.fsync(directory_descriptor)
-                finally:
-                    os.close(directory_descriptor)
+                    directory_descriptor = os.open(
+                        target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+                    )
+                    try:
+                        os.fsync(directory_descriptor)
+                    finally:
+                        os.close(directory_descriptor)
+                except OSError:
+                    # A failed directory fsync means publication durability is
+                    # unknown. Remove the visible destination and best-effort
+                    # persist that rollback before reporting failure.
+                    try:
+                        target.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    try:
+                        rollback_descriptor = os.open(
+                            target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+                        )
+                        try:
+                            os.fsync(rollback_descriptor)
+                        finally:
+                            os.close(rollback_descriptor)
+                    except OSError:
+                        pass
+                    raise
             return QueryHistoryBackupReport(
                 path=str(target),
                 records=report.records_checked,
