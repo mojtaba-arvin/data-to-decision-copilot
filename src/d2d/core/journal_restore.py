@@ -20,6 +20,7 @@ from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.journal_lock import paired_journal_write_lock
 from d2d.core.journal_chain import (
     GENESIS,
     ArchiveChainRestoreReport,
@@ -380,6 +381,18 @@ def _write_genesis_segment_manifest(
 
 
 def backup_paired_journals(
+    evidence_database: str | Path,
+    trace_database: str | Path,
+    destination: str | Path,
+) -> PairedJournalBackupReport:
+    """Back up both journals while excluding all cooperating append writers."""
+    with paired_journal_write_lock((evidence_database, trace_database)):
+        return _backup_paired_journals_unlocked(
+            evidence_database, trace_database, destination
+        )
+
+
+def _backup_paired_journals_unlocked(
     evidence_database: str | Path,
     trace_database: str | Path,
     destination: str | Path,
