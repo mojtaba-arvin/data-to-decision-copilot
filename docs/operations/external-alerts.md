@@ -55,9 +55,10 @@ or replay queue.
 The destination must accept HTTPS POST requests with application/json.
 Certificate and hostname verification are explicitly enabled; redirects are
 rejected. Configure destination authentication and event retention separately.
-Storage and journal-integrity transition events currently have producers.
-Isolated query-worker lifecycle events remain application-process logs and are
-not yet forwarded by this dispatcher.
+Storage-pressure, journal-integrity, isolated-worker, and non-worker subsystem
+failure events have allowlisted producers. See the
+[non-worker subsystem event contract](subsystem-monitor.md) for source coverage,
+severity, redaction, and operator response guidance.
 
 ## Security and operations
 
