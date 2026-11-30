@@ -15,8 +15,8 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 
 
 def _emit(event: str, **fields: object) -> None:
