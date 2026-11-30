@@ -1,0 +1,36 @@
+# ADR 0018: Initial database schema baseline and migration contract
+
+- Status: Accepted for the pre-release development baseline
+- Date: 2026-11-30
+- Related: Issue #136
+
+## Context
+
+The project persists application-owned query history, Evidence, and DecisionTrace data in SQLite. It also reads operator-owned DuckDB catalogs. Before the first supported release, each application-owned database needs an explicit schema version and a fail-closed upgrade contract. The repository has no published GitHub release or release tag, so no current development database may be represented as a prior supported-release fixture.
+
+## Decision
+
+### Application-owned SQLite stores
+
+- Evidence journal: schema version 1, stored in `journal_meta.schema_version`.
+- DecisionTrace journal: schema version 1, stored in `trace_store_meta.schema_version`.
+- Query history: schema version 1, stored in `query_history_meta.schema_version` and cross-checked against SQLite `PRAGMA user_version`.
+- A query-history database created before version metadata existed is treated as unversioned development schema 0. Opening it performs only an additive, transactional 0 → 1 metadata migration. Existing history rows are not rewritten or deleted.
+- A present-but-incomplete metadata table, an unsupported schema version, or a malformed schema must fail closed. The application must not silently downgrade, reset, or destructively repair a database.
+- New migrations must be explicit, ordered, idempotent, transactional where SQLite supports it, and recorded in tests. Take a verified backup before any migration that changes persisted application data.
+
+### Operator-owned DuckDB catalogs
+
+DuckDB catalogs are external source data, opened read-only by the application. The application does not own their DDL and must not add or mutate a schema-version table in user catalogs. Compatibility is guarded by the canonical schema snapshot/fingerprint persisted with evidence and query history. A changed source schema is treated as a provenance change, not as an application database migration.
+
+### Release and fixture policy
+
+- The first supported release must declare the exact schema baseline and publish its artifact/tag.
+- Immutable upgrade fixtures must be generated from that released artifact, with provenance and SHA-256 recorded; current development databases are not acceptable substitutes.
+- Upgrade tests must open each supported prior fixture, verify data and journal integrity, and exercise backup/restore.
+- Unsupported future versions and corrupt fixtures must be rejected without destructive repair.
+- No backward-compatibility claim is made until a released baseline fixture and exact CI evidence exist.
+
+## Consequences
+
+The application-owned stores now have a consistent version marker. Query history receives an additive 0 → 1 migration; Evidence and DecisionTrace already carry version 1. DuckDB source files remain read-only and outside the application's migration boundary. The first release's immutable fixtures and full migration/rollback matrix remain release-gated work tracked by Issue #136.

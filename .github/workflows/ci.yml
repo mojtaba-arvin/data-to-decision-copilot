@@ -248,6 +248,127 @@ jobs:
           print("PASS: installed query persisted verifiable evidence and query history")
           PY
 
+  installed-deployment-drill:
+    name: Installed TLS browser, backup, and restore drill
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Download the complete installation bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: deployment-install-bundle
+          path: deployment-bundle
+      - name: Verify and install only from the artifact
+        run: |
+          cd deployment-bundle
+          sha256sum --check SHA256SUMS
+          python -m venv "$RUNNER_TEMP/d2d-venv"
+          "$RUNNER_TEMP/d2d-venv/bin/python" -m pip install --no-index --find-links ./wheelhouse --find-links . ./data_to_decision_copilot-*.whl
+      - name: Install pinned Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Run installed TLS browser golden path and full-runtime restore
+        env:
+          D2D_BASE_URL: https://127.0.0.1:8765
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/d2d-venv"
+          data="$RUNNER_TEMP/d2d-deployment"
+          mkdir -p "$data"
+          "$venv/bin/d2d" demo --output "$data/catalog.duckdb"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$data/tls.key" -out "$data/tls.crt" \
+            -subj "/CN=127.0.0.1" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost"
+          export D2D_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+
+          start_service() {
+            local root="$1"
+            D2D_TOKEN="$D2D_TOKEN" nohup "$venv/bin/d2d" serve \
+              --host 127.0.0.1 --port 8765 \
+              --catalog "$root/catalog.duckdb" \
+              --evidence-db "$root/evidence.sqlite" \
+              --history-db "$root/query-history.sqlite" \
+              --trace-db "$root/decision-traces.sqlite" \
+              --provider rules --model rules-v1 \
+              --tls-certfile "$data/tls.crt" --tls-keyfile "$data/tls.key" \
+              --bearer-token-env D2D_TOKEN >"$data/d2d.log" 2>&1 &
+            echo $! > "$data/server.pid"
+            for attempt in $(seq 1 30); do
+              if curl --insecure --fail --silent \
+                -H "Authorization: Bearer $D2D_TOKEN" "$D2D_BASE_URL/health" >/dev/null; then
+                return 0
+              fi
+              sleep 1
+            done
+            cat "$data/d2d.log"
+            return 1
+          }
+
+          stop_service() {
+            if [ -f "$data/server.pid" ]; then
+              local pid
+              pid="$(cat "$data/server.pid")"
+              kill "$pid" || true
+              wait "$pid" || true
+              for attempt in $(seq 1 20); do
+                kill -0 "$pid" 2>/dev/null || break
+                sleep 1
+              done
+              if kill -0 "$pid" 2>/dev/null; then
+                echo "ERROR: service did not stop gracefully"
+                return 1
+              fi
+              rm -f "$data/server.pid"
+            fi
+          }
+
+          start_service "$data"
+          unauthenticated="$(curl --insecure --silent -o /dev/null -w "%{http_code}" "$D2D_BASE_URL/v1/schema")"
+          test "$unauthenticated" = "401"
+          D2D_TOKEN="$D2D_TOKEN" node tests/browser/deployment.spec.mjs
+          if grep -F "$D2D_TOKEN" "$data/d2d.log"; then
+            echo "ERROR: service log exposed the bearer token"
+            exit 1
+          fi
+          if grep -F "count rows in sales" "$data/d2d.log"; then
+            echo "ERROR: service log exposed the query payload"
+            exit 1
+          fi
+          stop_service
+
+          recovery_started="$(date +%s)"
+          "$venv/bin/d2d" recovery backup \
+            --catalog "$data/catalog.duckdb" \
+            --evidence-db "$data/evidence.sqlite" \
+            --trace-db "$data/decision-traces.sqlite" \
+            --history-db "$data/query-history.sqlite" \
+            --output "$data/recovery-bundle" \
+            --provider rules --model rules-v1
+          "$venv/bin/d2d" recovery restore \
+            --bundle "$data/recovery-bundle" --output "$data/restored"
+          recovery_finished="$(date +%s)"
+          echo "Observed synthetic backup+restore duration: $((recovery_finished - recovery_started)) seconds"
+
+          start_service "$data/restored"
+          D2D_TOKEN="$D2D_TOKEN" D2D_VERIFY_RESTORE=1 node tests/browser/deployment.spec.mjs
+          stop_service
+      - name: Stop disposable service on failure
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/d2d-deployment/server.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/d2d-deployment/server.pid")" 2>/dev/null || true
+          fi
+
   browser-ui:
     name: Browser UI localization and golden path
     runs-on: ubuntu-24.04

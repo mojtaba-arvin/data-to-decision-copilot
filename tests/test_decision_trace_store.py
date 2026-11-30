@@ -936,3 +936,25 @@ def test_paired_backup_never_overwrites_previously_valid_backup(
     restored_traces = SQLiteDecisionTraceStore(restored / "decision-traces.sqlite")
     assert restored_evidence.verify().valid
     assert restored_traces.verify(evidence_store=restored_evidence).valid
+
+def test_decision_trace_store_rejects_unsupported_future_schema_version(tmp_path: Path) -> None:
+    path = tmp_path / "future-traces.sqlite"
+    SQLiteDecisionTraceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        version = connection.execute(
+            "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
+        ).fetchone()[0]
+        assert version == "1"
+        connection.execute(
+            "UPDATE trace_store_meta SET value = '999' WHERE key = 'schema_version'"
+        )
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="unsupported decision trace schema version: 999"):
+        SQLiteDecisionTraceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
+        ).fetchone()[0] == "999"
+

@@ -184,6 +184,11 @@ recovery procedure is documented in
 - [ ] A clean deployment-environment restore/re-query drill is recorded with
   deployment-specific RPO/RTO targets; off-host encryption and authenticity
   remain deployment responsibilities.
+- [x] Define schema-version-1 baselines for Evidence and DecisionTrace and add
+  an additive, transactional unversioned-to-version-1 migration for query
+  history; unsupported future versions fail closed (ADR 0018).
+- [ ] Freeze immutable fixtures from the first supported release and verify
+  upgrade/open/backup/restore behavior against those exact artifacts.
 - [ ] Upgrade tests cover databases created by the previous supported release.
 - [ ] Offline installation is verified on each published OS/architecture/Python
   combination, including required native dependencies.
