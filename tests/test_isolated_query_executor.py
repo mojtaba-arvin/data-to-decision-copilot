@@ -1,6 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -104,7 +105,7 @@ def test_worker_process_group_depends_on_supervisor_environment(
                 b"",
             )
 
-    async def fake_create_subprocess_exec(*_args: object, **kwargs: object) -> FakeProcess:
+    async def fake_create_subprocess_exec(*_args: object, **kwargs: Any) -> FakeProcess:
         captured["start_new_session"] = kwargs["start_new_session"]
         return FakeProcess()
 
@@ -126,10 +127,8 @@ def test_worker_process_group_depends_on_supervisor_environment(
 def test_supervised_worker_timeout_kills_only_worker_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from d2d.core.isolated_query_executor import IsolatedDuckDBQueryExecutor
-
     class FakeProcess:
-        returncode = None
+        returncode: int | None = None
         killed = False
 
         def kill(self) -> None:
