@@ -14,7 +14,7 @@ The project persists application-owned query history, Evidence, and DecisionTrac
 
 - Evidence journal: schema version 1, stored in `journal_meta.schema_version`.
 - DecisionTrace journal: schema version 1, stored in `trace_store_meta.schema_version`.
-- Query history: schema version 1, stored in `query_history_meta.schema_version`.
+- Query history: schema version 1, stored in `query_history_meta.schema_version` and cross-checked against SQLite `PRAGMA user_version`.
 - A query-history database created before version metadata existed is treated as unversioned development schema 0. Opening it performs only an additive, transactional 0 → 1 metadata migration. Existing history rows are not rewritten or deleted.
 - A present-but-incomplete metadata table, an unsupported schema version, or a malformed schema must fail closed. The application must not silently downgrade, reset, or destructively repair a database.
 - New migrations must be explicit, ordered, idempotent, transactional where SQLite supports it, and recorded in tests. Take a verified backup before any migration that changes persisted application data.
