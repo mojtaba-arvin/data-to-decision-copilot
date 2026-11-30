@@ -346,7 +346,7 @@ def test_ollama_provider_failure_is_reported_without_url_or_error_text(
 def test_catalog_open_failure_is_reported_without_database_path(tmp_path: Path) -> None:
     from d2d.connectors.duckdb import DuckDBConnector, DuckDBConnectorError
 
-    path = tmp_path / "private-customer-catalog.duckdb"
+    path = tmp_path / "missing-parent" / "private-customer-catalog.duckdb"
     event_path = tmp_path / "events.jsonl"
     configure_worker_event_log(event_path)
     monitor = WorkerEventMonitor(event_path)
