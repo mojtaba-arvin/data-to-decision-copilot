@@ -71,14 +71,15 @@ def test_alert_delivery_uses_tls_destination_and_bearer_header(
 
     captured: dict[str, Any] = {}
 
-    def fake_urlopen(request: Any, *, timeout: float) -> FakeResponse:
-        captured["url"] = request.full_url
-        captured["authorization"] = request.get_header("Authorization")
-        captured["timeout"] = timeout
-        captured["body"] = json.loads(request.data)
-        return FakeResponse()
+    class FakeOpener:
+        def open(self, request: Any, *, timeout: float) -> FakeResponse:
+            captured["url"] = request.full_url
+            captured["authorization"] = request.get_header("Authorization")
+            captured["timeout"] = timeout
+            captured["body"] = json.loads(request.data)
+            return FakeResponse()
 
-    monkeypatch.setattr(alerts, "urlopen", fake_urlopen)
+    monkeypatch.setattr(alerts, "build_opener", lambda *handlers: FakeOpener())
     dispatcher = RedactedAlertDispatcher(
         "https://alerts.example.test/hook",
         allowed_hosts=("alerts.example.test",),
@@ -117,3 +118,10 @@ def test_alert_configuration_bounds_timeout_retries_and_queue() -> None:
             allowed_hosts=("alerts.example.test",),
             queue_size=0,
         )
+
+
+def test_redirect_handler_refuses_redirects() -> None:
+    from d2d.alerts import _NoRedirectHandler
+
+    handler = _NoRedirectHandler()
+    assert handler.redirect_request(None, None, 302, "Found", {}, "https://evil.example/") is None
