@@ -132,6 +132,11 @@ class SQLiteDecisionTraceStore:
         return connection
 
     def initialize_checkpoint_metadata(self) -> tuple[int, str]:
+        """Initialize checkpoint metadata while excluding concurrent append/rotation."""
+        with journal_write_lock(self.path):
+            return self._initialize_checkpoint_metadata_unlocked()
+
+    def _initialize_checkpoint_metadata_unlocked(self) -> tuple[int, str]:
         """Install additive checkpoint metadata without changing trace records.
 
         Existing databases remain genesis-anchored until a future verified rotation
