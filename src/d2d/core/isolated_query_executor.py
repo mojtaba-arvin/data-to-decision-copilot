@@ -26,7 +26,6 @@ from d2d.core.sql_executor import (
     QueryWorkerError,
 )
 
-
 _LOGGER = logging.getLogger("d2d.worker")
 
 
