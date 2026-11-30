@@ -9,6 +9,7 @@ from typing import Any
 
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
+from d2d.core.journal_lock import journal_write_lock
 
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
@@ -166,6 +167,11 @@ class SQLiteEvidenceStore:
                 raise
 
     def append(self, evidence: Evidence) -> int:
+        """Append one journal record while holding the cross-process rotation lock."""
+        with journal_write_lock(self.path):
+            return self._append_unlocked(evidence)
+
+    def _append_unlocked(self, evidence: Evidence) -> int:
         """Atomically append a validated record and return its sequence number."""
         _validate_evidence(evidence)
         payload_text = _canonical(evidence.model_dump(mode="json")).decode("utf-8")
