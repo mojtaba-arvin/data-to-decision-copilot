@@ -1,15 +1,36 @@
 from __future__ import annotations
 
 import os
+import select
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import TextIO
 
 import pytest
 
 from d2d.runtime_supervisor import supervise_process
+
+
+def read_line_with_timeout(
+    stream: TextIO, *, description: str, timeout: float = 3.0
+) -> str:
+    ready, _, _ = select.select([stream], [], [], timeout)
+    if not ready:
+        pytest.fail(f"timed out waiting for {description}")
+    line = stream.readline()
+    if not line:
+        pytest.fail(f"supervisor closed stdout before {description}")
+    return line.strip()
+
+
+def collect_supervisor_output(
+    supervisor: subprocess.Popen[str], *, timeout: float = 3.0
+) -> tuple[str, str]:
+    stdout, stderr = supervisor.communicate(timeout=timeout)
+    return stdout or "", stderr or ""
 
 
 def start_supervisor(child_code: str, *, timeout: float = 1.0) -> subprocess.Popen[str]:
@@ -39,12 +60,11 @@ def test_supervisor_forwards_shutdown_and_exits_gracefully(parent_signal: int) -
     )
     supervisor = start_supervisor(child_code, timeout=1.0)
     assert supervisor.stdout is not None
-    assert supervisor.stdout.readline().strip() == "ready"
+    assert read_line_with_timeout(supervisor.stdout, description="child readiness") == "ready"
 
     os.kill(supervisor.pid, parent_signal)
-    assert supervisor.wait(timeout=3.0) == 0
-    assert supervisor.stderr is not None
-    logs = supervisor.stderr.read()
+    _, logs = collect_supervisor_output(supervisor)
+    assert supervisor.returncode == 0
     assert '"event":"shutdown_signal_received"' in logs
     assert '"event":"shutdown_graceful"' in logs
 
@@ -68,16 +88,15 @@ def test_supervisor_deadline_kills_stuck_child_and_worker_descendants() -> None:
     )
     supervisor = start_supervisor(child_code, timeout=0.25)
     assert supervisor.stdout is not None
-    worker_pid = int(supervisor.stdout.readline().strip())
+    worker_pid = int(read_line_with_timeout(supervisor.stdout, description="worker PID"))
 
     started = time.monotonic()
     os.kill(supervisor.pid, signal.SIGTERM)
     time.sleep(0.05)
     os.kill(supervisor.pid, signal.SIGTERM)
-    assert supervisor.wait(timeout=3.0) == 124
+    _, logs = collect_supervisor_output(supervisor)
+    assert supervisor.returncode == 124
     assert time.monotonic() - started < 3.0
-    assert supervisor.stderr is not None
-    logs = supervisor.stderr.read()
     assert logs.count('"event":"shutdown_signal_received"') == 1
     assert '"event":"shutdown_forced_termination"' in logs
 
@@ -97,9 +116,9 @@ def test_supervisor_deadline_kills_stuck_child_and_worker_descendants() -> None:
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
 def test_supervisor_preserves_unexpected_child_exit_code() -> None:
     supervisor = start_supervisor("raise SystemExit(7)")
-    assert supervisor.wait(timeout=3.0) == 7
-    assert supervisor.stderr is not None
-    assert '"event":"supervised_child_exited","child_exit_code":7' in supervisor.stderr.read()
+    _, logs = collect_supervisor_output(supervisor)
+    assert supervisor.returncode == 7
+    assert '"event":"supervised_child_exited","child_exit_code":7' in logs
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
@@ -164,7 +183,7 @@ finally:
 """
     supervisor = start_supervisor(child_code, timeout=0.25)
     assert supervisor.stdout is not None
-    port = int(supervisor.stdout.readline().strip())
+    port = int(read_line_with_timeout(supervisor.stdout, description="REST server port"))
     request = socket.create_connection(("127.0.0.1", port), timeout=2.0)
     body = b'{"question":"wait forever"}'
     request.sendall(
@@ -175,12 +194,12 @@ finally:
         + b"Connection: close\\r\\n\\r\\n"
         + body
     )
-    assert supervisor.stdout.readline().strip() == "query-started"
+    assert read_line_with_timeout(supervisor.stdout, description="active REST handler") == "query-started"
 
     started = time.monotonic()
     os.kill(supervisor.pid, signal.SIGTERM)
-    assert supervisor.wait(timeout=3.0) == 124
+    _, logs = collect_supervisor_output(supervisor)
+    assert supervisor.returncode == 124
     assert time.monotonic() - started < 3.0
     request.close()
-    assert supervisor.stderr is not None
-    assert '"event":"shutdown_forced_termination"' in supervisor.stderr.read()
+    assert '"event":"shutdown_forced_termination"' in logs
