@@ -13,9 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from d2d.connectors.base import DataSource, SchemaSnapshot, TableSchema
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.operational_events import emit_subsystem_event
 from d2d.core.sql_executor import QueryResult
 from d2d.core.sql_guard import validate_read_only_sql
+from d2d.operational_events import emit_subsystem_event
 
 _MAX_LIMIT = 1_000
 _MAX_FILTER_VALUES = 100
