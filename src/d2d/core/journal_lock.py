@@ -66,7 +66,7 @@ def journal_write_lock(database_path: str | Path) -> Generator[None]:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
             elif msvcrt_api is not None:  # pragma: no cover - exercised on Windows
                 os.lseek(descriptor, 0, os.SEEK_SET)
-                msvcrt.locking(descriptor, msvcrt_api.LK_UNLCK, 1)
+                msvcrt_api.locking(descriptor, msvcrt_api.LK_UNLCK, 1)
     finally:
         os.close(descriptor)
 
