@@ -91,6 +91,14 @@ def test_doctor_watch_emits_transition_events_and_stops_cleanly(
         return next(samples)
 
     monkeypatch.setattr(d2d.cli, "inspect_storage", fake_inspect_storage)
+    monkeypatch.setattr(
+        d2d.cli,
+        "inspect_journal_integrity",
+        lambda _paths: {"status": "ok", "journals": [
+            {"journal": name, "status": "ok"}
+            for name in ("evidence_journal", "decision_trace_journal", "query_history")
+        ]},
+    )
 
     def stop_watch(_interval: float) -> None:
         raise KeyboardInterrupt
@@ -176,3 +184,10 @@ def test_journal_integrity_monitor_emits_only_state_transitions() -> None:
         "journals": [{"journal": "evidence_journal", "status": "ok"}]
     })
     assert recovered[0]["event"] == "journal_integrity_recovered"
+
+
+def test_doctor_watch_rejects_invalid_integrity_interval() -> None:
+    from d2d.cli import main
+
+    with pytest.raises(ValueError, match="journal integrity interval"):
+        main(["doctor", "--watch", "--integrity-interval-seconds", "0"])
