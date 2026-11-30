@@ -73,7 +73,7 @@ def journal_write_lock(database_path: str | Path) -> Iterator[None]:
 @contextmanager
 def paired_journal_write_lock(
     database_paths: tuple[str | Path, str | Path],
-) -> Generator[None, None, None]:
+) -> Iterator[None]:
     """Lock both journals in stable path order to prevent cross-journal deadlocks."""
     paths = sorted({str(Path(path).resolve()) for path in database_paths})
     with ExitStack() as stack:
