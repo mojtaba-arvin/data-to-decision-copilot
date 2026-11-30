@@ -42,6 +42,19 @@ class PairedJournalRestoreReport:
     traces_evidence_checked: int
 
 
+@dataclass(frozen=True, slots=True)
+class PairedJournalVerificationReport:
+    """Full-chain verification summary without publishing a restore destination."""
+
+    evidence_segments_checked: int
+    evidence_records_verified: int
+    evidence_head_sha256: str
+    trace_segments_checked: int
+    trace_records_verified: int
+    trace_head_sha256: str
+    traces_evidence_checked: int
+
+
 def _discover_segments(
     archive_directory: str | Path,
     *,
@@ -503,4 +516,33 @@ def validate_source_database(
     """Validate a supported journal schema without initializing or modifying it."""
     _validate_source_database(
         path, journal_kind=journal_kind, schema_version=schema_version
+    )
+
+
+
+def verify_paired_journal_archives(
+    evidence_archive: str | Path,
+    trace_archive: str | Path,
+) -> PairedJournalVerificationReport:
+    """Verify both complete archive chains and their cross-journal evidence links.
+
+    The verifier reconstructs both journals in a private temporary directory,
+    runs the same full-chain and cross-journal checks as restore, and discards
+    the temporary databases. Source archive files are never modified and no
+    persistent restore destination is published.
+    """
+    with tempfile.TemporaryDirectory(prefix="d2d-journal-verify-") as temporary:
+        report = restore_paired_journals(
+            evidence_archive,
+            trace_archive,
+            Path(temporary) / "verified",
+        )
+    return PairedJournalVerificationReport(
+        evidence_segments_checked=report.evidence_segments_checked,
+        evidence_records_verified=report.evidence_records_restored,
+        evidence_head_sha256=report.evidence_head_sha256,
+        trace_segments_checked=report.trace_segments_checked,
+        trace_records_verified=report.trace_records_restored,
+        trace_head_sha256=report.trace_head_sha256,
+        traces_evidence_checked=report.traces_evidence_checked,
     )
