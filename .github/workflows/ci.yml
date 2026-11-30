@@ -244,6 +244,7 @@ jobs:
           history_report = history.verify()
           assert history_report.valid and history_report.records_checked >= 1, history_report
           assert history.list(limit=1), "query history did not persist the demo query"
+          history.close()
           print("PASS: installed query persisted verifiable evidence and query history")
           PY
 
