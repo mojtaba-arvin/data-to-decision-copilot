@@ -7,6 +7,7 @@ forcibly terminated only after the configured deadline.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -26,10 +27,8 @@ def _emit(event: str, **fields: object) -> None:
 
 
 def _signal_group(process_group_id: int, signum: int) -> None:
-    try:
+    with contextlib.suppress(ProcessLookupError):
         os.killpg(process_group_id, signum)
-    except ProcessLookupError:
-        pass
 
 
 def _wait_for_group_exit(process_group_id: int, timeout_seconds: float) -> bool:
@@ -100,10 +99,8 @@ def supervise_process(
             _emit("shutdown_signal_received", signal=signal_name)
             # Let the server stop accepting requests and drain active handlers.
             # Query workers remain alive during this grace interval.
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.kill(child.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
             try:
                 child.wait(timeout=shutdown_timeout_seconds)
             except subprocess.TimeoutExpired:
