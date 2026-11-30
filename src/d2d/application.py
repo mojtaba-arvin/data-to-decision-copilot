@@ -249,6 +249,7 @@ def build_service(
     trace_path: str = "d2d-traces.sqlite",
     provider: str = "rules",
     model: str = "qwen3:8b",
+    ollama_timeout_seconds: float = 30.0,
     isolated_worker: bool = False,
 ) -> CopilotService:
     """Build the same read-only query pipeline for every product interface."""
@@ -262,7 +263,7 @@ def build_service(
             planner: QueryPlanner = RuleBasedSemanticPlanner()
         elif provider == "ollama":
             planner = ModelBackedQueryPlanner(
-                provider=OllamaStructuredPlanProvider(model=model),
+                provider=OllamaStructuredPlanProvider(model=model, timeout_seconds=ollama_timeout_seconds),
                 provider_identity=ModelProviderIdentity(
                     provider="ollama", model=model, revision=f"local-tag-{model}",
                 ),
