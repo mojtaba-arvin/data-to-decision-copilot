@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import ssl
 import threading
-from typing import Any
+from typing import Any, cast
+from urllib.request import Request
 
 import pytest
 
 from d2d import alerts
 from d2d.alerts import (
+    NoRedirectHandler,
     RedactedAlertDispatcher,
     build_alert_payload,
     create_verified_alert_ssl_context,
@@ -54,8 +57,7 @@ def test_alert_payload_contains_only_allowlisted_redacted_fields() -> None:
     )
     assert payload["event"] == "storage_pressure_critical"
     assert payload["severity"] == "critical"
-    context = payload["context"]
-    assert context == {
+    assert payload["context"] == {
         "filesystem": "evidence_journal",
         "status": "critical",
         "previous_status": "warning",
@@ -74,8 +76,6 @@ def test_alert_payload_rejects_unknown_event() -> None:
 def test_alert_delivery_uses_tls_destination_and_bearer_header(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from d2d import alerts
-
     captured: dict[str, Any] = {}
 
     class FakeOpener:
@@ -86,19 +86,22 @@ def test_alert_delivery_uses_tls_destination_and_bearer_header(
             captured["body"] = json.loads(request.data)
             return FakeResponse()
 
-    def fake_build_opener(*handlers: Any) -> FakeOpener:
+    def fake_build_opener(*_handlers: object) -> FakeOpener:
         return FakeOpener()
 
-    monkeypatch.setattr(alerts, "build_opener", fake_build_opener)
+    monkeypatch.setattr(alerts, "build_opener", cast(Any, fake_build_opener))
     dispatcher = RedactedAlertDispatcher(
         "https://alerts.example.test/hook",
         allowed_hosts=("alerts.example.test",),
         bearer_token="x" * 32,
     )
+    event: dict[str, object] = {
+        "event": "storage_pressure_warning",
+        "filesystem": "catalog",
+        "status": "warning",
+    }
     try:
-        assert dispatcher.submit(
-            {"event": "storage_pressure_warning", "filesystem": "catalog", "status": "warning"}
-        )
+        assert dispatcher.submit(event)
         assert dispatcher.wait_for_idle()
     finally:
         dispatcher.close()
@@ -149,10 +152,6 @@ def test_alert_configuration_bounds_timeout_retries_and_queue() -> None:
 
 
 def test_redirect_handler_refuses_redirects() -> None:
-    from urllib.request import Request
-
-    from d2d.alerts import NoRedirectHandler
-
     handler = NoRedirectHandler()
     assert handler.redirect_request(
         Request("https://alerts.example.test/"),
@@ -162,7 +161,6 @@ def test_redirect_handler_refuses_redirects() -> None:
         {},
         "https://evil.example/",
     ) is None
-
 
 
 def test_journal_alerts_include_actionable_status_and_logical_name() -> None:
@@ -220,11 +218,14 @@ def test_alert_dispatcher_deduplicates_repeated_state_transitions(
         retries=0,
         deduplication_window_seconds=30,
     )
-    monkeypatch.setattr(
-        dispatcher, "_deliver", lambda payload: delivered.append(payload) is None
-    )
+
+    def capture(payload: dict[str, object]) -> bool:
+        delivered.append(payload)
+        return True
+
+    monkeypatch.setattr(dispatcher, "deliver", capture)
     try:
-        event = {
+        event: dict[str, object] = {
             "event": "storage_pressure_warning",
             "filesystem": "catalog",
             "status": "warning",
@@ -272,19 +273,25 @@ def test_alert_queue_saturation_is_nonblocking_and_does_not_poison_deduplication
             delivered.append("missing")
         return True
 
-    monkeypatch.setattr(dispatcher, "_deliver", blocked_delivery)
+    monkeypatch.setattr(dispatcher, "deliver", blocked_delivery)
     caplog.set_level("WARNING", logger="d2d.alerts")
+    first_event: dict[str, object] = {
+        "event": "storage_pressure_warning",
+        "filesystem": "first",
+    }
+    second_event: dict[str, object] = {
+        "event": "storage_pressure_warning",
+        "filesystem": "second",
+    }
+    third_event: dict[str, object] = {
+        "event": "storage_pressure_warning",
+        "filesystem": "third",
+    }
     try:
-        assert dispatcher.submit(
-            {"event": "storage_pressure_warning", "filesystem": "first"}
-        )
+        assert dispatcher.submit(first_event)
         assert entered.wait(timeout=1)
-        assert dispatcher.submit(
-            {"event": "storage_pressure_warning", "filesystem": "second"}
-        )
-        assert not dispatcher.submit(
-            {"event": "storage_pressure_warning", "filesystem": "third"}
-        )
+        assert dispatcher.submit(second_event)
+        assert not dispatcher.submit(third_event)
         assert "queue is full" in caplog.text
         release.set()
         assert dispatcher.wait_for_idle(timeout_seconds=2)
@@ -314,29 +321,28 @@ def test_alert_shutdown_bounds_drain_and_reports_worker_overrun(
         release.wait(timeout=2)
         return True
 
-    monkeypatch.setattr(dispatcher, "_deliver", blocked_delivery)
+    monkeypatch.setattr(dispatcher, "deliver", blocked_delivery)
     caplog.set_level("WARNING", logger="d2d.alerts")
     first_event: dict[str, object] = {
         "event": "storage_pressure_warning",
         "filesystem": "first",
     }
-    assert dispatcher.submit(first_event)
-    assert entered.wait(timeout=1)
     second_event: dict[str, object] = {
         "event": "storage_pressure_warning",
         "filesystem": "second",
     }
+    third_event: dict[str, object] = {
+        "event": "storage_pressure_warning",
+        "filesystem": "third",
+    }
+    assert dispatcher.submit(first_event)
+    assert entered.wait(timeout=1)
     assert dispatcher.submit(second_event)
 
     dispatcher.close(drain_timeout_seconds=0)
     assert "queue did not drain" in caplog.text
     assert "worker exceeded shutdown drain deadline" in caplog.text
-    third_event: dict[str, object] = {
-        "event": "storage_pressure_warning",
-        "filesystem": "third",
-    }
     assert not dispatcher.submit(third_event)
 
     release.set()
-    dispatcher._thread.join(timeout=1)
     assert dispatcher.wait_closed(timeout_seconds=1)
