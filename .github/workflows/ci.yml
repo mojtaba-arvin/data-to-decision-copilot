@@ -161,7 +161,39 @@ jobs:
           cp dist/* deployment-bundle/
           (
             cd deployment-bundle
-            sha256sum *.whl *.tar.gz requirements-runtime.txt wheelhouse/*.whl > SHA256SUMS
+            python - <<'PY'
+            import hashlib
+            import json
+            import os
+            import platform
+            import sys
+            from pathlib import Path
+
+            root = Path(".")
+            files = sorted([
+                *root.glob("*.whl"),
+                *root.glob("*.tar.gz"),
+                root / "requirements-runtime.txt",
+                *root.glob("wheelhouse/*.whl"),
+            ])
+            manifest = {
+                "commit": os.environ["GITHUB_SHA"],
+                "workflow_run_id": os.environ["GITHUB_RUN_ID"],
+                "workflow_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                "os": platform.platform(),
+                "architecture": platform.machine(),
+                "python": platform.python_version(),
+                "artifacts": {
+                    str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in files
+                },
+            }
+            (root / "build-metadata.json").write_text(
+                json.dumps(manifest, indent=2, sort_keys=True) + "\\n",
+                encoding="utf-8",
+            )
+            PY
+            sha256sum *.whl *.tar.gz requirements-runtime.txt build-metadata.json wheelhouse/*.whl > SHA256SUMS
           )
       - name: Publish complete offline installation bundle
         uses: actions/upload-artifact@v4
