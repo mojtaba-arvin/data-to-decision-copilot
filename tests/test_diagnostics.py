@@ -74,6 +74,7 @@ def test_storage_monitor_rejects_invalid_thresholds(
             recovery_margin_percent=margin,
         )
 
+
 def test_doctor_watch_emits_transition_events_and_stops_cleanly(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
