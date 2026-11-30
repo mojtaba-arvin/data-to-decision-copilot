@@ -293,13 +293,17 @@ jobs:
 
           start_service() {
             local root="$1"
+            local provider="${2:-rules}"
+            local model="${3:-rules-v1}"
+            local model_timeout="${4:-30.0}"
             D2D_TOKEN="$D2D_TOKEN" nohup "$venv/bin/d2d" serve \
               --host 127.0.0.1 --port 8765 \
               --catalog "$root/catalog.duckdb" \
               --evidence-db "$root/evidence.sqlite" \
               --history-db "$root/query-history.sqlite" \
               --trace-db "$root/decision-traces.sqlite" \
-              --provider rules --model rules-v1 \
+              --provider "$provider" --model "$model" \
+              --ollama-timeout-seconds "$model_timeout" \
               --tls-certfile "$data/tls.crt" --tls-keyfile "$data/tls.key" \
               --bearer-token-env D2D_TOKEN >"$data/d2d.log" 2>&1 &
             echo $! > "$data/server.pid"
@@ -346,6 +350,26 @@ jobs:
           fi
           stop_service
 
+          start_service "$data" ollama d2d-ci-unavailable-model 0.5
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=model_unavailable node tests/browser/deployment.spec.mjs
+          stop_service
+
+          python tests/fixtures/slow_ollama_server.py >"$data/slow-ollama.log" 2>&1 &
+          echo $! > "$data/slow-ollama.pid"
+          for attempt in $(seq 1 10); do
+            if curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null
+          start_service "$data" ollama d2d-ci-slow-model 0.25
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=query_timeout node tests/browser/deployment.spec.mjs
+          stop_service
+          kill "$(cat "$data/slow-ollama.pid")" || true
+          wait "$(cat "$data/slow-ollama.pid")" || true
+          rm -f "$data/slow-ollama.pid"
+
           recovery_started="$(date +%s)"
           "$venv/bin/d2d" recovery backup \
             --catalog "$data/catalog.duckdb" \
@@ -367,6 +391,9 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/d2d-deployment/server.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/d2d-deployment/server.pid")" 2>/dev/null || true
+          fi
+          if [ -f "$RUNNER_TEMP/d2d-deployment/slow-ollama.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/d2d-deployment/slow-ollama.pid")" 2>/dev/null || true
           fi
 
   browser-ui:
