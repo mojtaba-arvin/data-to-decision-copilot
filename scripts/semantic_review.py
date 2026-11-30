@@ -198,6 +198,13 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
     reviewer_id = packet.get("reviewer_id")
     if not isinstance(reviewer_id, str) or not reviewer_id.strip() or len(reviewer_id) > 64:
         raise ValueError(f"reviewer {expected_slot} must provide a non-empty reviewer_id")
+    if (
+        not isinstance(packet.get("dataset_id"), str)
+        or not packet["dataset_id"]
+        or not isinstance(packet.get("dataset_version"), str)
+        or not packet["dataset_version"]
+    ):
+        raise ValueError("review packet requires dataset identity and version")
     digest = packet.get("corpus_sha256")
     if (
         not isinstance(digest, str)
@@ -221,11 +228,19 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
             or review_id in cases
         ):
             raise ValueError("review packet contains an invalid or duplicate opaque case ID")
+        language = item.get("language")
+        category = item.get("category")
+        premise = item.get("premise")
+        hypothesis = item.get("hypothesis")
         if (
-            item.get("language") not in {"en", "fa"}
-            or not isinstance(item.get("category"), str)
-            or not isinstance(item.get("premise"), str)
-            or not isinstance(item.get("hypothesis"), str)
+            not isinstance(language, str)
+            or language not in {"en", "fa"}
+            or not isinstance(category, str)
+            or not category
+            or not isinstance(premise, str)
+            or not premise
+            or not isinstance(hypothesis, str)
+            or not hypothesis
         ):
             raise ValueError(f"review case {review_id} has invalid source fields")
         review = item.get("review")
