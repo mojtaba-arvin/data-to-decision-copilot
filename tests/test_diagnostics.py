@@ -97,3 +97,16 @@ def test_doctor_watch_emits_transition_events_and_stops_cleanly(
     assert output[0]["event"] == "storage_monitor_started"
     assert output[1]["event"] == "storage_pressure_warning"
     assert output[-1]["event"] == "storage_monitor_stopped"
+
+def test_storage_monitor_treats_unknown_probe_status_as_unavailable() -> None:
+    monitor = StoragePressureMonitor()
+    events = monitor.observe(report("unexpected_state"))
+    assert events[0]["event"] == "storage_probe_unavailable"
+
+
+@pytest.mark.parametrize("interval", ["nan", "inf", "0"])
+def test_doctor_watch_rejects_non_finite_or_non_positive_interval(interval: str) -> None:
+    from d2d.cli import main
+
+    with pytest.raises(ValueError, match="finite value greater than zero"):
+        main(["doctor", "--watch", "--interval-seconds", interval])
