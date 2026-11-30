@@ -397,7 +397,7 @@ def test_ollama_timeout_and_malformed_response_emit_failure_events(
         def read(self, _size: int = -1) -> bytes:
             return response_body or b""
 
-    def fake_urlopen(_request: Request, _timeout: float) -> FakeResponse:
+    def fake_urlopen(_request: Request, timeout: float) -> FakeResponse:
         if failure is not None:
             raise failure
         return FakeResponse()
