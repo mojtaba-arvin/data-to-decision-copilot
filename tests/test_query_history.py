@@ -1,5 +1,6 @@
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -132,7 +133,7 @@ def test_query_history_backup_cleans_up_interrupted_snapshot_write(
     destination = tmp_path / "backup.sqlite"
     original_connect = sqlite3.connect
 
-    def fail_staging_connect(database: object, *args: object, **kwargs: object) -> sqlite3.Connection:
+    def fail_staging_connect(database: str | Path, *args: Any, **kwargs: Any) -> sqlite3.Connection:
         if str(database).endswith(".backup-tmp"):
             raise sqlite3.OperationalError("injected interrupted snapshot write")
         return original_connect(database, *args, **kwargs)
@@ -183,7 +184,7 @@ def test_query_history_backup_cleans_up_atomic_publication_failure(
     store.append(item(1))
     destination = tmp_path / "backup.sqlite"
 
-    def fail_link(source: object, target: object) -> None:
+    def fail_link(source: str | Path, target: str | Path) -> None:
         raise OSError("injected atomic publication failure")
 
     monkeypatch.setattr(query_history.os, "link", fail_link)
