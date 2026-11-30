@@ -1,4 +1,4 @@
-"""POSIX process-group supervisor for the REST serving runtime.
+"""Linux process-group supervisor for the REST serving runtime.
 
 The supervisor owns the shutdown deadline. The child owns the HTTP server and
 all shared database handles. A graceful signal is sent to the server process
@@ -49,15 +49,15 @@ def supervise_process(
     shutdown_timeout_seconds: float,
     env: Mapping[str, str] | None = None,
 ) -> int:
-    """Run command in a fresh session and enforce a POSIX shutdown deadline.
+    """Run command in a fresh session and enforce a Linux process-group shutdown deadline.
 
     SIGINT/SIGTERM received by this parent are converted to a graceful SIGTERM
     for the child process only. If the child and its active handlers do not
     drain before the deadline, SIGKILL is sent to the entire process group.
     Descendants left behind after an ordinary child exit are also reaped.
     """
-    if os.name != "posix":
-        raise RuntimeError("hard-bounded process supervision currently requires POSIX")
+    if sys.platform != "linux":
+        raise RuntimeError("hard-bounded process supervision currently requires Linux")
     if not command:
         raise ValueError("supervised command must not be empty")
     if not math.isfinite(shutdown_timeout_seconds) or shutdown_timeout_seconds <= 0:

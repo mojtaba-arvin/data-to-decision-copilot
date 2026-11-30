@@ -63,3 +63,51 @@ def test_serve_rejects_invalid_supervisor_deadline(timeout: str) -> None:
             "--shutdown-timeout-seconds",
             timeout,
         ])
+
+
+
+def test_serve_is_graceful_only_off_linux(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class FakeService:
+        def close(self) -> None:
+            return
+
+    class FakeServer:
+        active_handlers = 0
+
+        def serve_forever(self) -> None:
+            return
+
+        def wait_for_idle(self, _timeout: float) -> bool:
+            return True
+
+        def server_close(self) -> None:
+            return
+
+    def fake_validate_server_config(**_kwargs: Any) -> None:
+        return None
+
+    def fake_build_service(**_kwargs: Any) -> FakeService:
+        return FakeService()
+
+    def fake_create_server(*_args: Any, **_kwargs: Any) -> FakeServer:
+        return FakeServer()
+
+    def fail_supervisor(*_args: Any, **_kwargs: Any) -> int:
+        raise AssertionError("non-Linux runtime must not claim bounded supervision")
+
+    monkeypatch.setattr(d2d.cli.sys, "platform", "darwin")
+    monkeypatch.setattr(d2d.cli, "validate_server_config", fake_validate_server_config)
+    monkeypatch.setattr(d2d.cli, "build_service", fake_build_service)
+    monkeypatch.setattr(d2d.cli, "create_server", fake_create_server)
+    monkeypatch.setattr(d2d.cli, "supervise_process", fail_supervisor)
+    caplog.set_level("WARNING", logger="d2d.shutdown")
+
+    result = d2d.cli.main(["serve", "--catalog", "catalog.duckdb"])
+
+    assert result == 0
+    assert '"event":"bounded_shutdown_unsupported"' in caplog.text
+    assert '"platform":"darwin"' in caplog.text
+    assert '"guarantee":"graceful_only"' in caplog.text

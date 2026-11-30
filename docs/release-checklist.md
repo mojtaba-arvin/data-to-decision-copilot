@@ -39,6 +39,13 @@ exact candidate commit. A green check on an earlier head SHA is not sufficient.
 - [ ] DuckDB execution is deployed with OS/container isolation for untrusted workloads; DuckDB memory limits are not treated as an OS sandbox.
 - [ ] Release artifacts and their SHA-256 hashes are retained.
 
+### Shutdown support boundary
+
+- [ ] Claim hard-bounded REST shutdown only on Linux, where process-group
+  descendant cleanup is covered by the exact CI runtime tests. macOS, other
+  POSIX systems, and Windows remain graceful-only until their own equivalent
+  runtime evidence is recorded.
+
 ## PR integration and publication
 
 - [ ] Record a complete diff and risk review; the implementer may perform this self-review. Never fabricate an independent review or approval.
