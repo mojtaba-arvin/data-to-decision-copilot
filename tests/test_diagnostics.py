@@ -191,3 +191,14 @@ def test_doctor_watch_rejects_invalid_integrity_interval() -> None:
 
     with pytest.raises(ValueError, match="journal integrity interval"):
         main(["doctor", "--watch", "--integrity-interval-seconds", "0"])
+
+
+def test_journal_error_classifier_separates_busy_and_storage_full() -> None:
+    import sqlite3
+
+    from d2d.diagnostics import _journal_error_status
+
+    assert _journal_error_status(sqlite3.OperationalError("database is locked")) == "transient_busy"
+    assert _journal_error_status(sqlite3.OperationalError("database is busy")) == "transient_busy"
+    assert _journal_error_status(OSError(28, "No space left on device")) == "storage_full"
+    assert _journal_error_status(sqlite3.DatabaseError("database disk image is malformed")) == "integrity_failure"
