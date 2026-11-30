@@ -129,7 +129,7 @@ class SemanticVerifierIdentity(BaseModel):
 
 class JournalVerification(Protocol):
     valid: bool
-    error: str | None: ...
+    error: str | None
 
 
 class EvidenceJournal(Protocol):
