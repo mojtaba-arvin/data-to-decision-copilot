@@ -286,7 +286,7 @@ def test_query_history_additive_baseline_migrates_unversioned_database(
                 "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
             ).fetchone()[0]
         assert version == "1"
-            assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
     finally:
         store.close()
 
@@ -311,7 +311,9 @@ def test_query_history_rejects_unsupported_future_schema_without_repair(
             "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
         ).fetchone()[0]
         count = connection.execute("SELECT COUNT(*) FROM query_history").fetchone()[0]
+        user_version = connection.execute("PRAGMA user_version").fetchone()[0]
     assert version == "999"
+    assert user_version == 1
     assert count == 1
 
 
