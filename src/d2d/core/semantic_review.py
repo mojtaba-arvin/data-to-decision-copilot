@@ -14,7 +14,7 @@ import os
 import random
 import secrets
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 LABELS = {"supported", "contradicted", "unknown"}
 CONFIDENCE = {"low", "medium", "high"}
@@ -33,10 +33,10 @@ _PACKET_FIELDS = {
 
 def _read_json(path: Path) -> tuple[dict[str, Any], bytes]:
     raw = path.read_bytes()
-    value: object = json.loads(raw)
-    if not isinstance(value, dict):
+    decoded: Any = json.loads(raw)
+    if not isinstance(decoded, dict):
         raise ValueError(f"{path} must contain a JSON object")
-    return value, raw
+    return cast(dict[str, Any], decoded), raw
 
 
 def _write_json_exclusive(path: Path, value: dict[str, Any]) -> bytes:
@@ -62,9 +62,10 @@ def export_review_packets(
         raise ValueError("corpus must contain a non-empty cases array")
     source_cases: list[dict[str, Any]] = []
     original_ids: set[str] = set()
-    for item in cases_value:
-        if not isinstance(item, dict):
+    for item_value in cast(list[Any], cases_value):
+        if not isinstance(item_value, dict):
             raise ValueError("every corpus case must be an object")
+        item = cast(dict[str, Any], item_value)
         case_id = item.get("id")
         language = item.get("language")
         category = item.get("category")
@@ -107,7 +108,7 @@ def export_review_packets(
         for slot, offset in (("A", 0), ("B", 1)):
             ordered = list(source_cases)
             random.Random(seed + offset).shuffle(ordered)
-            packet = {
+            packet: dict[str, Any] = {
                 "schema_version": _PROTOCOL_VERSION,
                 "dataset_id": str(corpus.get("dataset_id", "unversioned-dataset")),
                 "dataset_version": str(corpus.get("version", "unversioned")),
@@ -216,8 +217,11 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
     if not isinstance(cases_value, list) or not cases_value:
         raise ValueError("review packet must contain cases")
     cases: dict[str, dict[str, Any]] = {}
-    for item in cases_value:
-        if not isinstance(item, dict) or set(item) != {
+    for item_value in cast(list[Any], cases_value):
+        if not isinstance(item_value, dict):
+            raise ValueError("review case contains unsupported or identifying fields")
+        item = cast(dict[str, Any], item_value)
+        if set(item) != {
             "review_id", "language", "category", "premise", "hypothesis", "review"
         }:
             raise ValueError("review case contains unsupported or identifying fields")
@@ -243,10 +247,11 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
             or not hypothesis
         ):
             raise ValueError(f"review case {review_id} has invalid source fields")
-        review = item.get("review")
-        if not isinstance(review, dict) or set(review) != {
-            "label", "confidence", "rationale", "evidence_quotes"
-        }:
+        review_value = item.get("review")
+        if not isinstance(review_value, dict):
+            raise ValueError(f"review {review_id} has an invalid schema")
+        review = cast(dict[str, Any], review_value)
+        if set(review) != {"label", "confidence", "rationale", "evidence_quotes"}:
             raise ValueError(f"review {review_id} has an invalid schema")
         label = review.get("label")
         confidence = review.get("confidence")
@@ -258,10 +263,12 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
             raise ValueError(f"review {review_id} has an invalid confidence")
         if not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
             raise ValueError(f"review {review_id} requires a bounded rationale")
-        if (
-            not isinstance(quotes, list)
-            or len(quotes) > 10
-            or any(not isinstance(quote, str) or len(quote) > 500 for quote in quotes)
+        if not isinstance(quotes, list):
+            raise ValueError(f"review {review_id} has invalid evidence quotes")
+        quote_values = cast(list[Any], quotes)
+        if len(quote_values) > 10 or any(
+            not isinstance(quote, str) or len(quote) > 500
+            for quote in quote_values
         ):
             raise ValueError(f"review {review_id} has invalid evidence quotes")
         cases[review_id] = item
@@ -290,14 +297,19 @@ def adjudicate_reviews(
     if set(cases_a) != set(cases_b):
         raise ValueError("review packets contain different case IDs")
 
-    mapping = private_map.get("review_id_to_original_id")
+    mapping_value = private_map.get("review_id_to_original_id")
     if (
         private_map.get("schema_version") != _PROTOCOL_VERSION
         or private_map.get("corpus_sha256") != packet_a["corpus_sha256"]
-        or not isinstance(mapping, dict)
-        or set(mapping) != set(cases_a)
-        or any(not isinstance(value, str) or not value for value in mapping.values())
-        or len(set(mapping.values())) != len(mapping)
+        or not isinstance(mapping_value, dict)
+    ):
+        raise ValueError("private ID mapping does not match the reviewed corpus")
+    mapping = cast(dict[str, Any], mapping_value)
+    mapping_values = list(mapping.values())
+    if (
+        set(mapping) != set(cases_a)
+        or any(not isinstance(value, str) or not value for value in mapping_values)
+        or len(set(cast(list[str], mapping_values))) != len(mapping)
     ):
         raise ValueError("private ID mapping does not match the reviewed corpus")
 
@@ -311,19 +323,24 @@ def adjudicate_reviews(
     if adjudications_path is not None:
         adjudication_doc, _ = _read_json(adjudications_path)
         adjudicator_id_value = adjudication_doc.get("adjudicator_id")
-        adjudication_cases = adjudication_doc.get("cases")
+        adjudication_cases_value = adjudication_doc.get("cases")
         if (
             set(adjudication_doc) != {"adjudicator_id", "cases"}
             or not isinstance(adjudicator_id_value, str)
             or not adjudicator_id_value.strip()
             or adjudicator_id_value.casefold() in {reviewer_a.casefold(), reviewer_b.casefold()}
-            or not isinstance(adjudication_cases, dict)
-            or set(adjudication_cases) != disagreements
+            or not isinstance(adjudication_cases_value, dict)
         ):
             raise ValueError("adjudication must identify a distinct adjudicator and resolve every disagreement exactly")
+        adjudication_cases = cast(dict[str, Any], adjudication_cases_value)
+        if set(adjudication_cases) != disagreements:
+            raise ValueError("adjudication must identify a distinct adjudicator and resolve every disagreement exactly")
         adjudicator_id = adjudicator_id_value.strip()
-        for review_id, item in adjudication_cases.items():
-            if not isinstance(item, dict) or set(item) != {"label", "rationale", "evidence_quotes"}:
+        for review_id, item_value in adjudication_cases.items():
+            if not isinstance(item_value, dict):
+                raise ValueError(f"adjudication {review_id} has an invalid schema")
+            item = cast(dict[str, Any], item_value)
+            if set(item) != {"label", "rationale", "evidence_quotes"}:
                 raise ValueError(f"adjudication {review_id} has an invalid schema")
             if not isinstance(item.get("label"), str) or item.get("label") not in LABELS:
                 raise ValueError(f"adjudication {review_id} has an invalid label")
@@ -331,10 +348,12 @@ def adjudicate_reviews(
             quotes = item.get("evidence_quotes")
             if not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
                 raise ValueError(f"adjudication {review_id} requires a bounded rationale")
-            if (
-                not isinstance(quotes, list)
-                or len(quotes) > 10
-                or any(not isinstance(quote, str) or len(quote) > 500 for quote in quotes)
+            if not isinstance(quotes, list):
+                raise ValueError(f"adjudication {review_id} has invalid evidence quotes")
+            quote_values = cast(list[Any], quotes)
+            if len(quote_values) > 10 or any(
+                not isinstance(quote, str) or len(quote) > 500
+                for quote in quote_values
             ):
                 raise ValueError(f"adjudication {review_id} has invalid evidence quotes")
             adjudications[review_id] = item
@@ -353,8 +372,8 @@ def adjudicate_reviews(
             for key in ("language", "category", "premise", "hypothesis")
         ):
             raise ValueError(f"review content mismatch for {review_id}")
-        review_a = case_a["review"]
-        review_b = case_b["review"]
+        review_a = cast(dict[str, Any], case_a["review"])
+        review_b = cast(dict[str, Any], case_b["review"])
         adjudication = adjudications.get(review_id)
         final_label = (
             adjudication["label"]
