@@ -118,7 +118,9 @@ def _fake_commit(index: int, message: str | None = None) -> dict[str, object]:
     }
 
 
-def test_pull_request_validation_fetches_every_commit_page(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_pull_request_validation_fetches_every_commit_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts import check_commit_message as validator
 
     commits = [_fake_commit(index) for index in range(205)]
@@ -137,8 +139,9 @@ def test_pull_request_validation_fetches_every_commit_page(monkeypatch: pytest.M
 
     assert validator.validate_pull_request("owner/repo", 123, "test-token") == 0
     assert requested_pages == [1, 2, 3]
-    assert "205 commits" in capsys.readouterr().out
-    assert "across 3 commit page(s)" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "205 commits" in output
+    assert "across 3 commit page(s)" in output
 
 
 def test_pull_request_validation_rejects_invalid_commit_on_later_page(monkeypatch: pytest.MonkeyPatch) -> None:
