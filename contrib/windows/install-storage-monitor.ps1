@@ -9,12 +9,12 @@ $serviceName = "D2DStorageMonitor"
 if (-not (Test-Path -LiteralPath $WrapperPath -PathType Leaf)) { throw "Install the reviewed WinSW v3 wrapper first." }
 if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { throw "Place the service XML beside the wrapper first." }
 New-Item -ItemType Directory -Force -Path (Join-Path $DataDirectory "logs") | Out-Null
-& $WrapperPath install
-if ($LASTEXITCODE -ne 0) { throw "WinSW service installation failed." }
 $account = "$env:COMPUTERNAME\d2d-monitor"
 if (-not (Get-LocalUser -Name "d2d-monitor" -ErrorAction SilentlyContinue)) {
     throw "Create the dedicated local d2d-monitor account before installing the service."
 }
+& $WrapperPath install
+if ($LASTEXITCODE -ne 0) { throw "WinSW service installation failed." }
 & icacls.exe $DataDirectory /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F" ($account + ":(OI)(CI)RX") /T /C
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply read-only service data ACLs." }
 $logDirectory = Join-Path $DataDirectory "logs"
