@@ -655,3 +655,45 @@ jobs:
         env:
           D2D_OLLAMA_MODEL: qwen2.5:3b
         run: uv run --locked python scripts/ollama_smoke.py
+
+
+  cross-platform-monitor-contract:
+    name: Cross-platform monitor contract (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install project and test dependencies
+        run: uv sync --locked --all-groups
+      - name: Validate monitor templates and SIGTERM cleanup contract
+        run: uv run --locked pytest tests/test_service_manager_templates.py tests/test_cli_supervisor.py
+      - name: Validate launchd property list
+        if: runner.os == 'macOS'
+        run: plutil -lint contrib/macos/com.data-to-decision-copilot.storage-monitor.plist
+      - name: Parse Windows installer without executing it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "contrib/windows/install-storage-monitor.ps1",
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List
+            exit 1
+          }

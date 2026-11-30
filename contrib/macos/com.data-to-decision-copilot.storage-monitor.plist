@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.data-to-decision-copilot.storage-monitor</string>
+  <key>UserName</key><string>_d2d</string><key>GroupName</key><string>_d2d</string>
+  <key>ProgramArguments</key><array>
+    <string>/opt/d2d/venv/bin/d2d</string><string>doctor</string><string>--watch</string>
+    <string>--interval-seconds</string><string>30</string>
+    <string>--catalog</string><string>/var/lib/d2d/analytics.duckdb</string>
+    <string>--evidence-db</string><string>/var/lib/d2d/d2d-evidence.sqlite</string>
+    <string>--history-db</string><string>/var/lib/d2d/d2d-history.sqlite</string>
+    <string>--trace-db</string><string>/var/lib/d2d/d2d-traces.sqlite</string>
+    <string>--worker-event-log</string><string>/var/lib/d2d/worker-events.jsonl</string>
+    <string>--worker-event-interval-seconds</string><string>1</string>
+  </array>
+  <key>WorkingDirectory</key><string>/var/lib/d2d</string>
+  <key>EnvironmentVariables</key><dict><key>PYTHONDONTWRITEBYTECODE</key><string>1</string></dict>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>5</integer><key>ExitTimeOut</key><integer>5</integer>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardOutPath</key><string>/var/log/d2d/storage-monitor.log</string>
+  <key>StandardErrorPath</key><string>/var/log/d2d/storage-monitor-error.log</string>
+</dict></plist>
