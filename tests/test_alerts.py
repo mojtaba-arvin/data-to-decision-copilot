@@ -268,7 +268,8 @@ def test_alert_queue_saturation_is_nonblocking_and_does_not_poison_deduplication
         release.wait(timeout=2)
         context = payload.get("context")
         if isinstance(context, dict):
-            delivered.append(str(context.get("filesystem", "missing")))
+            context_fields = cast(dict[str, object], context)
+            delivered.append(str(context_fields.get("filesystem", "missing")))
         else:
             delivered.append("missing")
         return True
