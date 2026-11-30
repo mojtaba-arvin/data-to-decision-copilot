@@ -94,10 +94,11 @@ Templates:
    `C:\ProgramData\d2d\logs`; use Event Viewer / Windows Application log
    for SCM and wrapper service failures.
 5. Stop with `Stop-Service D2DStorageMonitor`; the wrapper has a five-second
-   stop timeout and terminates the child if it does not exit. This is a bounded
-   stop, not a claim of graceful in-process cleanup on Windows. The monitor
-   flushes each JSONL line as it is emitted and has no persistent in-memory
-   cursor to recover.
+   stop timeout. WinSW requests console shutdown first; the monitor's default
+   KeyboardInterrupt path closes its read-only monitor resources. If it does
+   not exit within five seconds, WinSW forcibly terminates the child. This is
+   bounded shutdown, not a power-loss durability guarantee. The monitor flushes
+   each JSONL line as it is emitted and has no persistent in-memory cursor.
 6. Upgrade by stopping the service, updating the venv and reviewed WinSW
    binary/configuration, then running the wrapper's `refresh` and
    `restart` commands. Uninstall with the wrapper's `stop` then
