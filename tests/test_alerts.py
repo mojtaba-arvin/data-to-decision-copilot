@@ -61,7 +61,7 @@ def test_alert_payload_contains_only_allowlisted_redacted_fields() -> None:
 
 def test_alert_payload_rejects_unknown_event() -> None:
     with pytest.raises(ValueError, match="unsupported"):
-        RedactedAlertDispatcher._payload({"event": "arbitrary_user_supplied_event"})
+        build_alert_payload({"event": "arbitrary_user_supplied_event"})
 
 
 def test_alert_delivery_uses_tls_destination_and_bearer_header(
