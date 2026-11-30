@@ -466,3 +466,37 @@ def test_subsystem_monitor_rejects_unknown_schema_component_and_timestamp(
         assert path.read_bytes() == before
     finally:
         monitor.close()
+
+
+
+def test_supervisor_events_are_normalized_and_redacted(tmp_path: Path) -> None:
+    from d2d.operational_events import emit_supervisor_event
+
+    path = tmp_path / "events.jsonl"
+    configure_worker_event_log(path)
+    monitor = WorkerEventMonitor(path)
+    try:
+        emit_supervisor_event(
+            "shutdown_forced_termination",
+            signal_name="SIGTERM",
+            child_exit_code=-9,
+            supervisor_exit_code=124,
+            shutdown_timeout_seconds=20.0,
+        )
+        for handler in logging.getLogger("d2d.worker").handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+
+    assert len(events) == 1
+    assert events[0]["event"] == "shutdown_forced_termination"
+    assert events[0]["component"] == "runtime_supervisor"
+    assert events[0]["severity"] == "critical"
+    assert events[0]["signal"] == "SIGTERM"
+    assert events[0]["child_exit_code"] == -9
+    assert events[0]["supervisor_exit_code"] == 124
+    assert events[0]["shutdown_timeout_seconds"] == 20.0
+    assert "private" not in raw
