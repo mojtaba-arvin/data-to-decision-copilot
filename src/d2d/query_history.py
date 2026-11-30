@@ -99,6 +99,7 @@ class SQLiteQueryHistoryStore:
         metadata_table_exists = self._connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'query_history_meta'"
         ).fetchone() is not None
+        sqlite_user_version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
         self._connection.execute("BEGIN IMMEDIATE")
         try:
             self._connection.execute(
@@ -126,17 +127,22 @@ class SQLiteQueryHistoryStore:
                 "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
             ).fetchone()
             if version_row is None:
-                if metadata_table_exists:
-                    raise RuntimeError("query-history schema version metadata is missing")
+                if metadata_table_exists or sqlite_user_version != 0:
+                    raise RuntimeError(
+                        "query-history schema version metadata is missing or inconsistent"
+                    )
                 # Additive 0 -> 1 baseline migration; existing history rows are untouched.
                 self._connection.execute(
                     "INSERT INTO query_history_meta(key, value) VALUES (?, ?)",
                     ("schema_version", str(QUERY_HISTORY_SCHEMA_VERSION)),
                 )
+                self._connection.execute("PRAGMA user_version = 1")
             elif str(version_row[0]) != str(QUERY_HISTORY_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported query-history schema version: {version_row[0]}"
                 )
+            elif sqlite_user_version != QUERY_HISTORY_SCHEMA_VERSION:
+                raise RuntimeError("query-history SQLite user_version mismatch")
             self._connection.execute("COMMIT")
         except Exception:
             if self._connection.in_transaction:
