@@ -366,3 +366,69 @@ def test_catalog_open_failure_is_reported_without_database_path(tmp_path: Path) 
     assert events[0]["component"] == "duckdb_catalog"
     assert events[0]["severity"] == "critical"
     assert str(path) not in raw
+
+
+@pytest.mark.parametrize(
+    ("failure", "response_body", "expected_event"),
+    [
+        (TimeoutError("private timeout detail"), None, "provider_timeout"),
+        (None, b"not-json private-response", "provider_malformed_response"),
+    ],
+)
+def test_ollama_timeout_and_malformed_response_emit_failure_events(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failure: TimeoutError | None,
+    response_body: bytes | None,
+    expected_event: str,
+) -> None:
+    from urllib.request import Request
+
+    from d2d.core.model_planning import StructuredGenerationRequest
+    from d2d.core.ollama_provider import OllamaProviderError, OllamaStructuredPlanProvider
+
+    class FakeResponse:
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def read(self, _size: int = -1) -> bytes:
+            return response_body or b""
+
+    def fake_urlopen(_request: Request, _timeout: float) -> FakeResponse:
+        if failure is not None:
+            raise failure
+        return FakeResponse()
+
+    event_path = tmp_path / "events.jsonl"
+    configure_worker_event_log(event_path)
+    monitor = WorkerEventMonitor(event_path)
+    monkeypatch.setattr("d2d.core.ollama_provider.urlopen", fake_urlopen)
+    provider = OllamaStructuredPlanProvider(model="qwen3:8b")
+    request = StructuredGenerationRequest(
+        system_prompt="Return JSON only.",
+        user_prompt="Count rows.",
+        response_schema={"type": "object"},
+        max_output_bytes=4096,
+    )
+    try:
+        with pytest.raises(OllamaProviderError):
+            provider.generate(request)
+        for handler in logging.getLogger("d2d.worker").handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = event_path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+
+    assert len(events) == 1
+    assert events[0]["event"] == expected_event
+    assert events[0]["component"] == "ollama_provider"
+    assert events[0]["severity"] == (
+        "warning" if expected_event == "provider_timeout" else "critical"
+    )
+    assert "private timeout detail" not in raw
+    assert "private-response" not in raw
