@@ -24,7 +24,7 @@ train/dev/test assignments may exist in the custodian's private source file,
 but they are not exported.
 
 ```bash
-python scripts/semantic_review.py export \
+python -m d2d.core.semantic_review export \
   --corpus /secure/review-source/candidate.json \
   --output-dir /secure/review-packets/run-001 \
   --seed 20261130
@@ -81,7 +81,7 @@ The adjudicator must be distinct from both reviewers. The file must resolve
 exactly the disagreement set: missing or extra case IDs are rejected.
 
 ```bash
-python scripts/semantic_review.py adjudicate \
+python -m d2d.core.semantic_review adjudicate \
   --reviewer-a /secure/review-packets/run-001/reviewer-a-completed.json \
   --reviewer-b /secure/review-packets/run-001/reviewer-b-completed.json \
   --private-map /secure/review-packets/run-001/private-map.json \
