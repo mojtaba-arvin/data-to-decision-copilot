@@ -461,6 +461,8 @@ def restore_runtime(
         if fingerprint != manifest["catalog_schema_fingerprint"]:
             raise ValueError("restored catalog schema fingerprint mismatch")
         counts = _verify_sqlite_stores(staged)
+        for role in ("evidence", "decision_trace", "query_history"):
+            _finalize_sqlite_snapshot(staged / ARTIFACTS[role])
         expected_heads = cast(dict[str, dict[str, object]], manifest["journal_heads"])
         if (
             counts[0] != expected_heads["evidence"]["records"]
