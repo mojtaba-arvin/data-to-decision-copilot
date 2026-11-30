@@ -178,7 +178,7 @@ The parent forwards SIGINT/SIGTERM to the server child so active requests can
 drain. If the child does not exit by the configured deadline, the parent kills
 the child process group, including supervised query-worker descendants. Exit
 status 124 indicates forced termination. The default deadline is 20 seconds;
-the accepted range is 0.1–300 seconds.
+the accepted range is 0.1–300 seconds. This is a shutdown deadline, not a per-request or query-execution timeout; query workers retain their independent execution limits.
 
 For a systemd deployment, keep the service-manager stop timeout longer than
 the CLI deadline plus cleanup tolerance. Use a final cgroup kill as a backstop;
