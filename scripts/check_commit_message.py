@@ -219,8 +219,7 @@ def main() -> int:
 
     if args.self_test:
         self_test()
-        if not (args.pr_number and args.token):
-            return 0
+        return 0
 
     if args.pr_number or args.token:
         if not (args.repository and args.pr_number and args.token):
