@@ -9,7 +9,7 @@ import pytest
 import d2d.cli
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows uses its service manager for process supervision")
+@pytest.mark.skipif(sys.platform != "linux", reason="the parent supervisor is Linux-only")
 def test_serve_uses_parent_supervisor_before_opening_database_handles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
