@@ -56,7 +56,7 @@ class SecureRotatingFileHandler(RotatingFileHandler):
         if hasattr(os, "fchmod"):
             os.fchmod(descriptor, 0o600)
         return cast(
-            TextIOWrapper[Any],
+            TextIOWrapper,
             os.fdopen(
                 descriptor,
                 self.mode,
