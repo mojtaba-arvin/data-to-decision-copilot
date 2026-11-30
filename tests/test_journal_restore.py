@@ -5,7 +5,11 @@ import pytest
 
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.journal_restore import (\n    backup_paired_journals,\n    restore_paired_journals,\n    verify_paired_journal_archives,\n)
+from d2d.core.journal_restore import (
+    backup_paired_journals,
+    restore_paired_journals,
+    verify_paired_journal_archives,
+)
 
 
 def _empty_journal_pair(directory: Path) -> tuple[Path, Path]:
