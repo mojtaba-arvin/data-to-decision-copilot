@@ -112,6 +112,12 @@ def test_alert_configuration_bounds_timeout_retries_and_queue() -> None:
             allowed_hosts=("alerts.example.test",),
             timeout_seconds=30,
         )
+    with pytest.raises(ValueError, match="timeout"):
+        RedactedAlertDispatcher(
+            "https://alerts.example.test/hook",
+            allowed_hosts=("alerts.example.test",),
+            timeout_seconds=float("nan"),
+        )
     with pytest.raises(ValueError, match="retries"):
         RedactedAlertDispatcher(
             "https://alerts.example.test/hook",
@@ -123,6 +129,18 @@ def test_alert_configuration_bounds_timeout_retries_and_queue() -> None:
             "https://alerts.example.test/hook",
             allowed_hosts=("alerts.example.test",),
             queue_size=0,
+        )
+    with pytest.raises(ValueError, match="deduplication window"):
+        RedactedAlertDispatcher(
+            "https://alerts.example.test/hook",
+            allowed_hosts=("alerts.example.test",),
+            deduplication_window_seconds=float("inf"),
+        )
+    with pytest.raises(ValueError, match="deduplication cache"):
+        RedactedAlertDispatcher(
+            "https://alerts.example.test/hook",
+            allowed_hosts=("alerts.example.test",),
+            deduplication_cache_size=0,
         )
 
 
@@ -212,7 +230,9 @@ def test_alert_delivery_retries_with_bounded_attempt_count(
     assert attempts == 3
 
 
-def test_alert_dispatcher_deduplicates_repeated_state_transitions() -> None:
+def test_alert_dispatcher_deduplicates_repeated_state_transitions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     delivered: list[dict[str, object]] = []
     dispatcher = RedactedAlertDispatcher(
         "https://alerts.example.test/hook",
@@ -220,7 +240,9 @@ def test_alert_dispatcher_deduplicates_repeated_state_transitions() -> None:
         retries=0,
         deduplication_window_seconds=30,
     )
-    dispatcher._deliver = lambda payload: delivered.append(payload) is None
+    monkeypatch.setattr(
+        dispatcher, "_deliver", lambda payload: delivered.append(payload) is None
+    )
     try:
         event = {
             "event": "storage_pressure_warning",
@@ -248,6 +270,7 @@ def test_alert_dispatcher_deduplicates_repeated_state_transitions() -> None:
 
 def test_alert_queue_saturation_is_nonblocking_and_does_not_poison_deduplication(
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entered = threading.Event()
     release = threading.Event()
@@ -265,7 +288,7 @@ def test_alert_queue_saturation_is_nonblocking_and_does_not_poison_deduplication
         delivered.append(str(payload["context"]["filesystem"]))
         return True
 
-    dispatcher._deliver = blocked_delivery
+    monkeypatch.setattr(dispatcher, "_deliver", blocked_delivery)
     caplog.set_level("WARNING", logger="d2d.alerts")
     try:
         assert dispatcher.submit(
@@ -293,6 +316,7 @@ def test_alert_queue_saturation_is_nonblocking_and_does_not_poison_deduplication
 
 def test_alert_shutdown_bounds_drain_and_reports_worker_overrun(
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entered = threading.Event()
     release = threading.Event()
@@ -308,7 +332,7 @@ def test_alert_shutdown_bounds_drain_and_reports_worker_overrun(
         release.wait(timeout=2)
         return True
 
-    dispatcher._deliver = blocked_delivery
+    monkeypatch.setattr(dispatcher, "_deliver", blocked_delivery)
     caplog.set_level("WARNING", logger="d2d.alerts")
     assert dispatcher.submit(
         {"event": "storage_pressure_warning", "filesystem": "first"}
