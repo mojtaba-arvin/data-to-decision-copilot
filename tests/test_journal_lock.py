@@ -18,11 +18,14 @@ def test_writer_waits_for_rotation_lock(tmp_path: Path) -> None:
         with journal_write_lock(database):
             acquired.set()
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with journal_write_lock(database):
-            future = pool.submit(writer)
-            assert not acquired.wait(timeout=0.1)
-        future.result(timeout=2)
+    thread = threading.Thread(target=writer, daemon=True)
+    with journal_write_lock(database):
+        thread.start()
+        assert not acquired.wait(timeout=0.1)
+
+    assert acquired.wait(timeout=2)
+    thread.join(timeout=2)
+    assert not thread.is_alive()
     assert acquired.is_set()
 
 
