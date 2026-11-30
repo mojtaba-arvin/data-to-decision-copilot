@@ -38,7 +38,11 @@ from d2d.diagnostics import (
     inspect_storage,
 )
 from d2d.mcp import run_stdio
-from d2d.operational_events import WorkerEventMonitor, configure_worker_event_log
+from d2d.operational_events import (
+    WorkerEventMonitor,
+    close_worker_event_log,
+    configure_worker_event_log,
+)
 from d2d.runtime_supervisor import supervise_process
 
 
@@ -363,9 +367,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "guarantee": "graceful_only",
             }, separators=(",", ":")))
 
-    if args.command in {"query", "serve", "mcp"} and args.worker_event_log is not None:
-        configure_worker_event_log(args.worker_event_log)
-
     service = build_service(
         catalog_path=args.catalog,
         evidence_path=args.evidence_db,
@@ -377,7 +378,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         ollama_timeout_seconds=args.ollama_timeout_seconds,
         isolated_worker=args.isolated_worker,
     )
+    worker_event_log_configured = False
     try:
+        if args.command in {"query", "serve", "mcp"} and args.worker_event_log is not None:
+            if not args.isolated_worker:
+                raise ValueError("--worker-event-log requires --isolated-worker")
+            configure_worker_event_log(args.worker_event_log)
+            worker_event_log_configured = True
         if args.command == "query":
             try:
                 result = asyncio.run(service.query(args.question))
@@ -478,6 +485,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if drained else 1
     finally:
         service.close()
+        if worker_event_log_configured:
+            close_worker_event_log()
     return 2
 
 
