@@ -320,6 +320,8 @@ def build_service(
         raise ValueError("history_max_records must be positive when configured")
     if isolated_worker and os.name != "posix":
         raise ValueError("isolated query workers require a POSIX platform")
+    if isolated_worker and catalog_path == ":memory:":
+        raise ValueError("isolated query workers require a persistent catalog file")
     if not math.isfinite(ollama_timeout_seconds) or not 0.1 <= ollama_timeout_seconds <= 120:
         raise ValueError("Ollama timeout must be finite and between 0.1 and 120 seconds")
     _validate_service_paths(
