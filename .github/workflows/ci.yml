@@ -94,7 +94,7 @@ jobs:
       - name: Pyright
         run: uv run --locked pyright
       - name: Journal lock and paired snapshot concurrency regressions
-        run: timeout 90s uv run --locked pytest -vv tests/test_journal_lock.py tests/test_paired_backup_concurrency.py
+        run: timeout 90s uv run --locked pytest -vv tests/test_journal_lock.py tests/test_paired_backup_concurrency.py tests/test_evidence_store.py::test_concurrent_appends_receive_unique_ordered_sequences
       - name: Tests and coverage
         run: uv run --locked pytest --cov=d2d --cov-report=term-missing
       - name: Synthetic performance smoke
