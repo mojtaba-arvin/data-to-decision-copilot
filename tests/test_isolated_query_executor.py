@@ -1,5 +1,7 @@
 import asyncio
+import json
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -76,3 +78,76 @@ def test_isolated_worker_rejects_oversized_request(tmp_path: Path) -> None:
             await executor.execute("SELECT '" + ("x" * 1024) + "'")
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("supervised", "expected_new_session"), [(True, False), (False, True)])
+def test_worker_process_group_depends_on_supervisor_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    supervised: bool,
+    expected_new_session: bool,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeProcess:
+        returncode = 0
+
+        async def communicate(self, _payload: bytes) -> tuple[bytes, bytes]:
+            return (
+                json.dumps({
+                    "ok": True,
+                    "columns": ["value"],
+                    "rows": [[1]],
+                    "captured_rows": 1,
+                    "output_bytes": 1,
+                    "truncated": False,
+                }).encode(),
+                b"",
+            )
+
+    async def fake_create_subprocess_exec(*_args: object, **kwargs: Any) -> FakeProcess:
+        captured["start_new_session"] = kwargs["start_new_session"]
+        return FakeProcess()
+
+    if supervised:
+        monkeypatch.setenv("D2D_SUPERVISED_CHILD", "1")
+    else:
+        monkeypatch.delenv("D2D_SUPERVISED_CHILD", raising=False)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
+
+    async def scenario() -> None:
+        executor = IsolatedDuckDBQueryExecutor(tmp_path / "catalog.duckdb")
+        result = await executor.execute("SELECT 1")
+        assert result.rows == ((1,),)
+
+    asyncio.run(scenario())
+    assert captured["start_new_session"] is expected_new_session
+
+
+def test_supervised_worker_timeout_kills_only_worker_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeProcess:
+        returncode: int | None = None
+        killed = False
+
+        def kill(self) -> None:
+            self.killed = True
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            self.returncode = -9
+            return b"", b""
+
+    process = FakeProcess()
+    monkeypatch.setenv("D2D_SUPERVISED_CHILD", "1")
+
+    def unexpected_killpg(*_args: object) -> None:
+        raise AssertionError("supervised worker must not kill the server process group")
+
+    monkeypatch.setattr("os.killpg", unexpected_killpg)
+
+    async def scenario() -> None:
+        await IsolatedDuckDBQueryExecutor._terminate(process)  # type: ignore[arg-type]
+
+    asyncio.run(scenario())
+    assert process.killed

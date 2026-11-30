@@ -86,6 +86,7 @@ class IsolatedDuckDBQueryExecutor:
         if len(payload) > self._worker_limits.max_request_bytes:
             raise QueryExecutionError("isolated worker request exceeds configured IPC limit")
 
+        supervised_child = os.environ.get("D2D_SUPERVISED_CHILD") == "1"
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
@@ -93,7 +94,7 @@ class IsolatedDuckDBQueryExecutor:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
+            start_new_session=not supervised_child,
         )
         timeout = (
             self._limits.timeout_seconds
@@ -166,5 +167,8 @@ class IsolatedDuckDBQueryExecutor:
         if process.returncode is not None:
             return
         with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
+            if os.environ.get("D2D_SUPERVISED_CHILD") == "1":
+                process.kill()
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
         await process.communicate()
