@@ -133,7 +133,11 @@ class StoragePressureMonitor:
                     else "ok"
                 )
             else:
-                current = observed
+                current = (
+                    "critical" if free_percent <= self.critical_free_percent
+                    else "warning" if free_percent <= self.warning_free_percent
+                    else "ok"
+                )
 
             self._states[name] = current
             if previous == current or (previous is None and current == "ok"):
