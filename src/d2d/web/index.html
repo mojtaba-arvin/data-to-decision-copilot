@@ -40,6 +40,8 @@
     <div class="header-actions">
       <button id="language-toggle" type="button" aria-label="Switch to Persian">فارسی</button>
       <span id="status" class="status">Checking API…</span>
+      <label id="token-label" for="api-token">API bearer token <input id="api-token" type="password" autocomplete="off" spellcheck="false"></label>
+      <button id="clear-token" type="button">Clear token</button>
     </div>
   </header>
   <form id="query-form">
@@ -71,7 +73,7 @@ const $ = (id) => document.getElementById(id);
 let language = 'en';
 const translations = {
   en: {
-    toggle: 'فارسی', toggleLabel: 'Switch to Persian', title: 'Data-to-Decision Copilot',
+    toggle: 'فارسی', toggleLabel: 'Switch to Persian', tokenLabel: 'API bearer token', clearToken: 'Clear token', title: 'Data-to-Decision Copilot',
     tagline: 'Read-only analytics · Evidence-backed answers', placeholder: 'Ask in English or Persian…',
     runQuery: 'Run query', initialMessage: 'Queries are translated into typed plans and pass through the read-only SQL guard.',
     result: 'Result', noQuery: 'No query yet.', evidence: 'Evidence & execution metadata',
@@ -103,7 +105,7 @@ const translations = {
     traceProposal: 'Proposal will be linked to evidence', decisionSequence: 'Sequence'
   },
   fa: {
-    toggle: 'English', toggleLabel: 'تغییر زبان به انگلیسی', title: 'دستیار تبدیل داده به تصمیم',
+    toggle: 'English', toggleLabel: 'تغییر زبان به انگلیسی', tokenLabel: 'توکن دسترسی API', clearToken: 'پاک کردن توکن', title: 'دستیار تبدیل داده به تصمیم',
     tagline: 'تحلیل فقط‌خواندنی · پاسخ‌های مبتنی بر شواهد', placeholder: 'سؤال خود را به فارسی یا انگلیسی بنویسید…',
     runQuery: 'اجرای پرس‌وجو', initialMessage: 'پرس‌وجو به طرح ساخت‌یافته تبدیل و از کنترل‌گر SQL فقط‌خواندنی عبور می‌کند.',
     result: 'نتیجه', noQuery: 'هنوز پرس‌وجویی اجرا نشده است.', evidence: 'شواهد و اطلاعات اجرا',
@@ -137,12 +139,23 @@ const translations = {
   }
 };
 const tr = (key) => translations[language][key];
+async function apiFetch(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const token = $('api-token').value.trim();
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  const response = await fetch(url, {...options, headers});
+  if (response.status === 401) $('api-token').value = '';
+  return response;
+}
+$('clear-token').addEventListener('click', () => { $('api-token').value = ''; });
 function applyLanguage() {
   document.title = tr('title');
   document.documentElement.lang = language;
   document.documentElement.dir = language === 'fa' ? 'rtl' : 'ltr';
   $('language-toggle').textContent = tr('toggle');
   $('language-toggle').setAttribute('aria-label', tr('toggleLabel'));
+  $('token-label').childNodes[0].textContent = tr('tokenLabel') + ' ';
+  $('clear-token').textContent = tr('clearToken');
   $('page-title').textContent = tr('title');
   $('tagline').textContent = tr('tagline');
   $('question').placeholder = tr('placeholder');
@@ -177,13 +190,13 @@ let messageKey = 'initialMessage';
 let decisionMessageKey = 'decisionInitial';
 async function refresh() {
   try {
-    const health = await fetch('/health');
+    const health = await apiFetch('/health');
     if (!health.ok) throw new Error();
-    const ready = await fetch('/ready');
+    const ready = await apiFetch('/ready');
     apiStatusKey = ready.ok ? 'ready' : 'notReady'; $('status').textContent = tr(apiStatusKey);
   } catch { apiStatusKey = 'unavailable'; $('status').textContent = tr(apiStatusKey); }
   try {
-    const r = await fetch('/v1/history'); const data = await r.json();
+    const r = await apiFetch('/v1/history'); const data = await r.json();
     $('history').replaceChildren();
     if (!(data.items || []).length) {
       const empty = document.createElement('li');
@@ -199,7 +212,7 @@ async function refresh() {
     }
   } catch { /* History is optional until the API is connected. */ }
   try {
-    const response = await fetch('/v1/traces');
+    const response = await apiFetch('/v1/traces');
     if (!response.ok) throw new Error('Trace journal unavailable');
     const data = await response.json();
     $('decision-traces').replaceChildren();
@@ -214,7 +227,7 @@ async function refresh() {
       const button = document.createElement('button');
       button.textContent = trace.action + ' · ' + trace.confidence + ' · ' + trace.trace_id;
       button.addEventListener('click', async () => {
-        const detail = await fetch('/v1/traces/' + encodeURIComponent(trace.trace_id));
+        const detail = await apiFetch('/v1/traces/' + encodeURIComponent(trace.trace_id));
         const payload = await detail.json();
         $('decision-trace-detail').textContent = detail.ok
           ? JSON.stringify(payload, null, 2)
@@ -233,7 +246,7 @@ $('query-form').addEventListener('submit', async (event) => {
   messageKey = 'executing'; $('message').textContent = tr(messageKey); $('message').className = 'muted';
   $('result').textContent = tr('noQuery'); $('trace').textContent = tr('traceDetail');
   try {
-    const response = await fetch('/v1/query', {
+    const response = await apiFetch('/v1/query', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({question:$('question').value})
     });
@@ -284,7 +297,7 @@ $('decision-form').addEventListener('submit', async (event) => {
   decisionMessageKey = 'decisionVerifying'; $('decision-message').textContent = tr(decisionMessageKey);
   $('decision-message').className = 'muted';
   try {
-    const response = await fetch('/v1/decision', {
+    const response = await apiFetch('/v1/decision', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
         question: lastQuery.question,
