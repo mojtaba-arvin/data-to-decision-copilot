@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import ssl
+import threading
 from typing import Any
+from urllib.request import HTTPSHandler
 
 import pytest
 
@@ -137,3 +140,191 @@ def test_redirect_handler_refuses_redirects() -> None:
         {},
         "https://evil.example/",
     ) is None
+
+
+
+def test_journal_alerts_include_actionable_status_and_logical_name() -> None:
+    payload = build_alert_payload(
+        {
+            "event": "journal_storage_full",
+            "journal": "decision_trace_journal",
+            "status": "storage_full",
+            "previous_status": "ok",
+            "path": "/private/operator/trace.sqlite",
+        }
+    )
+    assert payload["severity"] == "critical"
+    assert payload["context"] == {
+        "journal": "decision_trace_journal",
+        "status": "storage_full",
+        "previous_status": "ok",
+    }
+    assert len(json.dumps(payload).encode("utf-8")) <= 4096
+    assert "/private/operator/trace.sqlite" not in json.dumps(payload)
+
+
+def test_alert_opener_explicitly_requires_verified_tls() -> None:
+    dispatcher = RedactedAlertDispatcher(
+        "https://alerts.example.test/hook",
+        allowed_hosts=("alerts.example.test",),
+    )
+    try:
+        handler = next(
+            item for item in dispatcher._opener.handlers
+            if isinstance(item, HTTPSHandler)
+        )
+        assert handler._context.verify_mode == ssl.CERT_REQUIRED
+        assert handler._context.check_hostname
+    finally:
+        dispatcher.close()
+
+
+def test_alert_delivery_retries_with_bounded_attempt_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from d2d import alerts
+
+    attempts = 0
+
+    class RetryOpener:
+        def open(self, _request: Any, *, timeout: float) -> FakeResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts < 3:
+                raise OSError("private destination failure")
+            return FakeResponse()
+
+    monkeypatch.setattr(alerts, "build_opener", lambda *_handlers: RetryOpener())
+    monkeypatch.setattr(alerts.time, "sleep", lambda _seconds: None)
+    dispatcher = RedactedAlertDispatcher(
+        "https://alerts.example.test/hook",
+        allowed_hosts=("alerts.example.test",),
+        retries=2,
+    )
+    try:
+        assert dispatcher._deliver(
+            build_alert_payload(
+                {"event": "storage_pressure_warning", "filesystem": "catalog"}
+            )
+        )
+    finally:
+        dispatcher.close()
+    assert attempts == 3
+
+
+def test_alert_dispatcher_deduplicates_repeated_state_transitions() -> None:
+    delivered: list[dict[str, object]] = []
+    dispatcher = RedactedAlertDispatcher(
+        "https://alerts.example.test/hook",
+        allowed_hosts=("alerts.example.test",),
+        retries=0,
+        deduplication_window_seconds=30,
+    )
+    dispatcher._deliver = lambda payload: delivered.append(payload) is None
+    try:
+        event = {
+            "event": "storage_pressure_warning",
+            "filesystem": "catalog",
+            "status": "warning",
+        }
+        assert dispatcher.submit(event)
+        assert dispatcher.wait_for_idle()
+        assert not dispatcher.submit(event)
+        assert dispatcher.submit(
+            {
+                "event": "storage_pressure_critical",
+                "filesystem": "catalog",
+                "status": "critical",
+            }
+        )
+        assert dispatcher.wait_for_idle()
+    finally:
+        dispatcher.close()
+    assert [item["event"] for item in delivered] == [
+        "storage_pressure_warning",
+        "storage_pressure_critical",
+    ]
+
+
+def test_alert_queue_saturation_is_nonblocking_and_does_not_poison_deduplication(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    delivered: list[str] = []
+    dispatcher = RedactedAlertDispatcher(
+        "https://alerts.example.test/hook",
+        allowed_hosts=("alerts.example.test",),
+        retries=0,
+        queue_size=1,
+    )
+
+    def blocked_delivery(payload: dict[str, object]) -> bool:
+        entered.set()
+        release.wait(timeout=2)
+        delivered.append(str(payload["context"]["filesystem"]))
+        return True
+
+    dispatcher._deliver = blocked_delivery
+    caplog.set_level("WARNING", logger="d2d.alerts")
+    try:
+        assert dispatcher.submit(
+            {"event": "storage_pressure_warning", "filesystem": "first"}
+        )
+        assert entered.wait(timeout=1)
+        assert dispatcher.submit(
+            {"event": "storage_pressure_warning", "filesystem": "second"}
+        )
+        assert not dispatcher.submit(
+            {"event": "storage_pressure_warning", "filesystem": "third"}
+        )
+        assert "queue is full" in caplog.text
+        release.set()
+        assert dispatcher.wait_for_idle(timeout_seconds=2)
+        assert dispatcher.submit(
+            {"event": "storage_pressure_warning", "filesystem": "third"}
+        )
+        assert dispatcher.wait_for_idle(timeout_seconds=2)
+    finally:
+        release.set()
+        dispatcher.close()
+    assert delivered == ["first", "second", "third"]
+
+
+def test_alert_shutdown_bounds_drain_and_reports_worker_overrun(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    dispatcher = RedactedAlertDispatcher(
+        "https://alerts.example.test/hook",
+        allowed_hosts=("alerts.example.test",),
+        retries=0,
+        queue_size=2,
+    )
+
+    def blocked_delivery(_payload: dict[str, object]) -> bool:
+        entered.set()
+        release.wait(timeout=2)
+        return True
+
+    dispatcher._deliver = blocked_delivery
+    caplog.set_level("WARNING", logger="d2d.alerts")
+    assert dispatcher.submit(
+        {"event": "storage_pressure_warning", "filesystem": "first"}
+    )
+    assert entered.wait(timeout=1)
+    assert dispatcher.submit(
+        {"event": "storage_pressure_warning", "filesystem": "second"}
+    )
+
+    dispatcher.close(drain_timeout_seconds=0)
+    assert "queue did not drain" in caplog.text
+    assert "worker exceeded shutdown drain deadline" in caplog.text
+    assert not dispatcher.submit(
+        {"event": "storage_pressure_warning", "filesystem": "third"}
+    )
+
+    release.set()
+    dispatcher._thread.join(timeout=1)
+    assert not dispatcher._thread.is_alive()
