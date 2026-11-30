@@ -292,6 +292,9 @@ jobs:
           bundle_manifest_sha256=not_recorded
           service_start_count=0
           service_stop_count=0
+          remote_bind_guard_status=not_run
+          loopback_bind_status=not_run
+          non_loopback_probe=not_run
           os_version="$(. /etc/os-release && printf '%s' "$PRETTY_NAME")"
           python_version="$("$venv/bin/python" --version 2>&1)"
           wheel_path="$(find deployment-bundle -maxdepth 1 -name '*.whl' -print -quit)"
@@ -341,12 +344,15 @@ jobs:
           - Installation checksum-manifest SHA-256: $bundle_manifest_sha256
           - Service starts: $service_start_count
           - Graceful service stops: $service_stop_count
+          - Installed remote-bind guard: $remote_bind_guard_status
+          - Loopback-only listener inspection: $loopback_bind_status
+          - Runner non-loopback interface probe: $non_loopback_probe
           - Supervisor graceful-shutdown events: $graceful_shutdown_events
           - Synthetic full-runtime backup + restore duration (seconds): $recovery_duration_seconds
           - Configuration shape: loopback-only bind (127.0.0.1), TLS enabled, shared bearer token injected through environment, synthetic single-tenant catalog, isolated temporary data directory
           - Recovery boundary: catalog, Evidence, DecisionTrace, and query-history databases only; original source files, model weights, TLS key/certificate, bearer token, environment secrets, and host/network configuration are excluded
           - Data-loss boundary: backup is taken after the test service is stopped; no concurrent writes are made during the snapshot/restore exercise
-          - Not verified by this run: non-loopback ingress/firewall policy, customer environment, cross-platform service managers, off-host encrypted backup, customer RPO/RTO, multi-tenant identity, or hostile-catalog sandboxing
+          - Not verified by this run: external firewall policy/customer ingress, customer environment, cross-platform service managers, off-host encrypted backup, customer RPO/RTO, multi-tenant identity, or hostile-catalog sandboxing
           EOF
             if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
               cat "$data/operator-report.md" >> "$GITHUB_STEP_SUMMARY"
@@ -415,7 +421,67 @@ jobs:
             fi
           }
 
+          # The installed CLI must reject an unsafe remote bind before creating stores.
+          if env -u D2D_REST_BEARER_TOKEN "$venv/bin/d2d" serve \
+            --host 0.0.0.0 --port 8766 \
+            --catalog "$data/remote-rejected-catalog.duckdb" \
+            --evidence-db "$data/remote-rejected-evidence.sqlite" \
+            --history-db "$data/remote-rejected-history.sqlite" \
+            --trace-db "$data/remote-rejected-trace.sqlite" \
+            --provider rules --model rules-v1 \
+            --bearer-token-env D2D_REST_BEARER_TOKEN \
+            >"$data/remote-bind-rejected.log" 2>&1; then
+            echo "ERROR: insecure remote bind was accepted"
+            exit 1
+          fi
+          if ! grep -F "remote REST binds" "$data/remote-bind-rejected.log" >/dev/null; then
+            cat "$data/remote-bind-rejected.log"
+            echo "ERROR: remote-bind rejection did not report the expected guard"
+            exit 1
+          fi
+          for rejected_store in \
+            "$data/remote-rejected-catalog.duckdb" \
+            "$data/remote-rejected-evidence.sqlite" \
+            "$data/remote-rejected-history.sqlite" \
+            "$data/remote-rejected-trace.sqlite"; do
+            if [ -e "$rejected_store" ]; then
+              echo "ERROR: remote-bind rejection created a persistent store"
+              exit 1
+            fi
+          done
+          remote_bind_guard_status=passed
+
           start_service "$data"
+          listener_info="$(ss -H -ltn 'sport = :8765')"
+          if ! grep -F "127.0.0.1:8765" <<<"$listener_info" >/dev/null; then
+            echo "ERROR: installed service is not bound exclusively to loopback"
+            exit 1
+          fi
+          if grep -E "0\\.0\\.0\\.0:8765|\\*:8765|\\[::\\]:8765" <<<"$listener_info" >/dev/null; then
+            echo "ERROR: installed service exposed a wildcard listener"
+            exit 1
+          fi
+          runner_ip="$(ip -4 route get 1.1.1.1 | awk '{for (i=1; i<=NF; i++) if ($i=="src") {print $(i+1); exit}}')"
+          if [ -z "$runner_ip" ] || [[ "$runner_ip" == 127.* ]]; then
+            echo "ERROR: runner non-loopback IPv4 address unavailable for bind probe"
+            exit 1
+          fi
+          RUNNER_IP="$runner_ip" "$venv/bin/python" - <<'PY'
+          import os
+          import socket
+
+          with socket.create_connection(("127.0.0.1", 8765), timeout=2):
+              pass
+          try:
+              socket.create_connection((os.environ["RUNNER_IP"], 8765), timeout=2)
+          except OSError:
+              print("PASS: loopback reachable; non-loopback interface blocked")
+          else:
+              raise SystemExit("ERROR: loopback-only service accepted non-loopback connection")
+          PY
+          loopback_bind_status=passed
+          non_loopback_probe=blocked
+
           unauthenticated="$(curl --insecure --silent -o /dev/null -w "%{http_code}" "$D2D_BASE_URL/v1/schema")"
           test "$unauthenticated" = "401"
           D2D_TOKEN="$D2D_TOKEN" node tests/browser/deployment.spec.mjs
