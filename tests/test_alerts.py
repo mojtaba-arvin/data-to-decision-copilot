@@ -350,12 +350,20 @@ def test_alert_shutdown_bounds_drain_and_reports_worker_overrun(
 
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        OSError("private destination and credential detail"),
+        TimeoutError("private timeout and credential detail"),
+    ],
+)
 def test_alert_delivery_failure_is_logged_without_exception_details(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
+    failure: OSError,
 ) -> None:
     def send() -> None:
-        raise OSError("private destination and credential detail")
+        raise failure
 
     def no_sleep(_seconds: float) -> None:
         return None
@@ -364,6 +372,6 @@ def test_alert_delivery_failure_is_logged_without_exception_details(
     caplog.set_level("WARNING", logger="d2d.alerts")
 
     assert not deliver_with_retry(send, retries=1)
-    assert "Operational alert delivery failed (OSError)" in caplog.text
+    assert f"Operational alert delivery failed ({type(failure).__name__})" in caplog.text
     assert "private destination" not in caplog.text
     assert "credential detail" not in caplog.text
