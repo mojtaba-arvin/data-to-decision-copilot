@@ -20,7 +20,7 @@ from threading import Thread
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
 from d2d.application import build_service
-from d2d.core.journal_restore import backup_paired_journals, restore_paired_journals
+from d2d.core.journal_restore import (\n    backup_paired_journals,\n    restore_paired_journals,\n    verify_paired_journal_archives,\n)
 from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
@@ -57,6 +57,11 @@ def _parser() -> argparse.ArgumentParser:
     restore.add_argument("--evidence-archive", type=Path, required=True)
     restore.add_argument("--trace-archive", type=Path, required=True)
     restore.add_argument("--output", type=Path, required=True)
+    verify = journal_subparsers.add_parser(
+        "verify", help="Verify both complete archive chains and cross-journal evidence links"
+    )
+    verify.add_argument("--evidence-archive", type=Path, required=True)
+    verify.add_argument("--trace-archive", type=Path, required=True)
 
     recovery = subparsers.add_parser(
         "recovery", help="Create or restore a verified full runtime recovery bundle"
@@ -267,11 +272,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.trace_db,
                 args.output,
             )
-        else:
+        elif args.journal_action == "restore":
             report = restore_paired_journals(
                 args.evidence_archive,
                 args.trace_archive,
                 args.output,
+            )
+        else:
+            report = verify_paired_journal_archives(
+                args.evidence_archive,
+                args.trace_archive,
             )
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
