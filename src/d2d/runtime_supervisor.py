@@ -51,13 +51,24 @@ def _emit(event: str, **fields: object) -> None:
         flush=True,
     )
     try:
+        error_type = fields.get("error_type")
+        signal_name = fields.get("signal")
+        child_exit_code = fields.get("child_exit_code")
+        supervisor_exit_code = fields.get("supervisor_exit_code")
+        shutdown_timeout = fields.get("shutdown_timeout_seconds")
         emit_supervisor_event(
             event,
-            error_type=fields.get("error_type") if isinstance(fields.get("error_type"), str) else None,
-            signal_name=fields.get("signal") if isinstance(fields.get("signal"), str) else None,
-            child_exit_code=fields.get("child_exit_code") if isinstance(fields.get("child_exit_code"), int) else None,
-            supervisor_exit_code=fields.get("supervisor_exit_code") if isinstance(fields.get("supervisor_exit_code"), int) else None,
-            shutdown_timeout_seconds=fields.get("shutdown_timeout_seconds") if isinstance(fields.get("shutdown_timeout_seconds"), (int, float)) else None,
+            error_type=error_type if isinstance(error_type, str) else None,
+            signal_name=signal_name if isinstance(signal_name, str) else None,
+            child_exit_code=child_exit_code if isinstance(child_exit_code, int) else None,
+            supervisor_exit_code=(
+                supervisor_exit_code if isinstance(supervisor_exit_code, int) else None
+            ),
+            shutdown_timeout_seconds=(
+                shutdown_timeout
+                if isinstance(shutdown_timeout, (int, float))
+                else None
+            ),
         )
     except Exception:
         # Optional telemetry must never alter process supervision.
@@ -101,7 +112,8 @@ def supervise_process(
     if not math.isfinite(shutdown_timeout_seconds) or shutdown_timeout_seconds <= 0:
         raise ValueError("shutdown timeout must be a finite value greater than zero")
 
-    event_log_path = os.environ.get("D2D_SUPERVISOR_EVENT_LOG")
+    event_environment = env if env is not None else os.environ
+    event_log_path = event_environment.get("D2D_SUPERVISOR_EVENT_LOG")
     event_log_configured = False
     if event_log_path:
         try:
