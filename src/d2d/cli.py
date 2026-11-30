@@ -20,7 +20,11 @@ from threading import Thread
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
 from d2d.application import build_service
-from d2d.core.journal_restore import (\n    backup_paired_journals,\n    restore_paired_journals,\n    verify_paired_journal_archives,\n)
+from d2d.core.journal_restore import (
+    backup_paired_journals,
+    restore_paired_journals,
+    verify_paired_journal_archives,
+)
 from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
