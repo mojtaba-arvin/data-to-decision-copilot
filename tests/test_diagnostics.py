@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -91,13 +91,17 @@ def test_doctor_watch_emits_transition_events_and_stops_cleanly(
         return next(samples)
 
     monkeypatch.setattr(d2d.cli, "inspect_storage", fake_inspect_storage)
+    def fake_inspect_journal_integrity(_paths: object) -> dict[str, object]:
+        return {
+            "status": "ok",
+            "journals": [
+                {"journal": name, "status": "ok"}
+                for name in ("evidence_journal", "decision_trace_journal", "query_history")
+            ],
+        }
+
     monkeypatch.setattr(
-        d2d.cli,
-        "inspect_journal_integrity",
-        lambda _paths: {"status": "ok", "journals": [
-            {"journal": name, "status": "ok"}
-            for name in ("evidence_journal", "decision_trace_journal", "query_history")
-        ]},
+        d2d.cli, "inspect_journal_integrity", fake_inspect_journal_integrity
     )
 
     def stop_watch(_interval: float) -> None:
@@ -153,7 +157,8 @@ def test_journal_integrity_probe_is_read_only_and_reports_valid_stores(tmp_path:
         "query_history": history,
     })
     assert report["status"] == "ok"
-    assert all(item["status"] == "ok" for item in report["journals"])
+    journals = cast(list[dict[str, object]], report["journals"])
+    assert all(item["status"] == "ok" for item in journals)
     assert {path: path.read_bytes() for path in before} == before
 
 
@@ -183,7 +188,7 @@ def test_journal_integrity_monitor_emits_only_state_transitions() -> None:
     recovered = monitor.observe({
         "journals": [{"journal": "evidence_journal", "status": "ok"}]
     })
-    assert recovered[0]["event"] == "journal_integrity_recovered"
+    assert recovered[0]["event"] == "journal_probe_recovered"
 
 
 def test_doctor_watch_rejects_invalid_integrity_interval() -> None:
@@ -196,9 +201,9 @@ def test_doctor_watch_rejects_invalid_integrity_interval() -> None:
 def test_journal_error_classifier_separates_busy_and_storage_full() -> None:
     import sqlite3
 
-    from d2d.diagnostics import _journal_error_status
+    from d2d.diagnostics import classify_journal_error
 
-    assert _journal_error_status(sqlite3.OperationalError("database is locked")) == "transient_busy"
+    assert classify_journal_error(sqlite3.OperationalError("database is locked")) == "transient_busy"
     assert _journal_error_status(sqlite3.OperationalError("database is busy")) == "transient_busy"
     assert _journal_error_status(OSError(28, "No space left on device")) == "storage_full"
     assert (
