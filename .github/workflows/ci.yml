@@ -279,11 +279,84 @@ jobs:
       - name: Run installed TLS browser golden path and full-runtime restore
         env:
           D2D_BASE_URL: https://127.0.0.1:8765
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           venv="$RUNNER_TEMP/d2d-venv"
           data="$RUNNER_TEMP/d2d-deployment"
           mkdir -p "$data"
+          drill_status=failed
+          cleanup_status=passed
+          recovery_duration_seconds=not_measured
+          wheel_sha256=not_recorded
+          bundle_manifest_sha256=not_recorded
+          service_start_count=0
+          service_stop_count=0
+          os_version="$(. /etc/os-release && printf '%s' "$PRETTY_NAME")"
+          python_version="$("$venv/bin/python" --version 2>&1)"
+          wheel_path="$(find deployment-bundle -maxdepth 1 -name '*.whl' -print -quit)"
+          if [ -n "$wheel_path" ]; then
+            wheel_sha256="$(sha256sum "$wheel_path" | awk '{print $1}')"
+          fi
+          if [ -f deployment-bundle/SHA256SUMS ]; then
+            bundle_manifest_sha256="$(sha256sum deployment-bundle/SHA256SUMS | awk '{print $1}')"
+          fi
+
+          finish_drill() {
+            local exit_status=$?
+            for pidfile in server.pid slow-ollama.pid; do
+              if [ -f "$data/$pidfile" ]; then
+                local pid
+                pid="$(cat "$data/$pidfile")"
+                kill "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+                sleep 0.1
+                if kill -0 "$pid" 2>/dev/null; then
+                  cleanup_status=failed
+                else
+                  rm -f "$data/$pidfile"
+                fi
+              fi
+            done
+            if [ "$exit_status" -eq 0 ] && [ "$cleanup_status" = passed ]; then
+              drill_status=passed
+            else
+              drill_status=failed
+            fi
+            graceful_shutdown_events="$(grep -c -F '"event":"shutdown_graceful"' "$data/d2d.log" 2>/dev/null || true)"
+            cat > "$data/operator-report.md" <<EOF
+          # Installed deployment acceptance report
+
+          - Result: $drill_status
+          - Drill exit status: $exit_status
+          - Cleanup: $cleanup_status
+          - Workflow trigger/merge commit: $GITHUB_SHA
+          - PR head commit: ${PR_HEAD_SHA:-$GITHUB_SHA}
+          - Workflow run: $GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)
+          - Workflow: $GITHUB_WORKFLOW (#$GITHUB_RUN_NUMBER)
+          - Runner OS: $os_version
+          - Architecture: $(uname -m)
+          - Python: $python_version
+          - Verified wheel SHA-256: $wheel_sha256
+          - Installation checksum-manifest SHA-256: $bundle_manifest_sha256
+          - Service starts: $service_start_count
+          - Graceful service stops: $service_stop_count
+          - Supervisor graceful-shutdown events: $graceful_shutdown_events
+          - Synthetic full-runtime backup + restore duration (seconds): $recovery_duration_seconds
+          - Configuration shape: loopback-only bind (127.0.0.1), TLS enabled, shared bearer token injected through environment, synthetic single-tenant catalog, isolated temporary data directory
+          - Recovery boundary: catalog, Evidence, DecisionTrace, and query-history databases only; original source files, model weights, TLS key/certificate, bearer token, environment secrets, and host/network configuration are excluded
+          - Data-loss boundary: backup is taken after the test service is stopped; no concurrent writes are made during the snapshot/restore exercise
+          - Not verified by this run: non-loopback ingress/firewall policy, customer environment, cross-platform service managers, off-host encrypted backup, customer RPO/RTO, multi-tenant identity, or hostile-catalog sandboxing
+          EOF
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              cat "$data/operator-report.md" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [ "$cleanup_status" != passed ] && [ "$exit_status" -eq 0 ]; then
+              exit 1
+            fi
+          }
+          trap finish_drill EXIT
+
           "$venv/bin/d2d" demo --output "$data/catalog.duckdb"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
             -keyout "$data/tls.key" -out "$data/tls.crt" \
@@ -296,6 +369,7 @@ jobs:
             local provider="${2:-rules}"
             local model="${3:-rules-v1}"
             local model_timeout="${4:-30.0}"
+            service_start_count=$((service_start_count + 1))
             D2D_TOKEN="$D2D_TOKEN" nohup "$venv/bin/d2d" serve \
               --host 127.0.0.1 --port 8765 \
               --catalog "$root/catalog.duckdb" \
@@ -305,7 +379,7 @@ jobs:
               --provider "$provider" --model "$model" \
               --ollama-timeout-seconds "$model_timeout" \
               --tls-certfile "$data/tls.crt" --tls-keyfile "$data/tls.key" \
-              --bearer-token-env D2D_TOKEN >"$data/d2d.log" 2>&1 &
+              --bearer-token-env D2D_TOKEN >>"$data/d2d.log" 2>&1 &
             echo $! > "$data/server.pid"
             for attempt in $(seq 1 30); do
               if curl --insecure --fail --silent \
@@ -333,6 +407,11 @@ jobs:
                 return 1
               fi
               rm -f "$data/server.pid"
+              if ! grep -F '"event":"shutdown_graceful"' "$data/d2d.log" >/dev/null; then
+                echo "ERROR: service did not record graceful supervisor shutdown"
+                return 1
+              fi
+              service_stop_count=$((service_stop_count + 1))
             fi
           }
 
@@ -381,20 +460,28 @@ jobs:
           "$venv/bin/d2d" recovery restore \
             --bundle "$data/recovery-bundle" --output "$data/restored"
           recovery_finished="$(date +%s)"
-          echo "Observed synthetic backup+restore duration: $((recovery_finished - recovery_started)) seconds"
+          recovery_duration_seconds=$((recovery_finished - recovery_started))
+          echo "Observed synthetic backup+restore duration: $recovery_duration_seconds seconds"
 
           start_service "$data/restored"
           D2D_TOKEN="$D2D_TOKEN" D2D_VERIFY_RESTORE=1 node tests/browser/deployment.spec.mjs
           stop_service
-      - name: Stop disposable service on failure
+      - name: Verify deployment cleanup
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/d2d-deployment/server.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/d2d-deployment/server.pid")" 2>/dev/null || true
+          if [ -f "$RUNNER_TEMP/d2d-deployment/server.pid" ] || [ -f "$RUNNER_TEMP/d2d-deployment/slow-ollama.pid" ]; then
+            echo "ERROR: deployment drill left a tracked process running"
+            exit 1
           fi
-          if [ -f "$RUNNER_TEMP/d2d-deployment/slow-ollama.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/d2d-deployment/slow-ollama.pid")" 2>/dev/null || true
-          fi
+          test -f "$RUNNER_TEMP/d2d-deployment/operator-report.md"
+      - name: Upload deployment acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-acceptance-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/d2d-deployment/operator-report.md
+          if-no-files-found: warn
+          retention-days: 30
 
   browser-ui:
     name: Browser UI localization and golden path
