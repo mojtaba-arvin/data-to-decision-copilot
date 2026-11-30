@@ -25,6 +25,7 @@ jobs:
   quality:
     name: Quality (Ruff, Pyright, tests)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Validate pull request branch name
