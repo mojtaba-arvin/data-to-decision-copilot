@@ -10,6 +10,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Lock
 
+QUERY_HISTORY_SCHEMA_VERSION = 1
+
 
 @dataclass(frozen=True, slots=True)
 class QueryHistoryVerificationReport:
@@ -51,6 +53,17 @@ def _verify_history_database(path: Path) -> QueryHistoryVerificationReport:
                 return QueryHistoryVerificationReport(
                     False, 0, "SQLite integrity_check failed"
                 )
+            version_row = connection.execute(
+                "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
+            ).fetchone()
+            if version_row is None:
+                return QueryHistoryVerificationReport(
+                    False, 0, "query-history schema version metadata missing"
+                )
+            if str(version_row[0]) != str(QUERY_HISTORY_SCHEMA_VERSION):
+                return QueryHistoryVerificationReport(
+                    False, 0, f"unsupported query-history schema version: {version_row[0]}"
+                )
             columns = {
                 str(row[1]) for row in connection.execute("PRAGMA table_info(query_history)")
             }
@@ -83,19 +96,56 @@ class SQLiteQueryHistoryStore:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._connection.execute("PRAGMA journal_mode = WAL")
-        self._connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS query_history (
-                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                question TEXT NOT NULL,
-                evidence_id TEXT NOT NULL,
-                evidence_sequence INTEGER NOT NULL,
-                schema_fingerprint TEXT NOT NULL,
-                planner_reference TEXT NOT NULL,
-                created_at TEXT NOT NULL
+        history_table_exists = self._connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'query_history'"
+        ).fetchone() is not None
+        metadata_table_exists = self._connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'query_history_meta'"
+        ).fetchone() is not None
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS query_history (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    question TEXT NOT NULL,
+                    evidence_id TEXT NOT NULL,
+                    evidence_sequence INTEGER NOT NULL,
+                    schema_fingerprint TEXT NOT NULL,
+                    planner_reference TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS query_history_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )
+                """
+            )
+            version_row = self._connection.execute(
+                "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
+            ).fetchone()
+            if version_row is None:
+                if metadata_table_exists:
+                    raise RuntimeError("query-history schema version metadata is missing")
+                # Additive 0 -> 1 baseline migration; existing history rows are untouched.
+                self._connection.execute(
+                    "INSERT INTO query_history_meta(key, value) VALUES (?, ?)",
+                    ("schema_version", str(QUERY_HISTORY_SCHEMA_VERSION)),
+                )
+            elif str(version_row[0]) != str(QUERY_HISTORY_SCHEMA_VERSION):
+                raise RuntimeError(
+                    f"unsupported query-history schema version: {version_row[0]}"
+                )
+            self._connection.execute("COMMIT")
+        except Exception:
+            if self._connection.in_transaction:
+                self._connection.execute("ROLLBACK")
+            self._connection.close()
+            raise
 
     @property
     def max_records(self) -> int | None:
