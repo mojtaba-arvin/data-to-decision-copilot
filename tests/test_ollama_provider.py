@@ -11,6 +11,7 @@ import pytest
 from d2d.core.model_planning import StructuredGenerationRequest
 from d2d.core.ollama_provider import (
     OllamaProviderError,
+    OllamaProviderTimeoutError,
     OllamaStructuredPlanProvider,
 )
 
@@ -103,7 +104,7 @@ def test_wraps_connection_failure_and_does_not_retry(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr("d2d.core.ollama_provider.urlopen", fail)
     provider = OllamaStructuredPlanProvider(model="qwen3:8b")
-    with pytest.raises(OllamaProviderError, match="failed or timed out"):
+    with pytest.raises(OllamaProviderError, match="request failed"):
         provider.generate(generation_request())
     assert calls == 1
 
@@ -191,3 +192,23 @@ def test_readiness_is_false_when_model_missing_or_provider_offline(
 
     monkeypatch.setattr("d2d.core.ollama_provider.urlopen", offline)
     assert provider.is_ready() is False
+
+
+def test_ollama_generation_timeout_has_distinct_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def timeout(request: Request, timeout: float) -> FakeResponse:
+        raise TimeoutError("deadline exceeded")
+
+    monkeypatch.setattr("d2d.core.ollama_provider.urlopen", timeout)
+    provider = OllamaStructuredPlanProvider(model="qwen3:8b", timeout_seconds=0.2)
+    with pytest.raises(OllamaProviderTimeoutError, match="timed out"):
+        provider.generate(generation_request())
+
+
+def test_ollama_url_timeout_has_distinct_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def timeout(request: Request, timeout: float) -> FakeResponse:
+        raise URLError(TimeoutError("deadline exceeded"))
+
+    monkeypatch.setattr("d2d.core.ollama_provider.urlopen", timeout)
+    provider = OllamaStructuredPlanProvider(model="qwen3:8b", timeout_seconds=0.2)
+    with pytest.raises(OllamaProviderTimeoutError, match="timed out"):
+        provider.generate(generation_request())
