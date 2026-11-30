@@ -14,6 +14,8 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Protocol
 
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
 from d2d.core.contracts import (
     Alternative,
     ClaimKind,
@@ -23,9 +25,6 @@ from d2d.core.contracts import (
     Evidence,
 )
 from d2d.core.runtime import DecisionPlan, DecisionPolicy, evaluate_policy
-
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-
 
 MAX_GOAL_CHARS = 2_000
 MAX_CONSTRAINTS = 8
