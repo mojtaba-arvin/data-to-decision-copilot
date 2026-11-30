@@ -38,6 +38,7 @@ from d2d.diagnostics import (
     inspect_storage,
 )
 from d2d.mcp import run_stdio
+from d2d.operational_events import WorkerEventMonitor, configure_worker_event_log
 from d2d.runtime_supervisor import supervise_process
 
 
@@ -112,6 +113,12 @@ def _parser() -> argparse.ArgumentParser:
     doctor.add_argument("--alert-retries", type=int, default=2)
     doctor.add_argument("--alert-queue-size", type=int, default=100)
     doctor.add_argument("--alert-drain-timeout-seconds", type=float, default=2.0)
+    doctor.add_argument(
+        "--worker-event-log",
+        type=Path,
+        help="Optional read-only JSONL source for isolated-worker failure events",
+    )
+    doctor.add_argument("--worker-event-interval-seconds", type=float, default=1.0)
 
     for name in ("query", "serve", "mcp", "schema", "demo"):
         command = subparsers.add_parser(name)
@@ -140,6 +147,12 @@ def _parser() -> argparse.ArgumentParser:
             "--isolated-worker", action="store_true",
             help="Execute each DuckDB query in a resource-limited child process (POSIX only)",
         )
+        if name in {"query", "serve", "mcp"}:
+            command.add_argument(
+                "--worker-event-log",
+                type=Path,
+                help="Optional bounded, owner-only JSONL sink for isolated-worker events",
+            )
         if name == "query":
             command.add_argument("--question", required=True)
         if name == "serve":
@@ -191,6 +204,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "decision_trace_journal": args.trace_db,
         }
         if not args.watch:
+            if args.worker_event_log is not None:
+                raise ValueError("--worker-event-log requires --watch")
             report = inspect_storage(
                 paths,
                 warning_free_percent=args.warning_free_percent,
@@ -207,17 +222,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ValueError(
                 "journal integrity interval must be a finite value greater than zero"
             )
+        if args.worker_event_log is not None and (
+            not math.isfinite(args.worker_event_interval_seconds)
+            or args.worker_event_interval_seconds <= 0
+        ):
+            raise ValueError("worker event interval must be a finite value greater than zero")
         monitor = StoragePressureMonitor(
             warning_free_percent=args.warning_free_percent,
             critical_free_percent=args.critical_free_percent,
         )
         journal_monitor = JournalIntegrityMonitor()
+        worker_monitor = (
+            WorkerEventMonitor(args.worker_event_log)
+            if args.worker_event_log is not None
+            else None
+        )
         journal_paths = {
             "evidence_journal": args.evidence_db,
             "decision_trace_journal": args.trace_db,
             "query_history": args.history_db,
         }
+        next_storage_check = 0.0
         next_integrity_check = 0.0
+        next_worker_event_check = 0.0
         dispatcher = None
         if args.alert_webhook_url:
             dispatcher = RedactedAlertDispatcher(
@@ -238,19 +265,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             "integrity_interval_seconds": args.integrity_interval_seconds,
             "mode": "foreground_polling",
             "external_alerts": "enabled" if dispatcher else "disabled",
+            "worker_event_monitor": "enabled" if worker_monitor else "disabled",
         }, separators=(",", ":")), flush=True)
         try:
             while True:
-                report = inspect_storage(
-                    paths,
-                    warning_free_percent=args.warning_free_percent,
-                    critical_free_percent=args.critical_free_percent,
-                )
-                for event in monitor.observe(report):
-                    print(json.dumps(event, separators=(",", ":")), flush=True)
-                    if dispatcher is not None:
-                        dispatcher.submit(event)
                 now = time.monotonic()
+                if now >= next_storage_check:
+                    report = inspect_storage(
+                        paths,
+                        warning_free_percent=args.warning_free_percent,
+                        critical_free_percent=args.critical_free_percent,
+                    )
+                    for event in monitor.observe(report):
+                        print(json.dumps(event, separators=(",", ":")), flush=True)
+                        if dispatcher is not None:
+                            dispatcher.submit(event)
+                    next_storage_check = now + args.interval_seconds
                 if now >= next_integrity_check:
                     integrity = inspect_journal_integrity(journal_paths)
                     for event in journal_monitor.observe(integrity):
@@ -258,11 +288,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                         if dispatcher is not None:
                             dispatcher.submit(event)
                     next_integrity_check = now + args.integrity_interval_seconds
-                time.sleep(args.interval_seconds)
+                if worker_monitor is not None and now >= next_worker_event_check:
+                    for event in worker_monitor.poll():
+                        print(json.dumps(event, separators=(",", ":")), flush=True)
+                        if dispatcher is not None:
+                            dispatcher.submit(event)
+                    next_worker_event_check = now + args.worker_event_interval_seconds
+                deadlines = [next_storage_check, next_integrity_check]
+                if worker_monitor is not None:
+                    deadlines.append(next_worker_event_check)
+                time.sleep(max(0.01, min(deadlines) - time.monotonic()))
         except KeyboardInterrupt:
             print(json.dumps({"event": "storage_monitor_stopped"}, separators=(",", ":")), flush=True)
             return 0
         finally:
+            if worker_monitor is not None:
+                worker_monitor.close()
             if dispatcher is not None:
                 dispatcher.close(drain_timeout_seconds=args.alert_drain_timeout_seconds)
     if args.command == "demo":
@@ -321,6 +362,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "platform": sys.platform,
                 "guarantee": "graceful_only",
             }, separators=(",", ":")))
+
+    if args.command in {"query", "serve", "mcp"} and args.worker_event_log is not None:
+        configure_worker_event_log(args.worker_event_log)
 
     service = build_service(
         catalog_path=args.catalog,
