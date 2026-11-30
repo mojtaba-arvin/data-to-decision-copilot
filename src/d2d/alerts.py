@@ -11,7 +11,7 @@ import threading
 import time
 from collections import OrderedDict
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
@@ -42,6 +42,29 @@ _SEVERITY = {
     "journal_probe_unavailable": "warning",
 }
 _MAX_PAYLOAD_BYTES = 4096
+
+
+def create_verified_alert_ssl_context() -> ssl.SSLContext:
+    """Create the platform default client context with certificate verification."""
+    return ssl.create_default_context()
+
+
+def deliver_with_retry(send: Callable[[], None], *, retries: int) -> bool:
+    """Run a bounded delivery callback with capped exponential backoff."""
+    if not 0 <= retries <= 3:
+        raise ValueError("alert retries must be between 0 and 3")
+    for attempt in range(retries + 1):
+        try:
+            send()
+            return True
+        except (HTTPError, URLError, TimeoutError, OSError) as exc:
+            if attempt >= retries:
+                _LOG.warning(
+                    "Operational alert delivery failed (%s)", type(exc).__name__
+                )
+                return False
+            time.sleep(min(0.25 * (2**attempt), 1.0))
+    return False
 
 
 class NoRedirectHandler(HTTPRedirectHandler):
@@ -82,7 +105,7 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
         and 0 <= float(free_percent) <= 100
     ):
         context["free_percent"] = round(float(free_percent), 2)
-    payload = {
+    payload: dict[str, object] = {
         "event": code,
         "severity": _SEVERITY[code],
         "timestamp": datetime.now(UTC).isoformat(),
@@ -154,7 +177,7 @@ class RedactedAlertDispatcher:
         self._stop_requested = threading.Event()
         self._opener = build_opener(
             NoRedirectHandler(),
-            HTTPSHandler(context=ssl.create_default_context()),
+            HTTPSHandler(context=create_verified_alert_ssl_context()),
         )
         self._thread = threading.Thread(
             target=self._run, name="d2d-alert-delivery", daemon=True
@@ -204,24 +227,20 @@ class RedactedAlertDispatcher:
             return False
         return True
 
-    def _deliver(self, payload: dict[str, object]) -> bool:
+    def deliver(self, payload: dict[str, object]) -> bool:
+        """Deliver one already-redacted payload using verified HTTPS and bounded retries."""
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
         headers = {"Content-Type": "application/json"}
         if self._token is not None:
             headers["Authorization"] = f"Bearer {self._token}"
         request = Request(self._destination, data=body, headers=headers, method="POST")
-        for attempt in range(self._retries + 1):
-            try:
-                with self._opener.open(request, timeout=self._timeout) as response:
-                    if 200 <= response.status < 300:
-                        return True
+
+        def send() -> None:
+            with self._opener.open(request, timeout=self._timeout) as response:
+                if not 200 <= response.status < 300:
                     raise OSError("alert endpoint returned a non-success status")
-            except (HTTPError, URLError, TimeoutError, OSError) as exc:
-                if attempt >= self._retries:
-                    _LOG.warning("Operational alert delivery failed (%s)", type(exc).__name__)
-                    return False
-                time.sleep(min(0.25 * (2**attempt), 1.0))
-        return False
+
+        return deliver_with_retry(send, retries=self._retries)
 
     def _run(self) -> None:
         while True:
@@ -232,7 +251,7 @@ class RedactedAlertDispatcher:
                     return
                 continue
             try:
-                self._deliver(item)
+                self.deliver(item)
             finally:
                 self._queue.task_done()
 
@@ -242,6 +261,13 @@ class RedactedAlertDispatcher:
         while self._queue.unfinished_tasks and time.monotonic() < deadline:
             time.sleep(0.01)
         return self._queue.unfinished_tasks == 0
+
+    def wait_closed(self, *, timeout_seconds: float = 1.0) -> bool:
+        """Wait for the delivery worker to exit after close has been requested."""
+        if not math.isfinite(timeout_seconds) or not 0 <= timeout_seconds <= 10:
+            raise ValueError("alert worker wait timeout must be between 0 and 10 seconds")
+        self._thread.join(timeout_seconds)
+        return not self._thread.is_alive()
 
     def close(self, *, drain_timeout_seconds: float = 2.0) -> None:
         """Bound shutdown; pending in-memory events are dropped after the deadline."""
