@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -159,5 +160,116 @@ class StoragePressureMonitor:
                 event["previous_status"] = previous
             if free_percent is not None:
                 event["free_percent"] = round(free_percent, 2)
+            events.append(event)
+        return events
+
+
+def _journal_error_status(exc: BaseException) -> str:
+    """Map SQLite/filesystem failures to stable, non-sensitive operator states."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int):
+        primary = code & 0xFF
+        if primary in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+            return "transient_busy"
+        if primary == sqlite3.SQLITE_FULL:
+            return "storage_full"
+        return "integrity_failure"
+    message = str(exc).lower()
+    if "locked" in message or "busy" in message:
+        return "transient_busy"
+    if "disk is full" in message or "no space left" in message:
+        return "storage_full"
+    return "integrity_failure"
+
+
+def inspect_journal_integrity(
+    paths: Mapping[str, str | Path],
+) -> dict[str, object]:
+    """Run read-only SQLite structural checks; never create or modify a journal.
+
+    This bounded-scope probe checks SQLite page integrity and required table
+    presence. It deliberately does not walk the application hash chain; full
+    cryptographic verification remains an explicit journal operation.
+    """
+    expected_tables = {
+        "evidence_journal": "evidence_journal",
+        "decision_trace_journal": "decision_trace_journal",
+        "query_history": "query_history",
+    }
+    journals: list[dict[str, object]] = []
+    statuses: list[str] = []
+    for name, raw_path in paths.items():
+        path = Path(raw_path).expanduser()
+        if not path.is_file():
+            status = "unavailable"
+        else:
+            try:
+                uri = f"{path.resolve().as_uri()}?mode=ro"
+                with sqlite3.connect(uri, uri=True, timeout=1.0) as connection:
+                    result = connection.execute("PRAGMA quick_check(1)").fetchone()
+                    if result is None or result[0] != "ok":
+                        status = "integrity_failure"
+                    else:
+                        table = expected_tables.get(name)
+                        if table is None:
+                            status = "unavailable"
+                        else:
+                            found = connection.execute(
+                                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                                (table,),
+                            ).fetchone()
+                            status = "ok" if found is not None else "integrity_failure"
+            except (OSError, sqlite3.DatabaseError) as exc:
+                status = _journal_error_status(exc)
+        statuses.append(status)
+        journals.append({"journal": name, "status": status})
+    overall = (
+        "integrity_failure" if "integrity_failure" in statuses
+        else "storage_full" if "storage_full" in statuses
+        else "transient_busy" if "transient_busy" in statuses
+        else "unavailable" if "unavailable" in statuses
+        else "ok"
+    )
+    return {"status": overall, "journals": journals}
+
+
+class JournalIntegrityMonitor:
+    """Emit redacted journal-integrity state transitions."""
+
+    def __init__(self) -> None:
+        self._states: dict[str, str] = {}
+
+    def observe(self, report: Mapping[str, Any]) -> list[dict[str, object]]:
+        raw = report.get("journals", [])
+        if not isinstance(raw, list):
+            raise ValueError("journal integrity report journals must be a list")
+        events: list[dict[str, object]] = []
+        for item in raw:
+            if not isinstance(item, Mapping):
+                continue
+            name = str(item.get("journal", "unknown"))
+            status = str(item.get("status", "unavailable"))
+            if status not in {
+                "ok", "integrity_failure", "transient_busy", "storage_full", "unavailable"
+            }:
+                status = "unavailable"
+            previous = self._states.get(name)
+            self._states[name] = status
+            if previous == status or (previous is None and status == "ok"):
+                continue
+            code = {
+                "ok": "journal_integrity_recovered",
+                "integrity_failure": "journal_integrity_failure",
+                "transient_busy": "journal_storage_busy",
+                "storage_full": "journal_storage_full",
+                "unavailable": "journal_probe_unavailable",
+            }[status]
+            event: dict[str, object] = {
+                "event": code,
+                "journal": name,
+                "status": status,
+            }
+            if previous is not None:
+                event["previous_status"] = previous
             events.append(event)
         return events
