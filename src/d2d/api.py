@@ -11,6 +11,7 @@ import socket
 import sqlite3
 import ssl
 import time
+from pathlib import Path
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import BoundedSemaphore, Condition
@@ -230,8 +231,35 @@ def create_server(
             self._send(401, {"error": "unauthorized"})
             return False
 
+        def _serve_browser_shell(self) -> None:
+            asset = Path(__file__).with_name("web") / "index.html"
+            try:
+                body = asset.read_bytes()
+            except OSError:
+                self._send(503, {"error": "browser_ui_unavailable"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
+                "font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self) -> None:
             self._begin_request()
+            request_path = self.path.partition("?")[0]
+            if request_path in ("/", "/index.html"):
+                self._serve_browser_shell()
+                return
             if not self._authorized():
                 return
             if self.path == "/health":
@@ -336,6 +364,31 @@ def create_server(
                     self._send_request_failure(exc)
             finally:
                 query_slots.release()
+
+        def _method_not_allowed(self) -> None:
+            self._begin_request()
+            self.send_response(405)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(b'{"error":"method_not_allowed"}')))
+            self.send_header("Allow", "GET, POST")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b'{"error":"method_not_allowed"}')
+
+        def do_PUT(self) -> None:
+            self._method_not_allowed()
+
+        def do_PATCH(self) -> None:
+            self._method_not_allowed()
+
+        def do_DELETE(self) -> None:
+            self._method_not_allowed()
+
+        def do_OPTIONS(self) -> None:
+            self._method_not_allowed()
+
+        def do_HEAD(self) -> None:
+            self._method_not_allowed()
 
         def log_message(self, format: str, *args: object) -> None:
             return
