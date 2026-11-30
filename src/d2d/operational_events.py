@@ -241,7 +241,11 @@ class WorkerEventMonitor:
             ):
                 normalized[key] = round(float(value), 3)
         exit_code = raw.get("exit_code")
-        if isinstance(exit_code, int) and not isinstance(exit_code, bool) and -255 <= exit_code <= 255:
+        if (
+            isinstance(exit_code, int)
+            and not isinstance(exit_code, bool)
+            and -255 <= exit_code <= 255
+        ):
             normalized["exit_code"] = exit_code
         for key in ("response_bytes", "stderr_bytes"):
             value = raw.get(key)
