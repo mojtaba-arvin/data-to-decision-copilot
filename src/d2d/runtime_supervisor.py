@@ -64,16 +64,6 @@ def supervise_process(
     if not math.isfinite(shutdown_timeout_seconds) or shutdown_timeout_seconds <= 0:
         raise ValueError("shutdown timeout must be a finite value greater than zero")
 
-    try:
-        child = subprocess.Popen(
-            list(command),
-            env=dict(env) if env is not None else None,
-            start_new_session=True,
-        )
-    except OSError as exc:
-        _emit("supervisor_start_failed", error_type=type(exc).__name__)
-        return 1
-
     requested_signal: int | None = None
 
     def request_shutdown(signum: int, _frame: object) -> None:
@@ -83,10 +73,25 @@ def supervise_process(
 
     previous_sigint = signal.signal(signal.SIGINT, request_shutdown)
     previous_sigterm = signal.signal(signal.SIGTERM, request_shutdown)
-    process_group_id = child.pid
-    forced = False
+    child: subprocess.Popen[bytes] | None = None
     try:
-        _emit("supervisor_started", child_pid=child.pid, shutdown_timeout_seconds=shutdown_timeout_seconds)
+        try:
+            child = subprocess.Popen(
+                list(command),
+                env=dict(env) if env is not None else None,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            _emit("supervisor_start_failed", error_type=type(exc).__name__)
+            return 1
+
+        process_group_id = child.pid
+        forced = False
+        _emit(
+            "supervisor_started",
+            child_pid=child.pid,
+            shutdown_timeout_seconds=shutdown_timeout_seconds,
+        )
         while child.poll() is None and requested_signal is None:
             time.sleep(0.05)
 
@@ -142,11 +147,12 @@ def supervise_process(
         return exit_code
     except BaseException:
         # A supervisor exception must not orphan the service or its workers.
-        _signal_group(process_group_id, signal.SIGKILL)
-        try:
-            child.wait(timeout=2.0)
-        except subprocess.TimeoutExpired:
-            _emit("supervisor_cleanup_incomplete")
+        if child is not None:
+            _signal_group(child.pid, signal.SIGKILL)
+            try:
+                child.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                _emit("supervisor_cleanup_incomplete")
         raise
     finally:
         signal.signal(signal.SIGINT, previous_sigint)
