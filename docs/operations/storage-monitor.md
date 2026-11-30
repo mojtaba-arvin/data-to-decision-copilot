@@ -53,6 +53,9 @@ invalid worker responses. When configured with
 to an owner-only (mode `0600`), bounded rotating JSONL file (1 MiB plus two
 backups). The file contains only bounded operational metadata; SQL text,
 query parameters, catalog paths, worker stderr, and result data are excluded.
+On POSIX it is created with mode `0600`; on Windows, explicitly restrict NTFS
+ACLs to the application and monitor identities because POSIX mode bits are not
+an access-control guarantee.
 
 Configure the same path on the independent monitor:
 
