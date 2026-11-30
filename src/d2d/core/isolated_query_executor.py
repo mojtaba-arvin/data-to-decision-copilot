@@ -18,14 +18,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-_LOGGER = logging.getLogger("d2d.worker")
-
-
-def _emit_worker_event(event: str, *, level: int = logging.INFO, **fields: object) -> None:
-    """Emit bounded worker lifecycle metadata without query or path details."""
-    _LOGGER.log(level, json.dumps({"event": event, **fields}, separators=(",", ":")))
-
-
 from d2d.core.sql_executor import (
     ExecutionLimits,
     QueryExecutionError,
@@ -33,6 +25,14 @@ from d2d.core.sql_executor import (
     QueryTimeoutError,
     QueryWorkerError,
 )
+
+
+_LOGGER = logging.getLogger("d2d.worker")
+
+
+def _emit_worker_event(event: str, *, level: int = logging.INFO, **fields: object) -> None:
+    """Emit bounded worker lifecycle metadata without query or path details."""
+    _LOGGER.log(level, json.dumps({"event": event, **fields}, separators=(",", ":")))
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,14 +183,12 @@ class IsolatedDuckDBQueryExecutor:
             raise QueryWorkerError("WorkerProtocolError: response must be an object")
         response = cast(dict[str, Any], parsed)
         if not response.get("ok"):
-            error_type = str(response.get("error_type", "WorkerError"))
             _emit_worker_event(
                 "query_worker_failed",
                 level=logging.ERROR,
                 failure="worker_reported_error",
-                error_type=error_type[:80],
             )
-            raise QueryWorkerError(f"isolated DuckDB worker reported {error_type}")
+            raise QueryWorkerError("isolated DuckDB worker reported an execution failure")
 
         try:
             columns_raw = response["columns"]
