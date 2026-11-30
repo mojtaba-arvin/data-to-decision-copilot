@@ -9,6 +9,7 @@ User=d2d
 Group=d2d
 WorkingDirectory=/var/lib/d2d
 EnvironmentFile=/etc/d2d/storage-monitor.env
+Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/d2d/venv/bin/d2d doctor --watch --interval-seconds ${D2D_INTERVAL_SECONDS} --catalog ${D2D_CATALOG} --evidence-db ${D2D_EVIDENCE_DB} --history-db ${D2D_HISTORY_DB} --trace-db ${D2D_TRACE_DB}
 Restart=on-failure
 RestartSec=5s
@@ -18,6 +19,8 @@ TimeoutStopSec=5s
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
 ProtectSystem=strict
 ProtectHome=true
 ProtectKernelTunables=true
