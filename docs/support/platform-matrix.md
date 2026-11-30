@@ -7,7 +7,7 @@ installed-wheel smoke, and offline wheelhouse installation is:
 
 | OS / runner | Architecture | Python | Status | Evidence |
 |---|---|---|---|---|
-| GitHub-hosted Ubuntu `ubuntu-latest` | x86_64 | CPython 3.13 | <span>CI-verified target</span> | CI quality, wheel build, installed CLI smoke, and offline wheelhouse demo |
+| GitHub-hosted Ubuntu `ubuntu-latest` | x86_64 | CPython 3.13 | CI-verified target | CI quality, wheel build, installed CLI smoke, and offline wheelhouse demo |
 
 The browser UI workflow separately pins `ubuntu-24.04` and Node.js 22 for
 Chromium tests. This is browser-test infrastructure evidence, not a claim that
