@@ -159,6 +159,9 @@ jobs:
           uv export --locked --format requirements-txt --no-dev --no-emit-project -o deployment-bundle/requirements-runtime.txt
           python -m pip download --only-binary=:all: -r deployment-bundle/requirements-runtime.txt -d deployment-bundle/wheelhouse/
           cp dist/* deployment-bundle/
+          mkdir -p deployment-bundle/ci-harness/tests/browser deployment-bundle/ci-harness/tests/fixtures
+          cp tests/browser/deployment.spec.mjs deployment-bundle/ci-harness/tests/browser/
+          cp tests/fixtures/slow_ollama_server.py tests/fixtures/abstaining_ollama_server.py deployment-bundle/ci-harness/tests/fixtures/
           (
             cd deployment-bundle
             python - <<'PY'
@@ -175,6 +178,8 @@ jobs:
               *root.glob("*.tar.gz"),
               root / "requirements-runtime.txt",
               *root.glob("wheelhouse/*.whl"),
+              *root.glob("ci-harness/tests/browser/*.mjs"),
+              *root.glob("ci-harness/tests/fixtures/*.py"),
           ])
           manifest = {
               "commit": os.environ["GITHUB_SHA"],
@@ -193,7 +198,7 @@ jobs:
               encoding="utf-8",
           )
           PY
-            sha256sum *.whl *.tar.gz requirements-runtime.txt build-metadata.json wheelhouse/*.whl > SHA256SUMS
+            sha256sum *.whl *.tar.gz requirements-runtime.txt build-metadata.json wheelhouse/*.whl ci-harness/tests/browser/*.mjs ci-harness/tests/fixtures/*.py > SHA256SUMS
           )
       - name: Publish complete offline installation bundle
         uses: actions/upload-artifact@v4
