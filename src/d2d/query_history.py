@@ -45,7 +45,7 @@ class QueryHistoryItem:
 
 def _verify_history_database(path: Path) -> QueryHistoryVerificationReport:
     try:
-        with sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as connection:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
             integrity = connection.execute("PRAGMA integrity_check").fetchone()
             if integrity is None or integrity[0] != "ok":
                 return QueryHistoryVerificationReport(
@@ -177,6 +177,10 @@ class SQLiteQueryHistoryStore:
         try:
             with self._lock, closing(sqlite3.connect(temporary)) as backup_connection:
                 self._connection.backup(backup_connection)
+                backup_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                mode = backup_connection.execute("PRAGMA journal_mode = DELETE").fetchone()
+                if mode is None or mode[0] != "delete":
+                    raise ValueError("could not finalize query-history backup snapshot")
             report = _verify_history_database(temporary)
             if not report.valid:
                 raise ValueError(f"query-history backup verification failed: {report.error}")
@@ -206,6 +210,8 @@ class SQLiteQueryHistoryStore:
             )
         finally:
             temporary.unlink(missing_ok=True)
+            Path(f"{temporary}-wal").unlink(missing_ok=True)
+            Path(f"{temporary}-shm").unlink(missing_ok=True)
 
     def close(self) -> None:
         with self._lock:
