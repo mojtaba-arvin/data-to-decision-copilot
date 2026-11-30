@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 try:
     import fcntl
@@ -15,10 +15,11 @@ except ImportError:  # pragma: no cover - exercised on Windows
     fcntl = None  # type: ignore[assignment]
 
 try:
-    import msvcrt
-    msvcrt = cast(Any, msvcrt)
+    import msvcrt as _msvcrt
 except ImportError:  # pragma: no cover - exercised on POSIX
-    msvcrt = None  # type: ignore[assignment]
+    _msvcrt = None
+
+msvcrt_api: Any = _msvcrt
 
 
 def _lock_path(database_path: str | Path) -> Path:
@@ -27,7 +28,7 @@ def _lock_path(database_path: str | Path) -> Path:
 
 
 @contextmanager
-def journal_write_lock(database_path: str | Path) -> Iterator[None]:
+def journal_write_lock(database_path: str | Path) -> Generator[None]:
     """Serialize journal writers with offline archive/rotation operations.
 
     The lock is advisory and must be used by every writer. Lock files are kept
@@ -46,13 +47,13 @@ def journal_write_lock(database_path: str | Path) -> Iterator[None]:
     try:
         if fcntl is not None:
             fcntl.flock(descriptor, fcntl.LOCK_EX)
-        elif msvcrt is not None:  # pragma: no cover - exercised on Windows
+        elif msvcrt_api is not None:  # pragma: no cover - exercised on Windows
             if os.fstat(descriptor).st_size == 0:
                 os.write(descriptor, b"\0")
             while True:
                 try:
                     os.lseek(descriptor, 0, os.SEEK_SET)
-                    msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+                    msvcrt_api.locking(descriptor, msvcrt_api.LK_NBLCK, 1)
                     break
                 except OSError:
                     time.sleep(0.05)
@@ -65,7 +66,7 @@ def journal_write_lock(database_path: str | Path) -> Iterator[None]:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
             elif msvcrt is not None:  # pragma: no cover - exercised on Windows
                 os.lseek(descriptor, 0, os.SEEK_SET)
-                msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+                msvcrt.locking(descriptor, msvcrt_api.LK_UNLCK, 1)
     finally:
         os.close(descriptor)
 
