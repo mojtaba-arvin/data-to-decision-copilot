@@ -30,6 +30,18 @@ not evidence that every later Python version has been tested. DuckDB and other
 native dependencies make OS/architecture-specific wheel availability part of
 the installation contract.
 
+## Runtime shutdown guarantees
+
+The hard-bounded REST shutdown supervisor is currently verified only on Linux.
+Its process-group descendant-cleanup acceptance test uses Linux process
+inspection and runs on the pinned Ubuntu 24.04 CI target. macOS and other POSIX
+systems are explicitly graceful-only: they do not receive the hard-bounded
+shutdown claim until equivalent descendant-cleanup tests run on those exact
+platforms. Windows is also graceful-only.
+
+This runtime guarantee is narrower than the Python package support matrix
+above; a platform being POSIX does not by itself establish the shutdown bound.
+
 ## Release policy
 
 A platform may be added to the supported matrix only when an exact CI run

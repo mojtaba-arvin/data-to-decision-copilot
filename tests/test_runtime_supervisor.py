@@ -14,6 +14,14 @@ import pytest
 from d2d.runtime_supervisor import supervise_process
 
 
+def test_supervisor_rejects_non_linux_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    import d2d.runtime_supervisor as runtime_supervisor
+
+    monkeypatch.setattr(runtime_supervisor.sys, "platform", "darwin")
+    with pytest.raises(RuntimeError, match="currently requires Linux"):
+        supervise_process(["true"], shutdown_timeout_seconds=1.0)
+
+
 def read_line_with_timeout(
     stream: IO[str], *, description: str, timeout: float = 3.0
 ) -> str:
@@ -48,7 +56,7 @@ def start_supervisor(child_code: str, *, timeout: float = 1.0) -> subprocess.Pop
     )
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process groups are the verified hard-bound guarantee")
 @pytest.mark.parametrize("parent_signal", [signal.SIGINT, signal.SIGTERM])
 def test_supervisor_forwards_shutdown_and_exits_gracefully(parent_signal: int) -> None:
     child_code = (
@@ -70,7 +78,7 @@ def test_supervisor_forwards_shutdown_and_exits_gracefully(parent_signal: int) -
 
 
 @pytest.mark.skipif(
-    os.name != "posix" or not Path("/proc").exists(),
+    sys.platform != "linux" or not Path("/proc").exists(),
     reason="Linux /proc is required to verify descendant cleanup",
 )
 def test_supervisor_deadline_kills_stuck_child_and_worker_descendants() -> None:
