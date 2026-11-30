@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import TextIO
+from typing import IO
 
 import pytest
 
@@ -15,7 +15,7 @@ from d2d.runtime_supervisor import supervise_process
 
 
 def read_line_with_timeout(
-    stream: TextIO, *, description: str, timeout: float = 3.0
+    stream: IO[str], *, description: str, timeout: float = 3.0
 ) -> str:
     ready, _, _ = select.select([stream], [], [], timeout)
     if not ready:
