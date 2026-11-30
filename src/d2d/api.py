@@ -20,7 +20,7 @@ from urllib.parse import unquote
 
 from d2d.application import CopilotService
 from d2d.core.model_planning import QueryAbstainedError
-from d2d.core.ollama_provider import OllamaProviderError
+from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
 
@@ -188,7 +188,9 @@ def create_server(
             self.wfile.write(body)
 
         def _send_request_failure(self, exc: Exception) -> None:
-            if isinstance(exc, OllamaProviderError):
+            if isinstance(exc, OllamaProviderTimeoutError):
+                status, code = 504, "query_timeout"
+            elif isinstance(exc, OllamaProviderError):
                 status, code = 503, "model_unavailable"
             elif isinstance(exc, QueryTimeoutError):
                 status, code = 504, "query_timeout"

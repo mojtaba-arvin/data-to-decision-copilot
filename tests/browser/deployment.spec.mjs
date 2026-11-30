@@ -4,6 +4,7 @@ import { chromium } from "playwright";
 const baseUrl = process.env.D2D_BASE_URL || "https://127.0.0.1:8765";
 const token = process.env.D2D_TOKEN;
 const verifyRestore = process.env.D2D_VERIFY_RESTORE === "1";
+const expectedError = process.env.D2D_EXPECT_ERROR_CODE;
 assert.ok(token && token.length >= 32, "D2D_TOKEN must be supplied by the workflow environment");
 
 const browser = await chromium.launch({ headless: true });
@@ -22,7 +23,7 @@ try {
   await page.evaluate(() => refresh());
   await page.waitForTimeout(500);
   const statusText = await page.locator("#status").innerText();
-  if (statusText !== "API ready") {
+  if (statusText !== "API ready" && !expectedError) {
     const health = await page.evaluate(async () => {
       const response = await fetch("/health", {
         headers: { Authorization: "Bearer " + document.querySelector("#api-token").value },
@@ -38,7 +39,15 @@ try {
     throw new Error(`API status was ${statusText}; refresh=${refreshType}; health=${JSON.stringify(health)}; ready=${JSON.stringify(ready)}`);
   }
 
-  if (verifyRestore) {
+  if (expectedError) {
+    await page.locator("#question").fill("count rows in sales");
+    await page.getByRole("button", { name: "Run query" }).click();
+    const expectedMessage = expectedError === "query_timeout"
+      ? "Query timed out. Reduce the query scope or retry later."
+      : "The configured model is unavailable. Check Ollama and the exact configured model tag.";
+    await page.getByText(expectedMessage).waitFor({ timeout: 10000 });
+    console.log(`PASS: installed browser surfaced ${expectedError} from the deployed REST endpoint`);
+  } else if (verifyRestore) {
     await page.locator("#history li button").first().waitFor({ timeout: 10000 });
     await page.locator("#decision-traces li button").first().waitFor({ timeout: 10000 });
     await page.locator("#decision-traces li button").first().click();

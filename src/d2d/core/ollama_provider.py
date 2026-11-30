@@ -22,6 +22,10 @@ class OllamaProviderError(RuntimeError):
     """Raised when the local Ollama service cannot return a bounded response."""
 
 
+class OllamaProviderTimeoutError(OllamaProviderError):
+    """Raised when local Ollama exceeds the configured request deadline."""
+
+
 @dataclass(frozen=True, slots=True)
 class OllamaStructuredPlanProvider(StructuredPlanProvider):
     """Call a loopback Ollama /api/generate endpoint with JSON-schema output.
@@ -110,8 +114,14 @@ class OllamaStructuredPlanProvider(StructuredPlanProvider):
             raise OllamaProviderError(
                 f"Ollama returned HTTP {exc.code}: {detail}"
             ) from exc
-        except (URLError, TimeoutError, OSError) as exc:
-            raise OllamaProviderError("Ollama request failed or timed out") from exc
+        except TimeoutError as exc:
+            raise OllamaProviderTimeoutError("Ollama request timed out") from exc
+        except URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise OllamaProviderTimeoutError("Ollama request timed out") from exc
+            raise OllamaProviderError("Ollama request failed") from exc
+        except OSError as exc:
+            raise OllamaProviderError("Ollama request failed") from exc
 
         if len(envelope) > _MAX_ENVELOPE_BYTES:
             raise OllamaProviderError("Ollama response envelope exceeds the byte limit")
