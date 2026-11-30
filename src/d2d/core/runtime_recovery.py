@@ -412,7 +412,7 @@ def _load_manifest(bundle: Path) -> dict[str, object]:
         raise ValueError("invalid provider/model configuration in manifest")
     if history_max_records is not None and type(history_max_records) is not int:
         raise ValueError("invalid history retention setting in manifest")
-    _validate_runtime(provider, model, cast(int | None, history_max_records))
+    _validate_runtime(provider, model, history_max_records)
 
     if not isinstance(manifest["package_version"], str) or not isinstance(manifest["created_at"], str):
         raise ValueError("invalid package version or creation timestamp in manifest")
@@ -448,7 +448,7 @@ def restore_runtime(
         if fingerprint != manifest["catalog_schema_fingerprint"]:
             raise ValueError("restored catalog schema fingerprint mismatch")
         counts = _verify_sqlite_stores(staged)
-        expected_heads = manifest["journal_heads"]
+        expected_heads = cast(dict[str, dict[str, object]], manifest["journal_heads"])
         if (
             counts[0] != expected_heads["evidence"]["records"]
             or counts[1] != expected_heads["evidence"]["head_sha256"]
