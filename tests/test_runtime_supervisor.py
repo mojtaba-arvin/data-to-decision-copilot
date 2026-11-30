@@ -72,6 +72,8 @@ def test_supervisor_deadline_kills_stuck_child_and_worker_descendants() -> None:
 
     started = time.monotonic()
     os.kill(supervisor.pid, signal.SIGTERM)
+    time.sleep(0.05)
+    os.kill(supervisor.pid, signal.SIGTERM)
     assert supervisor.wait(timeout=3.0) == 124
     assert time.monotonic() - started < 3.0
     assert supervisor.stderr is not None
@@ -118,3 +120,66 @@ def test_supervisor_reports_child_start_failure(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(d2d.runtime_supervisor.subprocess, "Popen", fail_start)
     assert supervise_process(["missing"], shutdown_timeout_seconds=1.0) == 1
     assert '"event":"supervisor_start_failed","error_type":"OSError"' in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+def test_supervisor_deadline_bounds_a_stuck_rest_request_handler() -> None:
+    import socket
+
+    child_code = """
+import asyncio
+import signal
+from threading import Thread
+from d2d.api import create_server
+
+class BlockingService:
+    async def query(self, question):
+        await asyncio.sleep(60)
+    def readiness(self):
+        return {"status": "ready"}
+    def schema(self):
+        return {}
+    def history(self):
+        return []
+    def traces(self):
+        return []
+    def trace(self, trace_id):
+        return None
+
+server = create_server(BlockingService(), host="127.0.0.1", port=0)
+thread = Thread(target=server.serve_forever, daemon=True)
+thread.start()
+print(server.server_port, flush=True)
+signal.signal(signal.SIGTERM, signal.default_int_handler)
+try:
+    thread.join()
+except KeyboardInterrupt:
+    pass
+finally:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    server.shutdown()
+    thread.join()
+    server.server_close()
+"""
+    supervisor = start_supervisor(child_code, timeout=0.25)
+    assert supervisor.stdout is not None
+    port = int(supervisor.stdout.readline().strip())
+    request = socket.create_connection(("127.0.0.1", port), timeout=2.0)
+    body = b'{"question":"wait forever"}'
+    request.sendall(
+        b"POST /v1/query HTTP/1.1\\r\\n"
+        + f"Host: 127.0.0.1:{port}\\r\\n".encode()
+        + b"Content-Type: application/json\\r\\n"
+        + f"Content-Length: {len(body)}\\r\\n".encode()
+        + b"Connection: close\\r\\n\\r\\n"
+        + body
+    )
+    time.sleep(0.1)
+
+    started = time.monotonic()
+    os.kill(supervisor.pid, signal.SIGTERM)
+    assert supervisor.wait(timeout=3.0) == 124
+    assert time.monotonic() - started < 3.0
+    request.close()
+    assert supervisor.stderr is not None
+    assert '"event":"shutdown_forced_termination"' in supervisor.stderr.read()
