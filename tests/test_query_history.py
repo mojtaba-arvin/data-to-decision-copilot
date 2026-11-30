@@ -156,7 +156,7 @@ def test_query_history_backup_rejects_corrupt_staged_snapshot(
     store = SQLiteQueryHistoryStore(tmp_path / "history.sqlite")
     store.append(item(1))
     destination = tmp_path / "backup.sqlite"
-    original_verify = query_history._verify_history_database
+    original_verify = getattr(query_history, "_verify_history_database")
 
     def reject_staged_snapshot(path: Path) -> query_history.QueryHistoryVerificationReport:
         if path.name.endswith(".backup-tmp"):
