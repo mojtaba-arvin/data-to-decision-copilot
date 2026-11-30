@@ -1,7 +1,10 @@
 """Shared application service used by the REST, CLI, and MCP interfaces."""
 from __future__ import annotations
 
+import math
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import cast
 
 from d2d.connectors.base import DataSource
@@ -240,6 +243,66 @@ class CopilotService:
         self._history_store.close()
 
 
+def _database_path_identity(
+    value: str,
+    *,
+    name: str,
+    must_exist: bool,
+    allow_memory: bool = False,
+) -> tuple[object, ...]:
+    """Resolve a database path and identify existing hard-link aliases."""
+    if value == ":memory:":
+        if allow_memory:
+            return ("memory", name)
+        raise ValueError(f"{name} must use a persistent file path")
+    if not value or value != value.strip():
+        raise ValueError(f"{name} path must not be empty or contain surrounding whitespace")
+
+    path = Path(value).expanduser()
+    if path.exists():
+        if not path.is_file():
+            raise ValueError(f"{name} path must be a regular file")
+    elif must_exist:
+        raise ValueError(f"{name} catalog file does not exist")
+
+    parent = path.parent
+    while not parent.exists() and parent != parent.parent:
+        parent = parent.parent
+    if not parent.is_dir():
+        raise ValueError(f"{name} parent path must be a directory")
+
+    try:
+        resolved = path.resolve(strict=False)
+        if path.exists():
+            file_stat = path.stat()
+            return ("inode", file_stat.st_dev, file_stat.st_ino)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError(f"{name} path cannot be resolved safely") from exc
+    return ("path", str(resolved))
+
+
+def _validate_service_paths(
+    *,
+    catalog_path: str,
+    evidence_path: str,
+    history_path: str,
+    trace_path: str,
+) -> None:
+    """Reject database aliases before opening DuckDB or creating SQLite files."""
+    identities = (
+        _database_path_identity(
+            catalog_path, name="catalog", must_exist=True, allow_memory=True
+        ),
+        _database_path_identity(evidence_path, name="evidence database", must_exist=False),
+        _database_path_identity(history_path, name="query-history database", must_exist=False),
+        _database_path_identity(trace_path, name="decision-trace database", must_exist=False),
+    )
+    if len(set(identities)) != len(identities):
+        raise ValueError(
+            "catalog, evidence, query-history, and decision-trace paths must be distinct files"
+        )
+
+
 def build_service(
     *,
     catalog_path: str,
@@ -255,21 +318,33 @@ def build_service(
     """Build the same read-only query pipeline for every product interface."""
     if history_max_records is not None and history_max_records < 1:
         raise ValueError("history_max_records must be positive when configured")
+    if isolated_worker and os.name != "posix":
+        raise ValueError("isolated query workers require a POSIX platform")
+    if not math.isfinite(ollama_timeout_seconds) or not 0.1 <= ollama_timeout_seconds <= 120:
+        raise ValueError("Ollama timeout must be finite and between 0.1 and 120 seconds")
+    _validate_service_paths(
+        catalog_path=catalog_path,
+        evidence_path=evidence_path,
+        history_path=history_path,
+        trace_path=trace_path,
+    )
+    if provider == "rules":
+        planner: QueryPlanner = RuleBasedSemanticPlanner()
+    elif provider == "ollama":
+        planner = ModelBackedQueryPlanner(
+            provider=OllamaStructuredPlanProvider(
+                model=model, timeout_seconds=ollama_timeout_seconds
+            ),
+            provider_identity=ModelProviderIdentity(
+                provider="ollama", model=model, revision=f"local-tag-{model}",
+            ),
+        )
+    else:
+        raise ValueError("provider must be 'rules' or 'ollama'")
     source = DuckDBConnector(catalog_path)
     source.open()
     history_store: SQLiteQueryHistoryStore | None = None
     try:
-        if provider == "rules":
-            planner: QueryPlanner = RuleBasedSemanticPlanner()
-        elif provider == "ollama":
-            planner = ModelBackedQueryPlanner(
-                provider=OllamaStructuredPlanProvider(model=model, timeout_seconds=ollama_timeout_seconds),
-                provider_identity=ModelProviderIdentity(
-                    provider="ollama", model=model, revision=f"local-tag-{model}",
-                ),
-            )
-        else:
-            raise ValueError("provider must be 'rules' or 'ollama'")
         evidence_store = SQLiteEvidenceStore(evidence_path)
         history_store = SQLiteQueryHistoryStore(history_path, max_records=history_max_records)
         trace_store = SQLiteDecisionTraceStore(trace_path)
