@@ -12,6 +12,7 @@ from d2d.operational_events import (
     WorkerEventMonitor,
     close_worker_event_log,
     configure_worker_event_log,
+    emit_subsystem_event,
     validate_worker_event_log_path,
 )
 
@@ -260,3 +261,40 @@ def test_worker_event_log_rejects_existing_non_event_file(tmp_path: Path) -> Non
     path.write_text("arbitrary content", encoding="utf-8")
     with pytest.raises(ValueError, match="valid JSONL event file"):
         configure_worker_event_log(path)
+
+
+def test_subsystem_event_monitor_emits_versioned_redacted_provider_failure(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "events.jsonl"
+    logger = logging.getLogger("d2d.worker")
+    configure_worker_event_log(path)
+    monitor = WorkerEventMonitor(path)
+    try:
+        emit_subsystem_event(
+            "provider_unavailable",
+            component="ollama_provider",
+            error=OSError("private endpoint /home/customer/token=secret"),
+        )
+        for handler in logger.handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+
+    assert events == [
+        {
+            "event": "provider_unavailable",
+            "component": "ollama_provider",
+            "error_type": "OSError",
+        }
+    ]
+    assert "private endpoint" not in raw
+    assert "/home/customer" not in raw
+    assert "token=secret" not in raw
+    record = json.loads(raw)
+    assert record["schema_version"] == 1
+    assert record["event"] == "provider_unavailable"
+    assert record["timestamp"]
