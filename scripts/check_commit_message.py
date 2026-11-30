@@ -221,11 +221,8 @@ def main() -> int:
         self_test()
         return 0
 
-    if args.pr_number or args.token:
-        if not (args.repository and args.pr_number and args.token):
-            parser.error("--repository, --pr-number, and --token are all required for PR validation")
-        return validate_pull_request(args.repository, args.pr_number, args.token)
-
+    # Explicit local validation modes take precedence over inherited PR variables.
+    # This keeps commit-msg hooks and CLI tests offline inside GitHub Actions.
     if args.message is not None and args.message_file is not None:
         parser.error("use only one of --message or --message-file")
     if args.message_file is not None:
@@ -235,8 +232,13 @@ def main() -> int:
         message = args.message_file.read_text(encoding="utf-8")
     elif args.message is not None:
         message = args.message
+    elif args.pr_number or args.token:
+        if not (args.repository and args.pr_number and args.token):
+            parser.error("--repository, --pr-number, and --token are all required for PR validation")
+        return validate_pull_request(args.repository, args.pr_number, args.token)
     else:
         parser.error("provide --message, --message-file, --repository/--pr-number, or --self-test")
+
     errors = validate_message(message, merge_commit=args.merge_commit)
     if errors:
         for error in errors:
