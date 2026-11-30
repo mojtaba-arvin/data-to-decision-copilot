@@ -9,9 +9,10 @@ import pytest
 
 from d2d.application import CopilotService
 from d2d.cli import main
+from d2d.core.journal_restore import PairedJournalVerificationReport
 from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError
-from d2d.core.journal_restore import PairedJournalVerificationReport\nfrom d2d.core.query_planning import QueryInputError
+from d2d.core.query_planning import QueryInputError
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
 
 
