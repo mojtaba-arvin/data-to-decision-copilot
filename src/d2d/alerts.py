@@ -103,9 +103,12 @@ class RedactedAlertDispatcher:
             }:
                 context[key] = value
         free_percent = event.get("free_percent")
-        if isinstance(free_percent, (int, float)) and not isinstance(free_percent, bool):
-            if 0 <= float(free_percent) <= 100:
-                context["free_percent"] = round(float(free_percent), 2)
+        if (
+            isinstance(free_percent, (int, float))
+            and not isinstance(free_percent, bool)
+            and 0 <= float(free_percent) <= 100
+        ):
+            context["free_percent"] = round(float(free_percent), 2)
         return {
             "event": code,
             "severity": _SEVERITY[code],
