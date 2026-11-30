@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import json
+from pathlib import Path
 import sqlite3
 from typing import cast
 
@@ -91,7 +92,7 @@ def test_cli_journal_verify_reports_full_chain_summary(
     )
     captured: dict[str, object] = {}
 
-    def fake_verify(evidence_archive: str, trace_archive: str) -> PairedJournalVerificationReport:
+    def fake_verify(evidence_archive: Path, trace_archive: Path) -> PairedJournalVerificationReport:
         captured["evidence_archive"] = evidence_archive
         captured["trace_archive"] = trace_archive
         return expected
@@ -106,8 +107,8 @@ def test_cli_journal_verify_reports_full_chain_summary(
     output = capsys.readouterr()
     assert exit_code == 0
     assert captured == {
-        "evidence_archive": "./backup/evidence",
-        "trace_archive": "./backup/traces",
+        "evidence_archive": Path("backup/evidence"),
+        "trace_archive": Path("backup/traces"),
     }
     assert json.loads(output.out) == {
         "evidence_segments_checked": 2,
