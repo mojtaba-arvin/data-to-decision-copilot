@@ -93,6 +93,8 @@ jobs:
         run: uv run --locked ruff check .
       - name: Pyright
         run: uv run --locked pyright
+      - name: Journal lock and paired snapshot concurrency regressions
+        run: timeout 90s uv run --locked pytest -vv tests/test_journal_lock.py tests/test_paired_backup_concurrency.py
       - name: Tests and coverage
         run: uv run --locked pytest --cov=d2d --cov-report=term-missing
       - name: Synthetic performance smoke
