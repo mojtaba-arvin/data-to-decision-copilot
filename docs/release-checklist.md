@@ -153,14 +153,26 @@ autonomous decision generation.
 - [ ] Logs are structured, bounded, and redact credentials and sensitive query
   payloads by default.
   - [x] REST request and failure events use fixed JSON fields and redact
-    query/error details; non-REST subsystem logging remains open (PRs #62, #65, #75).
+    query/error details (PRs #62, #65, #75).
+  - [x] Isolated DuckDB worker lifecycle events use stable redacted JSON fields
+    and bounded operational metadata; SQL, parameters, catalog paths, stderr,
+    and results are excluded (PR #154).
+  - [ ] Independent worker-event monitoring/optional alert forwarding is in
+    PR #163; other non-worker non-REST event sources are tracked in Issue #165.
 - [ ] SQLite busy/locked errors, disk pressure, corrupt journals, query
   timeouts, and worker crashes have actionable operator signals.
   - [x] REST distinguishes SQLite contention, storage-full, query timeout,
     worker failure, and unexpected errors (PR #75).
-  - [x] On-demand read-only `d2d doctor` reports filesystem capacity for all
-    application data paths and exits non-zero at critical pressure (PR #84);
-    background disk alerts and corrupt-journal signals remain open.
+  - [x] `d2d doctor --watch` emits bounded storage-pressure transitions with
+    recovery hysteresis and read-only journal-integrity transitions. SQLite
+    busy/locked, storage-full, unavailable, and integrity failures have
+    separate stable codes; the periodic probe uses `PRAGMA quick_check(1)`
+    rather than an unbounded application hash-chain scan.
+  - [x] Isolated worker start, completion, timeout, cancellation, and failure
+    events are logged locally with redacted bounded metadata (PR #154).
+  - [ ] The independent worker-event monitor and optional failure-alert
+    forwarding are in PR #163; other non-worker non-REST sources are tracked
+    in Issue #165.
 - [ ] Query-history and journal data lifecycle/retention behavior is explicit;
   no implicit deletion is allowed.
   - [x] Query history now retains all records by default; automatic pruning is
