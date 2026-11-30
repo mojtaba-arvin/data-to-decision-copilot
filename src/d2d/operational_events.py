@@ -74,6 +74,9 @@ _ALLOWED_ERROR_TYPES = {
     "RuntimeError",
     "WorkerProtocolError",
     "WorkerError",
+    "URLError",
+    "HTTPError",
+    "DuckDBConnectorError",
     "DatabaseError",
     "OperationalError",
     "IntegrityError",
@@ -163,7 +166,7 @@ def validate_worker_event_log_path(
 
 
 def configure_worker_event_log(path: str | Path) -> Path:
-    """Attach a bounded, owner-only JSONL sink to the isolated-worker logger."""
+    """Attach a bounded, owner-only JSONL sink for worker and subsystem events."""
     global _worker_handler
 
     target = validate_worker_event_log_path(path)
@@ -202,7 +205,7 @@ def close_worker_event_log() -> None:
 
 
 class WorkerEventMonitor:
-    """Read only new redacted worker failures from a rotating JSONL file.
+    """Read only new redacted operational failures from a rotating JSONL file.
 
     Existing files are tailed from EOF to avoid replaying old alerts. If the file
     does not exist when the monitor starts, the first created file is read from
@@ -266,16 +269,26 @@ class WorkerEventMonitor:
             return None
         normalized: dict[str, object] = {"event": code}
         if code in _ALLOWED_SUBSYSTEM_EVENTS:
+            if raw.get("schema_version") != 1:
+                return None
             component = raw.get("component")
-            if isinstance(component, str) and component in _ALLOWED_SUBSYSTEM_COMPONENTS:
-                normalized["component"] = component
+            if not isinstance(component, str) or component not in _ALLOWED_SUBSYSTEM_COMPONENTS:
+                return None
+            normalized["component"] = component
             error_type = raw.get("error_type")
             if isinstance(error_type, str) and error_type in _ALLOWED_ERROR_TYPES:
                 normalized["error_type"] = error_type
             normalized["severity"] = _SUBSYSTEM_SEVERITY[code]
             timestamp = raw.get("timestamp")
-            if isinstance(timestamp, str) and len(timestamp) <= 40:
-                normalized["timestamp"] = timestamp
+            if not isinstance(timestamp, str) or len(timestamp) > 40:
+                return None
+            try:
+                parsed_timestamp = datetime.fromisoformat(timestamp)
+            except ValueError:
+                return None
+            if parsed_timestamp.tzinfo is None:
+                return None
+            normalized["timestamp"] = timestamp
             return normalized
 
         failure = raw.get("failure")
