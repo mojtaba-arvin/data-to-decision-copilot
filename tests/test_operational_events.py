@@ -439,7 +439,7 @@ def test_subsystem_monitor_rejects_unknown_schema_component_and_timestamp(
 ) -> None:
     path = tmp_path / "events.jsonl"
     monitor = WorkerEventMonitor(path)
-    invalid = [
+    invalid: list[dict[str, object]] = [
         {
             "event": "provider_unavailable",
             "schema_version": 2,
