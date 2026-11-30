@@ -27,7 +27,7 @@ exact candidate commit. A green check on an earlier head SHA is not sufficient.
 - [ ] CSV/Parquet path, symlink, file-size, and malformed-input tests pass.
 - [ ] Evidence and DecisionTrace tamper-detection tests pass.
 - [x] Application-level remote REST binding is permitted only for a trusted single-tenant deployment using TLS and the shared bearer token; the installed drill rejects an unsafe wildcard bind before store creation and verifies the loopback-only listener (PR #164). Per-user identity, RBAC, quotas, and tenant isolation remain unavailable. Do not expose the service to untrusted users or networks. Multi-user or multi-tenant deployment remains blocked on Issue #33.
-  - [ ] Customer firewall/routing policy and external trusted-source probes require real environment evidence (Issue #166); CI does not simulate customer approval.
+  - [ ] Customer firewall/routing policy and external trusted-source probes require real environment evidence (Issue #166); CI does not simulate customer approval. Use the [customer network-perimeter acceptance record](operations/customer-network-perimeter-acceptance.md) for each deployment.
 - [ ] Query-history retention and sensitive-question storage are documented for the deployment.
 - [ ] Dependency vulnerability audit has no unreviewed findings.
 
