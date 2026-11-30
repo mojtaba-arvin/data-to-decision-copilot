@@ -127,8 +127,11 @@ class SemanticVerifierIdentity(BaseModel):
 
 
 class JournalVerification(Protocol):
-    valid: bool
-    error: str | None
+    @property
+    def valid(self) -> bool: ...
+
+    @property
+    def error(self) -> str | None: ...
 
 
 class EvidenceJournal(Protocol):
@@ -384,7 +387,7 @@ class ModelBackedDecisionPlanner:
         except Exception:
             return DecisionGenerationResult.abstain("provider_failure", "Decision provider failed.")
 
-        if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_OUTPUT_BYTES:
+        if len(raw.encode("utf-8")) > MAX_OUTPUT_BYTES:
             return DecisionGenerationResult.abstain("malformed_output", "Provider output exceeded byte limit.")
         try:
             parsed = json.loads(
