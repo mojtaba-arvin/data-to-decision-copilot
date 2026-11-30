@@ -295,6 +295,7 @@ jobs:
           remote_bind_guard_status=not_run
           loopback_bind_status=not_run
           non_loopback_probe=not_run
+          deployed_failure_states=not_run
           os_version="$(. /etc/os-release && printf '%s' "$PRETTY_NAME")"
           python_version="$("$venv/bin/python" --version 2>&1)"
           wheel_path="$(find deployment-bundle -maxdepth 1 -name '*.whl' -print -quit)"
@@ -307,7 +308,7 @@ jobs:
 
           finish_drill() {
             local exit_status=$?
-            for pidfile in server.pid slow-ollama.pid; do
+            for pidfile in server.pid slow-ollama.pid abstaining-ollama.pid; do
               if [ -f "$data/$pidfile" ]; then
                 local pid
                 pid="$(cat "$data/$pidfile")"
@@ -347,6 +348,7 @@ jobs:
           - Installed remote-bind guard: $remote_bind_guard_status
           - Loopback-only listener inspection: $loopback_bind_status
           - Runner non-loopback interface probe: $non_loopback_probe
+          - Deployed invalid-input/abstention/timeout/unavailable states: $deployed_failure_states
           - Supervisor graceful-shutdown events: $graceful_shutdown_events
           - Synthetic full-runtime backup + restore duration (seconds): $recovery_duration_seconds
           - Configuration shape: loopback-only bind (127.0.0.1), TLS enabled, shared bearer token injected through environment, synthetic single-tenant catalog, isolated temporary data directory
@@ -514,6 +516,25 @@ jobs:
           kill "$(cat "$data/slow-ollama.pid")" || true
           wait "$(cat "$data/slow-ollama.pid")" || true
           rm -f "$data/slow-ollama.pid"
+
+          # A deterministic local Ollama endpoint exercises abstention through the installed REST/browser path.
+          "$venv/bin/python" tests/fixtures/abstaining_ollama_server.py >"$data/abstaining-ollama.log" 2>&1 &
+          echo $! > "$data/abstaining-ollama.pid"
+          for attempt in $(seq 1 10); do
+            if curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:11434/api/tags >/dev/null
+          start_service "$data" ollama d2d-ci-abstaining-model
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=invalid_input node tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" D2D_EXPECT_ERROR_CODE=query_abstained node tests/browser/deployment.spec.mjs
+          stop_service
+          kill "$(cat "$data/abstaining-ollama.pid")" || true
+          wait "$(cat "$data/abstaining-ollama.pid")" || true
+          rm -f "$data/abstaining-ollama.pid"
+          deployed_failure_states=passed
 
           recovery_started="$(date +%s)"
           "$venv/bin/d2d" recovery backup \
