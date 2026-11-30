@@ -36,6 +36,23 @@ storage-full errors, and unavailable files. They do not create or modify a
 database. They do not walk the complete application hash chain; use the
 journal verification/backup workflow for cryptographic chain verification.
 
-This remains Linux/systemd integration only. Worker crashes/timeouts and
-non-REST subsystem failures are not yet monitored. No data is deleted or
-mutated by the integrity probes.
+## Isolated query-worker lifecycle events
+
+When the application executes a query with `--isolated-worker`, the parent
+process emits structured lifecycle log messages for worker start, successful
+completion, timeout, cancellation, process-start failure, and abnormal or
+invalid worker responses. Failure events include only bounded operational
+metadata such as exit status, duration, and byte counts. SQL text, query
+parameters, catalog paths, worker stderr, and result data are not included.
+Timeout and failure events use warning/error log levels so they remain visible
+under the default Python logging threshold; successful start/completion events
+require INFO logging to be enabled.
+
+These are application-process logs, not samples collected by the independent
+`d2d doctor --watch` process. Route the application's logs through the
+deployment's local logging service. They are not currently forwarded by the
+monitor's external-alert dispatcher.
+
+This remains Linux/systemd integration only. Non-worker non-REST subsystem
+failures and cross-platform service integration remain open (see Issues #125
+and #153). No data is deleted or mutated by the integrity probes.
