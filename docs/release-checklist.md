@@ -158,8 +158,8 @@ autonomous decision generation.
   - [x] Isolated DuckDB worker lifecycle events use stable redacted JSON fields
     and bounded operational metadata; SQL, parameters, catalog paths, stderr,
     and results are excluded (PR #154).
-  - [ ] Independent worker-event monitoring/optional alert forwarding is in
-    PR #163; other non-worker non-REST event sources are tracked in Issue #165.
+  - [x] Independent worker-event monitoring/optional alert forwarding is implemented in PR #163.
+  - [ ] Provider, catalog, and persistence failure events are implemented in PR #170 (pending exact-head CI); see the [subsystem monitoring contract](operations/subsystem-monitor.md). The current application has no scheduled ingestion/background maintenance writer. Cross-platform service integration remains Issue #153.
 - [ ] SQLite busy/locked errors, disk pressure, corrupt journals, query
   timeouts, and worker crashes have actionable operator signals.
   - [x] REST distinguishes SQLite contention, storage-full, query timeout,
@@ -171,9 +171,11 @@ autonomous decision generation.
     rather than an unbounded application hash-chain scan.
   - [x] Isolated worker start, completion, timeout, cancellation, and failure
     events are logged locally with redacted bounded metadata (PR #154).
-  - [ ] The independent worker-event monitor and optional failure-alert
-    forwarding are in PR #163; other non-worker non-REST sources are tracked
-    in Issue #165.
+  - [x] The independent worker-event monitor and optional failure-alert
+    forwarding are implemented in PR #163.
+  - [ ] Provider, catalog, and persistence failure events are implemented in
+    PR #170 (pending exact-head CI); see
+    [the subsystem monitoring contract](operations/subsystem-monitor.md).
 - [ ] Query-history and journal data lifecycle/retention behavior is explicit;
   no implicit deletion is allowed.
   - [x] Query history now retains all records by default; automatic pruning is
