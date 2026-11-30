@@ -21,10 +21,18 @@ The bundle contains exactly:
   package version, and sanitized provider/model/history-retention settings.
 
 All three SQLite databases pass `PRAGMA integrity_check`; both journal chains
-and every DecisionTrace-to-Evidence reference are verified. The catalog is
-checkpointed, copied only after the DuckDB connection closes, and independently
-opened read-only to recompute its schema fingerprint. The complete bundle is
-published atomically without replacing an existing destination.
+and every DecisionTrace-to-Evidence reference are verified. SQLite snapshots
+use the SQLite backup API and are finalized as standalone database files.
+The catalog is checkpointed, copied only after the DuckDB connection closes,
+and independently opened read-only to recompute its schema fingerprint.
+The complete staged bundle is published atomically without replacing an
+existing destination.
+
+**Quiescence is an operator precondition, not a cross-store lock protocol.**
+The DuckDB lock detects a conflicting DuckDB process, but the command does not
+stop arbitrary SQLite or external writers. Stop every writer and prevent
+service restart until backup publication completes. Separate online snapshots
+do not by themselves establish one globally atomic recovery point.
 
 ## Create a bundle
 
@@ -57,12 +65,22 @@ d2d recovery restore \
   --output ./recovered/runtime
 ```
 
-Restore validates the manifest digest, exact artifact inventory, sizes,
-SHA-256 digests, SQLite integrity/schema, journal chains, trace/evidence
-references, and read-only catalog schema fingerprint before atomically
-publishing the four databases. On any failure, the destination is not
-published. The report returns the sanitized provider/model/retention settings;
-use those settings when reconstructing the service:
+Restore validates the manifest format and digest, exact artifact inventory,
+sizes, SHA-256 digests, supported schema versions, SQLite integrity/schema,
+journal chains, trace/evidence references, catalog schema fingerprint, and
+recorded journal heads/counts before atomically publishing the four databases.
+It stages and fsyncs the restored files and refuses to replace an existing
+destination.
+
+If validation or staging fails before the final directory rename, the
+destination is not published. The rename is the visibility/commit point:
+a parent-directory fsync error after that rename can still leave the destination
+visible even if the command reports failure. If a command fails near publication,
+inspect the destination and verify its manifest/artifacts before retrying;
+do not assume that a reported error means the path is absent.
+
+The report returns the sanitized provider/model/retention settings; use those
+settings when reconstructing the service:
 
 ```bash
 d2d serve \
@@ -76,6 +94,26 @@ d2d serve \
 Re-provision and verify Ollama separately if it is used. Do not copy secrets
 into shell history; supply the REST bearer token through the configured
 environment variable and TLS files through protected deployment paths.
+
+## Implemented failure handling and verification evidence
+
+The implementation fails closed for invalid/unsafe source paths, duplicate
+database paths, invalid runtime metadata, an occupied destination, a catalog
+that cannot be exclusively opened/checkpointed, invalid SQLite integrity or
+schema, invalid journal chains or trace/evidence references, unsupported or
+malformed manifests, missing/unexpected artifacts, artifact size/digest
+mismatches, and invalid restore destinations.
+
+The automated tests in `tests/test_runtime_recovery.py` cover the four-database
+round trip, manifest secret exclusion, tampered-artifact rejection without
+restore publication, no-overwrite behavior, and malformed query-history schema
+rejection. PR #98 exact-head CI [run #664](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/46345766236)
+passed all five required CI jobs. Optional real Ollama inference was skipped.
+
+These tests do not constitute exhaustive disk-full/fsync/rename fault
+injection, process/power-loss testing, concurrent-writer stress across all
+stores, a customer-environment restore drill, or a measured RPO/RTO. Those
+remain open operational acceptance work.
 
 ## Exclusions and operational limits
 
