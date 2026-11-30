@@ -383,17 +383,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "guarantee": "graceful_only",
             }, separators=(",", ":")))
 
-    service = build_service(
-        catalog_path=args.catalog,
-        evidence_path=args.evidence_db,
-        history_path=args.history_db,
-        history_max_records=args.history_max_records,
-        trace_path=args.trace_db,
-        provider=args.provider,
-        model=args.model,
-        ollama_timeout_seconds=args.ollama_timeout_seconds,
-        isolated_worker=args.isolated_worker,
-    )
+    service = None
     worker_event_log_configured = False
     try:
         if args.command in {"query", "serve", "mcp"} and args.worker_event_log is not None:
@@ -410,6 +400,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             configure_worker_event_log(args.worker_event_log)
             worker_event_log_configured = True
+        service = build_service(
+            catalog_path=args.catalog,
+            evidence_path=args.evidence_db,
+            history_path=args.history_db,
+            history_max_records=args.history_max_records,
+            trace_path=args.trace_db,
+            provider=args.provider,
+            model=args.model,
+            ollama_timeout_seconds=args.ollama_timeout_seconds,
+            isolated_worker=args.isolated_worker,
+        )
         if args.command == "query":
             try:
                 result = asyncio.run(service.query(args.question))
@@ -510,7 +511,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if drained else 1
     finally:
         try:
-            service.close()
+            if service is not None:
+                service.close()
         finally:
             if worker_event_log_configured:
                 close_worker_event_log()
