@@ -1,16 +1,21 @@
 """Bounded, opt-in delivery of redacted operational state transitions."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import math
 import queue
+import ssl
 import threading
 import time
+from collections import OrderedDict
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 _LOG = logging.getLogger("d2d.alerts")
 _ALLOWED_EVENTS = {
@@ -19,6 +24,9 @@ _ALLOWED_EVENTS = {
     "storage_pressure_recovered",
     "storage_probe_unavailable",
     "journal_integrity_failure",
+    "journal_integrity_recovered",
+    "journal_storage_busy",
+    "journal_storage_full",
     "journal_probe_recovered",
     "journal_probe_unavailable",
 }
@@ -28,9 +36,38 @@ _SEVERITY = {
     "storage_pressure_recovered": "info",
     "storage_probe_unavailable": "warning",
     "journal_integrity_failure": "critical",
+    "journal_integrity_recovered": "info",
+    "journal_storage_busy": "warning",
+    "journal_storage_full": "critical",
     "journal_probe_recovered": "info",
     "journal_probe_unavailable": "warning",
 }
+_MAX_PAYLOAD_BYTES = 4096
+
+
+def create_verified_alert_ssl_context() -> ssl.SSLContext:
+    """Create the platform default client context with certificate verification."""
+    return ssl.create_default_context()
+
+
+def deliver_with_retry(send: Callable[[], None], *, retries: int) -> bool:
+    """Run a bounded delivery callback with capped exponential backoff."""
+    if not 0 <= retries <= 3:
+        raise ValueError("alert retries must be between 0 and 3")
+    for attempt in range(retries + 1):
+        try:
+            send()
+            return True
+        except (HTTPError, URLError, TimeoutError, OSError) as exc:
+            if attempt >= retries:
+                _LOG.warning(
+                    "Operational alert delivery failed (%s)", type(exc).__name__
+                )
+                return False
+            time.sleep(min(0.25 * (2**attempt), 1.0))
+    return False
+
+
 class NoRedirectHandler(HTTPRedirectHandler):
     def redirect_request(
         self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
@@ -47,10 +84,19 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
     filesystem = event.get("filesystem")
     if isinstance(filesystem, str) and filesystem and len(filesystem) <= 64:
         context["filesystem"] = filesystem
+    journal = event.get("journal")
+    if isinstance(journal, str) and journal and len(journal) <= 64:
+        context["journal"] = journal
     for key in ("status", "previous_status"):
         value = event.get(key)
         if isinstance(value, str) and value in {
-            "ok", "warning", "critical", "unavailable"
+            "ok",
+            "warning",
+            "critical",
+            "unavailable",
+            "integrity_failure",
+            "transient_busy",
+            "storage_full",
         }:
             context[key] = value
     free_percent = event.get("free_percent")
@@ -60,12 +106,16 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
         and 0 <= float(free_percent) <= 100
     ):
         context["free_percent"] = round(float(free_percent), 2)
-    return {
+    payload: dict[str, object] = {
         "event": code,
         "severity": _SEVERITY[code],
         "timestamp": datetime.now(UTC).isoformat(),
         "context": context,
     }
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > _MAX_PAYLOAD_BYTES:
+        raise ValueError("operational alert payload exceeds the configured size limit")
+    return payload
 
 
 class RedactedAlertDispatcher:
@@ -85,6 +135,8 @@ class RedactedAlertDispatcher:
         timeout_seconds: float = 3.0,
         retries: int = 2,
         queue_size: int = 100,
+        deduplication_window_seconds: float = 30.0,
+        deduplication_cache_size: int = 1024,
     ) -> None:
         parsed = urlsplit(destination)
         host = (parsed.hostname or "").lower()
@@ -98,22 +150,36 @@ class RedactedAlertDispatcher:
             or parsed.fragment
         ):
             raise ValueError("alert destination must be HTTPS and match an allowed hostname")
-        if not 0.1 <= timeout_seconds <= 10.0:
-            raise ValueError("alert timeout must be between 0.1 and 10 seconds")
+        if not math.isfinite(timeout_seconds) or not 0.1 <= timeout_seconds <= 10.0:
+            raise ValueError("alert timeout must be finite and between 0.1 and 10 seconds")
         if not 0 <= retries <= 3:
             raise ValueError("alert retries must be between 0 and 3")
         if queue_size < 1 or queue_size > 1000:
             raise ValueError("alert queue size must be between 1 and 1000")
+        if (
+            not math.isfinite(deduplication_window_seconds)
+            or not 0 <= deduplication_window_seconds <= 3600
+        ):
+            raise ValueError("alert deduplication window must be finite and between 0 and 3600 seconds")
+        if not 1 <= deduplication_cache_size <= 10_000:
+            raise ValueError("alert deduplication cache size must be between 1 and 10000")
         if bearer_token is not None and (len(bearer_token) < 16 or "\n" in bearer_token):
             raise ValueError("alert bearer token must be at least 16 characters")
         self._destination = destination
         self._token = bearer_token
         self._timeout = timeout_seconds
         self._retries = retries
+        self._deduplication_window = deduplication_window_seconds
+        self._recent_events: OrderedDict[str, float] = OrderedDict()
+        self._deduplication_cache_size = deduplication_cache_size
+        self._deduplication_lock = threading.Lock()
         self._queue: queue.Queue[dict[str, object]] = queue.Queue(maxsize=queue_size)
         self._closed = False
         self._stop_requested = threading.Event()
-        self._opener = build_opener(NoRedirectHandler())
+        self._opener = build_opener(
+            NoRedirectHandler(),
+            HTTPSHandler(context=create_verified_alert_ssl_context()),
+        )
         self._thread = threading.Thread(
             target=self._run, name="d2d-alert-delivery", daemon=True
         )
@@ -124,31 +190,58 @@ class RedactedAlertDispatcher:
         if self._closed:
             return False
         payload = build_alert_payload(event)
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "event": payload["event"],
+                    "severity": payload["severity"],
+                    "context": payload["context"],
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        now = time.monotonic()
+        if self._deduplication_window > 0:
+            with self._deduplication_lock:
+                while self._recent_events:
+                    oldest_key, oldest_at = next(iter(self._recent_events.items()))
+                    if now - oldest_at <= self._deduplication_window:
+                        break
+                    self._recent_events.pop(oldest_key)
+                previous = self._recent_events.get(fingerprint)
+                if previous is not None and now - previous <= self._deduplication_window:
+                    _LOG.info("Operational alert event deduplicated (%s)", payload["event"])
+                    return False
+                self._recent_events[fingerprint] = now
+                self._recent_events.move_to_end(fingerprint)
+                while len(self._recent_events) > self._deduplication_cache_size:
+                    self._recent_events.popitem(last=False)
         try:
             self._queue.put_nowait(payload)
         except queue.Full:
+            if self._deduplication_window > 0:
+                with self._deduplication_lock:
+                    self._recent_events.pop(fingerprint, None)
             _LOG.warning("Operational alert queue is full; event dropped")
             return False
         return True
 
-    def _deliver(self, payload: dict[str, object]) -> bool:
+    def deliver(self, payload: dict[str, object]) -> bool:
+        """Deliver one already-redacted payload using verified HTTPS and bounded retries."""
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
         headers = {"Content-Type": "application/json"}
         if self._token is not None:
             headers["Authorization"] = f"Bearer {self._token}"
         request = Request(self._destination, data=body, headers=headers, method="POST")
-        for attempt in range(self._retries + 1):
-            try:
-                with self._opener.open(request, timeout=self._timeout) as response:
-                    if 200 <= response.status < 300:
-                        return True
+
+        def send() -> None:
+            with self._opener.open(request, timeout=self._timeout) as response:
+                if not 200 <= response.status < 300:
                     raise OSError("alert endpoint returned a non-success status")
-            except (HTTPError, URLError, TimeoutError, OSError) as exc:
-                if attempt >= self._retries:
-                    _LOG.warning("Operational alert delivery failed (%s)", type(exc).__name__)
-                    return False
-                time.sleep(min(0.25 * (2**attempt), 1.0))
-        return False
+
+        return deliver_with_retry(send, retries=self._retries)
 
     def _run(self) -> None:
         while True:
@@ -159,7 +252,7 @@ class RedactedAlertDispatcher:
                     return
                 continue
             try:
-                self._deliver(item)
+                self.deliver(item)
             finally:
                 self._queue.task_done()
 
@@ -169,6 +262,13 @@ class RedactedAlertDispatcher:
         while self._queue.unfinished_tasks and time.monotonic() < deadline:
             time.sleep(0.01)
         return self._queue.unfinished_tasks == 0
+
+    def wait_closed(self, *, timeout_seconds: float = 1.0) -> bool:
+        """Wait for the delivery worker to exit after close has been requested."""
+        if not math.isfinite(timeout_seconds) or not 0 <= timeout_seconds <= 10:
+            raise ValueError("alert worker wait timeout must be between 0 and 10 seconds")
+        self._thread.join(timeout_seconds)
+        return not self._thread.is_alive()
 
     def close(self, *, drain_timeout_seconds: float = 2.0) -> None:
         """Bound shutdown; pending in-memory events are dropped after the deadline."""
