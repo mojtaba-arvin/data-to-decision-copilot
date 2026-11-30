@@ -29,7 +29,7 @@ def evidence(value: int = 7) -> Evidence:
     item = create_execution_evidence(
         sql="SELECT 7 AS value",
         dialect="duckdb",
-        result=QueryResult(columns=("value",), rows=((value,),), captured_rows=1, output_bytes=8),
+        result=QueryResult(columns=("value",), rows=((value,),), captured_rows=1, output_bytes=8, truncated=False),
         source_id="warehouse",
         schema_fingerprint="a" * 64,
         execution_ms=1.0,
