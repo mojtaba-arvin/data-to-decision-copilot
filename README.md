@@ -89,6 +89,15 @@ same query states to English and Persian operator messages. A model abstention
 is an explicit structured sentinel, not an empty or malformed provider response.
 This contract does not claim semantic correctness or general model quality.
 
+| State | REST status / code | CLI exit |
+| --- | --- | ---: |
+| Invalid caller input | `400 invalid_input` | 2 |
+| Explicit model abstention | `422 query_abstained` | 2 |
+| Local model/provider unavailable | `503 model_unavailable` | 1 |
+
+The browser translates these same stable codes into English and Persian
+operator-facing messages. Provider details and exception text remain redacted.
+
 
 Before starting or during operation, inspect the filesystems that hold the catalog and
 SQLite stores with the read-only operator diagnostic:
