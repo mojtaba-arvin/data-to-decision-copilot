@@ -284,13 +284,12 @@ def test_subsystem_event_monitor_emits_versioned_redacted_provider_failure(
         monitor.close()
         close_worker_event_log()
 
-    assert events == [
-        {
-            "event": "provider_unavailable",
-            "component": "ollama_provider",
-            "error_type": "OSError",
-        }
-    ]
+    assert len(events) == 1
+    assert events[0]["event"] == "provider_unavailable"
+    assert events[0]["component"] == "ollama_provider"
+    assert events[0]["error_type"] == "OSError"
+    assert events[0]["severity"] == "warning"
+    assert isinstance(events[0]["timestamp"], str)
     assert "private endpoint" not in raw
     assert "/home/customer" not in raw
     assert "token=secret" not in raw
