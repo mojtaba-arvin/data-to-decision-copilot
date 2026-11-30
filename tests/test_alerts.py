@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from d2d.alerts import RedactedAlertDispatcher
+from d2d.alerts import RedactedAlertDispatcher, build_alert_payload
 
 
 class FakeResponse:
@@ -32,7 +32,7 @@ def test_alert_destination_requires_explicit_https_host_allowlist() -> None:
 
 
 def test_alert_payload_contains_only_allowlisted_redacted_fields() -> None:
-    payload = RedactedAlertDispatcher._payload(
+    payload = build_alert_payload(
         {
             "event": "storage_pressure_critical",
             "filesystem": "evidence_journal",
@@ -79,7 +79,10 @@ def test_alert_delivery_uses_tls_destination_and_bearer_header(
             captured["body"] = json.loads(request.data)
             return FakeResponse()
 
-    monkeypatch.setattr(alerts, "build_opener", lambda *handlers: FakeOpener())
+    def fake_build_opener(*handlers: Any) -> FakeOpener:
+        return FakeOpener()
+
+    monkeypatch.setattr(alerts, "build_opener", fake_build_opener)
     dispatcher = RedactedAlertDispatcher(
         "https://alerts.example.test/hook",
         allowed_hosts=("alerts.example.test",),
@@ -89,7 +92,7 @@ def test_alert_delivery_uses_tls_destination_and_bearer_header(
         assert dispatcher.submit(
             {"event": "storage_pressure_warning", "filesystem": "catalog", "status": "warning"}
         )
-        dispatcher._queue.join()
+        assert dispatcher.wait_for_idle()
     finally:
         dispatcher.close()
     assert captured["url"] == "https://alerts.example.test/hook"
@@ -121,7 +124,16 @@ def test_alert_configuration_bounds_timeout_retries_and_queue() -> None:
 
 
 def test_redirect_handler_refuses_redirects() -> None:
-    from d2d.alerts import _NoRedirectHandler
+    from d2d.alerts import NoRedirectHandler
 
-    handler = _NoRedirectHandler()
-    assert handler.redirect_request(None, None, 302, "Found", {}, "https://evil.example/") is None
+    from urllib.request import Request
+
+    handler = NoRedirectHandler()
+    assert handler.redirect_request(
+        Request("https://alerts.example.test/"),
+        object(),
+        302,
+        "Found",
+        {},
+        "https://evil.example/",
+    ) is None
