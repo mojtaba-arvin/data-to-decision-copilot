@@ -42,6 +42,7 @@ from d2d.operational_events import (
     WorkerEventMonitor,
     close_worker_event_log,
     configure_worker_event_log,
+    validate_worker_event_log_path,
 )
 from d2d.runtime_supervisor import supervise_process
 
@@ -264,6 +265,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         worker_monitor = None
         try:
             if args.worker_event_log is not None:
+                validate_worker_event_log_path(
+                    args.worker_event_log,
+                    protected_paths=[
+                        args.catalog,
+                        args.evidence_db,
+                        args.history_db,
+                        args.trace_db,
+                    ],
+                )
                 worker_monitor = WorkerEventMonitor(args.worker_event_log)
         except Exception:
             if dispatcher is not None:
@@ -389,6 +399,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command in {"query", "serve", "mcp"} and args.worker_event_log is not None:
             if not args.isolated_worker:
                 raise ValueError("--worker-event-log requires --isolated-worker")
+            validate_worker_event_log_path(
+                args.worker_event_log,
+                protected_paths=[
+                    args.catalog,
+                    args.evidence_db,
+                    args.history_db,
+                    args.trace_db,
+                ],
+            )
             configure_worker_event_log(args.worker_event_log)
             worker_event_log_configured = True
         if args.command == "query":
