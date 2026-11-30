@@ -182,12 +182,31 @@ class IsolatedDuckDBQueryExecutor:
             raise QueryWorkerError("WorkerProtocolError: response must be an object")
         response = cast(dict[str, Any], parsed)
         if not response.get("ok"):
+            reported_type = response.get("error_type")
+            safe_error_type = (
+                reported_type
+                if isinstance(reported_type, str)
+                and reported_type
+                in {
+                    "SQLValidationError",
+                    "QueryExecutionError",
+                    "QueryTimeoutError",
+                    "QueryWorkerError",
+                    "ValueError",
+                    "RuntimeError",
+                    "WorkerProtocolError",
+                }
+                else "WorkerError"
+            )
             _emit_worker_event(
                 "query_worker_failed",
                 level=logging.ERROR,
                 failure="worker_reported_error",
+                error_type=safe_error_type,
             )
-            raise QueryWorkerError("isolated DuckDB worker reported an execution failure")
+            raise QueryWorkerError(
+                f"isolated DuckDB worker reported {safe_error_type}"
+            )
 
         try:
             columns_raw = response["columns"]
