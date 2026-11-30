@@ -285,7 +285,11 @@ def test_alert_queue_saturation_is_nonblocking_and_does_not_poison_deduplication
     def blocked_delivery(payload: dict[str, object]) -> bool:
         entered.set()
         release.wait(timeout=2)
-        delivered.append(str(payload["context"]["filesystem"]))
+        context = payload.get("context")
+        if isinstance(context, dict):
+            delivered.append(str(context.get("filesystem", "missing")))
+        else:
+            delivered.append("missing")
         return True
 
     monkeypatch.setattr(dispatcher, "_deliver", blocked_delivery)
