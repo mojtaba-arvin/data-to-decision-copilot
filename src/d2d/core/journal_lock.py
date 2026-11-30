@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Generator
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -27,7 +27,7 @@ def _lock_path(database_path: str | Path) -> Path:
 
 
 @contextmanager
-def journal_write_lock(database_path: str | Path) -> Generator[None, None, None]:
+def journal_write_lock(database_path: str | Path) -> Iterator[None]:
     """Serialize journal writers with offline archive/rotation operations.
 
     The lock is advisory and must be used by every writer. Lock files are kept
