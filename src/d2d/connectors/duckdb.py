@@ -9,6 +9,8 @@ from typing import Self
 
 import duckdb
 
+from d2d.operational_events import emit_subsystem_event
+
 from d2d.connectors.base import (
     ColumnInfo,
     DiscoveryLimits,
@@ -70,6 +72,7 @@ class DuckDBConnector:
                 },
             )
         except (duckdb.Error, OSError) as exc:
+            emit_subsystem_event("catalog_open_failed", component="duckdb_catalog", error=exc)
             raise DuckDBConnectorError(f"could not open DuckDB source: {exc}") from exc
         return self
 
@@ -151,10 +154,14 @@ class DuckDBConnector:
         return TableSchema(table=table_info, columns=columns)
 
     def snapshot(self, *, include_views: bool = False) -> SchemaSnapshot:
-        tables = tuple(
-            self.describe_table(item.schema, item.name)
-            for item in self.list_tables(include_views=include_views)
-        )
+        try:
+            tables = tuple(
+                self.describe_table(item.schema, item.name)
+                for item in self.list_tables(include_views=include_views)
+            )
+        except (duckdb.Error, DuckDBConnectorError) as exc:
+            emit_subsystem_event("catalog_validation_failed", component="duckdb_catalog", error=exc)
+            raise
         canonical = [
             {
                 "catalog": item.table.catalog,
