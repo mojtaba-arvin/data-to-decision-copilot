@@ -18,6 +18,7 @@ from d2d.connectors.base import (
     TableInfo,
     TableSchema,
 )
+from d2d.operational_events import emit_subsystem_event
 
 
 class DuckDBConnectorError(RuntimeError):
