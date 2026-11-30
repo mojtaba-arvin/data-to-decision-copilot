@@ -113,7 +113,6 @@ def test_serve_is_graceful_only_off_linux(
     assert '"guarantee":"graceful_only"' in caplog.text
 
 
-
 def test_doctor_watch_maps_sigterm_to_normal_cleanup(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

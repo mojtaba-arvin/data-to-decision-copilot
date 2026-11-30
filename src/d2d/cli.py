@@ -371,6 +371,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 child_args.append("--_supervised-child")
             child_env = os.environ.copy()
             child_env["D2D_SUPERVISED_CHILD"] = "1"
+            if args.worker_event_log is not None:
+                if not args.isolated_worker:
+                    raise ValueError("--worker-event-log requires --isolated-worker")
+                validate_worker_event_log_path(
+                    args.worker_event_log,
+                    protected_paths=[
+                        args.catalog,
+                        args.evidence_db,
+                        args.history_db,
+                        args.trace_db,
+                    ],
+                )
+                child_env["D2D_SUPERVISOR_EVENT_LOG"] = str(args.worker_event_log)
             return supervise_process(
                 [sys.executable, "-m", "d2d.cli", *child_args],
                 shutdown_timeout_seconds=args.shutdown_timeout_seconds,
