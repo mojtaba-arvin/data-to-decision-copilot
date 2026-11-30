@@ -98,6 +98,7 @@ def test_doctor_watch_emits_transition_events_and_stops_cleanly(
     assert output[1]["event"] == "storage_pressure_warning"
     assert output[-1]["event"] == "storage_monitor_stopped"
 
+
 def test_storage_monitor_treats_unknown_probe_status_as_unavailable() -> None:
     monitor = StoragePressureMonitor()
     events = monitor.observe(report("unexpected_state"))
@@ -110,3 +111,10 @@ def test_doctor_watch_rejects_non_finite_or_non_positive_interval(interval: str)
 
     with pytest.raises(ValueError, match="finite value greater than zero"):
         main(["doctor", "--watch", "--interval-seconds", interval])
+
+
+def test_storage_monitor_uses_measured_capacity_not_untrusted_status() -> None:
+    monitor = StoragePressureMonitor()
+    sample = report("ok", 1.0)
+    events = monitor.observe(sample)
+    assert events[0]["status"] == "critical"
