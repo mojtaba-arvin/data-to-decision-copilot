@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from d2d.runtime_supervisor import supervise_process
+
+
+def start_supervisor(child_code: str, *, timeout: float = 1.0) -> subprocess.Popen[str]:
+    supervisor_code = (
+        "import sys; "
+        "from d2d.runtime_supervisor import supervise_process; "
+        f"raise SystemExit(supervise_process([sys.executable, '-c', {child_code!r}], "
+        f"shutdown_timeout_seconds={timeout!r}))"
+    )
+    return subprocess.Popen(
+        [sys.executable, "-c", supervisor_code],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+@pytest.mark.parametrize("parent_signal", [signal.SIGINT, signal.SIGTERM])
+def test_supervisor_forwards_shutdown_and_exits_gracefully(parent_signal: int) -> None:
+    child_code = (
+        "import signal,time\n"
+        "def stop(_signum, _frame): raise SystemExit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "print('ready', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    supervisor = start_supervisor(child_code, timeout=1.0)
+    assert supervisor.stdout is not None
+    assert supervisor.stdout.readline().strip() == "ready"
+
+    os.kill(supervisor.pid, parent_signal)
+    assert supervisor.wait(timeout=3.0) == 0
+    assert supervisor.stderr is not None
+    logs = supervisor.stderr.read()
+    assert '"event":"shutdown_signal_received"' in logs
+    assert '"event":"shutdown_graceful"' in logs
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not Path("/proc").exists(),
+    reason="Linux /proc is required to verify descendant cleanup",
+)
+def test_supervisor_deadline_kills_stuck_child_and_worker_descendants() -> None:
+    descendant_code = (
+        "import signal,time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "time.sleep(60)"
+    )
+    child_code = (
+        "import signal,subprocess,sys,time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"worker = subprocess.Popen([sys.executable, '-c', {descendant_code!r}])\n"
+        "print(worker.pid, flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    supervisor = start_supervisor(child_code, timeout=0.25)
+    assert supervisor.stdout is not None
+    worker_pid = int(supervisor.stdout.readline().strip())
+
+    started = time.monotonic()
+    os.kill(supervisor.pid, signal.SIGTERM)
+    time.sleep(0.05)
+    os.kill(supervisor.pid, signal.SIGTERM)
+    assert supervisor.wait(timeout=3.0) == 124
+    assert time.monotonic() - started < 3.0
+    assert supervisor.stderr is not None
+    logs = supervisor.stderr.read()
+    assert logs.count('"event":"shutdown_signal_received"') == 1
+    assert '"event":"shutdown_forced_termination"' in logs
+
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        stat_path = Path(f"/proc/{worker_pid}/stat")
+        if not stat_path.exists():
+            break
+        stat = stat_path.read_text(encoding="utf-8").rsplit(")", 1)[-1].split()
+        if stat and stat[0] == "Z":
+            break
+        time.sleep(0.025)
+    else:
+        pytest.fail("worker descendant survived supervisor process-group termination")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+def test_supervisor_preserves_unexpected_child_exit_code() -> None:
+    supervisor = start_supervisor("raise SystemExit(7)")
+    assert supervisor.wait(timeout=3.0) == 7
+    assert supervisor.stderr is not None
+    assert '"event":"supervised_child_exited","child_exit_code":7' in supervisor.stderr.read()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+def test_supervisor_rejects_invalid_deadline_and_command() -> None:
+    with pytest.raises(ValueError, match="finite value greater than zero"):
+        supervise_process(["true"], shutdown_timeout_seconds=float("nan"))
+    with pytest.raises(ValueError, match="must not be empty"):
+        supervise_process([], shutdown_timeout_seconds=1.0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+def test_supervisor_reports_child_start_failure(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import d2d.runtime_supervisor
+
+    def fail_start(*_args: object, **_kwargs: object) -> subprocess.Popen[bytes]:
+        raise OSError("private executable path")
+
+    monkeypatch.setattr(d2d.runtime_supervisor.subprocess, "Popen", fail_start)
+    assert supervise_process(["missing"], shutdown_timeout_seconds=1.0) == 1
+    assert '"event":"supervisor_start_failed","error_type":"OSError"' in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+def test_supervisor_deadline_bounds_a_stuck_rest_request_handler() -> None:
+    import socket
+
+    child_code = """
+import asyncio
+import signal
+from threading import Thread
+from d2d.api import create_server
+
+class BlockingService:
+    async def query(self, question):
+        print("query-started", flush=True)
+        await asyncio.sleep(60)
+    def readiness(self):
+        return {"status": "ready"}
+    def schema(self):
+        return {}
+    def history(self):
+        return []
+    def traces(self):
+        return []
+    def trace(self, trace_id):
+        return None
+
+server = create_server(BlockingService(), host="127.0.0.1", port=0)
+thread = Thread(target=server.serve_forever, daemon=True)
+thread.start()
+print(server.server_port, flush=True)
+signal.signal(signal.SIGTERM, signal.default_int_handler)
+try:
+    thread.join()
+except KeyboardInterrupt:
+    pass
+finally:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    server.shutdown()
+    thread.join()
+    server.server_close()
+"""
+    supervisor = start_supervisor(child_code, timeout=0.25)
+    assert supervisor.stdout is not None
+    port = int(supervisor.stdout.readline().strip())
+    request = socket.create_connection(("127.0.0.1", port), timeout=2.0)
+    body = b'{"question":"wait forever"}'
+    request.sendall(
+        b"POST /v1/query HTTP/1.1\\r\\n"
+        + f"Host: 127.0.0.1:{port}\\r\\n".encode()
+        + b"Content-Type: application/json\\r\\n"
+        + f"Content-Length: {len(body)}\\r\\n".encode()
+        + b"Connection: close\\r\\n\\r\\n"
+        + body
+    )
+    assert supervisor.stdout.readline().strip() == "query-started"
+
+    started = time.monotonic()
+    os.kill(supervisor.pid, signal.SIGTERM)
+    assert supervisor.wait(timeout=3.0) == 124
+    assert time.monotonic() - started < 3.0
+    request.close()
+    assert supervisor.stderr is not None
+    assert '"event":"shutdown_forced_termination"' in supervisor.stderr.read()
