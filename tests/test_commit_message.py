@@ -156,7 +156,7 @@ def test_pull_request_validation_fetches_every_commit_page(
 
 
 def test_pull_request_validation_rejects_invalid_commit_on_later_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts import check_commit_message as validator
+    validator = _load_validator()
 
     commits = [_fake_commit(index) for index in range(101)]
     commits[100] = _fake_commit(100, "Not a conventional commit subject")
@@ -177,7 +177,7 @@ def test_pull_request_validation_rejects_invalid_commit_on_later_page(monkeypatc
 
 
 def test_pull_request_validation_fails_closed_on_invalid_page_response(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts import check_commit_message as validator
+    validator = _load_validator()
 
     def fake_get_json(url: str, token: str) -> object:
         if url.endswith("/pulls/125"):
