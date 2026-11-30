@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from pathlib import Path
 import plistlib
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 
 ROOT = Path(__file__).parents[1]
