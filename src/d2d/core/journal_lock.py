@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import time
 from contextlib import ExitStack, contextmanager
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 try:
     import fcntl
