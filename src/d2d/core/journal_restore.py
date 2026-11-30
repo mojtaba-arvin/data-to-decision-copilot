@@ -160,7 +160,7 @@ def _rename_directory_no_replace(source: Path, destination: Path) -> None:
 
 
 def _fsync_file(path: Path) -> None:
-    with path.open("rb") as stream:
+    with path.open("r+b") as stream:
         os.fsync(stream.fileno())
 
 
