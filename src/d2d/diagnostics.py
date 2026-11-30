@@ -258,7 +258,11 @@ class JournalIntegrityMonitor:
             if previous == status or (previous is None and status == "ok"):
                 continue
             code = {
-                "ok": "journal_integrity_recovered",
+                "ok": (
+                    "journal_integrity_recovered"
+                    if previous == "integrity_failure"
+                    else "journal_probe_recovered"
+                ),
                 "integrity_failure": "journal_integrity_failure",
                 "transient_busy": "journal_storage_busy",
                 "storage_full": "journal_storage_full",
