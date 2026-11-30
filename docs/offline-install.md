@@ -9,16 +9,20 @@ operating system, CPU architecture, and Python minor version as the offline host
 Use Python 3.13 and a current `uv` installation:
 
 ```bash
-uv export --locked --format requirements-txt --no-dev --no-emit-project -o requirements-runtime.txt
-python -m pip download --only-binary=:all: -r requirements-runtime.txt -d wheelhouse/
+mkdir -p deployment-bundle/wheelhouse
+uv export --locked --format requirements-txt --no-dev --no-emit-project -o deployment-bundle/requirements-runtime.txt
+python -m pip download --only-binary=:all: -r deployment-bundle/requirements-runtime.txt -d deployment-bundle/wheelhouse/
 uv build
-cp dist/*.whl wheelhouse/
+cp dist/* deployment-bundle/
+(cd deployment-bundle && sha256sum *.whl *.tar.gz requirements-runtime.txt wheelhouse/*.whl > SHA256SUMS)
 ```
 
 The bundle should contain:
 
-- `wheelhouse/` with the application wheel and all runtime dependency wheels.
+- The application wheel and source distribution at the bundle root.
+- `wheelhouse/` with all runtime dependency wheels.
 - The exact `requirements-runtime.txt` used to prepare the wheelhouse.
+- `SHA256SUMS` covering the application distributions, dependency manifest, and every dependency wheel.
 - The application source archive if source-level inspection is required.
 - This project's documentation and the intended catalog/data files.
 
@@ -28,12 +32,14 @@ minor version. Keep the build output and dependency manifest with the bundle.
 ## 2. Install without network access
 
 On the offline host, create and activate a Python 3.13 virtual environment, then
-install exclusively from the local wheelhouse:
+verify the bundle and install exclusively from its local artifacts:
 
 ```bash
+cd deployment-bundle
+sha256sum --check SHA256SUMS
 python3.13 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links ./wheelhouse data_to_decision_copilot-0.1.0-py3-none-any.whl
+python -m pip install --no-index --find-links ./wheelhouse --find-links . ./data_to_decision_copilot-0.1.0-py3-none-any.whl
 d2d --help
 ```
 
@@ -103,6 +109,11 @@ untrusted users or networks.
   tag, and hardware alongside any benchmark results.
 
 A model tag is descriptive metadata, not a cryptographic model attestation.
+
+The repository CI also validates this artifact-only path in a separate Ubuntu job
+that downloads the bundle and installs/runs it without checking out the source
+repository. The workflow artifact is reproducible CI evidence, not a published
+stable release; no GitHub release/tag is implied.
 
 
 ## Supported platform boundary
