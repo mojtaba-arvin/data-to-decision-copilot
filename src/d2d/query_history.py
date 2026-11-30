@@ -5,7 +5,7 @@ import hashlib
 import os
 import sqlite3
 import tempfile
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Lock
@@ -207,10 +207,8 @@ class SQLiteQueryHistoryStore:
                     # A failed directory fsync means publication durability is
                     # unknown. Remove the visible destination and best-effort
                     # persist that rollback before reporting failure.
-                    try:
+                    with suppress(OSError):
                         target.unlink(missing_ok=True)
-                    except OSError:
-                        pass
                     try:
                         rollback_descriptor = os.open(
                             target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
