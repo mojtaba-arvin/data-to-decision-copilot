@@ -122,3 +122,57 @@ def test_storage_monitor_uses_measured_capacity_not_untrusted_status() -> None:
     sample = report("ok", 1.0)
     events = monitor.observe(sample)
     assert events[0]["status"] == "critical"
+
+def test_journal_integrity_probe_is_read_only_and_reports_valid_stores(tmp_path: Any) -> None:
+    import sqlite3
+
+    from d2d.diagnostics import inspect_journal_integrity
+
+    evidence = tmp_path / "evidence.sqlite"
+    trace = tmp_path / "trace.sqlite"
+    history = tmp_path / "history.sqlite"
+    for path, table in (
+        (evidence, "evidence_journal"),
+        (trace, "decision_trace_journal"),
+        (history, "query_history"),
+    ):
+        with sqlite3.connect(path) as connection:
+            connection.execute(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY)")
+    before = {path: path.read_bytes() for path in (evidence, trace, history)}
+    report = inspect_journal_integrity({
+        "evidence_journal": evidence,
+        "decision_trace_journal": trace,
+        "query_history": history,
+    })
+    assert report["status"] == "ok"
+    assert all(item["status"] == "ok" for item in report["journals"])
+    assert {path: path.read_bytes() for path in before} == before
+
+
+def test_journal_integrity_probe_classifies_corruption_without_leaking_paths(tmp_path: Any) -> None:
+    from d2d.diagnostics import inspect_journal_integrity
+
+    corrupt = tmp_path / "private-path" / "corrupt.sqlite"
+    corrupt.parent.mkdir()
+    corrupt.write_bytes(b"not a sqlite database")
+    report = inspect_journal_integrity({"evidence_journal": corrupt})
+    assert report["status"] == "integrity_failure"
+    assert report["journals"] == [{
+        "journal": "evidence_journal",
+        "status": "integrity_failure",
+    }]
+    assert str(corrupt) not in str(report)
+
+
+def test_journal_integrity_monitor_emits_only_state_transitions() -> None:
+    from d2d.diagnostics import JournalIntegrityMonitor
+
+    monitor = JournalIntegrityMonitor()
+    sample = {"journals": [{"journal": "evidence_journal", "status": "transient_busy"}]}
+    first = monitor.observe(sample)
+    assert first[0]["event"] == "journal_storage_busy"
+    assert monitor.observe(sample) == []
+    recovered = monitor.observe({
+        "journals": [{"journal": "evidence_journal", "status": "ok"}]
+    })
+    assert recovered[0]["event"] == "journal_integrity_recovered"
