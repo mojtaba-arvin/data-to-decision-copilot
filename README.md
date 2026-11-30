@@ -2,7 +2,7 @@
 
 An open-source, read-only analytics copilot that turns natural-language questions into evidence-backed answers and explicit decision recommendations.
 
-> Status: functional local alpha. Query planning/execution, evidence journaling, explicit human-authored decision submission, DecisionTrace persistence/browsing, CLI, REST, MCP query tools, and browser UI are implemented. An opt-in POSIX worker can execute DuckDB queries in a separately supervised, resource-limited process. This is process-level isolation, not a complete OS sandbox. Remote access is TLS + shared bearer-token protected but has no per-user RBAC or tenant isolation. Do not treat this as a multi-tenant or autonomous decision system.
+> Status: functional local alpha. Query planning/execution, evidence journaling, explicit human-authored decision submission, DecisionTrace persistence/browsing, CLI, REST, MCP query tools, and browser UI are implemented. An opt-in POSIX worker can execute DuckDB queries in a separately supervised, resource-limited process. This is process-level isolation, not a complete OS sandbox. Remote REST is available only to trusted clients in a single-tenant deployment, protected by TLS and one shared bearer token. It has no per-user identity, RBAC, quotas, or tenant isolation; multi-user and multi-tenant deployments are unsupported. Do not treat this as an autonomous decision system.
 
 ## Design principles
 - **Evidence before explanation:** every reported metric must trace to an executed query or a recorded deterministic calculation.
@@ -139,9 +139,23 @@ contradiction detection. The endpoint does not generate recommendations from
 query rows; proposal authors remain responsible for semantic correctness. This is an explicit human-in-the-loop decision path,
 not an autonomous decision agent.
 
-The REST API binds to loopback by default. Remote binds require TLS and a
-32-character bearer token; this is shared-token authentication, not per-user
-RBAC or tenant isolation. The MCP stdio server exposes `query_analytics` and
+The REST API binds to loopback by default. A non-loopback bind is rejected unless
+a bearer token of at least 32 characters, a PEM TLS certificate, and its private
+key are configured. The server enforces TLS 1.2 or newer. The token is read from
+`D2D_REST_BEARER_TOKEN` by default (or the environment variable selected with
+`--bearer-token-env`); the same shared credential is checked in constant time on
+each implemented REST API route. Changing the environment secret and restarting
+the service is required to rotate it.
+
+This is service-level authentication for trusted single-tenant deployments only.
+It does not identify individual callers and provides no per-user credential
+revocation, audit identity, role-based authorization, tenant scoping/isolation,
+request quotas, or rate limiting. The service-wide concurrent-query limit is a
+capacity guard, not a per-user quota. Keep remote access behind a network firewall
+and do not expose it to untrusted users or networks. Multi-user and multi-tenant
+remote deployment remains unsupported until Issue #33's identity, RBAC, tenant
+isolation, and adversarial integration-test requirements are implemented and
+verified. The MCP stdio server exposes `query_analytics` and
 `get_schema`; both call the same typed QueryPlanningRuntime and cannot execute
 arbitrary SQL. Decision submission remains REST/UI-only until a separately
 reviewed MCP proposal contract is added.
