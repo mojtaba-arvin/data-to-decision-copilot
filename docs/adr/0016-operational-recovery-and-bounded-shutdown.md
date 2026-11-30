@@ -2,111 +2,167 @@
 
 ## Status
 
-Accepted design; implementation is not complete. Issue #50 remains open.
+Accepted architecture decision. The runtime recovery bundle is implemented
+and has automated CI evidence (PR #98). This does **not** close Issue #50:
+a customer-environment restore/re-query drill, deployment-specific RPO/RTO,
+and external backup protection remain open.
+
+Process-supervised, hard-bounded shutdown remains a design target, not an
+implemented capability. The current REST shutdown behavior is described below
+as implemented; no process supervisor, hard deadline, or cross-platform
+descendant-containment guarantee is available.
 
 ## Context
 
-The current `d2d journal backup/restore` command protects only the Evidence and
-DecisionTrace SQLite journals. The running application also depends on a
-DuckDB catalog and a separate SQLite query-history database. The supported
-CLI reconstructs the serving runtime from these four data files plus explicit
-startup configuration. It does not currently expose the file-source connector
-as a serving CLI input.
+The serving runtime uses a materialized DuckDB catalog and three SQLite
+databases: Evidence, DecisionTrace, and query history. The older
+`d2d journal backup/restore` command covers only the two append-only journals.
+The REST server uses non-daemon request threads that share application stores.
+Closing those stores while a handler is active risks corruption and
+use-after-close failures.
 
-The REST server uses non-daemon request threads and shares application stores
-between handlers. Its drain threshold is warning-only. Python cannot safely
-force-stop an individual thread; calling `server_close()` still waits for
-non-daemon handlers. Closing shared stores while a handler is running would
-risk corruption and use-after-close failures.
+## Implemented behavior: runtime recovery
 
-## Decision: recovery scope
+PR #98 adds `d2d recovery backup` and `d2d recovery restore`. The version-1
+bundle contains exactly:
 
-Implement a versioned, integrity-checked **runtime recovery bundle** containing:
+1. The materialized DuckDB catalog.
+2. An Evidence SQLite snapshot.
+3. A DecisionTrace SQLite snapshot.
+4. A query-history SQLite snapshot.
+5. A canonical manifest containing format/package versions, database schema
+   versions, artifact names/sizes/SHA-256 digests, catalog schema fingerprint,
+   journal heads/counts, trace-reference count, and sanitized provider/model/
+   history-retention settings.
 
-1. DuckDB catalog database, checkpointed and copied only while the service is
-   stopped and no process has it open.
-2. Evidence journal SQLite online snapshot.
-3. DecisionTrace journal SQLite online snapshot.
-4. Query-history SQLite online snapshot.
-5. Canonical manifest with format version, application/package version,
-   supported database schema versions, artifact names/sizes/SHA-256 digests,
-   catalog schema fingerprint, journal heads/record counts, and sanitized
-   runtime configuration needed to reconstruct the service (provider/model,
-   history-retention mode, and logical artifact roles).
+Backup requires the REST/MCP/CLI workload and all other writers to be stopped.
+It obtains an exclusive writable DuckDB connection and checkpoints the catalog;
+a conflicting DuckDB process prevents this step. The operator must keep the
+service stopped until publication completes. The implementation does not
+coordinate arbitrary external writers or establish a globally atomic
+cross-database point-in-time snapshot.
 
-The backup command must fail closed if it cannot establish quiescence, checkpoint
-and validate the catalog, obtain valid SQLite snapshots, or durably publish the
-complete bundle. It must never rotate, prune, or rewrite the live journals.
+Before publication, the implementation validates SQLite integrity and schema,
+verifies both journal chains and DecisionTrace-to-Evidence references, creates
+SQLite online snapshots, re-verifies the snapshots, checkpoints/finalizes the
+SQLite copies, computes artifact digests, writes and fsyncs the manifest, and
+publishes the staged directory with atomic no-replace semantics. It does not
+rotate, prune, or rewrite the live journals.
 
-Restore must stage into a fresh directory, validate the manifest and every
-artifact digest, run SQLite `integrity_check` on all three databases, verify
-both append-only journal chains and every DecisionTrace-to-Evidence reference,
-open the DuckDB catalog read-only and recompute its schema fingerprint, then
-publish the complete directory atomically without replacing an existing path.
-History is convenience metadata; it must still pass SQLite integrity checks.
+Restore accepts a bundle directory and a destination that does not already
+exist. It validates the manifest format/digest, exact artifact inventory,
+artifact sizes and SHA-256 digests, supported database schema versions,
+SQLite integrity/schema, both journal chains, trace/evidence references,
+catalog schema fingerprint, and recorded journal heads/counts. It stages the
+four database files, fsyncs them, and publishes the directory atomically
+without replacing an existing destination.
+
+### Recovery failure and test boundaries
+
+The implementation rejects unsafe or missing source paths, duplicate database
+paths, invalid runtime metadata, an existing destination, a busy/locked
+DuckDB catalog, invalid SQLite data/schema, invalid journal chains or
+cross-references, malformed/unsupported manifests, missing or unexpected
+artifacts, digest/size mismatches, and invalid restore destinations. Failures
+before the final directory rename do not publish the staged destination.
+
+The final rename is the visibility/commit point. If the subsequent parent
+directory fsync fails, the command can report an error even though the
+destination directory is already visible; operators must inspect and verify
+that path before retrying. Do not assume every reported failure means no
+destination exists.
+
+Automated tests in `tests/test_runtime_recovery.py` cover:
+- A synthetic four-database backup/restore and restored query-history content.
+- Sanitized manifest configuration and exclusion of secret-like fields.
+- Tampered artifact rejection without publishing the restore destination.
+- Refusal to overwrite existing backup and restore destinations.
+- Rejection of a malformed query-history schema without repairing the source.
+
+PR #98's exact-head CI run [#664](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/46345766236)
+passed Quality (Ruff, Pyright, tests/coverage), dependency audit, package/
+installed-wheel smoke, offline wheelhouse journey, and browser UI checks;
+optional real Ollama inference was skipped. These are automated repository
+tests, not a customer deployment restore drill.
+
+The tests do not establish exhaustive process/power-loss injection, disk-full
+behavior at every fsync/rename boundary, concurrent writers across all stores,
+or a globally atomic snapshot under external mutation. Operators must quiesce
+all writers. A successful restore verifies the four bundled data files; it
+does not prove source-data rebuildability or external-service availability.
 
 ## Explicit external dependencies and exclusions
 
-- Original CSV/Parquet inputs are not required to serve queries after they have
-  been materialized into the DuckDB catalog. Their immutable source snapshots,
-  source-system versions, and checksums remain separately managed provenance
-  dependencies when catalog rebuildability or regulatory reproducibility is
-  required. The runtime bundle must not claim to preserve those original inputs.
-- Secrets, TLS private keys, bearer tokens, host/network configuration, and
-  secret-manager state must never be embedded in the bundle. Operators restore
-  these from their secret manager and reconfigure them.
-- Ollama model weights are external runtime dependencies. Record provider/model
-  identity in the manifest, but re-provision and verify the model separately.
-- This is a single-tenant local recovery artifact, not an encrypted, signed,
-  off-host archive service. Access control, encryption at rest, off-host copies,
-  and detached authenticity signatures remain deployment responsibilities or
-  later release gates.
+- Original CSV/Parquet inputs and source-system snapshots are not included.
+  Retain immutable source versions/checksums separately when rebuildability or
+  regulatory reproducibility is required.
+- Secrets, REST bearer tokens, TLS private keys, secret-manager state, and
+  host/network configuration are excluded and must be restored separately.
+- Ollama model weights/runtime are excluded. The manifest records provider/model
+  identity only; re-provision and verify the model independently.
+- The bundle is local and integrity-checked, not encrypted, signed, or
+  automatically copied off-host. SHA-256 detects changes relative to the
+  manifest; it is not detached authenticity if an attacker can rewrite both.
+  Access control, encryption, off-host copies, and authenticity controls remain
+  deployment responsibilities.
+- The workflow remains single-tenant. It does not add tenant isolation,
+  hostile-catalog sandboxing, or autonomous-decision readiness.
+- Journal rotation, pruning, and automatic deletion remain disabled.
 
-A successful runtime restore means the application data files can be opened and
-the journal/evidence relationships verified. It does not claim original-source
-rebuildability, secret recovery, model availability, or a globally atomic
-snapshot of external systems.
+A successful restore means the bundled data files and their internal journal/
+evidence relationships passed verification. It does not claim recovery of
+excluded dependencies, global consistency with external systems, or a
+customer-tested RPO/RTO.
 
-## Decision: hard-bounded shutdown
+## Implemented behavior: REST shutdown
 
-Do not attempt to kill request threads, make handler threads daemon-only, or
-close shared stores underneath active requests.
+The CLI's REST serving path handles SIGINT/SIGTERM by stopping the HTTP
+accept loop, joining the acceptor, and waiting for active request handlers
+before closing shared service resources. The server counts active handlers.
+The configured `--shutdown-drain-warning-seconds` bounds only the idle-wait
+observation period: if handlers remain active, the CLI emits a structured
+warning with the active-request count and then calls `server_close()`.
+Because request threads are non-daemon and `server_close()` joins them,
+shared stores are not deliberately closed underneath active handlers.
 
-Move the REST serving runtime behind a process-supervision boundary. A parent
-supervisor owns the hard shutdown deadline; a child process owns the HTTP server,
-request threads, DuckDB connection, and SQLite stores. On shutdown, the child
-stops accepting new work and drains within its graceful interval. The parent
-waits until the configured absolute deadline and then terminates the entire
-child process boundary, including its request threads and in-process resources.
-The supervisor reports whether shutdown was graceful or forced.
+The automated regression test `test_rest_server_tracks_active_requests_before_close`
+blocks a request, confirms the active count, confirms `wait_for_idle(0.01)`
+reports not idle, confirms `server_close()` remains blocked while the handler
+is live, then releases the handler and verifies close completes.
 
-The implementation must also account for isolated query-worker descendants:
-process-group/job-object containment must ensure forced shutdown does not leave
-orphan workers. Do not claim a cross-platform hard deadline until the relevant
-POSIX process-group and Windows Job Object behavior is implemented and tested.
-If a platform cannot guarantee descendant termination, fail startup or clearly
-mark bounded shutdown unsupported on that platform rather than weakening the
-guarantee.
+This is graceful wait/drain ordering, **not** bounded shutdown. A handler that
+never returns can keep `server_close()` and service shutdown blocked beyond
+the warning threshold. There is no parent supervisor enforcing an absolute
+deadline, no forced termination result, and no verified process-group/
+Windows Job Object containment for query-worker descendants. Do not describe
+this behavior as a hard timeout or claim that all workers are forcibly stopped.
 
-## Required implementation sequence
+## Design target: hard-bounded shutdown
 
-1. Add recovery-bundle format, manifest validation, catalog checkpoint/copy,
-   SQLite history snapshot, and artifact verification primitives.
-2. Add failure-injection tests for partial snapshots, corrupt/missing/extra
-   artifacts, manifest tampering, disk-full, destination races, and restore
-   publication failures.
-3. Add CLI backup/restore commands and a fresh-directory restore/re-query drill.
-4. Add the process supervisor and child lifecycle protocol without changing the
-   current shared-store threading model inside the child.
-5. Add graceful-drain, deadline-expiry, worker-descendant, signal, and
-   supervisor-crash tests on each claimed supported OS.
-6. Update the release checklist only when exact-head CI and restore/shutdown
-   drills prove the corresponding acceptance criteria.
+Retain the following design constraints for future implementation:
 
-## Non-goals and safety invariants
+- Do not kill individual request threads, make handlers daemon-only, or close
+  shared stores underneath active requests.
+- Move the REST serving runtime behind a parent/child process-supervision
+  boundary. The parent owns the absolute deadline; the child owns the HTTP
+  server and shared in-process stores.
+- The child stops accepting work and drains during its graceful interval. The
+  parent may terminate the child process boundary only after the deadline.
+- Query-worker descendants must be contained (POSIX process groups and Windows
+  Job Objects, or an explicitly supported alternative) so forced shutdown
+  cannot leave orphan workers.
+- Report graceful versus forced termination. Claim a platform-specific hard
+  deadline only after signal, deadline-expiry, descendant, and supervisor
+  failure tests pass on that platform.
 
-- No automatic journal rotation, pruning, or retention expiry.
-- No non-genesis checkpoint advancement as part of application backup.
-- No unsafe thread termination or closing shared stores under live handlers.
-- No secrets or private keys in manifests or archives.
-- No multi-tenant, hostile-catalog, or autonomous-decision capability is implied.
+## Remaining acceptance work
+
+1. Run a clean deployment-environment recovery and re-query drill.
+2. Record deployment-specific RPO/RTO and operator-visible outcomes.
+3. Validate encrypted/off-host backup, access control, and authenticity under
+   the deployment backup policy.
+4. Re-provision and verify excluded source/model dependencies independently.
+5. Implement and test process-supervised shutdown, including deadline expiry,
+   worker descendants, signals, and supervisor failure on each claimed OS.
+6. Keep journal rotation/pruning disabled until its independent crash-recovery,
+   archive, restore, redundancy, and retention gates are met.

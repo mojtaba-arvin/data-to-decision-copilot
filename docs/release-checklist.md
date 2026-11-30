@@ -111,18 +111,17 @@ autonomous decision generation.
     catalog execution, service saturation, and unexpected failures to
     operator-facing messages; Playwright covers the expanded failure matrix
     with English/Persian policy-rejection messaging (PR #86).
-  - [ ] Full cross-interface abstention/invalid-input/unavailable-model matrix
-    and live browser-to-service deployment drill remain open.
-    - [ ] PR #99 adds an explicit structured abstention sentinel and aligns
-      CLI/REST/browser invalid-input, abstention, and unavailable-model states;
-      exact-head CI and deployed integration evidence are still required.
-    - [ ] A live browser-to-service deployment drill remains open.
+  - [x] PR #99 aligns invalid-input, explicit abstention, and unavailable-model
+    states across CLI/REST/browser and adds bilingual browser messages. Exact-head
+    CI and trusted Commit governance passed; a live browser-to-service deployment
+    drill remains open.
+  - [ ] A live browser-to-service deployment drill remains open.
 - [ ] Persian/English and RTL behavior are tested in the browser UI, not only
   in isolated formatting helpers.
   - [x] Chromium covers language switching, document `lang`/`dir`, query,
     decision, trace history, and timeout states (PR #77).
-  - [ ] PR #99 adds 320–1440px viewport geometry assertions in both LTR and RTL;
-    exact-head CI and human visual review remain open.
+  - [x] PR #99 adds automated LTR/RTL viewport geometry checks at 320, 360,
+    768, 1024, and 1440 CSS pixels. Human visual review remains open.
 
 ### Runtime operations
 
@@ -136,8 +135,11 @@ autonomous decision generation.
   not prove successful inference.
 - [ ] Graceful shutdown stops accepting new work and safely terminates or
   drains supervised workers within a bounded deadline.
-  - [x] Active handlers are counted and the warning threshold is checked
-    before blocking request-thread joins; hard cancellation/deadline remains open (PR #76).
+  - [x] Active handlers are counted; SIGINT/SIGTERM stops the REST accept loop,
+    waits for active handlers, and emits a warning when the configured drain
+    observation threshold expires (PR #76). This is warning-only: server close
+    still waits for non-daemon handlers; hard cancellation, a supervisor-owned
+    deadline, and descendant containment remain unimplemented.
 - [ ] Logs are structured, bounded, and redact credentials and sensitive query
   payloads by default.
   - [x] REST request and failure events use fixed JSON fields and redact
@@ -160,24 +162,18 @@ autonomous decision generation.
 
 ### Backup, restore, and upgrades
 
-The implementation contract for full runtime recovery and process-supervised
-hard-bounded REST shutdown is recorded in
+The implementation contract and current shutdown boundary are recorded in
 [ADR 0016](adr/0016-operational-recovery-and-bounded-shutdown.md). The runtime
-recovery implementation is documented in
-[the full runtime recovery runbook](operations/runtime-recovery.md). It covers
-the DuckDB catalog and all three SQLite databases, validates artifact
-integrity, both journal chains, trace/evidence references, and the catalog
-fingerprint, then publishes a restore into a fresh directory. Original source
-snapshots, secrets, TLS keys, host configuration, and model weights remain
-separately managed external dependencies; do not claim they are included.
+recovery procedure is documented in
+[the full runtime recovery runbook](operations/runtime-recovery.md).
 
 - [x] A paired journal backup is restored into a fresh destination in a repeatable drill (PR #64).
 - [x] The restored evidence and decision-trace journals independently verify
   and historical trace replay succeeds against the restored evidence store (PRs #63–64).
-- [ ] A full runtime recovery bundle contains the catalog and all three SQLite
+- [x] A full runtime recovery bundle contains the catalog and all three SQLite
   databases, records a versioned integrity manifest, and restores atomically
-  into a new directory (PR #98; implementation and automated tests require
-  exact-head CI validation before acceptance).
+  into a new directory (PR #98; synthetic end-to-end tests and all five required
+  CI jobs passed on exact head; customer-environment restore drill remains open).
 - [ ] A clean deployment-environment restore/re-query drill is recorded with
   deployment-specific RPO/RTO targets; off-host encryption and authenticity
   remain deployment responsibilities.
@@ -204,7 +200,7 @@ separately managed external dependencies; do not claim they are included.
 
 ### REST shutdown and request logging implementation boundary
 
-The REST server now records bounded JSON request events using only method,
+The REST server records bounded JSON request events using only method,
 normalized route, response status, timestamp, and duration. Request bodies,
 questions, authorization headers, trace identifiers, and arbitrary URL paths
 are not included. The CLI handles SIGINT and SIGTERM by stopping the accept
@@ -212,10 +208,12 @@ loop and waiting for active request handlers before closing shared service
 resources.
 
 The configured `--shutdown-drain-warning-seconds` is a warning threshold, not
-a hard termination deadline: if requests remain active, shutdown logs a warning
-and continues waiting rather than closing databases underneath live handlers.
-A truly bounded shutdown remains open until query/model execution can be
-cancelled and every supervised child worker is proven to terminate on deadline.
+a hard termination deadline. If requests remain active, shutdown logs the
+active-request count and then waits in `server_close()` for non-daemon handler
+threads. This preserves the shared-store close ordering, but a handler that
+never completes can keep shutdown blocked beyond the warning threshold. There
+is no process supervisor or verified forced descendant termination; hard
+bounded shutdown remains open.
 
 
 ### Paired journal backup and restore
