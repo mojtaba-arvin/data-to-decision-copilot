@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _LOG = logging.getLogger("d2d.alerts")
 _ALLOWED_EVENTS = {
@@ -31,7 +31,9 @@ _SEVERITY = {
     "journal_probe_recovered": "info",
     "journal_probe_unavailable": "warning",
 }
-_STOP = object()
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, request: Request, response: Any, code: int, message: str, headers: Any, new_url: str) -> None:
+        return None
 
 
 class RedactedAlertDispatcher:
@@ -78,6 +80,8 @@ class RedactedAlertDispatcher:
         self._retries = retries
         self._queue: queue.Queue[dict[str, Any] | object] = queue.Queue(maxsize=queue_size)
         self._closed = False
+        self._stop_requested = threading.Event()
+        self._opener = build_opener(_NoRedirectHandler())
         self._thread = threading.Thread(
             target=self._run, name="d2d-alert-delivery", daemon=True
         )
@@ -129,7 +133,7 @@ class RedactedAlertDispatcher:
         request = Request(self._destination, data=body, headers=headers, method="POST")
         for attempt in range(self._retries + 1):
             try:
-                with urlopen(request, timeout=self._timeout) as response:
+                with self._opener.open(request, timeout=self._timeout) as response:
                     if 200 <= response.status < 300:
                         return True
                     raise OSError("alert endpoint returned a non-success status")
@@ -142,28 +146,36 @@ class RedactedAlertDispatcher:
 
     def _run(self) -> None:
         while True:
-            item = self._queue.get()
             try:
-                if item is _STOP:
+                item = self._queue.get(timeout=0.1)
+            except queue.Empty:
+                if self._stop_requested.is_set():
                     return
+                continue
+            try:
                 if isinstance(item, dict):
                     self._deliver(item)
             finally:
                 self._queue.task_done()
 
     def close(self, *, drain_timeout_seconds: float = 2.0) -> None:
-        """Bound shutdown; undelivered events are retained only in memory and dropped."""
+        """Bound shutdown; pending in-memory events are dropped after the deadline."""
         if self._closed:
             return
         self._closed = True
         deadline = time.monotonic() + max(0.0, drain_timeout_seconds)
         while self._queue.unfinished_tasks and time.monotonic() < deadline:
             time.sleep(0.02)
-        try:
-            self._queue.put_nowait(_STOP)
-        except queue.Full:
-            _LOG.warning("Operational alert queue did not drain before shutdown")
-            return
-        self._thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        if self._queue.unfinished_tasks:
+            _LOG.warning("Operational alert queue did not drain before shutdown; dropping pending events")
+            while True:
+                try:
+                    self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                else:
+                    self._queue.task_done()
+        self._stop_requested.set()
+        self._thread.join(timeout=min(0.2, max(0.0, deadline - time.monotonic())))
         if self._thread.is_alive():
             _LOG.warning("Operational alert worker exceeded shutdown drain deadline")
