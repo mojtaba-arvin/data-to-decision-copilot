@@ -278,7 +278,7 @@ def _database_path_identity(
             return ("inode", file_stat.st_dev, file_stat.st_ino)
     except (OSError, RuntimeError) as exc:
         raise ValueError(f"{name} path cannot be resolved safely") from exc
-    return ("path", str(resolved))
+    return ("path", os.path.normcase(str(resolved)))
 
 
 def _validate_service_paths(
