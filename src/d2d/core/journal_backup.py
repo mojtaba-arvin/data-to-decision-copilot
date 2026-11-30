@@ -95,7 +95,10 @@ def create_verified_backup(
         if os.name == "nt":
             import ctypes
 
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            win_dll = getattr(ctypes, "WinDLL")
+            win_error = getattr(ctypes, "WinError")
+            get_last_error = getattr(ctypes, "get_last_error")
+            kernel32 = win_dll("kernel32", use_last_error=True)
             move_file_ex = kernel32.MoveFileExW
             move_file_ex.argtypes = [
                 ctypes.c_wchar_p,
@@ -104,7 +107,7 @@ def create_verified_backup(
             ]
             move_file_ex.restype = ctypes.c_int
             if not move_file_ex(str(temporary), str(target), 0x00000008):
-                raise ctypes.WinError(ctypes.get_last_error())
+                raise win_error(get_last_error())
         else:
             # A hard-link publication is atomic and fails rather than replacing
             # an existing backup. Flush the containing directory after linking.
