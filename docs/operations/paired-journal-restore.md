@@ -100,3 +100,25 @@ If this occurs:
 
 Never delete the destination merely because the command returned an error
 after publication. Retention and automatic cleanup remain disabled.
+
+
+## Verify without publishing a restore
+
+Verify the Evidence and DecisionTrace archive chains and their cross-journal
+references without leaving a persistent restored database:
+
+```bash
+d2d journal verify \
+  --evidence-archive ./backup/evidence \
+  --trace-archive ./backup/traces
+```
+
+The command reconstructs both chains in a private temporary directory, runs
+the same full-chain, manifest, database-digest, checkpoint-continuity, and
+DecisionTrace-to-Evidence checks used by restore, then removes the temporary
+databases. The JSON report includes verified segment/record counts and the
+verified logical heads. The source archive is never modified and no persistent
+restore destination is published. This verifies archive integrity and
+cross-journal consistency; it does not authenticate the archive producer
+(see Issue #148), verify independent redundant copies, or enable rotation or
+retention (see Issue #149 and the remaining work in Issue #37).
