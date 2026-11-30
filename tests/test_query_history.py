@@ -350,3 +350,18 @@ def test_query_history_rejects_removed_version_metadata_without_repair(
         }
         assert "query_history_meta" not in tables
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+
+def test_query_history_verifier_detects_user_version_mismatch(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "mismatched-user-version.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.append(item(1))
+    with sqlite3.connect(path) as connection:
+        connection.execute("PRAGMA user_version = 999")
+
+    report = store.verify()
+    assert not report.valid
+    assert report.error == "query-history SQLite user_version mismatch"
+    store.close()
+
