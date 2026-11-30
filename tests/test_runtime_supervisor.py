@@ -247,7 +247,7 @@ def test_supervisor_writes_redacted_lifecycle_events_to_optional_sink(tmp_path: 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
 def test_supervisor_sink_failure_does_not_prevent_child_shutdown(tmp_path: Path) -> None:
     env = os.environ.copy()
-    env["D2D_SUPERVISOR_EVENT_LOG"] = str(tmp_path / "missing" / "events.jsonl")
+    env["D2D_SUPERVISOR_EVENT_LOG"] = str(tmp_path)
     result = supervise_process(
         [sys.executable, "-c", "raise SystemExit(0)"],
         shutdown_timeout_seconds=1.0,
