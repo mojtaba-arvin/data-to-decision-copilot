@@ -222,7 +222,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             tls_certfile=args.tls_certfile,
             tls_keyfile=args.tls_keyfile,
         )
-        if os.name == "posix" and not args._supervised_child:
+        if sys.platform == "linux" and not args._supervised_child:
             child_args = list(sys.argv[1:] if argv is None else argv)
             if "--_supervised-child" not in child_args:
                 child_args.append("--_supervised-child")
@@ -235,10 +235,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         if args._supervised_child:
             os.environ["D2D_SUPERVISED_CHILD"] = "1"
-        elif os.name != "posix":
+        elif sys.platform != "linux":
             logging.getLogger("d2d.shutdown").warning(json.dumps({
                 "event": "bounded_shutdown_unsupported",
-                "platform": os.name,
+                "platform": sys.platform,
                 "guarantee": "graceful_only",
             }, separators=(",", ":")))
 
