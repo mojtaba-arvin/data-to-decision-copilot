@@ -137,3 +137,26 @@ remote REST remains trusted single-tenant only. It does not establish Issue
 #33 tenant isolation, Issue #34 hostile-catalog sandboxing, or Issue #31
 autonomous recommendation readiness. Journal rotation, pruning, and automatic
 deletion remain disabled.
+
+
+## Foreground storage-pressure watch
+
+For a continuously refreshed, read-only view of filesystem pressure, run:
+
+```bash
+d2d doctor --watch --interval-seconds 30 \
+  --catalog ./analytics.duckdb \
+  --evidence-db ./d2d-evidence.sqlite \
+  --history-db ./d2d-history.sqlite \
+  --trace-db ./d2d-traces.sqlite
+```
+
+The command emits newline-delimited JSON transition events and stops cleanly
+with Ctrl-C. Warning and critical recovery use a two-percentage-point
+hysteresis by default to avoid alert flapping. Event payloads contain logical
+filesystem names and measured free percentage, not filesystem paths or
+application data. This is foreground polling: it is not a daemon, external
+alert delivery integration, or a service-manager unit. It checks filesystem
+capacity only; it does not yet verify journal integrity or monitor worker
+lifecycle. Keep the existing one-shot `d2d doctor` command for a single
+snapshot.

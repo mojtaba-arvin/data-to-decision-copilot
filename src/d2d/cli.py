@@ -6,9 +6,11 @@ import asyncio
 import errno
 import json
 import logging
+import math
 import os
 import signal
 import sqlite3
+import time
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -23,7 +25,7 @@ from d2d.core.query_planning import QueryInputError
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
 from d2d.demo import create_demo_catalog
-from d2d.diagnostics import inspect_storage
+from d2d.diagnostics import StoragePressureMonitor, inspect_storage
 from d2d.mcp import run_stdio
 
 
@@ -78,6 +80,8 @@ def _parser() -> argparse.ArgumentParser:
     doctor.add_argument("--trace-db", type=Path, default=Path("d2d-traces.sqlite"))
     doctor.add_argument("--warning-free-percent", type=float, default=15.0)
     doctor.add_argument("--critical-free-percent", type=float, default=5.0)
+    doctor.add_argument("--watch", action="store_true", help="Continuously monitor storage and emit JSONL transitions")
+    doctor.add_argument("--interval-seconds", type=float, default=30.0, help="Storage polling interval for --watch")
 
     for name in ("query", "serve", "mcp", "schema", "demo"):
         command = subparsers.add_parser(name)
@@ -139,18 +143,44 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
     if args.command == "doctor":
-        report = inspect_storage(
-            {
-                "catalog": args.catalog,
-                "evidence_journal": args.evidence_db,
-                "query_history": args.history_db,
-                "decision_trace_journal": args.trace_db,
-            },
+        paths = {
+            "catalog": args.catalog,
+            "evidence_journal": args.evidence_db,
+            "query_history": args.history_db,
+            "decision_trace_journal": args.trace_db,
+        }
+        if not args.watch:
+            report = inspect_storage(
+                paths,
+                warning_free_percent=args.warning_free_percent,
+                critical_free_percent=args.critical_free_percent,
+            )
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 1 if report["status"] in {"critical", "unavailable"} else 0
+        if not math.isfinite(args.interval_seconds) or args.interval_seconds <= 0:
+            raise ValueError("storage watch interval must be a finite value greater than zero")
+        monitor = StoragePressureMonitor(
             warning_free_percent=args.warning_free_percent,
             critical_free_percent=args.critical_free_percent,
         )
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 1 if report["status"] in {"critical", "unavailable"} else 0
+        print(json.dumps({
+            "event": "storage_monitor_started",
+            "interval_seconds": args.interval_seconds,
+            "mode": "foreground_polling",
+        }, separators=(",", ":")), flush=True)
+        try:
+            while True:
+                report = inspect_storage(
+                    paths,
+                    warning_free_percent=args.warning_free_percent,
+                    critical_free_percent=args.critical_free_percent,
+                )
+                for event in monitor.observe(report):
+                    print(json.dumps(event, separators=(",", ":")), flush=True)
+                time.sleep(args.interval_seconds)
+        except KeyboardInterrupt:
+            print(json.dumps({"event": "storage_monitor_stopped"}, separators=(",", ":")), flush=True)
+            return 0
     if args.command == "demo":
         destination = create_demo_catalog(args.output)
         print(f"Created synthetic demo catalog: {destination}")
