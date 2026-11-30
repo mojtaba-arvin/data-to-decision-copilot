@@ -6,12 +6,13 @@ import logging
 import math
 import os
 from collections.abc import Sequence
+from io import TextIOWrapper
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any, BinaryIO, TextIO, cast
+from typing import Any, BinaryIO, cast
 
 _WORKER_LOGGER = logging.getLogger("d2d.worker")
-_WORKER_HANDLER: SecureRotatingFileHandler | None = None
+_worker_handler: SecureRotatingFileHandler | None = None
 _MAX_EVENT_LINE_BYTES = 4096
 _MAX_EVENT_COUNTER = 1_048_576
 _ALLOWED_WORKER_EVENTS = {
@@ -48,17 +49,20 @@ _ALLOWED_ERROR_TYPES = {
 class SecureRotatingFileHandler(RotatingFileHandler):
     """Rotating JSONL handler that creates and retains owner-only file permissions."""
 
-    def _open(self) -> TextIO:
+    def _open(self) -> TextIOWrapper[Any]:
         flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
         flags |= getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(self.baseFilename, flags, 0o600)
         if hasattr(os, "fchmod"):
             os.fchmod(descriptor, 0o600)
-        return os.fdopen(
-            descriptor,
-            self.mode,
-            encoding=self.encoding,
-            errors=self.errors,
+        return cast(
+            TextIOWrapper[Any],
+            os.fdopen(
+                descriptor,
+                self.mode,
+                encoding=self.encoding,
+                errors=self.errors,
+            ),
         )
 
 
@@ -78,7 +82,8 @@ def _is_worker_event_log(path: Path) -> bool:
         return False
     if not isinstance(decoded, dict):
         return False
-    event = decoded.get("event")
+    decoded_object = cast(dict[str, Any], decoded)
+    event = decoded_object.get("event")
     return isinstance(event, str) and event.startswith("query_worker_")
 
 
@@ -125,17 +130,17 @@ def validate_worker_event_log_path(
 
 def configure_worker_event_log(path: str | Path) -> Path:
     """Attach a bounded, owner-only JSONL sink to the isolated-worker logger."""
-    global _WORKER_HANDLER
+    global _worker_handler
 
     target = validate_worker_event_log_path(path)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
 
-    if _WORKER_HANDLER is not None:
-        if Path(_WORKER_HANDLER.baseFilename) == target:
+    if _worker_handler is not None:
+        if Path(_worker_handler.baseFilename) == target:
             return target
-        _WORKER_LOGGER.removeHandler(_WORKER_HANDLER)
-        _WORKER_HANDLER.close()
-        _WORKER_HANDLER = None
+        _WORKER_LOGGER.removeHandler(_worker_handler)
+        _worker_handler.close()
+        _worker_handler = None
 
     try:
         handler = SecureRotatingFileHandler(
@@ -149,17 +154,17 @@ def configure_worker_event_log(path: str | Path) -> Path:
     handler.setFormatter(logging.Formatter("%(message)s"))
     _WORKER_LOGGER.setLevel(logging.INFO)
     _WORKER_LOGGER.addHandler(handler)
-    _WORKER_HANDLER = handler
+    _worker_handler = handler
     return target
 
 
 def close_worker_event_log() -> None:
     """Close the optional worker event sink (primarily for deterministic tests)."""
-    global _WORKER_HANDLER
-    if _WORKER_HANDLER is not None:
-        _WORKER_LOGGER.removeHandler(_WORKER_HANDLER)
-        _WORKER_HANDLER.close()
-        _WORKER_HANDLER = None
+    global _worker_handler
+    if _worker_handler is not None:
+        _WORKER_LOGGER.removeHandler(_worker_handler)
+        _worker_handler.close()
+        _worker_handler = None
 
 
 class WorkerEventMonitor:
