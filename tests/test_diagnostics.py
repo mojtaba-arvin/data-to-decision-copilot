@@ -73,3 +73,27 @@ def test_storage_monitor_rejects_invalid_thresholds(
             critical_free_percent=critical,
             recovery_margin_percent=margin,
         )
+
+def test_doctor_watch_emits_transition_events_and_stops_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import d2d.cli
+
+    samples = iter([
+        {"status": "warning", "filesystems": [
+            {"name": "evidence_journal", "status": "warning", "free_percent": 10.0}
+        ]},
+    ])
+
+    monkeypatch.setattr(d2d.cli, "inspect_storage", lambda *args, **kwargs: next(samples))
+
+    def stop_watch(_interval: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(d2d.cli.time, "sleep", stop_watch)
+    assert d2d.cli.main(["doctor", "--watch", "--interval-seconds", "1"]) == 0
+    output = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert output[0]["event"] == "storage_monitor_started"
+    assert output[1]["event"] == "storage_pressure_warning"
+    assert output[-1]["event"] == "storage_monitor_stopped"
