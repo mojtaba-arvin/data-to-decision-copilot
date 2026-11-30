@@ -187,11 +187,11 @@ finally:
     request = socket.create_connection(("127.0.0.1", port), timeout=2.0)
     body = b'{"question":"wait forever"}'
     request.sendall(
-        b"POST /v1/query HTTP/1.1\\r\\n"
-        + f"Host: 127.0.0.1:{port}\\r\\n".encode()
-        + b"Content-Type: application/json\\r\\n"
-        + f"Content-Length: {len(body)}\\r\\n".encode()
-        + b"Connection: close\\r\\n\\r\\n"
+        b"POST /v1/query HTTP/1.1\r\n"
+        + f"Host: 127.0.0.1:{port}\r\n".encode()
+        + b"Content-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\n".encode()
+        + b"Connection: close\r\n\r\n"
         + body
     )
     assert read_line_with_timeout(supervisor.stdout, description="active REST handler") == "query-started"
