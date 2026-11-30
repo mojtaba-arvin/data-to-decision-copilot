@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import select
 import signal
@@ -146,7 +147,14 @@ def test_supervisor_reports_child_start_failure(monkeypatch: pytest.MonkeyPatch,
 
     monkeypatch.setattr(d2d.runtime_supervisor.subprocess, "Popen", fail_start)
     assert supervise_process(["missing"], shutdown_timeout_seconds=1.0) == 1
-    assert '"event":"supervisor_start_failed","error_type":"OSError"' in capsys.readouterr().err
+    output = capsys.readouterr().err
+    record = json.loads(output)
+    assert record["event"] == "supervisor_start_failed"
+    assert record["error_type"] == "OSError"
+    assert record["schema_version"] == 1
+    assert record["severity"] == "critical"
+    assert record["timestamp"].endswith("+00:00")
+    assert "private executable path" not in output
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")

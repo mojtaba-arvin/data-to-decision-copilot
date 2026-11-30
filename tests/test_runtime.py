@@ -380,3 +380,55 @@ def test_direct_fact_conflict_signature_normalizes_persian_digits():
     )
     assert not report.allowed
     assert any("contradictory" in item for item in report.violations)
+
+
+def test_decision_trace_append_failure_emits_redacted_subsystem_event(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import logging
+
+    from d2d.operational_events import (
+        WorkerEventMonitor,
+        close_worker_event_log,
+        configure_worker_event_log,
+    )
+
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    trace_store = SQLiteDecisionTraceStore(tmp_path / "traces.sqlite")
+    evidence = make_evidence()
+    evidence_store.append(evidence)
+    runtime = DecisionRuntime(
+        evidence_store=evidence_store,
+        trace_store=trace_store,
+        policy=DecisionPolicy(policy_id="baseline", version="1"),
+    )
+
+    def fail_append(_trace: object) -> int:
+        raise OSError("private trace path /srv/customer/traces.sqlite")
+
+    monkeypatch.setattr(trace_store, "append", fail_append)
+    event_path = tmp_path / "events.jsonl"
+    configure_worker_event_log(event_path)
+    monitor = WorkerEventMonitor(event_path)
+    try:
+        with pytest.raises(OSError):
+            runtime.run(
+                question="What should we do about stock?",
+                evidence_ids=(evidence.evidence_id,),
+                planner=DeterministicPlanner(plan_template=make_plan(evidence)),
+                expected_schema_fingerprints={"warehouse": "a" * 64},
+            )
+        for handler in logging.getLogger("d2d.worker").handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = event_path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+
+    assert len(events) == 1
+    assert events[0]["event"] == "decision_trace_persistence_failed"
+    assert events[0]["component"] == "decision_trace_store"
+    assert events[0]["severity"] == "critical"
+    assert "/srv/customer" not in raw

@@ -375,3 +375,39 @@ def test_alert_delivery_failure_is_logged_without_exception_details(
     assert f"Operational alert delivery failed ({type(failure).__name__})" in caplog.text
     assert "private destination" not in caplog.text
     assert "credential detail" not in caplog.text
+
+
+def test_subsystem_failure_alerts_use_existing_duplicate_suppression(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delivered: list[dict[str, object]] = []
+    dispatcher = RedactedAlertDispatcher(
+        "https://alerts.example.test/hook",
+        allowed_hosts=("alerts.example.test",),
+        retries=0,
+        deduplication_window_seconds=30,
+    )
+
+    def capture(payload: dict[str, object]) -> bool:
+        delivered.append(payload)
+        return True
+
+    monkeypatch.setattr(dispatcher, "deliver", capture)
+    event: dict[str, object] = {
+        "event": "provider_timeout",
+        "component": "ollama_provider",
+        "error_type": "TimeoutError",
+    }
+    try:
+        assert dispatcher.submit(event)
+        assert dispatcher.wait_for_idle()
+        assert not dispatcher.submit(event)
+    finally:
+        dispatcher.close()
+
+    assert len(delivered) == 1
+    assert delivered[0]["event"] == "provider_timeout"
+    assert delivered[0]["context"] == {
+        "component": "ollama_provider",
+        "error_type": "TimeoutError",
+    }
