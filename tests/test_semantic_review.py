@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
-
 import pytest
 
 from d2d.core.semantic_review import adjudicate_reviews, export_review_packets
@@ -109,7 +107,6 @@ def test_export_refuses_to_overwrite_an_existing_directory(tmp_path: Path) -> No
 def test_adjudication_requires_resolution_for_disagreements(tmp_path: Path) -> None:
     reviewer_a, reviewer_b, private_map = _export(tmp_path)
     packet_a = json.loads(reviewer_a.read_text(encoding="utf-8"))
-    packet_b = json.loads(reviewer_b.read_text(encoding="utf-8"))
     ids = [case["review_id"] for case in packet_a["cases"]]
     _complete_packet(reviewer_a, "reviewer-a", {ids[0]: "supported", ids[1]: "contradicted"})
     _complete_packet(reviewer_b, "reviewer-b", {ids[0]: "supported", ids[1]: "unknown"})
@@ -122,8 +119,6 @@ def test_adjudication_records_conflicts_without_claiming_release_eligibility(
     tmp_path: Path,
 ) -> None:
     reviewer_a, reviewer_b, private_map = _export(tmp_path)
-    packet_a = json.loads(reviewer_a.read_text(encoding="utf-8"))
-    packet_b = json.loads(reviewer_b.read_text(encoding="utf-8"))
     private = json.loads(private_map.read_text(encoding="utf-8"))
     reverse_map = {
         original: review_id
@@ -180,7 +175,7 @@ def test_adjudication_rejects_duplicate_reviewer_identity(tmp_path: Path) -> Non
         adjudicate_reviews(reviewer_a, reviewer_b, private_map)
 
 
-def test_adjudication_rejects_missing_rationale_and_prediction_fields(
+def test_adjudication_rejects_prediction_fields(
     tmp_path: Path,
 ) -> None:
     reviewer_a, reviewer_b, private_map = _export(tmp_path)
@@ -207,4 +202,19 @@ def test_adjudication_rejects_a_mapping_for_another_corpus(tmp_path: Path) -> No
     mapping["corpus_sha256"] = "0" * 64
     private_map.write_text(json.dumps(mapping), encoding="utf-8")
     with pytest.raises(ValueError, match="private ID mapping"):
+        adjudicate_reviews(reviewer_a, reviewer_b, private_map)
+
+
+
+def test_adjudication_rejects_missing_rationale(tmp_path: Path) -> None:
+    reviewer_a, reviewer_b, private_map = _export(tmp_path)
+    packet_a = json.loads(reviewer_a.read_text(encoding="utf-8"))
+    labels = {case["review_id"]: "supported" for case in packet_a["cases"]}
+    _complete_packet(reviewer_a, "reviewer-a", labels)
+    _complete_packet(reviewer_b, "reviewer-b", labels)
+
+    packet_b = json.loads(reviewer_b.read_text(encoding="utf-8"))
+    packet_b["cases"][0]["review"]["rationale"] = " "
+    reviewer_b.write_text(json.dumps(packet_b), encoding="utf-8")
+    with pytest.raises(ValueError, match="requires a bounded rationale"):
         adjudicate_reviews(reviewer_a, reviewer_b, private_map)
