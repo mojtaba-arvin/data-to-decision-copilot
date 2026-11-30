@@ -153,59 +153,100 @@ jobs:
       - name: Verify installed wheel CLI
         if: hashFiles('src/d2d/cli.py') != ''
         run: uv run --no-project --with dist/*.whl d2d --help
-      - name: Publish distributions for offline smoke
+      - name: Prepare reproducible offline installation bundle
+        run: |
+          mkdir -p deployment-bundle/wheelhouse
+          uv export --locked --format requirements-txt --no-dev --no-emit-project -o deployment-bundle/requirements-runtime.txt
+          python -m pip download --only-binary=:all: -r deployment-bundle/requirements-runtime.txt -d deployment-bundle/wheelhouse/
+          cp dist/* deployment-bundle/
+          (
+            cd deployment-bundle
+            python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import platform
+          import sys
+          from pathlib import Path
+
+          root = Path(".")
+          files = sorted([
+              *root.glob("*.whl"),
+              *root.glob("*.tar.gz"),
+              root / "requirements-runtime.txt",
+              *root.glob("wheelhouse/*.whl"),
+          ])
+          manifest = {
+              "commit": os.environ["GITHUB_SHA"],
+              "workflow_run_id": os.environ["GITHUB_RUN_ID"],
+              "workflow_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "os": platform.platform(),
+              "architecture": platform.machine(),
+              "python": platform.python_version(),
+              "artifacts": {
+                  str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                  for path in files
+              },
+          }
+          (root / "build-metadata.json").write_text(
+              json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+            sha256sum *.whl *.tar.gz requirements-runtime.txt build-metadata.json wheelhouse/*.whl > SHA256SUMS
+          )
+      - name: Publish complete offline installation bundle
         uses: actions/upload-artifact@v4
         with:
-          name: python-distributions
-          path: dist/*
+          name: deployment-install-bundle
+          path: deployment-bundle/
           if-no-files-found: error
           retention-days: 1
 
   offline-wheelhouse-smoke:
-    name: Offline wheelhouse install and demo journey
+    name: Offline wheelhouse install and demo journey (no source checkout)
     needs: package
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: |
-            pyproject.toml
-            uv.lock
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Restore runtime wheelhouse
-        id: wheelhouse-cache
-        uses: actions/cache@v4
-        with:
-          path: wheelhouse/runtime
-          key: d2d-runtime-wheelhouse-ubuntu-24.04-py3.13-${{ hashFiles('uv.lock') }}
-      - name: Export locked runtime dependencies
-        run: uv export --locked --format requirements-txt --no-dev --no-emit-project -o requirements-runtime.txt
-      - name: Prepare cached runtime wheelhouse
-        if: steps.wheelhouse-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p wheelhouse/runtime
-          python -m pip download --only-binary=:all: -r requirements-runtime.txt -d wheelhouse/runtime/
-      - name: Download the exact distributions built by package job
+      - name: Download the complete installation bundle
         uses: actions/download-artifact@v4
         with:
-          name: python-distributions
-          path: dist
-      - name: Install exclusively from wheelhouse
+          name: deployment-install-bundle
+          path: deployment-bundle
+      - name: Verify every bundle artifact
         run: |
-          mkdir -p wheelhouse
-          cp dist/*.whl wheelhouse/
+          cd deployment-bundle
+          sha256sum --check SHA256SUMS
+      - name: Install exclusively from the downloaded bundle
+        run: |
           python -m venv offline-venv
-          offline-venv/bin/python -m pip install --no-index --find-links ./wheelhouse/runtime --find-links ./wheelhouse ./wheelhouse/data_to_decision_copilot-*.whl
+          offline-venv/bin/python -m pip install --no-index --find-links ./deployment-bundle/wheelhouse --find-links ./deployment-bundle ./deployment-bundle/data_to_decision_copilot-*.whl
       - name: Run installed offline demo journey
         run: |
           offline-venv/bin/d2d --help
           offline-venv/bin/d2d demo --output ./offline_demo.duckdb
           offline-venv/bin/d2d schema --catalog ./offline_demo.duckdb
           offline-venv/bin/d2d query --catalog ./offline_demo.duckdb --question "count rows in sales"
+      - name: Verify installed query persisted evidence and history
+        run: |
+          offline-venv/bin/python - <<'PY'
+          from d2d.core.evidence_store import SQLiteEvidenceStore
+          from d2d.query_history import SQLiteQueryHistoryStore
+
+          evidence = SQLiteEvidenceStore("d2d-evidence.sqlite")
+          evidence_report = evidence.verify()
+          assert evidence_report.valid and evidence_report.records_checked >= 1, evidence_report
+
+          history = SQLiteQueryHistoryStore("d2d-history.sqlite")
+          history_report = history.verify()
+          assert history_report.valid and history_report.records_checked >= 1, history_report
+          assert history.list(limit=1), "query history did not persist the demo query"
+          history.close()
+          print("PASS: installed query persisted verifiable evidence and query history")
+          PY
 
   browser-ui:
     name: Browser UI localization and golden path
