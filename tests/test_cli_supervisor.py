@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import os
 import sys
 from typing import Any
@@ -9,6 +10,7 @@ import pytest
 import d2d.cli
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows uses its service manager for process supervision")
 def test_serve_uses_parent_supervisor_before_opening_database_handles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
