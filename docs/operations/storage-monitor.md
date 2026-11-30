@@ -8,11 +8,17 @@ template at `contrib/systemd/storage-monitor.env.example`.
 1. Install the application into `/opt/d2d/venv` and create the service data
    directory. Create a dedicated `d2d` system account with no login shell.
 2. Copy the environment example to `/etc/d2d/storage-monitor.env`; set the
-   absolute paths to the four runtime stores and the polling interval.
+   absolute paths to the four runtime stores, the polling interval, and the
+   shared worker-event log path.
 3. Keep the environment file root-owned and group-readable only by the
    `d2d` service group. Ensure the service account can traverse the parent
    directories for the paths being monitored.
-4. Copy the unit to `/etc/systemd/system/d2d-storage-monitor.service`, review
+4. Configure the application service to run with `--isolated-worker
+   --worker-event-log $D2D_WORKER_EVENT_LOG`. The app and monitor must run as
+   the same restricted service account because the event file is mode
+   `0600`. The application creates a bounded 1 MiB JSONL log with two rotated
+   backups; it does not log SQL, parameters, catalog paths, stderr, or results.
+5. Copy the unit to `/etc/systemd/system/d2d-storage-monitor.service`, review
    the executable path and account, then run:
 
    ```bash
@@ -22,10 +28,11 @@ template at `contrib/systemd/storage-monitor.env.example`.
    ```
 
 The unit runs as an unprivileged user, has a read-only filesystem view, no
-Linux capabilities, and sends JSONL transition events to the system journal.
-It restarts on failure and handles SIGINT for a clean stop. Forward journald
-events to the deployment's configured alerting system if external notification
-is required; this unit does not send email, webhooks, or cloud alerts.
+Linux capabilities, and emits JSONL transition events to the system journal.
+It restarts on failure and handles SIGINT for a clean stop. With the example
+`PrivateNetwork=true` setting it cannot send external notifications. Webhook
+delivery requires an explicit alert destination/host allowlist and a separately
+reviewed network-sandbox override; journald forwarding remains available.
 
 The watch process also runs read-only SQLite structural checks for the Evidence,
 DecisionTrace, and query-history databases every 300 seconds by default
@@ -39,20 +46,39 @@ journal verification/backup workflow for cryptographic chain verification.
 ## Isolated query-worker lifecycle events
 
 When the application executes a query with `--isolated-worker`, the parent
-process emits structured lifecycle log messages for worker start, successful
+process emits structured lifecycle events for worker start, successful
 completion, timeout, cancellation, process-start failure, and abnormal or
-invalid worker responses. Failure events include only bounded operational
-metadata such as exit status, duration, and byte counts. SQL text, query
-parameters, catalog paths, worker stderr, and result data are not included.
-Timeout and failure events use warning/error log levels so they remain visible
-under the default Python logging threshold; successful start/completion events
-require INFO logging to be enabled.
+invalid worker responses. When configured with
+`--worker-event-log /var/lib/d2d/worker-events.jsonl`, it writes those events
+to an owner-only (mode `0600`), bounded rotating JSONL file (1 MiB plus two
+backups). The file contains only bounded operational metadata; SQL text,
+query parameters, catalog paths, worker stderr, and result data are excluded.
 
-These are application-process logs, not samples collected by the independent
-`d2d doctor --watch` process. Route the application's logs through the
-deployment's local logging service. They are not currently forwarded by the
-monitor's external-alert dispatcher.
+Configure the same path on the independent monitor:
 
-This remains Linux/systemd integration only. Non-worker non-REST subsystem
-failures and cross-platform service integration remain open (see Issues #125
-and #153). No data is deleted or mutated by the integrity probes.
+```bash
+d2d doctor --watch \
+  --worker-event-log /var/lib/d2d/worker-events.jsonl \
+  --worker-event-interval-seconds 1
+```
+
+The monitor opens the file read-only, starts at EOF when it already exists,
+detects truncation/rotation, and forwards only the allowlisted failure events
+(start failure, timeout, and abnormal/invalid response). Successful and
+cancelled worker events are not external alerts. If the file does not exist
+when the monitor starts, it begins reading when the application creates it.
+The event source is best-effort: the bounded rotating log can discard older
+events, and the monitor keeps its read cursor in memory only.
+
+The example systemd monitor unit uses `PrivateNetwork=true` and therefore
+cannot reach an external webhook. Keep that default unless outbound delivery
+is explicitly required and reviewed. Enabling webhooks requires a deliberate
+network-sandbox override plus an outbound firewall allowlist; configure the
+existing HTTPS destination, exact-host allowlist, and token environment
+variable only after that review. The dispatcher remains opt-in and does not
+block monitor polling or query execution.
+
+This monitor integration covers isolated DuckDB worker failures. Other
+non-worker non-REST subsystem failures and cross-platform service integration
+remain open (see Issues #125 and #153). No data is deleted or mutated by the
+event monitor or SQLite integrity probes.
