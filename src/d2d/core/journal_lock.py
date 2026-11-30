@@ -1,11 +1,11 @@
-"""Cross-process writer coordination for append-only journal rotation."""
+""""Cross-process writer coordination for append-only journal rotation."""
 
 from __future__ import annotations
 
 import os
 import time
-from contextlib import ExitStack, contextmanager
 from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 try:
