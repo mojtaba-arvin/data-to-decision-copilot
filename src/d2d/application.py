@@ -25,6 +25,7 @@ from d2d.core.runtime import (
 from d2d.core.semantic_planning import RuleBasedSemanticPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
+from d2d.operational_events import emit_subsystem_event
 
 
 class CopilotService:
@@ -71,16 +72,24 @@ class CopilotService:
             "prompt_sha256": result.prompt_sha256,
             "created_at": datetime.now(UTC).isoformat(),
         }
-        self._history_store.append(
-            QueryHistoryItem(
-                question=question,
-                evidence_id=result.evidence_id,
-                evidence_sequence=result.evidence_sequence,
-                schema_fingerprint=result.query.schema_fingerprint,
-                planner_reference=result.planner_reference,
-                created_at=str(response["created_at"]),
+        try:
+            self._history_store.append(
+                QueryHistoryItem(
+                    question=question,
+                    evidence_id=result.evidence_id,
+                    evidence_sequence=result.evidence_sequence,
+                    schema_fingerprint=result.query.schema_fingerprint,
+                    planner_reference=result.planner_reference,
+                    created_at=str(response["created_at"]),
+                )
             )
-        )
+        except Exception as exc:
+            emit_subsystem_event(
+                "query_history_persistence_failed",
+                component="query_history_store",
+                error=exc,
+            )
+            raise
         return response
 
     def decide(
