@@ -1,6 +1,7 @@
 """Read-only operator diagnostics for local storage capacity."""
 from __future__ import annotations
 
+import errno
 import shutil
 import sqlite3
 from collections.abc import Mapping
@@ -173,19 +174,27 @@ def classify_journal_error(exc: BaseException) -> str:
             return "transient_busy"
         if primary == sqlite3.SQLITE_FULL:
             return "storage_full"
-        return "integrity_failure"
+        if primary == sqlite3.SQLITE_CANTOPEN:
+            return "unavailable"
+    if isinstance(exc, OSError):
+        if exc.errno == errno.ENOSPC:
+            return "storage_full"
+        if exc.errno in {errno.EACCES, errno.EROFS, errno.ENOENT}:
+            return "unavailable"
     message = str(exc).lower()
     if "locked" in message or "busy" in message:
         return "transient_busy"
-    if "disk is full" in message or "no space left" in message:
+    if "full" in message or "no space left" in message:
         return "storage_full"
+    if "unable to open" in message or "permission denied" in message:
+        return "unavailable"
     return "integrity_failure"
 
 
 def inspect_journal_integrity(
     paths: Mapping[str, str | Path],
 ) -> dict[str, object]:
-    """Run read-only SQLite structural checks; never create or modify a journal.
+    """Run periodic read-only SQLite structural checks; never create or modify a journal.
 
     This bounded-scope probe checks SQLite page integrity and required table
     presence. It deliberately does not walk the application hash chain; full
