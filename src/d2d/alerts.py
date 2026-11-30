@@ -29,6 +29,9 @@ _ALLOWED_EVENTS = {
     "journal_storage_full",
     "journal_probe_recovered",
     "journal_probe_unavailable",
+    "query_worker_start_failed",
+    "query_worker_timeout",
+    "query_worker_failed",
 }
 _SEVERITY = {
     "storage_pressure_warning": "warning",
@@ -41,8 +44,35 @@ _SEVERITY = {
     "journal_storage_full": "critical",
     "journal_probe_recovered": "info",
     "journal_probe_unavailable": "warning",
+    "query_worker_start_failed": "critical",
+    "query_worker_timeout": "warning",
+    "query_worker_failed": "critical",
 }
 _MAX_PAYLOAD_BYTES = 4096
+_WORKER_FAILURES = {
+    "response_limit_exceeded",
+    "malformed_response",
+    "invalid_response_type",
+    "worker_reported_error",
+    "invalid_response_schema",
+    "output_limit_violation",
+}
+_WORKER_ERROR_TYPES = {
+    "FileNotFoundError",
+    "PermissionError",
+    "OSError",
+    "TimeoutError",
+    "UnicodeDecodeError",
+    "JSONDecodeError",
+    "SQLValidationError",
+    "QueryExecutionError",
+    "QueryTimeoutError",
+    "QueryWorkerError",
+    "ValueError",
+    "RuntimeError",
+    "WorkerProtocolError",
+    "WorkerError",
+}
 
 
 def create_verified_alert_ssl_context() -> ssl.SSLContext:
@@ -106,6 +136,32 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
         and 0 <= float(free_percent) <= 100
     ):
         context["free_percent"] = round(float(free_percent), 2)
+    failure = event.get("failure")
+    if isinstance(failure, str) and failure in _WORKER_FAILURES:
+        context["failure"] = failure
+    error_type = event.get("error_type")
+    if isinstance(error_type, str) and error_type in _WORKER_ERROR_TYPES:
+        context["error_type"] = error_type
+    for key in ("duration_seconds", "timeout_seconds"):
+        value = event.get(key)
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+            and 0 <= float(value) <= 3600
+        ):
+            context[key] = round(float(value), 3)
+    exit_code = event.get("exit_code")
+    if isinstance(exit_code, int) and not isinstance(exit_code, bool) and -255 <= exit_code <= 255:
+        context["exit_code"] = exit_code
+    for key in ("response_bytes", "stderr_bytes"):
+        value = event.get(key)
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and 0 <= value <= 1_048_576
+        ):
+            context[key] = value
     payload: dict[str, object] = {
         "event": code,
         "severity": _SEVERITY[code],
