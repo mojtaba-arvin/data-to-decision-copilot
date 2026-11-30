@@ -112,6 +112,8 @@ class StoragePressureMonitor:
                 continue
             name = str(item.get("name", "unknown"))
             observed = str(item.get("status", "unavailable"))
+            if observed not in {"ok", "warning", "critical", "unavailable"}:
+                observed = "unavailable"
             previous = self._states.get(name)
             free_raw = item.get("free_percent")
             free_percent = float(free_raw) if isinstance(free_raw, (int, float)) else None
