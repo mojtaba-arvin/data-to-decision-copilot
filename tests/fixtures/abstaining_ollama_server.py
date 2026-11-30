@@ -3,7 +3,6 @@ from __future__ import annotations
 import http.server
 import json
 
-
 _MODEL = "d2d-ci-abstaining-model"
 _ABSTENTION = {
     "status": "abstain",
