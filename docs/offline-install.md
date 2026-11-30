@@ -116,6 +116,10 @@ that downloads the bundle and installs/runs it without checking out the source
 repository. The workflow artifact is reproducible CI evidence, not a published
 stable release; no GitHub release/tag is implied.
 
+The artifact-only CI journey also opens the installed Evidence and query-history
+stores after the demo query, verifies their integrity/schema, and asserts that
+at least one evidence record and query-history item were persisted.
+
 
 ## Supported platform boundary
 
