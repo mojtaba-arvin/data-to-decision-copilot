@@ -18,6 +18,12 @@ import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
+from d2d.operational_events import (
+    close_worker_event_log,
+    configure_worker_event_log,
+    emit_supervisor_event,
+)
+
 
 def _emit(event: str, **fields: object) -> None:
     severity = {
@@ -44,6 +50,18 @@ def _emit(event: str, **fields: object) -> None:
         file=sys.stderr,
         flush=True,
     )
+    try:
+        emit_supervisor_event(
+            event,
+            error_type=fields.get("error_type") if isinstance(fields.get("error_type"), str) else None,
+            signal_name=fields.get("signal") if isinstance(fields.get("signal"), str) else None,
+            child_exit_code=fields.get("child_exit_code") if isinstance(fields.get("child_exit_code"), int) else None,
+            supervisor_exit_code=fields.get("supervisor_exit_code") if isinstance(fields.get("supervisor_exit_code"), int) else None,
+            shutdown_timeout_seconds=fields.get("shutdown_timeout_seconds") if isinstance(fields.get("shutdown_timeout_seconds"), (int, float)) else None,
+        )
+    except Exception:
+        # Optional telemetry must never alter process supervision.
+        pass
 
 
 def _signal_group(process_group_id: int, signum: int) -> None:
@@ -82,6 +100,22 @@ def supervise_process(
         raise ValueError("supervised command must not be empty")
     if not math.isfinite(shutdown_timeout_seconds) or shutdown_timeout_seconds <= 0:
         raise ValueError("shutdown timeout must be a finite value greater than zero")
+
+    event_log_path = os.environ.get("D2D_SUPERVISOR_EVENT_LOG")
+    event_log_configured = False
+    if event_log_path:
+        try:
+            configure_worker_event_log(event_log_path)
+            event_log_configured = True
+        except (OSError, ValueError):
+            print(
+                json.dumps({
+                    "event": "supervisor_event_sink_unavailable",
+                    "error_type": "EventSinkConfigurationError",
+                }, separators=(",", ":")),
+                file=sys.stderr,
+                flush=True,
+            )
 
     requested_signal: int | None = None
 
@@ -174,3 +208,5 @@ def supervise_process(
     finally:
         signal.signal(signal.SIGINT, previous_sigint)
         signal.signal(signal.SIGTERM, previous_sigterm)
+        if event_log_configured:
+            close_worker_event_log()
