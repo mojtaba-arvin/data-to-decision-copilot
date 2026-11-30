@@ -41,6 +41,11 @@ _ALLOWED_EVENTS = {
     "decision_trace_persistence_failed",
     "query_history_persistence_failed",
     "background_task_failed",
+    "supervisor_start_failed",
+    "supervisor_force_termination_incomplete",
+    "shutdown_forced_termination",
+    "supervisor_cleanup_incomplete",
+    "supervised_child_exited",
 }
 _SEVERITY = {
     "storage_pressure_warning": "warning",
@@ -65,6 +70,11 @@ _SEVERITY = {
     "decision_trace_persistence_failed": "critical",
     "query_history_persistence_failed": "warning",
     "background_task_failed": "critical",
+    "supervisor_start_failed": "critical",
+    "supervisor_force_termination_incomplete": "critical",
+    "shutdown_forced_termination": "critical",
+    "supervisor_cleanup_incomplete": "critical",
+    "supervised_child_exited": "warning",
 }
 _MAX_PAYLOAD_BYTES = 4096
 _WORKER_FAILURES = {
@@ -139,6 +149,7 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
     if isinstance(component, str) and component in {
         "ollama_provider", "duckdb_catalog", "evidence_store",
         "decision_trace_store", "query_history_store", "background_task",
+        "runtime_supervisor",
     }:
         context["component"] = component
     filesystem = event.get("filesystem")
@@ -184,6 +195,21 @@ def build_alert_payload(event: dict[str, object]) -> dict[str, object]:
     exit_code = event.get("exit_code")
     if isinstance(exit_code, int) and not isinstance(exit_code, bool) and -255 <= exit_code <= 255:
         context["exit_code"] = exit_code
+    for key in ("child_exit_code", "supervisor_exit_code"):
+        value = event.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and -255 <= value <= 255:
+            context[key] = value
+    signal_name = event.get("signal")
+    if signal_name in {"SIGINT", "SIGTERM"}:
+        context["signal"] = signal_name
+    shutdown_timeout = event.get("shutdown_timeout_seconds")
+    if (
+        isinstance(shutdown_timeout, (int, float))
+        and not isinstance(shutdown_timeout, bool)
+        and math.isfinite(float(shutdown_timeout))
+        and 0 < float(shutdown_timeout) <= 300
+    ):
+        context["shutdown_timeout_seconds"] = round(float(shutdown_timeout), 3)
     for key in ("response_bytes", "stderr_bytes"):
         value = event.get(key)
         if (
