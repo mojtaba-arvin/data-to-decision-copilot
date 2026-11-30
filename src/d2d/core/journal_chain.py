@@ -431,9 +431,9 @@ def restore_archive_chain(
         if os.name == "nt":
             import ctypes
 
-            win_dll = getattr(ctypes, "WinDLL")
-            win_error = getattr(ctypes, "WinError")
-            get_last_error = getattr(ctypes, "get_last_error")
+            win_dll = ctypes.WinDLL
+            win_error = ctypes.WinError
+            get_last_error = ctypes.get_last_error
             kernel32 = win_dll("kernel32", use_last_error=True)
             move_file_ex = kernel32.MoveFileExW
             move_file_ex.argtypes = [
