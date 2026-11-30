@@ -287,6 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "external_alerts": "enabled" if dispatcher else "disabled",
             "worker_event_monitor": "enabled" if worker_monitor else "disabled",
         }, separators=(",", ":")), flush=True)
+        previous_sigterm = signal.signal(signal.SIGTERM, signal.default_int_handler)
         try:
             while True:
                 now = time.monotonic()
@@ -322,6 +323,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps({"event": "storage_monitor_stopped"}, separators=(",", ":")), flush=True)
             return 0
         finally:
+            signal.signal(signal.SIGTERM, previous_sigterm)
             if worker_monitor is not None:
                 worker_monitor.close()
             if dispatcher is not None:
