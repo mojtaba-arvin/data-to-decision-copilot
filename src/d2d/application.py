@@ -24,8 +24,8 @@ from d2d.core.runtime import (
 )
 from d2d.core.semantic_planning import RuleBasedSemanticPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor
-from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.operational_events import emit_subsystem_event
+from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 
 
 class CopilotService:
