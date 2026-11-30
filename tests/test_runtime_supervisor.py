@@ -219,3 +219,38 @@ finally:
     assert time.monotonic() - started < 3.0
     request.close()
     assert '"event":"shutdown_forced_termination"' in logs
+
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+def test_supervisor_writes_redacted_lifecycle_events_to_optional_sink(tmp_path: Path) -> None:
+    event_path = tmp_path / "supervisor-events.jsonl"
+    env = os.environ.copy()
+    env["D2D_SUPERVISOR_EVENT_LOG"] = str(event_path)
+    result = supervise_process(
+        [sys.executable, "-c", "raise SystemExit(7)"],
+        shutdown_timeout_seconds=1.0,
+        env=env,
+    )
+    assert result == 7
+    records = [json.loads(line) for line in event_path.read_text(encoding="utf-8").splitlines()]
+    assert [record["event"] for record in records] == [
+        "supervisor_started",
+        "supervised_child_exited",
+    ]
+    assert all(record["component"] == "runtime_supervisor" for record in records)
+    assert all(record["schema_version"] == 1 for record in records)
+    assert records[-1]["child_exit_code"] == 7
+    assert str(event_path) not in json.dumps(records)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are the supported guarantee")
+def test_supervisor_sink_failure_does_not_prevent_child_shutdown(tmp_path: Path) -> None:
+    env = os.environ.copy()
+    env["D2D_SUPERVISOR_EVENT_LOG"] = str(tmp_path / "missing" / "events.jsonl")
+    result = supervise_process(
+        [sys.executable, "-c", "raise SystemExit(0)"],
+        shutdown_timeout_seconds=1.0,
+        env=env,
+    )
+    assert result == 0
