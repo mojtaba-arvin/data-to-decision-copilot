@@ -10,6 +10,7 @@ import math
 import os
 import signal
 import sqlite3
+import sys
 import time
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -27,6 +28,7 @@ from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryW
 from d2d.demo import create_demo_catalog
 from d2d.diagnostics import StoragePressureMonitor, inspect_storage
 from d2d.mcp import run_stdio
+from d2d.runtime_supervisor import supervise_process
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -111,6 +113,13 @@ def _parser() -> argparse.ArgumentParser:
         if name == "serve":
             command.add_argument("--host", default="127.0.0.1")
             command.add_argument("--port", type=int, default=8765)
+            command.add_argument(
+                "--shutdown-timeout-seconds", type=float, default=20.0,
+                help="Absolute POSIX supervisor deadline for graceful REST shutdown",
+            )
+            command.add_argument(
+                "--_supervised-child", action="store_true", help=argparse.SUPPRESS,
+            )
             command.add_argument(
                 "--shutdown-drain-warning-seconds", type=float, default=10.0,
                 help="Time before warning that active REST requests are still draining",
@@ -204,6 +213,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "serve":
         if not 0.0 <= args.shutdown_drain_warning_seconds <= 300.0:
             raise ValueError("shutdown drain warning must be between 0 and 300 seconds")
+        if not math.isfinite(args.shutdown_timeout_seconds) or not 0.1 <= args.shutdown_timeout_seconds <= 300.0:
+            raise ValueError("shutdown timeout must be a finite value between 0.1 and 300 seconds")
         validate_server_config(
             host=args.host,
             port=args.port,
@@ -211,6 +222,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             tls_certfile=args.tls_certfile,
             tls_keyfile=args.tls_keyfile,
         )
+        if os.name == "posix" and not args._supervised_child:
+            child_args = list(sys.argv[1:] if argv is None else argv)
+            if "--_supervised-child" not in child_args:
+                child_args.append("--_supervised-child")
+            child_env = os.environ.copy()
+            child_env["D2D_SUPERVISED_CHILD"] = "1"
+            return supervise_process(
+                [sys.executable, "-m", "d2d.cli", *child_args],
+                shutdown_timeout_seconds=args.shutdown_timeout_seconds,
+                env=child_env,
+            )
+        if args._supervised_child:
+            os.environ["D2D_SUPERVISED_CHILD"] = "1"
+        elif os.name != "posix":
+            logging.getLogger("d2d.shutdown").warning(json.dumps({
+                "event": "bounded_shutdown_unsupported",
+                "platform": os.name,
+                "guarantee": "graceful_only",
+            }, separators=(",", ":")))
 
     service = build_service(
         catalog_path=args.catalog,

@@ -166,3 +166,36 @@ Retain the following design constraints for future implementation:
    worker descendants, signals, and supervisor failure on each claimed OS.
 6. Keep journal rotation/pruning disabled until its independent crash-recovery,
    archive, restore, redundancy, and retention gates are met.
+
+
+## Proposed implementation under validation: PR #130
+
+PR #130 adds a POSIX-only parent/child supervisor. This section describes the
+candidate implementation and is not an acceptance claim until exact-head CI
+passes and the PR is merged.
+
+- The CLI parent validates configuration, starts `python -m d2d.cli serve` in
+  a new session/process group, and does not construct the application service
+  or open database handles.
+- The child owns the HTTP server and all shared stores. On parent SIGINT/SIGTERM,
+  the parent sends SIGTERM to the child process only. The child stops accepting
+  work and drains handlers; query workers are not signalled during this grace
+  interval.
+- When `--isolated-worker` is enabled, query workers inherit the supervised
+  server process group. Standalone query workers retain their independent
+  process groups and their own timeout cleanup behavior.
+- If the child does not exit within `--shutdown-timeout-seconds` (default 20,
+  accepted range 0.1–300), the parent sends SIGKILL to the entire process group.
+  The parent returns 124 when forced termination was required.
+- The supervisor also cleans up descendants left behind after an ordinary
+  child exit and kills the process group if its own control path raises.
+- Non-POSIX platforms retain graceful shutdown only and emit an explicit
+  `bounded_shutdown_unsupported` warning. Windows Job Objects are not
+  implemented; do not claim a hard deadline there.
+
+The supported hard-bound claim is limited to tested POSIX process-group
+semantics. The parent deadline is the application-level bound; a service
+manager must set its own stop timeout above that deadline plus the documented
+cleanup tolerance. A service manager should send the initial stop signal to
+the parent and retain a final cgroup/process-tree kill as a backstop. Automatic
+restart policy remains the service manager's responsibility.
