@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -107,3 +108,85 @@ def test_policy_self_test_cli() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "PASS:" in result.stdout
+
+
+
+def _load_validator():
+    spec = importlib.util.spec_from_file_location(
+        "check_commit_message", ROOT / "scripts" / "check_commit_message.py"
+    )
+    assert spec is not None and spec.loader is not None
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    return validator
+
+
+def _fake_commit(index: int, message: str | None = None) -> dict[str, object]:
+    return {
+        "sha": f"{index:040x}",
+        "commit": {"message": message or f"fix(test): validate page item {index}"},
+        "parents": [{"sha": f"{index + 1:040x}"}],
+    }
+
+
+def test_pull_request_validation_fetches_every_commit_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    validator = _load_validator()
+
+    commits = [_fake_commit(index) for index in range(205)]
+    requested_pages: list[int] = []
+
+    def fake_get_json(url: str, token: str) -> object:
+        assert token == "test-token"
+        if url.endswith("/pulls/123"):
+            return {"title": "test(governance): verify paginated commit validation", "body": ""}
+        page = int(url.rsplit("page=", 1)[1])
+        requested_pages.append(page)
+        start = (page - 1) * 100
+        return commits[start : start + 100]
+
+    monkeypatch.setattr(validator, "get_json", fake_get_json)
+
+    assert validator.validate_pull_request("owner/repo", 123, "test-token") == 0
+    assert requested_pages == [1, 2, 3]
+    output = capsys.readouterr().out
+    assert "205 commits" in output
+    assert "across 3 commit page(s)" in output
+
+
+def test_pull_request_validation_rejects_invalid_commit_on_later_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    validator = _load_validator()
+
+    commits = [_fake_commit(index) for index in range(101)]
+    commits[100] = _fake_commit(100, "Not a conventional commit subject")
+    requested_pages: list[int] = []
+
+    def fake_get_json(url: str, token: str) -> object:
+        if url.endswith("/pulls/124"):
+            return {"title": "test(governance): reject invalid later-page subject", "body": ""}
+        page = int(url.rsplit("page=", 1)[1])
+        requested_pages.append(page)
+        start = (page - 1) * 100
+        return commits[start : start + 100]
+
+    monkeypatch.setattr(validator, "get_json", fake_get_json)
+
+    assert validator.validate_pull_request("owner/repo", 124, "test-token") == 1
+    assert requested_pages == [1, 2]
+
+
+def test_pull_request_validation_fails_closed_on_invalid_page_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    validator = _load_validator()
+
+    def fake_get_json(url: str, token: str) -> object:
+        if url.endswith("/pulls/125"):
+            return {"title": "test(governance): reject incomplete pagination", "body": ""}
+        if "page=1" in url:
+            return [_fake_commit(index) for index in range(100)]
+        return {"message": "API response was not a commit list"}
+
+    monkeypatch.setattr(validator, "get_json", fake_get_json)
+
+    with pytest.raises(RuntimeError, match="non-list commit response"):
+        validator.validate_pull_request("owner/repo", 125, "test-token")
