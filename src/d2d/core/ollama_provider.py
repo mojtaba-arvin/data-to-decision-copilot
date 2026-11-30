@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from d2d.core.model_planning import StructuredGenerationRequest, StructuredPlanProvider
+from d2d.operational_events import emit_subsystem_event
 
 _MAX_ENVELOPE_BYTES = 131_072
 
@@ -111,34 +112,45 @@ class OllamaStructuredPlanProvider(StructuredPlanProvider):
             with urlopen(http_request, timeout=self.timeout_seconds) as response:
                 envelope = response.read(_MAX_ENVELOPE_BYTES + 1)
         except HTTPError as exc:
+            emit_subsystem_event("provider_unavailable", component="ollama_provider", error=exc)
             detail = exc.read(512).decode("utf-8", errors="replace")
             raise OllamaProviderError(
                 f"Ollama returned HTTP {exc.code}: {detail}"
             ) from exc
         except TimeoutError as exc:
+            emit_subsystem_event("provider_timeout", component="ollama_provider", error=exc)
             raise OllamaProviderTimeoutError("Ollama request timed out") from exc
         except URLError as exc:
             if isinstance(exc.reason, TimeoutError):
+                emit_subsystem_event("provider_timeout", component="ollama_provider", error=exc)
                 raise OllamaProviderTimeoutError("Ollama request timed out") from exc
+            emit_subsystem_event("provider_unavailable", component="ollama_provider", error=exc)
             raise OllamaProviderError("Ollama request failed") from exc
         except OSError as exc:
+            emit_subsystem_event("provider_unavailable", component="ollama_provider", error=exc)
             raise OllamaProviderError("Ollama request failed") from exc
 
         if len(envelope) > _MAX_ENVELOPE_BYTES:
+            emit_subsystem_event("provider_malformed_response", component="ollama_provider", error=ValueError())
             raise OllamaProviderError("Ollama response envelope exceeds the byte limit")
         try:
             parsed: object = json.loads(envelope)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            emit_subsystem_event("provider_malformed_response", component="ollama_provider", error=exc)
             raise OllamaProviderError("Ollama returned an invalid JSON envelope") from exc
         if not isinstance(parsed, dict):
+            emit_subsystem_event("provider_malformed_response", component="ollama_provider", error=ValueError())
             raise OllamaProviderError("Ollama response envelope must be a JSON object")
         decoded = cast(dict[str, object], parsed)
         result = decoded.get("response")
         if not isinstance(result, str):
+            emit_subsystem_event("provider_malformed_response", component="ollama_provider", error=ValueError())
             raise OllamaProviderError("Ollama response envelope has no string response field")
         if len(result.encode("utf-8")) > request.max_output_bytes:
+            emit_subsystem_event("provider_malformed_response", component="ollama_provider", error=ValueError())
             raise OllamaProviderError("Ollama generated output exceeds the requested byte limit")
         if decoded.get("done") is not True:
+            emit_subsystem_event("provider_malformed_response", component="ollama_provider", error=ValueError())
             raise OllamaProviderError("Ollama did not complete structured generation")
         return result
 
