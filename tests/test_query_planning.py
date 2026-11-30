@@ -290,3 +290,57 @@ def test_runtime_supports_catalog_paths_with_hyphenated_file_stems(tmp_path: Pat
         assert result.result.rows == ((3,),)
     finally:
         source.close()
+
+
+def test_evidence_append_failure_emits_redacted_subsystem_event(
+    source_db: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import logging
+
+    from d2d.operational_events import (
+        WorkerEventMonitor,
+        close_worker_event_log,
+        configure_worker_event_log,
+    )
+
+    source = DuckDBConnector(source_db)
+    source.open()
+    event_path = tmp_path / "events.jsonl"
+    configure_worker_event_log(event_path)
+    monitor = WorkerEventMonitor(event_path)
+    store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+
+    def fail_append(_evidence: object) -> int:
+        raise OSError("private database path /srv/customer/evidence.sqlite")
+
+    monkeypatch.setattr(store, "append", fail_append)
+    runtime = QueryPlanningRuntime(
+        source_id="sales",
+        data_source=source,
+        executor=DuckDBQueryExecutor(source_db),
+        evidence_store=store,
+    )
+    try:
+        with pytest.raises(OSError):
+            asyncio.run(
+                runtime.run(
+                    "Which region has the highest total sales?",
+                    DeterministicQueryPlanner(make_plan(source.snapshot())),
+                )
+            )
+        for handler in logging.getLogger("d2d.worker").handlers:
+            handler.flush()
+        events = monitor.poll()
+        raw = event_path.read_text(encoding="utf-8")
+    finally:
+        monitor.close()
+        close_worker_event_log()
+        source.close()
+
+    assert len(events) == 1
+    assert events[0]["event"] == "evidence_persistence_failed"
+    assert events[0]["component"] == "evidence_store"
+    assert events[0]["severity"] == "critical"
+    assert "/srv/customer" not in raw
