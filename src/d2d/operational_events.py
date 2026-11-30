@@ -121,7 +121,7 @@ def _is_worker_event_log(path: Path) -> bool:
         return False
     decoded_object = cast(dict[str, Any], decoded)
     event = decoded_object.get("event")
-    return isinstance(event, str) and (event in _ALLOWED_WORKER_EVENTS or event in _ALLOWED_SUBSYSTEM_EVENTS)
+    return isinstance(event, str) and (event.startswith("query_worker_") or event in _ALLOWED_SUBSYSTEM_EVENTS)
 
 
 def validate_worker_event_log_path(
