@@ -49,7 +49,7 @@ def supervise_process(
     shutdown_timeout_seconds: float,
     env: Mapping[str, str] | None = None,
 ) -> int:
-    """Run command in a fresh session and enforce a POSIX shutdown deadline.
+    """Run command in a fresh session and enforce a Linux process-group shutdown deadline.
 
     SIGINT/SIGTERM received by this parent are converted to a graceful SIGTERM
     for the child process only. If the child and its active handlers do not
