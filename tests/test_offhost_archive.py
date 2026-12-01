@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from d2d.cli import build_parser
-from d2d.core.offhost_archive import pack_runtime_bundle, unpack_runtime_bundle
+from d2d.core.offhost_archive import (
+    pack_runtime_bundle,
+    unpack_runtime_bundle,
+    validate_s3_endpoint_url,
+)
 
 _BUNDLE_FILES = (
     "manifest.json",
@@ -99,3 +103,31 @@ def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
     assert upload.evidence_db == Path("evidence.sqlite")
     assert restore.offhost_action == "restore"
     assert restore.version_id == "exact-version"
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://s3.example.com",
+        "http://localhost:4566",
+        "http://127.0.0.1:4566",
+        "http://[::1]:4566",
+    ],
+)
+def test_offhost_endpoint_allowlist_accepts_secure_or_loopback(endpoint: str) -> None:
+    validate_s3_endpoint_url(endpoint)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://s3.example.com",
+        "ftp://s3.example.com",
+        "https://user:password@s3.example.com",
+        "https://s3.example.com/private-prefix",
+        "https://s3.example.com?token=secret",
+    ],
+)
+def test_offhost_endpoint_allowlist_rejects_unsafe_destinations(endpoint: str) -> None:
+    with pytest.raises(ValueError, match="S3 endpoint URL"):
+        validate_s3_endpoint_url(endpoint)
