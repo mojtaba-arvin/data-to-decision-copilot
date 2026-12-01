@@ -233,13 +233,27 @@ def _collect_segments(
             raise ValueError("archive segment artifact digest does not match its manifest")
         first_sequence = document.get("first_sequence")
         last_sequence = document.get("last_sequence")
+        record_count = document.get("records")
         if (
             isinstance(first_sequence, bool)
             or not isinstance(first_sequence, int)
-            or first_sequence < 1
             or isinstance(last_sequence, bool)
             or not isinstance(last_sequence, int)
-            or last_sequence < first_sequence
+            or isinstance(record_count, bool)
+            or not isinstance(record_count, int)
+            or record_count < 0
+            or (
+                record_count == 0
+                and (first_sequence != 0 or last_sequence != 0)
+            )
+            or (
+                record_count > 0
+                and (
+                    first_sequence < 1
+                    or last_sequence < first_sequence
+                    or last_sequence - first_sequence + 1 != record_count
+                )
+            )
         ):
             raise ValueError("segment manifest has an invalid sequence range")
         segments.append(
