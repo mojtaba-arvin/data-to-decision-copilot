@@ -136,32 +136,50 @@ class SQLiteEvidenceStore:
                         f"unsupported evidence journal schema version: {existing_version[0]}"
                     )
             else:
-                connection.executescript(
-                    """
-                    CREATE TABLE journal_meta (
-                        key TEXT PRIMARY KEY,
-                        value TEXT NOT NULL
-                    );
-                    CREATE TABLE evidence_journal (
-                        sequence INTEGER PRIMARY KEY,
-                        evidence_id TEXT NOT NULL UNIQUE,
-                        payload TEXT NOT NULL,
-                        record_sha256 TEXT NOT NULL,
-                        previous_sha256 TEXT NOT NULL,
-                        entry_sha256 TEXT NOT NULL
-                    );
-                    CREATE TRIGGER evidence_no_update
-                    BEFORE UPDATE ON evidence_journal
-                    BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END;
-                    CREATE TRIGGER evidence_no_delete
-                    BEFORE DELETE ON evidence_journal
-                    BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END;
-                    """
-                )
-                connection.execute(
-                    "INSERT INTO journal_meta(key, value) VALUES (?, ?)",
-                    ("schema_version", str(SCHEMA_VERSION)),
-                )
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    connection.execute(
+                        """
+                        CREATE TABLE journal_meta (
+                            key TEXT PRIMARY KEY,
+                            value TEXT NOT NULL
+                        )
+                        """
+                    )
+                    connection.execute(
+                        """
+                        CREATE TABLE evidence_journal (
+                            sequence INTEGER PRIMARY KEY,
+                            evidence_id TEXT NOT NULL UNIQUE,
+                            payload TEXT NOT NULL,
+                            record_sha256 TEXT NOT NULL,
+                            previous_sha256 TEXT NOT NULL,
+                            entry_sha256 TEXT NOT NULL
+                        )
+                        """
+                    )
+                    connection.execute(
+                        """
+                        CREATE TRIGGER evidence_no_update
+                        BEFORE UPDATE ON evidence_journal
+                        BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END
+                        """
+                    )
+                    connection.execute(
+                        """
+                        CREATE TRIGGER evidence_no_delete
+                        BEFORE DELETE ON evidence_journal
+                        BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END
+                        """
+                    )
+                    connection.execute(
+                        "INSERT INTO journal_meta(key, value) VALUES (?, ?)",
+                        ("schema_version", str(SCHEMA_VERSION)),
+                    )
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=10.0, isolation_level=None)
