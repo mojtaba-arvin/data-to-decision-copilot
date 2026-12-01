@@ -14,8 +14,8 @@ from d2d.core.retention_anchors import (
     RetentionAnchorEnvelope,
     sign_retention_anchor,
     validate_retention_anchor,
-    verify_retention_anchor,
     verify_retained_prefix_pair,
+    verify_retention_anchor,
 )
 
 
