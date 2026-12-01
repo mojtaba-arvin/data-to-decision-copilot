@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -72,7 +73,7 @@ def test_native_windows_acl_inspection_rejects_reparse_point(tmp_path: Path) -> 
             "New-Item -ItemType Junction -Path $env:D2D_JUNCTION -Target $env:D2D_TARGET | Out-Null",
         ],
         env={
-            **__import__("os").environ,
+            **os.environ,
             "D2D_JUNCTION": str(junction),
             "D2D_TARGET": str(target),
         },
