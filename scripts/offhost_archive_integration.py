@@ -33,7 +33,7 @@ def main() -> None:
         region_name="us-east-1",
         aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", "test"),
         aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", "test"),
-        config=Config(connect_timeout=2, read_timeout=5, retries={"max_attempts": 1}),
+        config=Config(connect_timeout=2, read_timeout=5, retries={"total_max_attempts": 1}),
     )
     bucket = "d2d-offhost-integration"
     client.create_bucket(Bucket=bucket)
