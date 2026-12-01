@@ -30,7 +30,7 @@ it records a SHA-256 metadata value and independently verifies downloaded
 ciphertext bytes before decryption.
 
 Inject a boto3 S3 client configured with finite connect/read timeouts and
-bounded retries. The adapter does not create buckets, provision credentials,
+one SDK attempt per request (total_max_attempts=1); retry policy belongs to
 select a region, or choose retention/object-lock policy. Supply credentials
 through a workload identity or the SDK default credential chain. Do not embed
 access keys in CLI arguments, source files, fixtures, logs, or repository
