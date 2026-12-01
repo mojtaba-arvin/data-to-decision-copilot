@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import grp
 import os
+from pathlib import Path
 import plistlib
 import pwd
 import shutil
 import subprocess
 import tempfile
 import time
-from pathlib import Path
 from uuid import uuid4
 
 
