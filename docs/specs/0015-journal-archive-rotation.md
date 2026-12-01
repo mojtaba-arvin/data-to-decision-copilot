@@ -311,3 +311,15 @@ It is also not a rotation coordinator yet: no command currently creates
 segments, replaces active databases, advances checkpoints, or invokes recovery
 from this ledger. Rotation and retention remain disabled until those operations
 are integrated and crash-injection-tested at every boundary.
+
+
+The intent payload also records the source active-database digests at
+`prepared`, and the immutable published directory contains the replacement
+active-database files whose paths and digests are recorded at
+`segments_published`. The `evidence_replaced` and `trace_replaced` events
+must repeat the corresponding published replacement digest. A recovery worker
+can therefore distinguish the expected source database from the intended
+replacement and must refuse an active file matching neither digest. The
+published replacement files remain in the archive directory as recovery
+sources; the coordinator must copy them to an adjacent temporary active path
+and atomically replace the active file rather than consuming the only copy.
