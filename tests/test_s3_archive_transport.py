@@ -85,7 +85,10 @@ class _FakeS3:
         upload = self.multipart_uploads[kwargs["UploadId"]]
         payload = kwargs["Body"]
         upload["parts"][kwargs["PartNumber"]] = payload
-        return {"ETag": f"etag-{kwargs['PartNumber']}"}
+        return {
+            "ETag": f"etag-{kwargs['PartNumber']}",
+            "ChecksumCRC32": f"checksum-{kwargs['PartNumber']}",
+        }
 
     def complete_multipart_upload(self, **kwargs: Any) -> dict[str, str]:
         upload = self.multipart_uploads.pop(kwargs["UploadId"])
