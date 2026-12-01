@@ -245,3 +245,19 @@ coordinated; operators must stop those writers before archive or rotation
 operations. Checkpoint advancement, active-database replacement, crash recovery,
 and idempotent retry remain disabled until their state machine is implemented
 and fault-injection tested.
+
+
+## Implementation increment: non-genesis segment manifest publication
+
+The archive-chain layer now creates canonical format-v2 manifests for an
+already-created SQLite segment snapshot when the caller supplies the exact
+predecessor sequence/hash and previous manifest digest. Before publication it
+checks the persisted checkpoint metadata, contiguous sequence bounds, boundary
+hashes, and every record through the checkpoint-aware journal verifier. The
+manifest is flushed and published without replacing an existing path; the
+snapshot and active journal are never modified.
+
+This is a segment-construction primitive, not a rotation coordinator. The
+caller must still acquire the writer lock and create the snapshot with SQLite's
+online backup API. It does not advance active checkpoints, replace active
+databases, coordinate the two journal transitions, or authorize retention.

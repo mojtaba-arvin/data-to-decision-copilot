@@ -15,6 +15,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
+from uuid import uuid4
 
 JournalKind = Literal["evidence", "decision_trace"]
 GENESIS = "0" * 64
@@ -77,6 +78,149 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def create_archive_segment_manifest(
+    database_path: str | Path,
+    manifest_path: str | Path,
+    *,
+    journal_kind: JournalKind,
+    schema_version: int,
+    first_sequence: int,
+    previous_sha256: str,
+    previous_manifest_sha256: str,
+    verify_segment: Callable[[Path, int, str], SegmentVerification],
+) -> str:
+    """Create an immutable v2 manifest for one already-snapshotted journal segment.
+
+    The caller must create the database with SQLite's online backup API while
+    holding the journal writer lock. This function validates the explicit
+    predecessor checkpoint and every record before publishing a canonical,
+    no-overwrite manifest. It never mutates the snapshot or active journal.
+    """
+    supplied_database = Path(database_path)
+    supplied_manifest = Path(manifest_path)
+    if supplied_database.is_symlink() or not supplied_database.is_file():
+        raise ValueError("segment database must be an existing regular, non-symlink file")
+    database = supplied_database.resolve(strict=True)
+    if supplied_manifest.is_symlink():
+        raise FileExistsError("segment manifest destination must not be a symlink")
+    manifest = supplied_manifest.resolve(strict=False)
+    if manifest.exists():
+        raise FileExistsError(f"segment manifest already exists: {manifest}")
+    if database == manifest:
+        raise ValueError("segment manifest destination must differ from its database")
+    if journal_kind not in _TABLES:
+        raise ValueError("unsupported journal kind")
+    if schema_version < 1:
+        raise ValueError("schema_version must be positive")
+    if isinstance(first_sequence, bool) or first_sequence < 1:
+        raise ValueError("first_sequence must be a positive integer")
+    predecessor = _digest(previous_sha256, "previous entry hash")
+    previous_manifest = _digest(previous_manifest_sha256, "previous manifest digest")
+
+    table_name, meta_table = _TABLES[journal_kind]
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
+        metadata = {
+            str(key): str(value)
+            for key, value in connection.execute(
+                f"SELECT key, value FROM {meta_table} WHERE key IN "
+                "('schema_version', 'checkpoint_schema_version', "
+                "'checkpoint_sequence', 'checkpoint_sha256')"
+            ).fetchall()
+        }
+        count, first, last = connection.execute(
+            f"SELECT COUNT(*), MIN(sequence), MAX(sequence) FROM {table_name}"
+        ).fetchone()
+        first_row = connection.execute(
+            f"SELECT previous_sha256, entry_sha256 FROM {table_name} "
+            "ORDER BY sequence ASC LIMIT 1"
+        ).fetchone()
+        last_row = connection.execute(
+            f"SELECT entry_sha256 FROM {table_name} ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+
+    if metadata.get("schema_version") != str(schema_version):
+        raise ValueError("segment database schema metadata mismatch")
+    checkpoint_keys = {
+        "checkpoint_schema_version", "checkpoint_sequence", "checkpoint_sha256"
+    }
+    present = checkpoint_keys.intersection(metadata)
+    if present != checkpoint_keys or metadata["checkpoint_schema_version"] != "1":
+        raise ValueError("segment has incomplete or unsupported checkpoint metadata")
+    try:
+        checkpoint_sequence = int(metadata["checkpoint_sequence"])
+    except ValueError as exc:
+        raise ValueError("segment checkpoint sequence is invalid") from exc
+    checkpoint_hash = _digest(metadata["checkpoint_sha256"], "checkpoint hash")
+    if checkpoint_sequence != first_sequence - 1 or checkpoint_hash != predecessor:
+        raise ValueError("segment checkpoint does not match supplied predecessor")
+
+    records = int(count)
+    if records < 1 or first is None or last is None:
+        raise ValueError("non-genesis archive segments must contain at least one record")
+    first_value, last_value = int(first), int(last)
+    if first_value != first_sequence or last_value - first_value + 1 != records:
+        raise ValueError("segment database sequence range is not contiguous")
+    if first_row is None or str(first_row[0]) != predecessor or last_row is None:
+        raise ValueError("segment database boundary checkpoint mismatch")
+    first_entry = _digest(first_row[1], "first entry hash")
+    last_entry = _digest(last_row[0], "last entry hash")
+
+    snapshot_bytes = database.stat().st_size
+    snapshot_digest = _sha256_file(database)
+    report = verify_segment(database, first_sequence, predecessor)
+    if not report.valid or report.records_checked != records:
+        raise ValueError("segment database failed independent record verification")
+    if (
+        database.stat().st_size != snapshot_bytes
+        or _sha256_file(database) != snapshot_digest
+    ):
+        raise ValueError("segment database changed during manifest verification")
+
+    payload: dict[str, Any] = {
+        "format_version": 2,
+        "journal_kind": journal_kind,
+        "database_file": database.name,
+        "schema_version": schema_version,
+        "segment_id": f"{journal_kind}-{uuid4().hex}",
+        "first_sequence": first_value,
+        "last_sequence": last_value,
+        "records": records,
+        "first_previous_sha256": predecessor,
+        "first_entry_sha256": first_entry,
+        "last_entry_sha256": last_entry,
+        "previous_manifest_sha256": previous_manifest,
+        "database_bytes": snapshot_bytes,
+        "database_sha256": snapshot_digest,
+    }
+    document = {
+        **payload,
+        "manifest_sha256": hashlib.sha256(_canonical(payload)).hexdigest(),
+    }
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{manifest.name}.", suffix=".manifest-tmp", dir=manifest.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(_canonical(document) + b"\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary, manifest)
+        temporary.unlink()
+        if os.name != "nt":
+            directory_fd = os.open(
+                manifest.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            )
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return str(document["manifest_sha256"])
 
 
 def _digest(value: object, field: str) -> str:
