@@ -35,7 +35,6 @@ from d2d.core.journal_restore import (
 )
 from d2d.core.journal_rotation import RotationIntentLog
 
-
 StoreCheckpoint = tuple[int, str]
 FaultInjector = Callable[[str], None] | None
 
