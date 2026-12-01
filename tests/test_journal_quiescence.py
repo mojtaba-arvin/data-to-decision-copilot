@@ -268,17 +268,26 @@ def test_windows_acknowledgement_acl_accepts_only_operator_admin_and_readers() -
     ("snapshot", "readers", "message"),
     [
         (
-            _windows_acl_snapshot((WindowsAclEntry("S-1-5-21-999", 1, "Allow", False),)),
+            _windows_acl_snapshot((
+                WindowsAclEntry("S-1-5-21-100", 2032127, "Allow", False),
+                WindowsAclEntry("S-1-5-21-999", 1, "Allow", False),
+            )),
             ["S-1-5-21-200"],
             "unapproved SID",
         ),
         (
-            _windows_acl_snapshot((WindowsAclEntry("S-1-5-21-200", 2032127, "Allow", False),)),
+            _windows_acl_snapshot((
+                WindowsAclEntry("S-1-5-21-100", 2032127, "Allow", False),
+                WindowsAclEntry("S-1-5-21-200", 2032127, "Allow", False),
+            )),
             ["S-1-5-21-200"],
             "write or administrative rights",
         ),
         (
-            _windows_acl_snapshot((WindowsAclEntry("S-1-5-21-200", 1, "Allow", True),)),
+            _windows_acl_snapshot((
+                WindowsAclEntry("S-1-5-21-100", 2032127, "Allow", False),
+                WindowsAclEntry("S-1-5-21-200", 1, "Allow", True),
+            )),
             ["S-1-5-21-200"],
             "inherited access rules",
         ),
