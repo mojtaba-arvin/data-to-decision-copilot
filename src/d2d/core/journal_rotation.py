@@ -378,8 +378,16 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
     return events
 
 
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def _validate_transition_payload(
-    prepared: dict[str, Any], phase: RotationPhase, payload: dict[str, Any]
+    prepared: dict[str, Any],
+    phase: RotationPhase,
+    payload: dict[str, Any],
+    published_payload: dict[str, Any] | None = None,
 ) -> None:
     if phase == "segments_published":
         if payload["evidence_next_checkpoint_sequence"] <= prepared["evidence_checkpoint_sequence"]:
@@ -388,18 +396,26 @@ def _validate_transition_payload(
             raise ValueError("DecisionTrace rotation checkpoint must advance beyond its prior checkpoint")
         archive = _absolute_path(prepared["archive_directory"], "archive_directory")
         published = _absolute_path(payload["published_directory"], "published_directory")
-        try:
-            published.relative_to(archive)
-        except ValueError as exc:
-            raise ValueError(
-                "published rotation segments must be inside the archive directory"
-            ) from exc
         if published.parent != archive:
-            raise ValueError("published rotation segments must be inside the archive directory as a direct child")
+            raise ValueError(
+                "published rotation segments must be inside the archive directory as a direct child"
+            )
+        evidence_path = Path(str(payload["evidence_replacement_path"]))
+        trace_path = Path(str(payload["trace_replacement_path"]))
+        if _file_sha256(evidence_path) != payload["evidence_replacement_sha256"]:
+            raise ValueError("published Evidence replacement database digest mismatch")
+        if _file_sha256(trace_path) != payload["trace_replacement_sha256"]:
+            raise ValueError("published DecisionTrace replacement database digest mismatch")
     elif phase == "evidence_replaced":
-        _digest(payload["evidence_database_sha256"], "replacement Evidence database")
+        if published_payload is None:
+            raise ValueError("Evidence replacement phase requires published segments")
+        if payload["evidence_active_sha256"] != published_payload["evidence_replacement_sha256"]:
+            raise ValueError("active Evidence digest does not match the published replacement")
     elif phase == "trace_replaced":
-        _digest(payload["trace_database_sha256"], "replacement DecisionTrace database")
+        if published_payload is None:
+            raise ValueError("DecisionTrace replacement phase requires published segments")
+        if payload["trace_active_sha256"] != published_payload["trace_replacement_sha256"]:
+            raise ValueError("active DecisionTrace digest does not match the published replacement")
 
 
 class RotationIntentLog:
