@@ -20,6 +20,7 @@ from threading import Thread
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
 from d2d.application import build_service
+from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.journal_quiescence import validate_journal_quiescence
 from d2d.core.journal_restore import (
     backup_paired_journals,
@@ -78,6 +79,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("--evidence-archive", type=Path, required=True)
     verify.add_argument("--trace-archive", type=Path, required=True)
+    copies = journal_subparsers.add_parser(
+        "copies", help="Verify independently located redundant archive copies"
+    )
+    copy_subparsers = copies.add_subparsers(dest="copy_action", required=True)
+    verify_copies = copy_subparsers.add_parser(
+        "verify", help="Verify every registered archive copy and publish immutable evidence"
+    )
+    verify_copies.add_argument("--registry", type=Path, required=True)
+    verify_copies.add_argument("--evidence-dir", type=Path, required=True)
     preflight = journal_subparsers.add_parser(
         "preflight",
         help="Validate operator quiescence attestation and detect active D2D writers",
@@ -419,6 +429,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.acknowledgement,
                 acknowledgement_reader_sids=args.ack_reader_sid,
             )
+        elif args.journal_action == "copies":
+            if args.copy_action != "verify":
+                raise ValueError("unsupported archive copies action")
+            report = verify_archive_copies(args.registry, args.evidence_dir)
+            print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
+            return 0
         elif args.journal_action == "recover":
             reports = recover_paired_journal_rotations(
                 args.evidence_db,
