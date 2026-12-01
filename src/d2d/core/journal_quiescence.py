@@ -162,8 +162,12 @@ def validate_journal_quiescence(
     host_id = document.get("host_id")
     operator = document.get("operator")
     ticket = document.get("maintenance_ticket")
-    if not all(isinstance(value, str) and value.strip() for value in (host_id, operator, ticket)):
-        raise ValueError("quiescence acknowledgement requires host, operator, and maintenance ticket")
+    if not isinstance(host_id, str) or not host_id.strip():
+        raise ValueError("quiescence acknowledgement requires a host identity")
+    if not isinstance(operator, str) or not operator.strip():
+        raise ValueError("quiescence acknowledgement requires an operator identity")
+    if not isinstance(ticket, str) or not ticket.strip():
+        raise ValueError("quiescence acknowledgement requires a maintenance ticket")
     if host_id != socket.gethostname():
         raise ValueError("quiescence acknowledgement belongs to a different host")
     for field in (
