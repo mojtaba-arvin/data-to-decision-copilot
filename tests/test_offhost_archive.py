@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from d2d.cli import _parser
-from d2d.core.offhost_archive import _pack_bundle, _unpack_bundle
+from d2d.cli import build_parser
+from d2d.core.offhost_archive import pack_runtime_bundle, unpack_runtime_bundle
 
 _BUNDLE_FILES = (
     "manifest.json",
@@ -30,8 +30,8 @@ def test_runtime_bundle_tar_round_trip_uses_exact_artifact_set(tmp_path: Path) -
     archive = tmp_path / "runtime.tar"
     destination = tmp_path / "restored"
 
-    _pack_bundle(source, archive)
-    _unpack_bundle(archive, destination)
+    pack_runtime_bundle(source, archive)
+    unpack_runtime_bundle(archive, destination)
 
     assert {item.name for item in destination.iterdir()} == set(_BUNDLE_FILES)
     for name in _BUNDLE_FILES:
@@ -75,7 +75,7 @@ def test_runtime_bundle_tar_rejects_symlink_members(tmp_path: Path) -> None:
 
 
 def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
-    upload = _parser().parse_args([
+    upload = build_parser().parse_args([
         "offhost", "upload",
         "--catalog", "catalog.duckdb",
         "--evidence-db", "evidence.sqlite",
