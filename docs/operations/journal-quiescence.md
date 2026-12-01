@@ -1,0 +1,80 @@
+# Journal rotation quiescence preflight
+
+**Status: preflight only.** This command does not rotate, checkpoint, replace,
+or delete either journal. It validates the maintenance attestation and performs
+a point-in-time scan for known Data-to-Decision writer processes. A future
+rotation coordinator must repeat the check while holding both journal locks
+and retain those locks until recovery is complete.
+
+## Required maintenance window
+
+Before generating the acknowledgement:
+
+1. Stop every Data-to-Decision serve, query, and mcp process that can access
+   either journal.
+2. Stop all external or legacy SQLite clients that can write either database.
+   The process scan cannot reliably discover arbitrary SQLite clients or
+   clients that open databases indirectly.
+3. Disable automatic service restart, scheduled jobs, and orchestration
+   rescheduling for the entire maintenance window.
+4. Keep the host, database paths, and maintenance window unchanged until the
+   future rotation operation has completed and its post-rotation verification
+   has passed.
+
+The current advisory lock protocol is present in builds containing the
+cross-process writer-lock change merged in commit
+6785db648a550011b7306c125c4da4f459eba7af. Older builds do not coordinate
+with these lock files and must be stopped. The locks remain advisory; they
+do not constrain arbitrary SQLite clients.
+
+## Acknowledgement file
+
+Create a canonical UTF-8 JSON object with exactly these fields:
+
+- format_version: integer 1
+- host_id: exact output of the host's hostname command
+- operator: accountable operator identity
+- maintenance_ticket: change/maintenance record
+- issued_at_utc, expires_at_utc: ISO-8601 UTC timestamps
+- evidence_database, trace_database: absolute, resolved paths
+- known_d2d_writers_stopped: true
+- external_sqlite_writers_stopped: true
+- automatic_restart_disabled: true
+
+The acknowledgement must be canonical JSON (sorted keys, compact separators,
+UTF-8) followed by one newline. It must be host-bound, valid for no more than
+eight hours, and not expired at preflight time. On POSIX, the file must be
+owned by the invoking user and have mode 0600 or stricter. On Windows,
+restrict its ACL to the operator, administrators, and the identity that must
+read it; the application does not independently validate Windows ACL entries.
+
+The acknowledgement is an explicit operator attestation, not a cryptographic
+proof that external writers are absent. Do not set a field to true unless the
+corresponding action has actually been completed. Do not reuse an old
+acknowledgement for another host, database path, or maintenance window.
+
+## Run the preflight
+
+    d2d journal preflight \
+      --evidence-db ./d2d-evidence.sqlite \
+      --trace-db ./d2d-traces.sqlite \
+      --acknowledgement ./journal-maintenance-ack.json
+
+The command fails closed if the acknowledgement is malformed, non-canonical,
+expired, for another host/database, too permissive on POSIX, or does not
+confirm all three maintenance conditions. It also fails closed if host
+process enumeration is unavailable or if a known D2D writer process remains.
+The JSON report contains the host, operator, maintenance ticket, expiry,
+resolved database paths, and detected writer PIDs; it never emits process
+command lines.
+
+A successful preflight is only a point-in-time observation. It does not stop
+processes, prevent a later restart, detect every third-party SQLite client, or
+acquire the journal locks. Keep the maintenance controls in force. Rotation
+must remain disabled until a coordinator acquires both advisory locks in
+stable path order, repeats this preflight, and holds the locks through snapshot,
+independent verification, durable publication, checkpoint transition, and
+crash recovery.
+
+No journal rows are deleted or modified by this command. Retention remains
+disabled.
