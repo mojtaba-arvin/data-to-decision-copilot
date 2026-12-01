@@ -7,10 +7,11 @@ import shlex
 import socket
 import stat
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 
 _ACK_FIELDS = {
@@ -58,7 +59,7 @@ def _parse_utc(value: object, field: str) -> datetime:
         raise ValueError(f"quiescence acknowledgement {field} is invalid") from exc
     if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
         raise ValueError(f"quiescence acknowledgement {field} must use UTC")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _host_processes() -> list[tuple[int, str]]:
@@ -112,12 +113,16 @@ def _is_d2d_writer(command_line: str) -> bool:
         for token in tokens
     ]
     for index, token in enumerate(normalized):
-        if token in {"d2d", "d2d.exe"}:
-            if any(value in {"serve", "query", "mcp"} for value in normalized[index + 1 :]):
-                return True
-        if token == "d2d.cli" and index + 1 < len(normalized):
-            if normalized[index + 1] in {"serve", "query", "mcp"}:
-                return True
+        if token in {"d2d", "d2d.exe"} and any(
+            value in {"serve", "query", "mcp"} for value in normalized[index + 1 :]
+        ):
+            return True
+        if (
+            token == "d2d.cli"
+            and index + 1 < len(normalized)
+            and normalized[index + 1] in {"serve", "query", "mcp"}
+        ):
+            return True
     return False
 
 
@@ -180,7 +185,7 @@ def validate_journal_quiescence(
 
     issued = _parse_utc(document.get("issued_at_utc"), "issued_at_utc")
     expires = _parse_utc(document.get("expires_at_utc"), "expires_at_utc")
-    current = now or datetime.now(timezone.utc)
+    current = now or datetime.now(UTC)
     if current.tzinfo is None or current.utcoffset() != timedelta(0):
         raise ValueError("preflight clock must be timezone-aware UTC")
     current = current.astimezone(timezone.utc)
