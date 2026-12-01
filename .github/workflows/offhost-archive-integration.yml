@@ -1,0 +1,50 @@
+name: Off-host archive integration
+
+on:
+  pull_request:
+    paths:
+      - "src/d2d/core/archive_encryption.py"
+      - "src/d2d/core/archive_transport.py"
+      - "src/d2d/core/s3_archive_transport.py"
+      - "scripts/offhost_archive_integration.py"
+      - ".github/workflows/offhost-archive-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  age-and-s3-compatible:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      localstack:
+        image: localstack/localstack:3.8.1
+        ports:
+          - 4566:4566
+        options: >-
+          --health-cmd "curl -fsS http://localhost:4566/_localstack/health || exit 1"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      D2D_S3_ENDPOINT: http://127.0.0.1:4566
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install age
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age
+      - name: Install project and disposable integration client
+        run: |
+          uv sync --locked --all-groups
+          uv pip install --python .venv/bin/python boto3
+      - name: Exercise real age and versioned S3-compatible recovery path
+        run: uv run --locked python scripts/offhost_archive_integration.py
