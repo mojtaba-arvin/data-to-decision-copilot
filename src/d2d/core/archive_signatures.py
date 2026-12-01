@@ -416,7 +416,10 @@ class ArchiveTrustStore:
             raise ValueError("archive trust store must contain at least one public key")
         keys: list[TrustedArchiveKey] = []
         for raw_key in cast(list[Any], raw_keys):
-            if not isinstance(raw_key, dict) or set(raw_key) != {
+            if not isinstance(raw_key, dict):
+                raise ValueError("archive trust-store key record is malformed")
+            key_data = cast(dict[str, Any], raw_key)
+            if set(key_data) != {
                 "key_id",
                 "algorithm",
                 "public_key_pem",
@@ -426,7 +429,6 @@ class ArchiveTrustStore:
                 "revoked_at_utc",
             }:
                 raise ValueError("archive trust-store key record is malformed")
-            key_data = cast(dict[str, Any], raw_key)
             key = TrustedArchiveKey(
                 key_id=key_data["key_id"],
                 public_key_pem=key_data["public_key_pem"],
