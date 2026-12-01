@@ -678,7 +678,7 @@ def test_create_non_genesis_manifest_and_verify_segment_chain(tmp_path: Path):
     )
 
     document = json.loads(manifest.read_text(encoding="utf-8"))
-    assert manifest.read_bytes().endswith(b"\\n")
+    assert manifest.read_bytes().endswith(b"\n")
     assert document["manifest_sha256"] == digest
     report = verify_archive_chain(
         [(first[0], first[1]), (second[0], manifest)],
