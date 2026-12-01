@@ -18,11 +18,9 @@ from typing import Any, cast
 from uuid import uuid4
 
 from d2d.core.decision_trace import DecisionTrace
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
-from d2d.core.decision_trace_store import read_trace_checkpoint
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore, read_trace_checkpoint
 from d2d.core.evidence import Evidence
-from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
-from d2d.core.evidence_store import read_evidence_checkpoint
+from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport, read_evidence_checkpoint
 from d2d.core.journal_chain import GENESIS, create_archive_segment_manifest
 from d2d.core.journal_quiescence import locked_journal_quiescence
 from d2d.core.journal_restore import (
@@ -131,7 +129,6 @@ def _read_head(
     fallback: StoreCheckpoint,
 ) -> StoreCheckpoint:
     table = "evidence_journal" if kind == "evidence" else "decision_trace_journal"
-    store = SQLiteEvidenceStore(path) if kind == "evidence" else SQLiteDecisionTraceStore(path)
     with closing(_connect(path)) as connection:
         row = connection.execute(
             f"SELECT sequence, entry_sha256 FROM {table} ORDER BY sequence DESC LIMIT 1"
