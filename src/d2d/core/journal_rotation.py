@@ -368,7 +368,7 @@ def _validate_transition_payload(
                 "published rotation segments must be inside the archive directory"
             ) from exc
         if published.parent != archive:
-            raise ValueError("published rotation segments must be a direct child of the archive directory")
+            raise ValueError("published rotation segments must be inside the archive directory as a direct child")
     elif phase == "evidence_replaced":
         _digest(payload["evidence_database_sha256"], "replacement Evidence database")
     elif phase == "trace_replaced":
