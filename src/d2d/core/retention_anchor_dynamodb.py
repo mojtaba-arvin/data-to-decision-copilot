@@ -7,23 +7,32 @@ prevent callers from accepting a stale table replica as the current head.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from d2d.core.retention_anchors import RetentionAnchorHead
 
 _TABLE_KEY = "retention-anchor-head"
 
+
 class DynamoDBClient(Protocol):
     """Minimal subset of the boto3 DynamoDB client used by this adapter."""
+
     def get_item(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
     def put_item(self, **kwargs: Any) -> Mapping[str, Any]: ...
 
+
 def _conditional_check_failed(error: Exception) -> bool:
-    response = getattr(error, "response", None)
-    if not isinstance(response, Mapping):
+    response_value: object = getattr(error, "response", None)
+    if not isinstance(response_value, Mapping):
         return False
-    details = response.get("Error")
-    return isinstance(details, Mapping) and details.get("Code") == "ConditionalCheckFailedException"
+    response = cast(Mapping[str, object], response_value)
+    details_value = response.get("Error")
+    if not isinstance(details_value, Mapping):
+        return False
+    details = cast(Mapping[str, object], details_value)
+    return details.get("Code") == "ConditionalCheckFailedException"
+
 
 class DynamoDBRetentionAnchorHeadGuard:
     """Store one monotonic anchor head in a DynamoDB table.
@@ -32,8 +41,9 @@ class DynamoDBRetentionAnchorHeadGuard:
     key. The AWS client is injected so credential acquisition remains under
     the host normal AWS SDK credential chain and outside this package.
     """
+
     def __init__(self, *, client: DynamoDBClient, table_name: str) -> None:
-        if not isinstance(table_name, str) or not table_name.strip():
+        if not table_name.strip():
             raise ValueError("DynamoDB retention-anchor table name is required")
         self._client = client
         self._table_name = table_name
@@ -44,26 +54,41 @@ class DynamoDBRetentionAnchorHeadGuard:
             Key={"guard_id": {"S": _TABLE_KEY}},
             ConsistentRead=True,
         )
-        item = response.get("Item")
-        if item is None:
+        item_value: object = response.get("Item")
+        if item_value is None:
             return None
-        if not isinstance(item, Mapping) or set(item) != {"guard_id", "generation", "sha256"}:
+        if not isinstance(item_value, Mapping):
             raise ValueError("DynamoDB retention-anchor head item has an invalid shape")
-        key = item["guard_id"]
-        generation = item["generation"]
-        digest = item["sha256"]
-        if not isinstance(key, Mapping) or key.get("S") != _TABLE_KEY:
+        item = cast(Mapping[str, object], item_value)
+        if set(item) != {"guard_id", "generation", "sha256"}:
+            raise ValueError("DynamoDB retention-anchor head item has an invalid shape")
+        key_value = item["guard_id"]
+        generation_value = item["generation"]
+        digest_value = item["sha256"]
+        if not isinstance(key_value, Mapping):
             raise ValueError("DynamoDB retention-anchor head key is invalid")
-        if not isinstance(generation, Mapping) or not isinstance(generation.get("N"), str):
+        key = cast(Mapping[str, object], key_value)
+        if key.get("S") != _TABLE_KEY:
+            raise ValueError("DynamoDB retention-anchor head key is invalid")
+        if not isinstance(generation_value, Mapping):
             raise ValueError("DynamoDB retention-anchor generation is invalid")
-        if not isinstance(digest, Mapping) or not isinstance(digest.get("S"), str):
+        generation = cast(Mapping[str, object], generation_value)
+        number = generation.get("N")
+        if not isinstance(number, str) or not number.isascii() or not number.isdecimal():
+            raise ValueError("DynamoDB retention-anchor generation is invalid")
+        if not isinstance(digest_value, Mapping):
             raise ValueError("DynamoDB retention-anchor digest is invalid")
-        number = generation["N"]
-        if not number.isascii() or not number.isdecimal():
-            raise ValueError("DynamoDB retention-anchor generation is invalid")
-        return RetentionAnchorHead(int(number), digest["S"])
+        digest = cast(Mapping[str, object], digest_value)
+        sha256 = digest.get("S")
+        if not isinstance(sha256, str):
+            raise ValueError("DynamoDB retention-anchor digest is invalid")
+        return RetentionAnchorHead(int(number), sha256)
 
-    def compare_and_swap(self, expected: RetentionAnchorHead | None, replacement: RetentionAnchorHead) -> bool:
+    def compare_and_swap(
+        self,
+        expected: RetentionAnchorHead | None,
+        replacement: RetentionAnchorHead,
+    ) -> bool:
         current = self.read_head()
         if current == replacement:
             return True
