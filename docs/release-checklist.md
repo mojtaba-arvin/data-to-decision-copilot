@@ -42,10 +42,9 @@ exact candidate commit. A green check on an earlier head SHA is not sufficient.
 
 ### Shutdown support boundary
 
-- [ ] Claim hard-bounded REST shutdown only on Linux, where process-group
-  descendant cleanup is covered by the exact CI runtime tests. macOS, other
-  POSIX systems, and Windows remain graceful-only until their own equivalent
-  runtime evidence is recorded.
+- [ ] Claim hard-bounded REST shutdown only on POSIX platforms covered by the
+  exact process-group/descendant-cleanup runtime tests. Windows remains
+  graceful-only; do not generalize the POSIX guarantee to Windows.
 
 ## PR integration and publication
 
@@ -65,9 +64,13 @@ process high-water RSS counter. This is the process-wide maximum, includes setup
 and warm-up, and is not an isolated DuckDB allocation measurement.
 
 The `evidence_journal` report records committed evidence row count and SQLite
-main-database file size after the measured query loop. It does not imply a
-retention or compaction policy: both journals remain append-only, and safe
-compaction still requires a verifiable checkpoint and backup design. WAL
+main-database file size after the measured query loop. It does not report
+archive retention or deletion. Active Evidence and DecisionTrace SQLite
+journals remain append-only; immutable archive rotation, checkpoint advancement,
+crash recovery, startup trust, signed retained-prefix anchors, and redundant-copy
+verification are implemented (#37, #199, #194). Governed retention/deletion
+remains a separate gate (#149) and must stay disabled until #149 and the
+independently administered monotonic-guard qualification in #207 pass. WAL
 sidecars are not included in this size.
 
 
@@ -93,9 +96,11 @@ Evidence and DecisionTrace journals support consistent SQLite online backups.
 A backup is accepted only after the source journal verifies, is copied through
 SQLite's backup API, and the copy independently verifies. Publication is atomic
 and refuses to overwrite an existing backup. The report records the backup
-SHA-256, byte size, record count, and chain-head hash. This does not delete,
-compact, or expire journal entries; retention remains intentionally disabled
-until an explicit audit-retention policy and restore/anchor procedure are approved.
+SHA-256, byte size, record count, and chain-head hash. This primitive does not delete, compact, or expire journal entries. Archive
+rotation and crash recovery are implemented separately (#37); signed
+retained-prefix anchors (#199) and redundant-copy verification (#194) are
+implemented. Governed retention/deletion remains disabled pending #149 and
+production qualification of the independent monotonic guard in #207.
 
 
 ## Single-tenant operational readiness
@@ -226,7 +231,8 @@ recovery procedure is documented in
     Issue #31 remains the release gate and Issue #35 remains open.
 - [x] Core paired-journal rotation, checkpoint advancement, crash recovery, restore, and startup trust are implemented (#37; PRs #183, #186, #187, #190, #193). Exact-head CI runs #46600798921 and #46604831262 passed all required jobs.
 - [x] Independently located redundant archive-copy verification is implemented in #194 (PR #196). Verification records operator-declared failure domains; it does not prove off-site placement or durability.
-- [ ] Trusted retained-prefix anchors (#199) and the governed retention/deletion state machine (#149) remain gated. No journal pruning or automatic deletion is enabled.
+- [x] Signed retained-prefix anchors (#199) and independently located redundant-copy verification (#194) are implemented.
+- [ ] Governed retention/deletion remains gated by #149 and production qualification of the independently administered monotonic guard in #207. No journal pruning or automatic deletion is enabled.
 
 
 ### REST shutdown and request logging implementation boundary
@@ -242,9 +248,10 @@ The configured `--shutdown-drain-warning-seconds` is a warning threshold, not
 a hard termination deadline. If requests remain active, shutdown logs the
 active-request count and then waits in `server_close()` for non-daemon handler
 threads. This preserves the shared-store close ordering, but a handler that
-never completes can keep shutdown blocked beyond the warning threshold. There
-is no process supervisor or verified forced descendant termination; hard
-bounded shutdown remains open.
+never completes can keep shutdown blocked beyond the warning threshold. On POSIX, the parent supervisor enforces an absolute shutdown deadline and
+kills the worker process group, including query-worker descendants, on timeout.
+This is the supported hard-bounded path. Windows remains graceful-only; do not
+claim a hard bound there.
 
 
 ### Paired journal backup and restore
@@ -254,5 +261,5 @@ The operator workflow is available through `d2d journal backup` and
 [`docs/operations/paired-journal-restore.md`](operations/paired-journal-restore.md).
 This is a journal-only backup: catalog/source data, query history, config,
 secrets, and model artifacts remain separate. The commands do not rotate or
-prune active journals. The REST shutdown drain threshold remains a warning,
-not a hard deadline; the bounded shutdown acceptance item is still open.
+prune active journals. POSIX REST shutdown is bounded by the parent supervisor;
+Windows remains graceful-only and must not be described as hard-bounded.
