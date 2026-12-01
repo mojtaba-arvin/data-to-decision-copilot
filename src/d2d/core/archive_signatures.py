@@ -552,6 +552,9 @@ def _validate_trust_store(store: ArchiveTrustStore) -> None:
         raise ValueError("archive trust store must contain at least one public key")
     if len({key.key_id for key in store.keys}) != len(store.keys):
         raise ValueError("archive trust store contains duplicate key IDs")
+    public_keys = {key.public_key_pem.strip() for key in store.keys}
+    if len(public_keys) != len(store.keys):
+        raise ValueError("archive trust store contains duplicate public keys")
     for key in store.keys:
         _validate_key(key)
 
@@ -668,6 +671,9 @@ def _manifest_digest(manifest_bytes: bytes) -> tuple[str, JournalKind]:
         raise ValueError("archive manifest is invalid JSON") from exc
     if not isinstance(document, dict) or raw != _canonical(document):
         raise ValueError("archive manifest must be canonical JSON")
+    version = document.get("format_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version != 1:
+        raise ValueError("unsupported archive manifest format version")
     kind = document.get("journal_kind")
     if not isinstance(kind, str) or kind not in {"evidence", "decision_trace"}:
         raise ValueError("archive manifest journal kind is invalid")
