@@ -87,6 +87,8 @@ class RotationIntentReport:
     sequence: int
     event_sha256: str
     payload: dict[str, Any]
+    prepared_payload: dict[str, Any]
+    published_payload: dict[str, Any] | None
     next_action: str
 
 
@@ -620,6 +622,20 @@ class RotationIntentLog:
         events = _parse_events(target)
         current = events[-1]
         phase = cast(RotationPhase, current["phase"])
+        prepared_payload = dict(events[0]["payload"])
+        published_payload = dict(events[1]["payload"]) if len(events) > 1 else None
+        next_action = _next_action(phase)
+        if phase == "segments_published" and published_payload is not None:
+            evidence_active = Path(str(prepared_payload["evidence_database"]))
+            if (
+                _file_sha256(evidence_active)
+                == published_payload["evidence_replacement_sha256"]
+            ):
+                next_action = "record_evidence_replaced"
+        elif phase == "evidence_replaced" and published_payload is not None:
+            trace_active = Path(str(prepared_payload["trace_database"]))
+            if _file_sha256(trace_active) == published_payload["trace_replacement_sha256"]:
+                next_action = "record_trace_replaced"
         return RotationIntentReport(
             path=str(target.resolve()),
             rotation_id=current["rotation_id"],
@@ -627,5 +643,7 @@ class RotationIntentLog:
             sequence=current["sequence"],
             event_sha256=current["event_sha256"],
             payload=dict(current["payload"]),
-            next_action=_next_action(phase),
+            prepared_payload=prepared_payload,
+            published_payload=published_payload,
+            next_action=next_action,
         )
