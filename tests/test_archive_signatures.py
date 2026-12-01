@@ -54,26 +54,29 @@ def _keypair(directory: Path, key_id: str) -> tuple[Path, str]:
         pytest.skip("OpenSSL is not installed on this runner")
     private_key = directory / f"{key_id}.private.pem"
     public_key = directory / f"{key_id}.public.pem"
-    subprocess.run(
-        [openssl, "genpkey", "-algorithm", "ED25519", "-out", str(private_key)],
-        capture_output=True,
-        timeout=15,
-        check=True,
-    )
-    subprocess.run(
-        [
-            openssl,
-            "pkey",
-            "-in",
-            str(private_key),
-            "-pubout",
-            "-out",
-            str(public_key),
-        ],
-        capture_output=True,
-        timeout=15,
-        check=True,
-    )
+    try:
+        subprocess.run(
+            [openssl, "genpkey", "-algorithm", "ED25519", "-out", str(private_key)],
+            capture_output=True,
+            timeout=15,
+            check=True,
+        )
+        subprocess.run(
+            [
+                openssl,
+                "pkey",
+                "-in",
+                str(private_key),
+                "-pubout",
+                "-out",
+                str(public_key),
+            ],
+            capture_output=True,
+            timeout=15,
+            check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        pytest.skip(f"installed OpenSSL does not support Ed25519 key generation: {exc.stderr!r}")
     private_key.chmod(0o600)
     return private_key, public_key.read_text(encoding="ascii")
 
