@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import io
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from d2d.cli import _parser
+from d2d.core.offhost_archive import _pack_bundle, _unpack_bundle
+
+_BUNDLE_FILES = (
+    "manifest.json",
+    "catalog.duckdb",
+    "evidence.sqlite",
+    "decision-traces.sqlite",
+    "query-history.sqlite",
+)
+
+
+def _bundle(path: Path) -> Path:
+    path.mkdir()
+    for name in _BUNDLE_FILES:
+        (path / name).write_bytes(name.encode("ascii"))
+    return path
+
+
+def test_runtime_bundle_tar_round_trip_uses_exact_artifact_set(tmp_path: Path) -> None:
+    source = _bundle(tmp_path / "source")
+    archive = tmp_path / "runtime.tar"
+    destination = tmp_path / "restored"
+
+    _pack_bundle(source, archive)
+    _unpack_bundle(archive, destination)
+
+    assert {item.name for item in destination.iterdir()} == set(_BUNDLE_FILES)
+    for name in _BUNDLE_FILES:
+        assert (destination / name).read_bytes() == (source / name).read_bytes()
+
+
+def test_runtime_bundle_tar_rejects_path_traversal_and_cleans_staging(tmp_path: Path) -> None:
+    archive = tmp_path / "malicious.tar"
+    destination = tmp_path / "restored"
+    with tarfile.open(archive, "w") as stream:
+        member = tarfile.TarInfo("../outside.txt")
+        member.size = 4
+        stream.addfile(member, io.BytesIO(b"evil"))
+
+    with pytest.raises(ValueError, match="duplicate, missing, or unexpected"):
+        _unpack_bundle(archive, destination)
+
+    assert not destination.exists()
+    assert not (tmp_path / "outside.txt").exists()
+
+
+def test_runtime_bundle_tar_rejects_symlink_members(tmp_path: Path) -> None:
+    archive = tmp_path / "symlink.tar"
+    destination = tmp_path / "restored"
+    with tarfile.open(archive, "w") as stream:
+        for name in _BUNDLE_FILES:
+            member = tarfile.TarInfo(name)
+            if name == "catalog.duckdb":
+                member.type = tarfile.SYMTYPE
+                member.linkname = "/etc/passwd"
+                stream.addfile(member)
+            else:
+                payload = name.encode("ascii")
+                member.size = len(payload)
+                stream.addfile(member, io.BytesIO(payload))
+
+    with pytest.raises(ValueError, match="unsafe member"):
+        _unpack_bundle(archive, destination)
+
+    assert not destination.exists()
+
+
+def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
+    upload = _parser().parse_args([
+        "offhost", "upload",
+        "--catalog", "catalog.duckdb",
+        "--evidence-db", "evidence.sqlite",
+        "--trace-db", "traces.sqlite",
+        "--history-db", "history.sqlite",
+        "--bucket", "archive-bucket",
+        "--object-key", "runtime/backup.age",
+        "--recipient", "age1publicrecipient",
+    ])
+    restore = _parser().parse_args([
+        "offhost", "restore",
+        "--bucket", "archive-bucket",
+        "--object-key", "runtime/backup.age",
+        "--version-id", "exact-version",
+        "--identity-file", "identity.txt",
+        "--output", "restored-runtime",
+    ])
+
+    assert upload.command == "offhost"
+    assert upload.offhost_action == "upload"
+    assert upload.evidence_db == Path("evidence.sqlite")
+    assert restore.offhost_action == "restore"
+    assert restore.version_id == "exact-version"
