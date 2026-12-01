@@ -80,6 +80,8 @@ def _secure_directory(path_value: str | Path, *, field: str) -> tuple[Path, int]
     for child in resolved.rglob("*"):
         if child.is_symlink():
             raise ValueError(f"{field} must not contain symlinks")
+        if os.name != "nt" and child.stat().st_mode & 0o022:
+            raise PermissionError(f"{field} contains a group/other-writable artifact")
     return resolved, int(metadata.st_dev)
 
 
@@ -94,7 +96,11 @@ def _read_registry(path_value: str | Path) -> tuple[dict[str, Any], str]:
         document = _require_mapping(json.loads(raw), "copy registry")
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("copy registry must contain valid JSON") from exc
-    if document.get("schema_version") != COPY_REGISTRY_SCHEMA_VERSION:
+    schema_version = document.get("schema_version")
+    if (
+        isinstance(schema_version, bool)
+        or schema_version != COPY_REGISTRY_SCHEMA_VERSION
+    ):
         raise ValueError("unsupported archive copy registry schema_version")
     return document, hashlib.sha256(raw).hexdigest()
 
@@ -155,8 +161,8 @@ def _load_copies(registry: dict[str, Any]) -> tuple[list[ArchiveCopy], bool, boo
                 device_id=device_id,
             )
         )
-    if sum(copy.placement_claim == "primary" for copy in copies) > 1:
-        raise ValueError("copy registry may declare at most one primary copy")
+    if sum(copy.placement_claim == "primary" for copy in copies) != 1:
+        raise ValueError("copy registry must declare exactly one primary copy")
     return copies, require_distinct_devices, require_distinct_failure_domains, minimum
 
 
@@ -181,8 +187,12 @@ def _validate_independence(
                 raise ValueError("archive copies must declare distinct failure domains")
 
 
-def _collect_segments(archive_root: Path) -> tuple[dict[str, Any], ...]:
-    verification = verify_paired_journal_archives(archive_root, archive_root)
+def _collect_segments(
+    archive_root: Path,
+    *,
+    evidence_segments_checked: int,
+    trace_segments_checked: int,
+) -> tuple[dict[str, Any], ...]:
     manifests = sorted(archive_root.rglob("*.manifest.json"))
     if not manifests:
         raise ValueError("archive copy contains no segment manifests")
@@ -190,6 +200,8 @@ def _collect_segments(archive_root: Path) -> tuple[dict[str, Any], ...]:
     for manifest_path in manifests:
         if manifest_path.is_symlink() or not manifest_path.is_file():
             raise ValueError("archive manifest must be a regular, non-symlink file")
+        if os.name != "nt" and manifest_path.stat().st_mode & 0o022:
+            raise PermissionError("archive manifest must not be group/other writable")
         document = _require_mapping(
             json.loads(manifest_path.read_bytes()), "segment manifest"
         )
@@ -204,6 +216,8 @@ def _collect_segments(archive_root: Path) -> tuple[dict[str, Any], ...]:
         database_path = manifest_path.parent / database_name
         if database_path.is_symlink() or not database_path.is_file():
             raise ValueError("archive segment artifact is missing or unsafe")
+        if os.name != "nt" and database_path.stat().st_mode & 0o022:
+            raise PermissionError("archive segment artifact must not be group/other writable")
         artifact_digest = _sha256_file(database_path)
         manifest_digest = _require_text(
             document.get("manifest_sha256"), "manifest_sha256", maximum=64
@@ -243,7 +257,7 @@ def _collect_segments(archive_root: Path) -> tuple[dict[str, Any], ...]:
             int(item["last_sequence"]),
         )
     )
-    if verification.evidence_segments_checked + verification.trace_segments_checked != len(segments):
+    if evidence_segments_checked + trace_segments_checked != len(segments):
         raise ValueError("archive manifest inventory differs from the verified paired chains")
     return tuple(segments)
 
@@ -326,7 +340,11 @@ def verify_archive_copies(
             copy.archive_root,
             copy.archive_root,
         )
-        segments = _collect_segments(copy.archive_root)
+        segments = _collect_segments(
+            copy.archive_root,
+            evidence_segments_checked=paired_report.evidence_segments_checked,
+            trace_segments_checked=paired_report.trace_segments_checked,
+        )
         fingerprint = tuple(
             (
                 item["journal_kind"],
