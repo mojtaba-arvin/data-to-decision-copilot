@@ -166,6 +166,55 @@ def test_build_service_fails_closed_on_tampered_archive_segment(
         )
 
 
+
+def test_build_service_fails_closed_on_incomplete_rotation_intent(
+    tmp_path: Path,
+) -> None:
+    catalog, evidence, traces, archive, _ack = _rotated_runtime(tmp_path)
+    completed_intent = next(archive.glob("rotation-*/rotation-intent.jsonl"))
+    prepared_record = completed_intent.read_text(encoding="utf-8").splitlines()[0]
+    pending_directory = archive / "rotation-incomplete"
+    pending_directory.mkdir()
+    (pending_directory / "rotation-intent.jsonl").write_text(
+        prepared_record + "\\n", encoding="utf-8"
+    )
+
+    with pytest.raises(RuntimeError, match="pending journal rotation intent"):
+        application.build_service(
+            catalog_path=str(catalog),
+            evidence_path=str(evidence),
+            history_path=str(tmp_path / "history.sqlite"),
+            trace_path=str(traces),
+            journal_archive_dir=archive,
+        )
+
+
+def test_doctor_watch_rejects_one_sided_journal_pair(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    evidence = tmp_path / "evidence.sqlite"
+    SQLiteEvidenceStore(evidence)
+    started: list[bool] = []
+
+    def fake_monitor(**kwargs: Any) -> int:
+        started.append(True)
+        return 0
+
+    monkeypatch.setattr(cli, "run_storage_monitor", fake_monitor)
+    with pytest.raises(RuntimeError, match="both Evidence and DecisionTrace journals"):
+        cli.main(
+            [
+                "doctor",
+                "--watch",
+                "--evidence-db",
+                str(evidence),
+                "--trace-db",
+                str(tmp_path / "missing-traces.sqlite"),
+            ]
+        )
+    assert started == []
+
 def test_doctor_watch_verifies_archive_before_starting_monitor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
