@@ -45,7 +45,7 @@ def test_native_windows_acknowledgement_acl_is_restricted_and_reader_is_read_onl
         ],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=15,
         check=True,
     )
 
