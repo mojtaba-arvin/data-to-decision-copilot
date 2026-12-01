@@ -120,6 +120,12 @@ def validate_windows_acl_snapshot(
         raise PermissionError("Windows acknowledgement owner does not match the invoking operator")
     if not snapshot.protected:
         raise PermissionError("Windows acknowledgement DACL must be protected from inheritance")
+    if not reader_sids:
+        raise PermissionError("Windows preflight requires at least one explicit acknowledgement reader SID")
+
+    readers = set(reader_sids)
+    if any(not _WINDOWS_SID_PATTERN.fullmatch(sid) for sid in readers):
+        raise ValueError("acknowledgement reader identities must be Windows SIDs")
     if not any(
         entry.sid == snapshot.current_user_sid
         and entry.access_type == "Allow"
@@ -128,12 +134,6 @@ def validate_windows_acl_snapshot(
         for entry in snapshot.entries
     ):
         raise PermissionError("Windows acknowledgement must grant the invoking operator explicit write access")
-    if not reader_sids:
-        raise PermissionError("Windows preflight requires at least one explicit acknowledgement reader SID")
-
-    readers = set(reader_sids)
-    if any(not _WINDOWS_SID_PATTERN.fullmatch(sid) for sid in readers):
-        raise ValueError("acknowledgement reader identities must be Windows SIDs")
     if (
         snapshot.owner_sid in readers
         or snapshot.current_user_sid in readers
