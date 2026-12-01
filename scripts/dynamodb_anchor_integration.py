@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Protocol
 
 import boto3
 from botocore.config import Config
@@ -10,16 +11,22 @@ from d2d.core.retention_anchor_dynamodb import DynamoDBRetentionAnchorHeadGuard
 from d2d.core.retention_anchors import RetentionAnchorHead
 
 
+class _DynamoDBClient(Protocol):
+    def get_item(self, **kwargs: Any) -> Any: ...
+
+    def put_item(self, **kwargs: Any) -> Any: ...
+
+
 class _LostResponseClient:
-    def __init__(self, client: object) -> None:
+    def __init__(self, client: _DynamoDBClient) -> None:
         self._client = client
         self._lose_next_response = True
 
-    def get_item(self, **kwargs: object) -> object:
-        return self._client.get_item(**kwargs)  # type: ignore[attr-defined]
+    def get_item(self, **kwargs: Any) -> Any:
+        return self._client.get_item(**kwargs)
 
-    def put_item(self, **kwargs: object) -> object:
-        response = self._client.put_item(**kwargs)  # type: ignore[attr-defined]
+    def put_item(self, **kwargs: Any) -> Any:
+        response = self._client.put_item(**kwargs)
         if self._lose_next_response:
             self._lose_next_response = False
             raise TimeoutError("simulated lost successful response")
