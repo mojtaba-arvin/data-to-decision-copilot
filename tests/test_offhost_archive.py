@@ -89,7 +89,7 @@ def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
         "--object-key", "runtime/backup.age",
         "--recipient", "age1publicrecipient",
     ])
-    restore = _parser().parse_args([
+    restore = build_parser().parse_args([
         "offhost", "restore",
         "--bucket", "archive-bucket",
         "--object-key", "runtime/backup.age",
