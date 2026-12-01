@@ -411,5 +411,5 @@ def verify_archive_copies(
         verified_at_utc=verified_at,
         copies_verified=len(verified_copies),
         segments_verified=total_segments,
-        evidence_records_written=total_segments * len(verified_copies),
+        evidence_records_written=total_segments,
     )
