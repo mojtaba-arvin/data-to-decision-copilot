@@ -520,7 +520,10 @@ class RotationIntentLog:
         if expected_index >= len(_PHASES) or phase != _PHASES[expected_index]:
             raise ValueError("rotation intent phase transition is invalid")
         _validate_payload(phase, payload)
-        _validate_transition_payload(events[0]["payload"], phase, payload)
+        published_payload = events[1]["payload"] if len(events) > 1 else None
+        _validate_transition_payload(
+            events[0]["payload"], phase, payload, published_payload
+        )
         event = _event(
             rotation_id=current["rotation_id"],
             sequence=len(events) + 1,
