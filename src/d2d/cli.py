@@ -80,6 +80,12 @@ def _parser() -> argparse.ArgumentParser:
     preflight.add_argument("--evidence-db", type=Path, default=Path("d2d-evidence.sqlite"))
     preflight.add_argument("--trace-db", type=Path, default=Path("d2d-traces.sqlite"))
     preflight.add_argument("--acknowledgement", type=Path, required=True)
+    preflight.add_argument(
+        "--ack-reader-sid",
+        action="append",
+        default=[],
+        help="Windows service-reader SID allowed read-only access to the acknowledgement; may be repeated",
+    )
 
     recovery = subparsers.add_parser(
         "recovery", help="Create or restore a verified full runtime recovery bundle"
@@ -346,6 +352,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.acknowledgement,
                 args.evidence_db,
                 args.trace_db,
+                acknowledgement_reader_sids=args.ack_reader_sid,
             )
         elif args.journal_action == "backup":
             report = backup_paired_journals(
