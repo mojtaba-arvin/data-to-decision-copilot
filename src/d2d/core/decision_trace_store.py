@@ -97,6 +97,25 @@ class SQLiteDecisionTraceStore:
                 )
             }
             is_new_store = not existing_tables
+            if not is_new_store:
+                if not {"trace_store_meta", "decision_trace_journal"}.issubset(
+                    existing_tables
+                ):
+                    raise RuntimeError(
+                        "decision trace schema version metadata is missing or incomplete"
+                    )
+                existing_version = connection.execute(
+                    "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
+                ).fetchone()
+                if existing_version is None:
+                    raise RuntimeError(
+                        "decision trace schema version metadata is missing or incomplete"
+                    )
+                if existing_version["value"] != str(SCHEMA_VERSION):
+                    raise RuntimeError(
+                        "unsupported decision trace schema version: "
+                        f"{existing_version['value']}"
+                    )
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS trace_store_meta (
