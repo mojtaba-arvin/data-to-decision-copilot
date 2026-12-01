@@ -51,7 +51,7 @@ def test_runtime_bundle_tar_rejects_path_traversal_and_cleans_staging(tmp_path: 
         stream.addfile(member, io.BytesIO(b"evil"))
 
     with pytest.raises(ValueError, match="duplicate, missing, or unexpected"):
-        _unpack_bundle(archive, destination)
+        unpack_runtime_bundle(archive, destination)
 
     assert not destination.exists()
     assert not (tmp_path / "outside.txt").exists()
@@ -79,7 +79,7 @@ def test_runtime_bundle_tar_rejects_symlink_members(tmp_path: Path) -> None:
 
 
 def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
-    upload = build_parser().parse_args([
+    upload = buildbuild_parser().parse_args([
         "offhost", "upload",
         "--catalog", "catalog.duckdb",
         "--evidence-db", "evidence.sqlite",
