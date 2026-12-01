@@ -467,6 +467,7 @@ def _validate_transition_payload(
             if next_sequence < prior_sequence:
                 raise ValueError(f"{kind} rotation checkpoint cannot move backwards")
 
+            published = _absolute_path(payload["published_directory"], "published_directory")
             manifests: list[dict[str, Any]] = []
             for manifest_path in published.glob("*.manifest.json"):
                 try:
@@ -518,7 +519,6 @@ def _validate_transition_payload(
                 ):
                     raise ValueError(f"{kind} empty genesis manifest is malformed")
         archive = _absolute_path(prepared["archive_directory"], "archive_directory")
-        published = _absolute_path(payload["published_directory"], "published_directory")
         if published.parent != archive:
             raise ValueError(
                 "published rotation segments must be inside the archive directory as a direct child"
