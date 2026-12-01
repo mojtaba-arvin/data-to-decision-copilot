@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -90,6 +91,32 @@ def main() -> None:
             timeout_seconds=30,
         )
         assert restored.read_bytes() == source.read_bytes()
+
+        # Exercise the actual S3 multipart API with one full-size part and a final tail.
+        multipart_source = root / "multipart.age"
+        multipart_download = root / "multipart-downloaded.age"
+        multipart_payload = b"m" * (5 * 1024 * 1024) + b"final-part"
+        multipart_source.write_bytes(multipart_payload)
+        multipart_transport = S3ArchiveTransport(
+            client=client,
+            bucket=bucket,
+            multipart_threshold_bytes=1,
+            multipart_part_size_bytes=5 * 1024 * 1024,
+        )
+        multipart_uploaded = multipart_transport.upload(
+            multipart_source,
+            "runtime/multipart.age",
+            expected_sha256=hashlib.sha256(multipart_payload).hexdigest(),
+            timeout_seconds=30,
+        )
+        multipart_transport.download(
+            "runtime/multipart.age",
+            multipart_download,
+            version_id=multipart_uploaded.version_id,
+            timeout_seconds=30,
+        )
+        assert multipart_download.read_bytes() == multipart_payload
+
         wrong_key_output = root / "wrong-key-restored.bundle"
         try:
             decrypt_archive(
