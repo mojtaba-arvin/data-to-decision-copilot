@@ -115,6 +115,11 @@ class DynamoDBRetentionAnchorHeadGuard:
         expected: RetentionAnchorHead | None,
         replacement: RetentionAnchorHead,
     ) -> bool:
+        if expected is None:
+            if replacement.generation != 1:
+                raise ValueError("first DynamoDB retention-anchor generation must be one")
+        elif replacement.generation != expected.generation + 1:
+            raise ValueError("DynamoDB retention-anchor generation must advance by exactly one")
         current = self.read_head()
         if current == replacement:
             return True
