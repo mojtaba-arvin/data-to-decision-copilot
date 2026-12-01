@@ -57,7 +57,9 @@ guard = DynamoDBRetentionAnchorHeadGuard(
 ```
 
 The client must be configured with explicit finite connection/read timeouts
-and bounded retries. The adapter does not create tables, select a region,
+and exactly one SDK attempt per request (total_max_attempts=1); retry policy
+belongs to the caller and must remain bounded. The adapter enforces these
+client settings and does not create tables, select a region,
 assume roles, or acquire credentials.
 
 ## Limits and qualification
