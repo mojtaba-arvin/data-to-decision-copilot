@@ -166,6 +166,10 @@ def test_checkpoint_metadata_preserves_sequence_after_archived_prefix(tmp_path: 
         connection.execute("DROP TRIGGER evidence_no_delete")
         connection.execute("DELETE FROM evidence_journal")
         connection.execute(
+            "CREATE TRIGGER evidence_no_delete BEFORE DELETE ON evidence_journal "
+            "BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END"
+        )
+        connection.execute(
             "UPDATE journal_meta SET value = '2' WHERE key = 'checkpoint_sequence'"
         )
         connection.execute(
