@@ -11,8 +11,8 @@ import pytest
 from d2d.cli import main
 from d2d.core.journal_quiescence import (
     JournalQuiescenceReport,
-    _canonical,
-    _is_d2d_writer,
+    canonical_json,
+    is_d2d_writer_command,
     validate_journal_quiescence,
 )
 
@@ -40,7 +40,7 @@ def _acknowledgement(
     }
     document.update(overrides)
     path = directory / "maintenance-ack.json"
-    path.write_bytes(_canonical(document) + b"\n")
+    path.write_bytes(canonical_json(document) + b"\n")
     if os.name != "nt":
         path.chmod(0o600)
     return path
@@ -165,7 +165,7 @@ def test_preflight_rejects_database_path_mismatch_and_process_scan_failure(
 
 
 def test_writer_command_detection_is_conservative_and_ignores_monitor() -> None:
-    assert _is_d2d_writer("d2d serve --host 127.0.0.1")
+    assert is_d2d_writer_command("d2d serve --host 127.0.0.1")
     assert _is_d2d_writer("python -m d2d query --question test")
     assert _is_d2d_writer("python -m d2d.cli mcp")
     assert _is_d2d_writer('"C:\\Program Files\\d2d\\venv\\Scripts\\d2d.exe" serve')
@@ -188,7 +188,17 @@ def test_journal_preflight_cli_emits_sanitized_report(
         trace_database=str(traces.resolve()),
         active_writer_pids=(),
     )
-    monkeypatch.setattr("d2d.cli.validate_journal_quiescence", lambda *args: expected)
+    def fake_validate(
+        acknowledgement_path: str | Path,
+        evidence_database: str | Path,
+        trace_database: str | Path,
+    ) -> JournalQuiescenceReport:
+        assert acknowledgement_path == acknowledgement
+        assert evidence_database == evidence
+        assert trace_database == traces
+        return expected
+
+    monkeypatch.setattr("d2d.cli.validate_journal_quiescence", fake_validate)
 
     result = main([
         "journal",
