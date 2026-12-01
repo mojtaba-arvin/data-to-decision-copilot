@@ -97,14 +97,34 @@ class SQLiteDecisionTraceStore:
                     "SELECT name FROM sqlite_master WHERE type = 'table'"
                 )
             }
-            is_new_store = not existing_tables
-            if not is_new_store:
-                if not {"trace_store_meta", "decision_trace_journal"}.issubset(
-                    existing_tables
-                ):
-                    raise RuntimeError(
-                        "decision trace schema version metadata is missing or incomplete"
+            if existing_tables:
+                required_tables = {"trace_store_meta", "decision_trace_journal"}
+                if not required_tables.issubset(existing_tables):
+                    raise RuntimeError("decision trace schema is incomplete")
+                expected_columns = {
+                    "trace_store_meta": {"key", "value"},
+                    "decision_trace_journal": {
+                        "sequence", "trace_id", "payload", "record_sha256",
+                        "previous_sha256", "entry_sha256",
+                    },
+                }
+                for table, expected in expected_columns.items():
+                    actual = {
+                        str(row["name"])
+                        for row in connection.execute(f"PRAGMA table_info({table})")
+                    }
+                    if actual != expected:
+                        raise RuntimeError(f"decision trace schema mismatch: {table}")
+                triggers = {
+                    str(row[0])
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'trigger'"
                     )
+                }
+                if not {
+                    "decision_trace_no_update", "decision_trace_no_delete"
+                }.issubset(triggers):
+                    raise RuntimeError("decision trace append-only triggers are missing")
                 existing_version = connection.execute(
                     "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
                 ).fetchone()
@@ -117,42 +137,33 @@ class SQLiteDecisionTraceStore:
                         "unsupported decision trace schema version: "
                         f"{existing_version['value']}"
                     )
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS trace_store_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS decision_trace_journal (
-                    sequence INTEGER PRIMARY KEY,
-                    trace_id TEXT NOT NULL UNIQUE,
-                    payload TEXT NOT NULL,
-                    record_sha256 TEXT NOT NULL,
-                    previous_sha256 TEXT NOT NULL,
-                    entry_sha256 TEXT NOT NULL
-                );
-                CREATE TRIGGER IF NOT EXISTS decision_trace_no_update
-                BEFORE UPDATE ON decision_trace_journal
-                BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END;
-                CREATE TRIGGER IF NOT EXISTS decision_trace_no_delete
-                BEFORE DELETE ON decision_trace_journal
-                BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END;
-                """
-            )
-            row = connection.execute(
-                "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
-            ).fetchone()
-            if row is None:
-                if not is_new_store:
-                    raise RuntimeError(
-                        "decision trace schema version metadata is missing or incomplete"
-                    )
+            else:
+                connection.executescript(
+                    """
+                    CREATE TABLE trace_store_meta (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    );
+                    CREATE TABLE decision_trace_journal (
+                        sequence INTEGER PRIMARY KEY,
+                        trace_id TEXT NOT NULL UNIQUE,
+                        payload TEXT NOT NULL,
+                        record_sha256 TEXT NOT NULL,
+                        previous_sha256 TEXT NOT NULL,
+                        entry_sha256 TEXT NOT NULL
+                    );
+                    CREATE TRIGGER decision_trace_no_update
+                    BEFORE UPDATE ON decision_trace_journal
+                    BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END;
+                    CREATE TRIGGER decision_trace_no_delete
+                    BEFORE DELETE ON decision_trace_journal
+                    BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END;
+                    """
+                )
                 connection.execute(
                     "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
                     ("schema_version", str(SCHEMA_VERSION)),
                 )
-            elif row["value"] != str(SCHEMA_VERSION):
-                raise RuntimeError(f"unsupported decision trace schema version: {row['value']}")
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=10.0, isolation_level=None)
