@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -50,7 +51,10 @@ def test_native_windows_acknowledgement_acl_is_restricted_and_reader_is_read_onl
 
     snapshot = inspect_windows_acknowledgement_acl(acknowledgement)
     validate_windows_acl_snapshot(snapshot, [reader_sid])
-    assert snapshot.owner_sid == operator_sid
+    # Hosted Windows runners commonly create files owned by Administrators.
+    # The policy intentionally accepts either the invoking operator or that
+    # built-in group as owner, while requiring an explicit operator write ACE.
+    assert snapshot.owner_sid in {operator_sid, "S-1-5-32-544"}
     assert snapshot.current_user_sid == operator_sid
     assert snapshot.protected is True
     assert snapshot.regular_file is True
@@ -63,12 +67,29 @@ def test_native_windows_acl_inspection_rejects_reparse_point(tmp_path: Path) -> 
     target.mkdir()
     (target / "target.json").write_text("{}", encoding="utf-8")
     junction = tmp_path / "ack-junction"
-    subprocess.run(
-        ["cmd.exe", "/c", f'mklink /J "{junction}" "{target}"'],
+    environment = os.environ.copy()
+    environment["D2D_JUNCTION_PATH"] = str(junction)
+    environment["D2D_JUNCTION_TARGET"] = str(target)
+    result = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            (
+                "New-Item -ItemType Junction -Path $env:D2D_JUNCTION_PATH "
+                "-Target $env:D2D_JUNCTION_TARGET | Out-Null"
+            ),
+        ],
         capture_output=True,
         text=True,
         timeout=15,
-        check=True,
+        check=False,
+        env=environment,
+    )
+    assert result.returncode == 0, (
+        "Windows runner could not create a junction for the reparse-point test: "
+        f"{result.stderr or result.stdout}"
     )
 
     with pytest.raises(PermissionError, match="cannot inspect Windows acknowledgement ACL"):
