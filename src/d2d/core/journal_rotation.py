@@ -54,9 +54,11 @@ _PAYLOAD_FIELDS: dict[RotationPhase, set[str]] = {
         "evidence_checkpoint_sequence",
         "evidence_checkpoint_sha256",
         "evidence_checkpoint_manifest_sha256",
+        "evidence_journal_mode",
         "trace_checkpoint_sequence",
         "trace_checkpoint_sha256",
         "trace_checkpoint_manifest_sha256",
+        "trace_journal_mode",
         "evidence_source_database_sha256",
         "trace_source_database_sha256",
     },
@@ -181,6 +183,10 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
             payload["trace_checkpoint_manifest_sha256"],
             "DecisionTrace checkpoint manifest",
         )
+        if payload["evidence_journal_mode"] not in {"delete", "wal"}:
+            raise ValueError("Evidence journal mode must be DELETE or WAL")
+        if payload["trace_journal_mode"] not in {"delete", "wal"}:
+            raise ValueError("DecisionTrace journal mode must be DELETE or WAL")
         if evidence_sequence == 0 and evidence_hash != GENESIS:
             raise ValueError("genesis Evidence checkpoint must use the genesis hash")
         if trace_sequence == 0 and trace_hash != GENESIS:
