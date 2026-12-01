@@ -42,18 +42,17 @@ class ArchiveObjectDescriptor:
 
     def __post_init__(self) -> None:
         if (
-            not isinstance(self.object_key, str)
-            or not self.object_key
+            not self.object_key
             or self.object_key.startswith("/")
             or any(part in {"", ".", ".."} for part in self.object_key.split("/"))
             or any(ord(character) < 32 for character in self.object_key)
         ):
             raise ValueError("archive object key must be a normalized relative key")
-        if not isinstance(self.version_id, str) or not self.version_id.strip():
+        if not self.version_id.strip():
             raise ValueError("archive object version ID is required")
-        if isinstance(self.size_bytes, bool) or not isinstance(self.size_bytes, int) or self.size_bytes < 1:
+        if isinstance(self.size_bytes, bool) or self.size_bytes < 1:
             raise ValueError("archive object size must be a positive integer")
-        if not isinstance(self.sha256, str) or not _SHA256.fullmatch(self.sha256):
+        if not _SHA256.fullmatch(self.sha256):
             raise ValueError("archive object SHA-256 must be lowercase hexadecimal")
 
 
