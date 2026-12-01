@@ -33,21 +33,20 @@ def test_native_windows_acknowledgement_acl_is_restricted_and_reader_is_read_onl
     )
     operator_sid = operator_sid_result.stdout.strip()
     reader_sid = "S-1-5-18"  # Local System, used as a read-only service identity in this drill.
-    subprocess.run(
-        [
-            "icacls.exe",
-            str(acknowledgement),
-            "/inheritance:r",
-            "/grant:r",
-            f"*{operator_sid}:(F)",
-            "*S-1-5-32-544:(F)",
-            f"*{reader_sid}:(R)",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=True,
-    )
+    for arguments in (
+        ["/reset"],
+        ["/inheritance:r"],
+        ["/grant:r", f"*{operator_sid}:(F)"],
+        ["/grant:r", "*S-1-5-32-544:(F)"],
+        ["/grant:r", f"*{reader_sid}:(R)"],
+    ):
+        subprocess.run(
+            ["icacls.exe", str(acknowledgement), *arguments],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
+        )
 
     snapshot = inspect_windows_acknowledgement_acl(acknowledgement)
     validate_windows_acl_snapshot(snapshot, [reader_sid])
