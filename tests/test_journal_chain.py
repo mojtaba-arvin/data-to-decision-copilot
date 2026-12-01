@@ -13,7 +13,12 @@ import pytest
 from d2d.core import journal_chain
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.journal_chain import GENESIS, restore_archive_chain, verify_archive_chain
+from d2d.core.journal_chain import (
+    GENESIS,
+    create_archive_segment_manifest,
+    restore_archive_chain,
+    verify_archive_chain,
+)
 from d2d.core.sql_executor import QueryResult
 
 
@@ -650,3 +655,92 @@ def test_restore_rejects_duplicate_segment_without_publishing(tmp_path: Path):
     assert not destination.exists()
     assert not list(tmp_path.glob(".d2d-chain-restore-*"))
 
+def test_create_non_genesis_manifest_and_verify_segment_chain(tmp_path: Path):
+    first = make_segment(
+        tmp_path, name="generated-first", first=1, last=2,
+        previous_entry=GENESIS, previous_manifest=GENESIS,
+    )
+    second = make_segment(
+        tmp_path, name="generated-second", first=3, last=4,
+        previous_entry=first[3], previous_manifest=first[2],
+    )
+    manifest = tmp_path / "generated-second-created.manifest.json"
+
+    digest = create_archive_segment_manifest(
+        second[0],
+        manifest,
+        journal_kind="evidence",
+        schema_version=1,
+        first_sequence=3,
+        previous_sha256=first[3],
+        previous_manifest_sha256=first[2],
+        verify_segment=segment_verifier,
+    )
+
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    assert manifest.read_bytes().endswith(b"\\n")
+    assert document["manifest_sha256"] == digest
+    report = verify_archive_chain(
+        [(first[0], first[1]), (second[0], manifest)],
+        journal_kind="evidence",
+        schema_version=1,
+        verify_segment=segment_verifier,
+    )
+    assert report.valid
+    assert report.records_checked == 4
+    assert report.last_sequence == 4
+    assert report.head_sha256 == second[3]
+
+
+def test_create_non_genesis_manifest_rejects_untrusted_predecessor(
+    tmp_path: Path,
+):
+    first = make_segment(
+        tmp_path, name="wrong-predecessor-first", first=1, last=1,
+        previous_entry=GENESIS, previous_manifest=GENESIS,
+    )
+    second = make_segment(
+        tmp_path, name="wrong-predecessor-second", first=2, last=2,
+        previous_entry=first[3], previous_manifest=first[2],
+    )
+    manifest = tmp_path / "must-not-publish.manifest.json"
+
+    with pytest.raises(ValueError, match="checkpoint does not match supplied predecessor"):
+        create_archive_segment_manifest(
+            second[0],
+            manifest,
+            journal_kind="evidence",
+            schema_version=1,
+            first_sequence=2,
+            previous_sha256="f" * 64,
+            previous_manifest_sha256=first[2],
+            verify_segment=segment_verifier,
+        )
+
+    assert not manifest.exists()
+    assert not list(tmp_path.glob(".must-not-publish.manifest-tmp"))
+
+
+def test_create_non_genesis_manifest_never_overwrites_existing_manifest(
+    tmp_path: Path,
+):
+    segment = make_segment(
+        tmp_path, name="manifest-no-overwrite", first=1, last=1,
+        previous_entry=GENESIS, previous_manifest=GENESIS,
+    )
+    manifest = tmp_path / "operator.manifest.json"
+    manifest.write_text("operator-owned", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        create_archive_segment_manifest(
+            segment[0],
+            manifest,
+            journal_kind="evidence",
+            schema_version=1,
+            first_sequence=1,
+            previous_sha256=GENESIS,
+            previous_manifest_sha256=GENESIS,
+            verify_segment=segment_verifier,
+        )
+
+    assert manifest.read_text(encoding="utf-8") == "operator-owned"
