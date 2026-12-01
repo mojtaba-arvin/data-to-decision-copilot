@@ -34,7 +34,9 @@ def _maintenance_ack(
         "host_id": socket.gethostname(),
         "operator": "operator@example.invalid",
         "maintenance_ticket": "CHG-STARTUP-TRUST-001",
-        "issued_at_utc": (now - timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
+        "issued_at_utc": (now - timedelta(minutes=1))
+        .isoformat()
+        .replace("+00:00", "Z"),
         "expires_at_utc": (now + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
         "evidence_database": str(evidence.resolve()),
         "trace_database": str(traces.resolve()),
