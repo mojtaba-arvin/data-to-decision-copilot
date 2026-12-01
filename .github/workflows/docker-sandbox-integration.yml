@@ -1,0 +1,35 @@
+name: Docker sandbox integration
+
+on:
+  pull_request:
+    paths:
+      - "src/d2d/core/isolated_query_executor.py"
+      - "src/d2d/core/isolated_worker.py"
+      - "src/d2d/application.py"
+      - "src/d2d/cli.py"
+      - "docker/sandbox.Dockerfile"
+      - "scripts/sandbox_integration.py"
+      - ".github/workflows/docker-sandbox-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install project and test dependencies
+        run: uv sync --locked --all-groups
+      - name: Build the unprivileged sandbox worker image
+        run: docker build --file docker/sandbox.Dockerfile --tag d2d-sandbox:ci .
+      - name: Export immutable local image ID
+        run: echo "D2D_SANDBOX_IMAGE=$(docker image inspect --format='{{.Id}}' d2d-sandbox:ci)" >> "$GITHUB_ENV"
+      - name: Prove filesystem and network confinement
+        run: .venv/bin/python scripts/sandbox_integration.py
