@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import json
+import os
+import socket
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from d2d.core.evidence import create_execution_evidence
+from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.journal_restore import restore_paired_journals
+from d2d.core.journal_rotation_coordinator import (
+    recover_paired_journal_rotations,
+    rotate_paired_journals,
+)
+from d2d.core.journal_quiescence import canonical_json
+from d2d.core.sql_executor import QueryResult
+
+
+def _journal_pair(directory: Path) -> tuple[Path, Path]:
+    evidence = directory / "evidence.sqlite"
+    traces = directory / "traces.sqlite"
+    SQLiteEvidenceStore(evidence)
+    SQLiteDecisionTraceStore(traces)
+    return evidence, traces
+
+
+def _maintenance_ack(
+    directory: Path,
+    *,
+    evidence: Path,
+    traces: Path,
+    now: datetime,
+) -> Path:
+    document: dict[str, object] = {
+        "format_version": 1,
+        "host_id": socket.gethostname(),
+        "operator": "operator@example.invalid",
+        "maintenance_ticket": "CHG-ROTATION-001",
+        "issued_at_utc": (now - timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
+        "expires_at_utc": (now + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
+        "evidence_database": str(evidence.resolve()),
+        "trace_database": str(traces.resolve()),
+        "known_d2d_writers_stopped": True,
+        "external_sqlite_writers_stopped": True,
+        "automatic_restart_disabled": True,
+    }
+    path = directory / "maintenance-ack.json"
+    path.write_bytes(canonical_json(document) + b"\n")
+    if os.name != "nt":
+        path.chmod(0o600)
+    return path
+
+
+def _append_evidence(path: Path) -> str:
+    store = SQLiteEvidenceStore(path)
+    evidence = create_execution_evidence(
+        sql="SELECT 7 AS value",
+        dialect="duckdb",
+        result=QueryResult(
+            columns=("value",),
+            rows=((7,),),
+            captured_rows=1,
+            output_bytes=8,
+            truncated=False,
+        ),
+        source_id="warehouse",
+        schema_fingerprint="a" * 64,
+        execution_ms=1.0,
+        data_version="snapshot-42",
+    )
+    store.append(evidence)
+    report = store.verify()
+    assert report.valid
+    return report.head_sha256
+
+
+def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    expected_head = _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+
+    report = rotate_paired_journals(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+
+    assert report.rotated
+    assert report.phase == "completed"
+    assert report.evidence_checkpoint == (1, expected_head)
+    assert report.trace_checkpoint == (0, "0" * 64)
+    assert report.next_action == "done"
+    assert report.published_directory is not None
+    assert SQLiteEvidenceStore(evidence).verify().valid
+    assert SQLiteDecisionTraceStore(traces).verify().valid
+    assert SQLiteEvidenceStore(evidence).verify().records_checked == 0
+    assert SQLiteDecisionTraceStore(traces).verify().records_checked == 0
+
+    restored = restore_paired_journals(archive, archive, tmp_path / "restored")
+    assert restored.evidence_records_restored == 1
+    assert restored.evidence_head_sha256 == expected_head
+    assert restored.trace_records_restored == 0
+    assert restored.traces_evidence_checked == 0
+
+
+@pytest.mark.parametrize(
+    "crash_point",
+    [
+        "after_prepared",
+        "after_snapshot",
+        "after_segments_directory_published",
+        "after_segments_published",
+        "after_evidence_replaced",
+        "after_trace_replaced",
+    ],
+)
+def test_paired_rotation_recovers_idempotently_from_each_durable_boundary(
+    tmp_path: Path,
+    crash_point: str,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    expected_head = _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    injected = False
+
+    def fail_once(point: str) -> None:
+        nonlocal injected
+        if point == crash_point and not injected:
+            injected = True
+            raise RuntimeError(f"simulated interruption at {point}")
+
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            fault_injector=fail_once,
+        )
+    assert injected
+
+    recovered = recover_paired_journal_rotations(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+
+    assert len(recovered) == 1
+    assert recovered[0].phase == "completed"
+    assert recovered[0].evidence_checkpoint == (1, expected_head)
+    assert recovered[0].trace_checkpoint == (0, "0" * 64)
+    assert recovered[0].next_action == "done"
+    assert SQLiteEvidenceStore(evidence).verify().valid
+    assert SQLiteDecisionTraceStore(traces).verify().valid
+    assert recover_paired_journal_rotations(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    ) == ()
+
+
+def test_paired_rotation_is_noop_when_both_journals_are_at_verified_genesis(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+
+    report = rotate_paired_journals(
+        evidence,
+        traces,
+        tmp_path / "archive",
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+
+    assert not report.rotated
+    assert report.phase == "no_changes"
+    assert report.next_action == "done"
+    assert not list((tmp_path / "archive").glob("rotation-*"))
