@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from d2d.cli import main
 from d2d.core.journal_quiescence import (
+    JournalQuiescenceReport,
     _canonical,
     _is_d2d_writer,
     validate_journal_quiescence,
@@ -168,3 +170,33 @@ def test_writer_command_detection_is_conservative_and_ignores_monitor() -> None:
     assert _is_d2d_writer("python -m d2d.cli mcp")
     assert not _is_d2d_writer("d2d doctor --watch")
     assert not _is_d2d_writer("python unrelated_script.py")
+
+def test_journal_preflight_cli_emits_sanitized_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    evidence, traces = _databases(tmp_path)
+    acknowledgement = tmp_path / "ack.json"
+    acknowledgement.write_text("placeholder", encoding="utf-8")
+    expected = JournalQuiescenceReport(
+        host_id="test-host",
+        operator="operator",
+        maintenance_ticket="CHG-1",
+        expires_at_utc="2026-12-01T10:00:00Z",
+        evidence_database=str(evidence.resolve()),
+        trace_database=str(traces.resolve()),
+        active_writer_pids=(),
+    )
+    monkeypatch.setattr("d2d.cli.validate_journal_quiescence", lambda *args: expected)
+
+    result = main([
+        "journal",
+        "preflight",
+        "--evidence-db", str(evidence),
+        "--trace-db", str(traces),
+        "--acknowledgement", str(acknowledgement),
+    ])
+
+    assert result == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["maintenance_ticket"] == "CHG-1"
+    assert output["active_writer_pids"] == []
