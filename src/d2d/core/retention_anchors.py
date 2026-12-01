@@ -9,12 +9,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from d2d.core.archive_signatures import (
     ArchiveTrustStore,
@@ -346,3 +348,143 @@ def verify_retained_prefix_pair(
         )
         reports[kind] = report
     return reports
+
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionAnchorHead:
+    """Monotonic head identity held by an independent rollback-resistant guard."""
+
+    generation: int
+    sha256: str
+
+    def __post_init__(self) -> None:
+        _positive_int(self.generation, "anchor head generation")
+        _digest(self.sha256, "anchor head digest")
+
+
+class RetentionAnchorHeadGuard(Protocol):
+    """External monotonic state (for example HSM/KMS-backed or separately administered)."""
+
+    def read_head(self) -> RetentionAnchorHead | None:
+        """Return the independently protected current head."""
+        ...
+
+    def compare_and_swap(
+        self,
+        expected: RetentionAnchorHead | None,
+        replacement: RetentionAnchorHead,
+    ) -> bool:
+        """Atomically advance the head; repeated publication of replacement is idempotent."""
+        ...
+
+
+def _anchor_filename(head: RetentionAnchorHead) -> str:
+    return f"anchor-{head.generation}-{head.sha256}.json"
+
+
+def publish_retention_anchor(
+    raw: bytes,
+    *,
+    trust_directory: str | Path,
+    protected_paths: Sequence[str | Path],
+    expected_head: RetentionAnchorHead | None,
+    head_guard: RetentionAnchorHeadGuard,
+    trust_store: ArchiveTrustStore,
+    provider: Ed25519KeyProvider,
+) -> RetentionAnchorHead:
+    """Durably publish/read back an immutable anchor before advancing external head state.
+
+    The trust directory must be independent of every archive/surviving-copy root.
+    Anti-rollback depends on the supplied head guard being independently protected;
+    a local file-only guard is not sufficient.
+    """
+    anchor = verify_retention_anchor(raw, trust_store=trust_store, provider=provider)
+    supplied_root = Path(trust_directory)
+    if not supplied_root.is_absolute() or supplied_root.is_symlink() or not supplied_root.is_dir():
+        raise ValueError("retention anchor trust directory must be an existing absolute real directory")
+    root = supplied_root.resolve(strict=True)
+    for value in protected_paths:
+        protected = Path(value)
+        if not protected.is_absolute():
+            raise ValueError("protected archive paths must be absolute")
+        protected = protected.resolve(strict=False)
+        if root == protected or root in protected.parents or protected in root.parents:
+            raise ValueError("retention anchor trust directory overlaps a protected archive path")
+
+    current = head_guard.read_head()
+    if current != expected_head:
+        raise ValueError("retention anchor head changed; compare-and-swap precondition is stale")
+    if expected_head is None:
+        if anchor.generation != 1 or anchor.document["previous_anchor_sha256"] is not None:
+            raise ValueError("first retention anchor must be generation one")
+    elif (
+        anchor.generation != expected_head.generation + 1
+        or anchor.document["previous_anchor_sha256"] != expected_head.sha256
+    ):
+        raise ValueError("retention anchor generation does not extend the trusted head")
+
+    replacement = RetentionAnchorHead(anchor.generation, anchor.sha256)
+    target = root / _anchor_filename(replacement)
+    if target.is_symlink():
+        raise FileExistsError("retention anchor destination must not be a symlink")
+    if not target.exists():
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".retention-anchor-", suffix=".tmp", dir=root
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                if target.read_bytes() != raw:
+                    raise ValueError("retention anchor generation already contains different bytes")
+        finally:
+            temporary.unlink(missing_ok=True)
+        if os.name != "nt":
+            directory_fd = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    elif target.read_bytes() != raw:
+        raise ValueError("retention anchor immutable destination contains different bytes")
+
+    read_back = verify_retention_anchor(
+        target.read_bytes(), trust_store=trust_store, provider=provider
+    )
+    if read_back.sha256 != replacement.sha256 or read_back.generation != replacement.generation:
+        raise ValueError("retention anchor independent read-back identity mismatch")
+
+    if not head_guard.compare_and_swap(expected_head, replacement):
+        latest = head_guard.read_head()
+        if latest != replacement:
+            raise ValueError("retention anchor head compare-and-swap failed")
+    return replacement
+
+
+def load_current_retention_anchor(
+    *,
+    trust_directory: str | Path,
+    head_guard: RetentionAnchorHeadGuard,
+    trust_store: ArchiveTrustStore,
+    provider: Ed25519KeyProvider,
+) -> RetentionAnchor | None:
+    """Load only the immutable anchor selected by the independent monotonic head."""
+    root = Path(trust_directory)
+    if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+        raise ValueError("retention anchor trust directory must be an existing absolute real directory")
+    head = head_guard.read_head()
+    if head is None:
+        return None
+    target = root.resolve(strict=True) / _anchor_filename(head)
+    if target.is_symlink() or not target.is_file():
+        raise ValueError("trusted retention anchor selected by head guard is missing")
+    anchor = verify_retention_anchor(target.read_bytes(), trust_store=trust_store, provider=provider)
+    if anchor.generation != head.generation or anchor.sha256 != head.sha256:
+        raise ValueError("retention anchor does not match independently protected head")
+    return anchor
