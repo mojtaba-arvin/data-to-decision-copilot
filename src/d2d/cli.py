@@ -33,6 +33,7 @@ from d2d.core.journal_rotation_coordinator import (
     rotate_paired_journals,
 )
 from d2d.core.model_planning import QueryAbstainedError
+from d2d.core.offhost_archive import restore_offhost_archive, upload_runtime_archive
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
@@ -54,7 +55,7 @@ from d2d.operational_events import (
 from d2d.runtime_supervisor import supervise_process
 
 
-def _parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="d2d", description="Evidence-backed read-only analytics")
     subparsers = parser.add_subparsers(dest="command", required=True)
     journal = subparsers.add_parser(
@@ -138,6 +139,35 @@ def _parser() -> argparse.ArgumentParser:
     )
     recovery_restore.add_argument("--bundle", type=Path, required=True)
     recovery_restore.add_argument("--output", type=Path, required=True)
+
+    offhost = subparsers.add_parser(
+        "offhost", help="Encrypt, transfer, and restore full runtime recovery bundles"
+    )
+    offhost_subparsers = offhost.add_subparsers(dest="offhost_action", required=True)
+    offhost_upload = offhost_subparsers.add_parser(
+        "upload", help="Back up a stopped runtime, encrypt it, and upload to a versioned S3 bucket"
+    )
+    for option in ("catalog", "evidence-db", "trace-db", "history-db"):
+        offhost_upload.add_argument(f"--{option}", type=Path, required=True)
+    offhost_upload.add_argument("--bucket", required=True)
+    offhost_upload.add_argument("--object-key", required=True)
+    offhost_upload.add_argument("--recipient", required=True, help="Public age recipient; private keys are never accepted")
+    offhost_upload.add_argument("--provider", choices=("rules", "ollama"), default="rules")
+    offhost_upload.add_argument("--model", default="qwen3:8b")
+    offhost_upload.add_argument("--history-max-records", type=int)
+    offhost_upload.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
+    offhost_upload.add_argument("--timeout-seconds", type=float, default=300.0)
+
+    offhost_restore = offhost_subparsers.add_parser(
+        "restore", help="Download an exact object version, verify, decrypt, and restore a fresh runtime"
+    )
+    offhost_restore.add_argument("--bucket", required=True)
+    offhost_restore.add_argument("--object-key", required=True)
+    offhost_restore.add_argument("--version-id", required=True)
+    offhost_restore.add_argument("--identity-file", type=Path, required=True, help="Path to owner-protected age identity file")
+    offhost_restore.add_argument("--output", type=Path, required=True)
+    offhost_restore.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
+    offhost_restore.add_argument("--timeout-seconds", type=float, default=300.0)
 
     doctor = subparsers.add_parser(
         "doctor", help="Inspect free space on filesystems holding application data"
@@ -243,7 +273,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    args = build_parser().parse_args(argv)
     if args.command == "recovery":
         if args.recovery_action == "backup":
             report = backup_runtime(
@@ -258,6 +288,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             report = restore_runtime(args.bundle, args.output)
+        print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "offhost":
+        if args.offhost_action == "upload":
+            report = upload_runtime_archive(
+                catalog=args.catalog,
+                evidence_db=args.evidence_db,
+                trace_db=args.trace_db,
+                history_db=args.history_db,
+                bucket=args.bucket,
+                object_key=args.object_key,
+                recipient=args.recipient,
+                provider=args.provider,
+                model=args.model,
+                history_max_records=args.history_max_records,
+                endpoint_url=args.endpoint_url,
+                timeout_seconds=args.timeout_seconds,
+            )
+        else:
+            report = restore_offhost_archive(
+                bucket=args.bucket,
+                object_key=args.object_key,
+                version_id=args.version_id,
+                identity_file=args.identity_file,
+                output=args.output,
+                endpoint_url=args.endpoint_url,
+                timeout_seconds=args.timeout_seconds,
+            )
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
     if args.command == "doctor":
