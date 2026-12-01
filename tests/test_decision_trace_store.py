@@ -987,3 +987,23 @@ def test_decision_trace_store_rejects_missing_schema_metadata_without_repair(
         assert connection.execute(
             "SELECT COUNT(*) FROM trace_store_meta WHERE key = 'schema_version'"
         ).fetchone()[0] == 0
+
+
+
+def test_decision_trace_store_rejects_missing_append_only_trigger_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "missing-trigger-traces.sqlite"
+    SQLiteDecisionTraceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TRIGGER decision_trace_no_delete")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="append-only triggers are missing"):
+        SQLiteDecisionTraceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM sqlite_master "
+            "WHERE type = 'trigger' AND name = 'decision_trace_no_delete'"
+        ).fetchone()[0] == 0
