@@ -84,12 +84,12 @@ while ($currentPath) {
     if (-not $parentPath -or $parentPath -eq $currentPath) { break }
     $currentPath = $parentPath
 }
-$acl = Get-Acl -LiteralPath $env:D2D_ACK_PATH
+$acl = [System.IO.File]::GetAccessControl($env:D2D_ACK_PATH)
 $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
 $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$entries = @($acl.Access | ForEach-Object {
+$entries = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object {
     [pscustomobject]@{
-        Sid = $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+        Sid = $_.IdentityReference.Value
         Rights = [int]$_.FileSystemRights
         AccessType = $_.AccessControlType.ToString()
         Inherited = [bool]$_.IsInherited
