@@ -73,7 +73,7 @@ _PAYLOAD_FIELDS: dict[RotationPhase, set[str]] = {
     },
     "evidence_replaced": {"evidence_active_sha256"},
     "trace_replaced": {"trace_active_sha256"},
-    "completed": set(),
+    "completed": {"evidence_active_sha256", "trace_active_sha256"},
 }
 
 
@@ -221,6 +221,9 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
         _digest(payload["evidence_active_sha256"], "replacement Evidence database")
     elif phase == "trace_replaced":
         _digest(payload["trace_active_sha256"], "replacement DecisionTrace database")
+    elif phase == "completed":
+        _digest(payload["evidence_active_sha256"], "completed Evidence database")
+        _digest(payload["trace_active_sha256"], "completed DecisionTrace database")
 
 
 def _next_action(phase: RotationPhase) -> str:
@@ -470,12 +473,10 @@ def _validate_transition_payload(
     elif phase == "completed":
         if published_payload is None:
             raise ValueError("completed rotation requires published segments")
-        evidence_path = Path(str(prepared["evidence_database"]))
-        trace_path = Path(str(prepared["trace_database"]))
-        if _file_sha256(evidence_path) != published_payload["evidence_replacement_sha256"]:
-            raise ValueError("completed rotation has an unexpected active Evidence database")
-        if _file_sha256(trace_path) != published_payload["trace_replacement_sha256"]:
-            raise ValueError("completed rotation has an unexpected active DecisionTrace database")
+        if payload["evidence_active_sha256"] != published_payload["evidence_replacement_sha256"]:
+            raise ValueError("completed Evidence digest does not match the published replacement")
+        if payload["trace_active_sha256"] != published_payload["trace_replacement_sha256"]:
+            raise ValueError("completed DecisionTrace digest does not match the published replacement")
 
 
 class RotationIntentLog:
