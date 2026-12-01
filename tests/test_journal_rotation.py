@@ -82,6 +82,11 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
     assert repeated.sequence == report.sequence
     assert repeated.event_sha256 == report.event_sha256
 
+    evidence_active = Path(prepared["evidence_database"])
+    evidence_replacement = Path(segments["evidence_replacement_path"])
+    evidence_active.write_bytes(evidence_replacement.read_bytes())
+    assert RotationIntentLog.read(intent).next_action == "replace_evidence"
+
     report = RotationIntentLog.append(
         intent,
         "evidence_replaced",
@@ -89,6 +94,10 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
         now=now,
     )
     assert report.next_action == "replace_trace"
+    trace_active = Path(prepared["trace_database"])
+    trace_replacement = Path(segments["trace_replacement_path"])
+    trace_active.write_bytes(trace_replacement.read_bytes())
+    assert RotationIntentLog.read(intent).next_action == "replace_trace"
     report = RotationIntentLog.append(
         intent,
         "trace_replaced",
