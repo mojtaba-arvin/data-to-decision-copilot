@@ -744,3 +744,32 @@ def test_create_non_genesis_manifest_never_overwrites_existing_manifest(
         )
 
     assert manifest.read_text(encoding="utf-8") == "operator-owned"
+
+
+def test_create_non_genesis_manifest_rejects_snapshot_mutation_during_verification(
+    tmp_path: Path,
+):
+    segment = make_segment(
+        tmp_path, name="mutated-during-verification", first=1, last=1,
+        previous_entry=GENESIS, previous_manifest=GENESIS,
+    )
+    manifest = tmp_path / "mutated.manifest.json"
+
+    def mutate_after_verification(path: Path, first: int, previous: str) -> Report:
+        report = segment_verifier(path, first, previous)
+        path.write_bytes(path.read_bytes() + b"concurrent mutation")
+        return report
+
+    with pytest.raises(ValueError, match="changed during manifest verification"):
+        create_archive_segment_manifest(
+            segment[0],
+            manifest,
+            journal_kind="evidence",
+            schema_version=1,
+            first_sequence=1,
+            previous_sha256=GENESIS,
+            previous_manifest_sha256=GENESIS,
+            verify_segment=mutate_after_verification,
+        )
+
+    assert not manifest.exists()
