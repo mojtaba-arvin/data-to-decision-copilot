@@ -248,7 +248,7 @@ def _collect_segments(
             or record_count < 0
             or (
                 record_count == 0
-                and (first_sequence != 0 or last_sequence != 0)
+                and (first_sequence != 1 or last_sequence != 0)
             )
             or (
                 record_count > 0
