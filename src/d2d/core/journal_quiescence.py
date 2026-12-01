@@ -148,9 +148,17 @@ def inspect_windows_acknowledgement_acl(path: Path) -> WindowsAclSnapshot:
             capture_output=True,
             text=True,
             timeout=15,
-            check=True,
+            check=False,
             env=environment,
         )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "PowerShell returned an error").replace(
+                environment["D2D_ACK_PATH"], "<acknowledgement>"
+            )
+            raise PermissionError(
+                "cannot inspect Windows acknowledgement ACL; refusing preflight: "
+                + detail.strip()[:400]
+            )
         parsed: object = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
         raise PermissionError("cannot inspect Windows acknowledgement ACL; refusing preflight") from exc
