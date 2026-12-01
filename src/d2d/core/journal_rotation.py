@@ -252,8 +252,12 @@ def _read_bytes(path: Path) -> bytes:
     descriptor = os.open(path, flags)
     try:
         metadata = os.fstat(descriptor)
-        if not stat.S_ISREG(metadata.st_mode):
-            raise ValueError("rotation intent ledger must be a regular file")
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            raise ValueError("rotation intent ledger must be a single-link regular file")
+        if os.name != "nt" and (
+            metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077
+        ):
+            raise PermissionError("rotation intent ledger must be user-owned and mode 0600 or stricter")
         if metadata.st_size > _MAX_LEDGER_BYTES:
             raise ValueError("rotation intent ledger exceeds the size limit")
         chunks: list[bytes] = []
@@ -272,7 +276,7 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
     raw = _read_bytes(path)
     if not raw or not raw.endswith(b"\n"):
         raise ValueError("rotation intent ledger has an incomplete final event")
-    lines = raw.splitlines()
+    lines = raw[:-1].split(b"\n")
     events: list[dict[str, Any]] = []
     previous = GENESIS
     rotation_id: str | None = None
@@ -363,8 +367,8 @@ def _validate_transition_payload(
             raise ValueError(
                 "published rotation segments must be inside the archive directory"
             ) from exc
-        if published == archive:
-            raise ValueError("published rotation segments must use a dedicated child directory")
+        if published.parent != archive:
+            raise ValueError("published rotation segments must be a direct child of the archive directory")
     elif phase == "evidence_replaced":
         _digest(payload["evidence_database_sha256"], "replacement Evidence database")
     elif phase == "trace_replaced":
@@ -405,6 +409,8 @@ class RotationIntentLog:
             created_at_utc=timestamp,
         )
         event_bytes = _canonical(event) + b"\n"
+        if len(event_bytes) > _MAX_LEDGER_BYTES:
+            raise ValueError("rotation intent event exceeds the size limit")
         if os.name == "nt":
             temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
@@ -485,8 +491,11 @@ class RotationIntentLog:
         )
         descriptor = os.open(target, flags)
         try:
-            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                raise ValueError("rotation intent ledger must be a regular file")
+            metadata = os.fstat(descriptor)
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                raise ValueError("rotation intent ledger must be a single-link regular file")
+            if metadata.st_size + len(_canonical(event)) + 1 > _MAX_LEDGER_BYTES:
+                raise ValueError("rotation intent ledger exceeds the size limit")
             _write_all(descriptor, _canonical(event) + b"\n")
             os.fsync(descriptor)
         finally:
