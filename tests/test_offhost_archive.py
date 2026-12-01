@@ -73,7 +73,7 @@ def test_runtime_bundle_tar_rejects_symlink_members(tmp_path: Path) -> None:
                 stream.addfile(member, io.BytesIO(payload))
 
     with pytest.raises(ValueError, match="unsafe member"):
-        _unpack_bundle(archive, destination)
+        unpack_runtime_bundle(archive, destination)
 
     assert not destination.exists()
 
