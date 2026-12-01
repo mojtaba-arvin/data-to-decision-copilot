@@ -1,0 +1,456 @@
+"""Durable, append-only intent ledger for crash-recoverable paired journal rotation.
+
+The ledger records the irreversible boundaries of a future rotation coordinator.
+It does not create archive segments, replace databases, or advance checkpoints.
+Callers must hold the paired journal writer locks while appending transitions.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal, cast
+from uuid import uuid4
+
+GENESIS = "0" * 64
+_MAX_LEDGER_BYTES = 64 * 1024
+_ROTATION_ID = re.compile(r"[0-9a-f]{32}\\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
+
+RotationPhase = Literal[
+    "prepared",
+    "segments_published",
+    "evidence_replaced",
+    "trace_replaced",
+    "completed",
+]
+_PHASES: tuple[RotationPhase, ...] = (
+    "prepared",
+    "segments_published",
+    "evidence_replaced",
+    "trace_replaced",
+    "completed",
+)
+_EVENT_FIELDS = {
+    "format_version",
+    "rotation_id",
+    "sequence",
+    "phase",
+    "created_at_utc",
+    "payload",
+    "previous_sha256",
+    "event_sha256",
+}
+_PAYLOAD_FIELDS: dict[RotationPhase, set[str]] = {
+    "prepared": {
+        "evidence_database",
+        "trace_database",
+        "archive_directory",
+        "evidence_checkpoint_sequence",
+        "evidence_checkpoint_sha256",
+        "trace_checkpoint_sequence",
+        "trace_checkpoint_sha256",
+    },
+    "segments_published": {
+        "published_directory",
+        "evidence_manifest_sha256",
+        "trace_manifest_sha256",
+        "evidence_next_checkpoint_sequence",
+        "evidence_next_checkpoint_sha256",
+        "trace_next_checkpoint_sequence",
+        "trace_next_checkpoint_sha256",
+    },
+    "evidence_replaced": {"evidence_database_sha256"},
+    "trace_replaced": {"trace_database_sha256"},
+    "completed": set(),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class RotationIntentReport:
+    """Verified current state of one append-only rotation intent ledger."""
+
+    path: str
+    rotation_id: str
+    phase: RotationPhase
+    sequence: int
+    event_sha256: str
+    payload: dict[str, Any]
+    next_action: str
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _digest(value: object, field: str) -> str:
+    if not isinstance(value, str) or not _SHA256.fullmatch(value):
+        raise ValueError(f"rotation intent {field} must be a lowercase SHA-256 digest")
+    return value
+
+
+def _timestamp(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError("rotation intent timestamp is missing")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("rotation intent timestamp is invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != UTC.utcoffset(parsed):
+        raise ValueError("rotation intent timestamp must use UTC")
+    return parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _absolute_path(value: object, field: str) -> Path:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"rotation intent {field} must be an absolute path")
+    path = Path(value)
+    if not path.is_absolute():
+        raise ValueError(f"rotation intent {field} must be an absolute path")
+    return path.resolve(strict=False)
+
+
+def _nonnegative_integer(value: object, field: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError(f"rotation intent {field} must be a non-negative integer")
+    return value
+
+
+def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
+    if set(payload) != _PAYLOAD_FIELDS[phase]:
+        raise ValueError(f"rotation intent {phase} payload fields are incomplete or unexpected")
+
+    if phase == "prepared":
+        evidence = _absolute_path(payload["evidence_database"], "evidence_database")
+        traces = _absolute_path(payload["trace_database"], "trace_database")
+        archive = _absolute_path(payload["archive_directory"], "archive_directory")
+        if evidence == traces:
+            raise ValueError("rotation intent Evidence and DecisionTrace paths must be distinct")
+        if evidence == archive or traces == archive:
+            raise ValueError("rotation intent archive directory must differ from journal paths")
+        _nonnegative_integer(
+            payload["evidence_checkpoint_sequence"], "evidence_checkpoint_sequence"
+        )
+        _nonnegative_integer(
+            payload["trace_checkpoint_sequence"], "trace_checkpoint_sequence"
+        )
+        _digest(payload["evidence_checkpoint_sha256"], "evidence checkpoint")
+        _digest(payload["trace_checkpoint_sha256"], "trace checkpoint")
+    elif phase == "segments_published":
+        published = _absolute_path(payload["published_directory"], "published_directory")
+        _digest(payload["evidence_manifest_sha256"], "Evidence manifest")
+        _digest(payload["trace_manifest_sha256"], "DecisionTrace manifest")
+        evidence_sequence = _nonnegative_integer(
+            payload["evidence_next_checkpoint_sequence"],
+            "evidence_next_checkpoint_sequence",
+        )
+        trace_sequence = _nonnegative_integer(
+            payload["trace_next_checkpoint_sequence"],
+            "trace_next_checkpoint_sequence",
+        )
+        _digest(payload["evidence_next_checkpoint_sha256"], "Evidence next checkpoint")
+        _digest(payload["trace_next_checkpoint_sha256"], "DecisionTrace next checkpoint")
+        if evidence_sequence < 1 or trace_sequence < 1:
+            raise ValueError("published rotation segments must advance both journal checkpoints")
+        if not published.exists() or not published.is_dir():
+            raise ValueError("published rotation segment directory must exist")
+    elif phase == "evidence_replaced":
+        _digest(payload["evidence_database_sha256"], "replacement Evidence database")
+    elif phase == "trace_replaced":
+        _digest(payload["trace_database_sha256"], "replacement DecisionTrace database")
+
+
+def _next_action(phase: RotationPhase) -> str:
+    return {
+        "prepared": "publish_segments",
+        "segments_published": "replace_evidence",
+        "evidence_replaced": "replace_trace",
+        "trace_replaced": "complete",
+        "completed": "done",
+    }[phase]
+
+
+def _event(
+    *,
+    rotation_id: str,
+    sequence: int,
+    phase: RotationPhase,
+    payload: dict[str, Any],
+    previous_sha256: str,
+    created_at_utc: str,
+) -> dict[str, Any]:
+    document: dict[str, Any] = {
+        "format_version": 1,
+        "rotation_id": rotation_id,
+        "sequence": sequence,
+        "phase": phase,
+        "created_at_utc": created_at_utc,
+        "payload": payload,
+        "previous_sha256": previous_sha256,
+    }
+    document["event_sha256"] = hashlib.sha256(_canonical(document)).hexdigest()
+    return document
+
+
+def _write_all(descriptor: int, data: bytes) -> None:
+    remaining = memoryview(data)
+    while remaining:
+        written = os.write(descriptor, remaining)
+        if written <= 0:
+            raise OSError("short write while persisting rotation intent")
+        remaining = remaining[written:]
+
+
+def _sync_parent(path: Path) -> None:
+    if os.name == "nt":
+        return
+    descriptor = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _read_bytes(path: Path) -> bytes:
+    if path.is_symlink():
+        raise ValueError("rotation intent ledger must not be a symlink")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, flags)
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("rotation intent ledger must be a regular file")
+        if metadata.st_size > _MAX_LEDGER_BYTES:
+            raise ValueError("rotation intent ledger exceeds the size limit")
+        chunks: list[bytes] = []
+        total = 0
+        while chunk := os.read(descriptor, min(8192, _MAX_LEDGER_BYTES + 1 - total)):
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > _MAX_LEDGER_BYTES:
+                raise ValueError("rotation intent ledger exceeds the size limit")
+        return b"".join(chunks)
+    finally:
+        os.close(descriptor)
+
+
+def _parse_events(path: Path) -> list[dict[str, Any]]:
+    raw = _read_bytes(path)
+    if not raw or not raw.endswith(b"\\n"):
+        raise ValueError("rotation intent ledger has an incomplete final event")
+    lines = raw.splitlines()
+    events: list[dict[str, Any]] = []
+    previous = GENESIS
+    rotation_id: str | None = None
+
+    for expected_sequence, line in enumerate(lines, start=1):
+        try:
+            parsed = json.loads(line)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("rotation intent ledger contains invalid JSON") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("rotation intent event must be a JSON object")
+        document = cast(dict[str, Any], parsed)
+        if set(document) != _EVENT_FIELDS:
+            raise ValueError("rotation intent event fields do not match format version 1")
+        if line != _canonical(document):
+            raise ValueError("rotation intent event is not canonical JSON")
+        if (
+            not isinstance(document["format_version"], int)
+            or isinstance(document["format_version"], bool)
+            or document["format_version"] != 1
+        ):
+            raise ValueError("unsupported rotation intent format version")
+        event_id = document["rotation_id"]
+        if not isinstance(event_id, str) or not _ROTATION_ID.fullmatch(event_id):
+            raise ValueError("rotation intent ID is invalid")
+        if rotation_id is None:
+            rotation_id = event_id
+        elif event_id != rotation_id:
+            raise ValueError("rotation intent ID changed within the ledger")
+        sequence = document["sequence"]
+        if (
+            not isinstance(sequence, int)
+            or isinstance(sequence, bool)
+            or sequence != expected_sequence
+        ):
+            raise ValueError("rotation intent event sequence is not contiguous")
+        phase = document["phase"]
+        if phase not in _PHASES:
+            raise ValueError("rotation intent phase is unsupported")
+        _timestamp(document["created_at_utc"])
+        payload = document["payload"]
+        if not isinstance(payload, dict):
+            raise ValueError("rotation intent payload must be an object")
+        _validate_payload(cast(RotationPhase, phase), cast(dict[str, Any], payload))
+        if _digest(document["previous_sha256"], "previous event hash") != previous:
+            raise ValueError("rotation intent event chain is broken")
+        claimed = _digest(document["event_sha256"], "event hash")
+        unsigned = {key: value for key, value in document.items() if key != "event_sha256"}
+        actual = hashlib.sha256(_canonical(unsigned)).hexdigest()
+        if claimed != actual:
+            raise ValueError("rotation intent event digest mismatch")
+        if events:
+            expected_phase = _PHASES[len(events)]
+            if phase != expected_phase:
+                raise ValueError("rotation intent phase transition is invalid")
+            _validate_transition_payload(events[0]["payload"], phase, payload)
+        elif phase != "prepared":
+            raise ValueError("rotation intent ledger must start with prepared")
+        previous = claimed
+        events.append(document)
+
+    if len(events) > len(_PHASES):
+        raise ValueError("rotation intent ledger contains too many transitions")
+    if rotation_id is None:
+        raise ValueError("rotation intent ledger is empty")
+    prepared = events[0]["payload"]
+    archive = _absolute_path(prepared["archive_directory"], "archive_directory")
+    if path.resolve(strict=False).parent != archive:
+        raise ValueError("rotation intent ledger must live in its archive directory")
+    return events
+
+
+def _validate_transition_payload(
+    prepared: dict[str, Any], phase: RotationPhase, payload: dict[str, Any]
+) -> None:
+    if phase == "segments_published":
+        if payload["evidence_next_checkpoint_sequence"] <= prepared["evidence_checkpoint_sequence"]:
+            raise ValueError("Evidence rotation checkpoint must advance beyond its prior checkpoint")
+        if payload["trace_next_checkpoint_sequence"] <= prepared["trace_checkpoint_sequence"]:
+            raise ValueError("DecisionTrace rotation checkpoint must advance beyond its prior checkpoint")
+    elif phase == "evidence_replaced":
+        if not isinstance(payload["evidence_database_sha256"], str):
+            raise ValueError("replacement Evidence database digest is invalid")
+    elif phase == "trace_replaced":
+        if not isinstance(payload["trace_database_sha256"], str):
+            raise ValueError("replacement DecisionTrace database digest is invalid")
+
+
+class RotationIntentLog:
+    """Append-only, hash-chained state record for one paired journal rotation."""
+
+    @staticmethod
+    def create(
+        path: str | Path,
+        *,
+        prepared: dict[str, Any],
+        rotation_id: str | None = None,
+        now: datetime | None = None,
+    ) -> RotationIntentReport:
+        target = Path(path)
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("rotation intent ledger already exists")
+        if not target.parent.is_dir():
+            raise ValueError("rotation intent archive directory must already exist")
+        if rotation_id is None:
+            rotation_id = uuid4().hex
+        if not _ROTATION_ID.fullmatch(rotation_id):
+            raise ValueError("rotation intent ID must be 32 lowercase hexadecimal characters")
+        _validate_payload("prepared", prepared)
+        archive = _absolute_path(prepared["archive_directory"], "archive_directory")
+        if target.resolve(strict=False).parent != archive:
+            raise ValueError("rotation intent ledger must live in its archive directory")
+        timestamp = _timestamp(
+            (now or datetime.now(UTC)).astimezone(UTC).isoformat().replace("+00:00", "Z")
+        )
+        event = _event(
+            rotation_id=rotation_id,
+            sequence=1,
+            phase="prepared",
+            payload=prepared,
+            previous_sha256=GENESIS,
+            created_at_utc=timestamp,
+        )
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_EXCL
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
+        descriptor = os.open(target, flags, 0o600)
+        try:
+            _write_all(descriptor, _canonical(event) + b"\\n")
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        _sync_parent(target)
+        return RotationIntentLog.read(target)
+
+    @staticmethod
+    def append(
+        path: str | Path,
+        phase: RotationPhase,
+        payload: dict[str, Any],
+        *,
+        now: datetime | None = None,
+    ) -> RotationIntentReport:
+        target = Path(path)
+        events = _parse_events(target)
+        current = events[-1]
+        if phase == current["phase"]:
+            if payload == current["payload"]:
+                return RotationIntentLog.read(target)
+            raise ValueError("rotation intent phase was already recorded with different data")
+        expected_index = len(events)
+        if expected_index >= len(_PHASES) or phase != _PHASES[expected_index]:
+            raise ValueError("rotation intent phase transition is invalid")
+        _validate_payload(phase, payload)
+        _validate_transition_payload(events[0]["payload"], phase, payload)
+        event = _event(
+            rotation_id=current["rotation_id"],
+            sequence=len(events) + 1,
+            phase=phase,
+            payload=payload,
+            previous_sha256=current["event_sha256"],
+            created_at_utc=_timestamp(
+                (now or datetime.now(UTC)).astimezone(UTC).isoformat().replace("+00:00", "Z")
+            ),
+        )
+        flags = (
+            os.O_WRONLY
+            | os.O_APPEND
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
+        descriptor = os.open(target, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise ValueError("rotation intent ledger must be a regular file")
+            _write_all(descriptor, _canonical(event) + b"\\n")
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        return RotationIntentLog.read(target)
+
+    @staticmethod
+    def read(path: str | Path) -> RotationIntentReport:
+        target = Path(path)
+        events = _parse_events(target)
+        current = events[-1]
+        phase = cast(RotationPhase, current["phase"])
+        return RotationIntentReport(
+            path=str(target.resolve()),
+            rotation_id=current["rotation_id"],
+            phase=phase,
+            sequence=current["sequence"],
+            event_sha256=current["event_sha256"],
+            payload=dict(current["payload"]),
+            next_action=_next_action(phase),
+        )
