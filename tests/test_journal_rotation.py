@@ -85,7 +85,10 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
     evidence_active = Path(prepared["evidence_database"])
     evidence_replacement = Path(segments["evidence_replacement_path"])
     evidence_active.write_bytes(evidence_replacement.read_bytes())
-    assert RotationIntentLog.read(intent).next_action == "replace_evidence"
+    recovered_evidence = RotationIntentLog.read(intent)
+    assert recovered_evidence.next_action == "record_evidence_replaced"
+    assert recovered_evidence.prepared_payload == prepared
+    assert recovered_evidence.published_payload == segments
 
     report = RotationIntentLog.append(
         intent,
@@ -97,7 +100,7 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
     trace_active = Path(prepared["trace_database"])
     trace_replacement = Path(segments["trace_replacement_path"])
     trace_active.write_bytes(trace_replacement.read_bytes())
-    assert RotationIntentLog.read(intent).next_action == "replace_trace"
+    assert RotationIntentLog.read(intent).next_action == "record_trace_replaced"
     report = RotationIntentLog.append(
         intent,
         "trace_replaced",
