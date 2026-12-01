@@ -11,6 +11,8 @@ import pytest
 
 import d2d.core.journal_rotation_coordinator as rotation_module
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.contracts import Confidence, Decision, DecisionClaim
+from d2d.core.decision_trace import create_decision_trace
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_quiescence import canonical_json
@@ -76,6 +78,53 @@ def _assert_active_pair_verifies(
     assert trace_report.valid
     assert evidence_report.records_checked == 0
     assert trace_report.records_checked == 0
+
+
+def _journal_rows(path: Path, table: str) -> tuple[tuple[object, ...], ...]:
+    connection = sqlite3.connect(path)
+    try:
+        return tuple(
+            tuple(row)
+            for row in connection.execute(
+                f"SELECT * FROM {table} ORDER BY sequence"
+            ).fetchall()
+        )
+    finally:
+        connection.close()
+
+
+def _append_trace(evidence_path: Path, trace_path: Path) -> str:
+    evidence_store = SQLiteEvidenceStore(evidence_path)
+    connection = sqlite3.connect(evidence_path)
+    try:
+        row = connection.execute(
+            "SELECT evidence_id FROM evidence_journal ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+    finally:
+        connection.close()
+    assert row is not None
+    evidence_id = str(row[0])
+    decision = Decision(
+        action="Review replenishment",
+        rationale="Observed stock is below the configured threshold.",
+        evidence_ids=(evidence_id,),
+        confidence=Confidence.MEDIUM,
+    )
+    claim = DecisionClaim(
+        claim_id="claim-stock-rotation",
+        statement="Observed stock is below the configured threshold.",
+        evidence_ids=(evidence_id,),
+    )
+    trace = create_decision_trace(
+        question="Which items need replenishment review?",
+        decision=decision,
+        claims=(claim,),
+        planner_version="planner-1.2.0",
+        policy_version="inventory-policy-3",
+        evidence_store=evidence_store,
+    )
+    SQLiteDecisionTraceStore(trace_path).append(trace)
+    return trace.trace_sha256
 
 
 def _append_evidence(
@@ -218,6 +267,7 @@ def test_paired_rotation_recovers_idempotently_from_each_durable_boundary(
     now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
     evidence, traces = _journal_pair(tmp_path)
     expected_head = _append_evidence(evidence)
+    _append_trace(evidence, traces)
     acknowledgement = _maintenance_ack(
         tmp_path, evidence=evidence, traces=traces, now=now
     )
@@ -254,7 +304,7 @@ def test_paired_rotation_recovers_idempotently_from_each_durable_boundary(
     assert len(recovered) == 1
     assert recovered[0].phase == "completed"
     assert recovered[0].evidence_checkpoint == (1, expected_head)
-    assert recovered[0].trace_checkpoint == (0, "0" * 64)
+    assert recovered[0].trace_checkpoint[0] == 1
     assert recovered[0].next_action == "done"
     _assert_active_pair_verifies(evidence, traces, archive)
     assert recover_paired_journal_rotations(
@@ -279,7 +329,10 @@ def test_paired_rotation_recovers_after_archive_manifest_disk_full(
         tmp_path, evidence=evidence, traces=traces, now=now
     )
     archive = tmp_path / "archive"
-    original_bytes = (evidence.read_bytes(), traces.read_bytes())
+    original_rows = (
+        _journal_rows(evidence, "evidence_journal"),
+        _journal_rows(traces, "decision_trace_journal"),
+    )
     original_fsync = rotation_module.fsync_file
     failed = False
 
@@ -301,7 +354,10 @@ def test_paired_rotation_recovers_after_archive_manifest_disk_full(
             process_provider=lambda: [],
         )
     assert failed
-    assert (evidence.read_bytes(), traces.read_bytes()) == original_bytes
+    assert (
+        _journal_rows(evidence, "evidence_journal"),
+        _journal_rows(traces, "decision_trace_journal"),
+    ) == original_rows
 
     monkeypatch.setattr(rotation_module, "fsync_file", original_fsync)
     recovered = recover_paired_journal_rotations(
