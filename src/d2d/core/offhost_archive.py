@@ -8,7 +8,7 @@ import tarfile
 import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from d2d.core.archive_encryption import decrypt_archive, encrypt_archive
 from d2d.core.archive_transport import ArchiveObjectDescriptor
@@ -53,8 +53,8 @@ def _s3_client(
 ) -> Any:
     """Create an SDK client using the host's default workload credential chain."""
     try:
-        import boto3
-        from botocore.config import Config
+        import boto3  # type: ignore[reportMissingImports]
+        from botocore.config import Config  # type: ignore[reportMissingImports]
     except ImportError as error:
         raise RuntimeError(
             "off-host archive commands require the optional boto3 dependency; "
@@ -65,10 +65,12 @@ def _s3_client(
         raise ValueError("off-host operation and SDK timeouts must be finite and positive")
     if connect_timeout_seconds > timeout_seconds or read_timeout_seconds > timeout_seconds:
         raise ValueError("SDK connect/read timeouts must not exceed the operation timeout")
-    return boto3.client(
+    client_factory = cast(Any, boto3.client)
+    config_factory = cast(Any, Config)
+    return client_factory(
         "s3",
         endpoint_url=endpoint_url,
-        config=Config(
+        config=config_factory(
             connect_timeout=connect_timeout_seconds,
             read_timeout=read_timeout_seconds,
             retries={"total_max_attempts": 1},
@@ -76,7 +78,7 @@ def _s3_client(
     )
 
 
-def _pack_bundle(bundle: Path, destination: Path) -> None:
+def pack_runtime_bundle(bundle: Path, destination: Path) -> None:
     if bundle.is_symlink() or not bundle.is_dir():
         raise ValueError("runtime recovery bundle must be a regular directory")
     entries = {item.name for item in bundle.iterdir()}
@@ -90,7 +92,7 @@ def _pack_bundle(bundle: Path, destination: Path) -> None:
             archive.add(source, arcname=name, recursive=False)
 
 
-def _unpack_bundle(archive_path: Path, destination: Path) -> None:
+def unpack_runtime_bundle(archive_path: Path, destination: Path) -> None:
     """Extract only the five regular files in the runtime-bundle format."""
     if destination.exists() or destination.is_symlink():
         raise FileExistsError("runtime bundle extraction destination already exists")
@@ -163,7 +165,7 @@ def upload_runtime_archive(
         )
         tar_path = root / "runtime.tar"
         ciphertext = root / "runtime.tar.age"
-        _pack_bundle(bundle, tar_path)
+        pack_runtime_bundle(bundle, tar_path)
         encrypted = encrypt_archive(
             tar_path, ciphertext, recipient=recipient, timeout_seconds=timeout_seconds
         )
@@ -223,7 +225,7 @@ def restore_offhost_archive(
             ),
             timeout_seconds=timeout_seconds,
         )
-        _unpack_bundle(tar_path, bundle)
+        unpack_runtime_bundle(tar_path, bundle)
         restored = restore_runtime(bundle, output)
     return OffhostRestoreReport(
         object_key=descriptor.object_key,
