@@ -1,10 +1,12 @@
 import errno
 import json
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
+from d2d.core import archive_copy_verification
 from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
@@ -44,10 +46,7 @@ def test_archive_copy_verification_publishes_immutable_evidence_and_does_not_mut
     shutil.copytree(primary, secondary / "archive")
     secondary_archive = secondary / "archive"
 
-    original_secure_directory = (
-        __import__("d2d.core.archive_copy_verification", fromlist=["_secure_directory"])
-        ._secure_directory
-    )
+    original_secure_directory = archive_copy_verification._secure_directory
 
     def distinct_devices(path: str | Path, *, field: str) -> tuple[Path, int]:
         resolved, device = original_secure_directory(path, field=field)
@@ -220,6 +219,75 @@ def test_archive_copy_verification_disk_full_does_not_publish_evidence(tmp_path:
 
     with pytest.raises(OSError) as error:
         verify_archive_copies(registry, evidence_dir, fault_injector=disk_full)
+
+    assert error.value.errno == errno.ENOSPC
+    assert list(evidence_dir.iterdir()) == []
+
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits are not enforced on Windows")
+def test_archive_copy_verification_rejects_unsafe_copy_permissions(tmp_path: Path) -> None:
+    primary = _archive_pair(tmp_path / "primary")
+    secondary = tmp_path / "secondary"
+    shutil.copytree(primary, secondary / "archive")
+    primary.chmod(0o777)
+    registry = _registry(
+        tmp_path / "registry.json",
+        [
+            {
+                "copy_id": "primary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-a",
+                "placement_claim": "primary",
+            },
+            {
+                "copy_id": "secondary",
+                "archive_root": str(secondary / "archive"),
+                "failure_domain": "rack-b",
+                "placement_claim": "local",
+            },
+        ],
+    )
+    evidence_dir = tmp_path / "verification-evidence"
+    evidence_dir.mkdir()
+
+    with pytest.raises(PermissionError, match="group/other writable"):
+        verify_archive_copies(registry, evidence_dir)
+
+
+def test_archive_copy_verification_publication_failure_cleans_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = _archive_pair(tmp_path / "primary")
+    secondary = tmp_path / "secondary"
+    shutil.copytree(primary, secondary / "archive")
+    registry = _registry(
+        tmp_path / "registry.json",
+        [
+            {
+                "copy_id": "primary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-a",
+                "placement_claim": "primary",
+            },
+            {
+                "copy_id": "secondary",
+                "archive_root": str(secondary / "archive"),
+                "failure_domain": "rack-b",
+                "placement_claim": "local",
+            },
+        ],
+    )
+    evidence_dir = tmp_path / "verification-evidence"
+    evidence_dir.mkdir()
+
+    def fail_link(source: Path, destination: Path) -> None:
+        raise OSError(errno.ENOSPC, "simulated verification publication disk full")
+
+    monkeypatch.setattr("d2d.core.archive_copy_verification.os.link", fail_link)
+
+    with pytest.raises(OSError) as error:
+        verify_archive_copies(registry, evidence_dir)
 
     assert error.value.errno == errno.ENOSPC
     assert list(evidence_dir.iterdir()) == []
