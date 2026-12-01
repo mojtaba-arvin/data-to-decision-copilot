@@ -27,9 +27,11 @@ def _prepared(directory: Path) -> tuple[Path, dict[str, Any]]:
         "evidence_checkpoint_sequence": 0,
         "evidence_checkpoint_sha256": GENESIS,
         "evidence_checkpoint_manifest_sha256": GENESIS,
+        "evidence_journal_mode": "delete",
         "trace_checkpoint_sequence": 0,
         "trace_checkpoint_sha256": GENESIS,
         "trace_checkpoint_manifest_sha256": GENESIS,
+        "trace_journal_mode": "delete",
         "evidence_source_database_sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
         "trace_source_database_sha256": hashlib.sha256(traces.read_bytes()).hexdigest(),
     }
