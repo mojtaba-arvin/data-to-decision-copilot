@@ -229,18 +229,16 @@ def test_doctor_watch_rejects_one_sided_journal_pair(
     SQLiteEvidenceStore(evidence)
     started: list[bool] = []
 
-    def fake_inspect_storage(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        started.append(True)
-        return {"status": "ok", "filesystems": []}
+    original_inspect_storage = cli.inspect_storage
 
-    def fake_integrity(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        return {"status": "ok", "journals": []}
+    def capture_inspect_storage(*args: Any, **kwargs: Any) -> Any:
+        started.append(True)
+        return original_inspect_storage(*args, **kwargs)
 
     def stop_watch(_interval: float) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "inspect_storage", fake_inspect_storage)
-    monkeypatch.setattr(cli, "inspect_journal_integrity", fake_integrity)
+    monkeypatch.setattr(cli, "inspect_storage", capture_inspect_storage)
     monkeypatch.setattr(cli.time, "sleep", stop_watch)
     with pytest.raises(RuntimeError, match="both Evidence and DecisionTrace journals"):
         cli.main(
@@ -262,18 +260,16 @@ def test_doctor_watch_verifies_archive_before_starting_monitor(
     _catalog, evidence, traces, archive, _ack = _rotated_runtime(tmp_path)
     started: list[bool] = []
 
-    def fake_inspect_storage(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        started.append(True)
-        return {"status": "ok", "filesystems": []}
+    original_inspect_storage = cli.inspect_storage
 
-    def fake_integrity(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        return {"status": "ok", "journals": []}
+    def capture_inspect_storage(*args: Any, **kwargs: Any) -> Any:
+        started.append(True)
+        return original_inspect_storage(*args, **kwargs)
 
     def stop_watch(_interval: float) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "inspect_storage", fake_inspect_storage)
-    monkeypatch.setattr(cli, "inspect_journal_integrity", fake_integrity)
+    monkeypatch.setattr(cli, "inspect_storage", capture_inspect_storage)
     monkeypatch.setattr(cli.time, "sleep", stop_watch)
 
     assert cli.main(
