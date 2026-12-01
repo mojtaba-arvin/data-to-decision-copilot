@@ -33,9 +33,9 @@ from d2d.core.journal_rotation_coordinator import (
     rotate_paired_journals,
 )
 from d2d.core.model_planning import QueryAbstainedError
+from d2d.core.offhost_archive import restore_offhost_archive, upload_runtime_archive
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
-from d2d.core.offhost_archive import restore_offhost_archive, upload_runtime_archive
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
 from d2d.demo import create_demo_catalog
