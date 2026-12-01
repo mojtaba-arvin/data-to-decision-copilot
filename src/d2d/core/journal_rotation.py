@@ -542,7 +542,8 @@ class RotationIntentLog:
             try:
                 import ctypes
 
-                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                win_dll = getattr(ctypes, "WinDLL")
+                kernel32 = win_dll("kernel32", use_last_error=True)
                 move_file = kernel32.MoveFileExW
                 move_file.argtypes = [
                     ctypes.c_wchar_p,
@@ -551,7 +552,7 @@ class RotationIntentLog:
                 ]
                 move_file.restype = ctypes.c_int
                 if not move_file(str(temporary), str(target), 0x00000008):
-                    error = ctypes.get_last_error()
+                    error = getattr(ctypes, "get_last_error")()
                     if error in {80, 183}:
                         raise FileExistsError(error, os.strerror(error), str(target))
                     raise OSError(error, os.strerror(error), str(target))
