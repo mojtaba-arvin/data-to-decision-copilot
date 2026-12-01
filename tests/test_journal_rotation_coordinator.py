@@ -210,7 +210,6 @@ def test_paired_rotation_recovers_idempotently_from_each_durable_boundary(
 
 
 
-
 def test_paired_rotation_recovers_after_archive_manifest_disk_full(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -288,6 +287,7 @@ def test_paired_rotation_refuses_group_or_other_writable_archive_root(
 
     assert (evidence.read_bytes(), traces.read_bytes()) == original_bytes
 
+
 def test_paired_rotation_preserves_wal_mode_for_both_active_journals(
     tmp_path: Path,
 ) -> None:
@@ -323,6 +323,8 @@ def test_paired_rotation_preserves_wal_mode_for_both_active_journals(
             connection.close()
         assert not Path(f"{path}-wal").exists()
         assert not Path(f"{path}-shm").exists()
+    _assert_active_pair_verifies(evidence, traces, tmp_path / "archive")
+
 
 def test_paired_rotation_is_noop_when_both_journals_are_at_verified_genesis(
     tmp_path: Path,
