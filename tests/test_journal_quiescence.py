@@ -5,15 +5,19 @@ import os
 import socket
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from d2d.cli import main
 from d2d.core.journal_quiescence import (
     JournalQuiescenceReport,
+    WindowsAclEntry,
+    WindowsAclSnapshot,
     canonical_json,
     is_d2d_writer_command,
     validate_journal_quiescence,
+    validate_windows_acl_snapshot,
 )
 
 
@@ -224,4 +228,112 @@ def test_preflight_rejects_boolean_format_version(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="format version"):
         validate_journal_quiescence(
             acknowledgement, evidence, traces, now=now, process_provider=lambda: []
+        )
+
+
+def _windows_acl_snapshot(
+    entries: tuple[WindowsAclEntry, ...],
+    *,
+    owner_sid: str = "S-1-5-21-100",
+    current_user_sid: str = "S-1-5-21-100",
+    protected: bool = True,
+    regular_file: bool = True,
+) -> WindowsAclSnapshot:
+    return WindowsAclSnapshot(
+        owner_sid=owner_sid,
+        current_user_sid=current_user_sid,
+        protected=protected,
+        regular_file=regular_file,
+        entries=entries,
+    )
+
+
+def test_windows_acknowledgement_acl_accepts_only_operator_admin_and_readers() -> None:
+    reader_sid = "S-1-5-21-200"
+    snapshot = _windows_acl_snapshot(
+        (
+            WindowsAclEntry("S-1-5-21-100", 2032127, "Allow", False),
+            WindowsAclEntry("S-1-5-32-544", 2032127, "Allow", False),
+            WindowsAclEntry(reader_sid, 1 | 8 | 128 | 131072 | 1048576, "Allow", False),
+        )
+    )
+
+    validate_windows_acl_snapshot(snapshot, [reader_sid])
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "readers", "message"),
+    [
+        (
+            _windows_acl_snapshot((WindowsAclEntry("S-1-5-21-999", 1, "Allow", False),)),
+            ["S-1-5-21-200"],
+            "unapproved SID",
+        ),
+        (
+            _windows_acl_snapshot((WindowsAclEntry("S-1-5-21-200", 2032127, "Allow", False),)),
+            ["S-1-5-21-200"],
+            "write or administrative rights",
+        ),
+        (
+            _windows_acl_snapshot((WindowsAclEntry("S-1-5-21-200", 1, "Allow", True),)),
+            ["S-1-5-21-200"],
+            "inherited access rules",
+        ),
+        (
+            _windows_acl_snapshot(
+                (), owner_sid="S-1-5-21-999", current_user_sid="S-1-5-21-100"
+            ),
+            ["S-1-5-21-200"],
+            "owned by the invoking operator",
+        ),
+        (
+            _windows_acl_snapshot((), regular_file=False),
+            ["S-1-5-21-200"],
+            "regular non-reparse-point file",
+        ),
+        (
+            _windows_acl_snapshot((), protected=False),
+            ["S-1-5-21-200"],
+            "protected from inheritance",
+        ),
+    ],
+)
+def test_windows_acknowledgement_acl_rejects_unsafe_snapshots(
+    snapshot: WindowsAclSnapshot, readers: list[str], message: str
+) -> None:
+    with pytest.raises(PermissionError, match=message):
+        validate_windows_acl_snapshot(snapshot, readers)
+
+
+def test_windows_acknowledgement_acl_requires_valid_reader_sid() -> None:
+    with pytest.raises(ValueError, match="Windows SIDs"):
+        validate_windows_acl_snapshot(_windows_acl_snapshot(()), ["d2d-monitor"])
+
+
+def test_windows_acl_inspection_failure_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from d2d.core import journal_quiescence
+
+    acknowledgement = tmp_path / "ack.json"
+    acknowledgement.write_text("{}", encoding="utf-8")
+
+    def fail_inspection(*args: object, **kwargs: object) -> None:
+        raise OSError("ACL inspection unavailable")
+
+    monkeypatch.setattr(journal_quiescence.subprocess, "run", fail_inspection)
+    with pytest.raises(PermissionError, match="cannot inspect Windows acknowledgement ACL"):
+        journal_quiescence._windows_ack_acl(acknowledgement)
+
+
+def test_preflight_rejects_symlink_acknowledgement(tmp_path: Path) -> None:
+    evidence, traces = _databases(tmp_path)
+    real_ack = tmp_path / "real-ack.json"
+    real_ack.write_text("{}", encoding="utf-8")
+    link = tmp_path / "ack-link.json"
+    link.symlink_to(real_ack)
+
+    with pytest.raises(ValueError, match="regular, non-symlink file"):
+        validate_journal_quiescence(
+            link, evidence, traces, process_provider=lambda: []
         )
