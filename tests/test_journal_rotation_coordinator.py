@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 import d2d.core.journal_rotation_coordinator as rotation_module
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace import create_decision_trace
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_quiescence import canonical_json
