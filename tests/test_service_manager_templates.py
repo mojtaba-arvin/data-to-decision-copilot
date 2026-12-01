@@ -64,6 +64,8 @@ def test_windows_installer_pins_wrapper_and_checks_service_identity() -> None:
     assert "Assert-RestrictedServiceConfigPath" in script
     assert "S-1-5-32-544" in script
     assert "Program Files" in script
+    assert "/inheritance:r" not in script
+    assert '($serviceSid + ":(OI)(CI)RX")' in script
 
 
 def test_native_service_smokes_cover_launchd_identity_and_windows_scm() -> None:
