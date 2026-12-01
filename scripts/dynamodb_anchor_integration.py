@@ -80,6 +80,10 @@ def main() -> None:
         raise AssertionError("lost-response fixture did not raise")
     assert lost_response_guard.compare_and_swap(None, replacement)
     assert first_guard.read_head() == replacement
+    next_head = RetentionAnchorHead(4, "e" * 64)
+    assert second_guard.compare_and_swap(replacement, next_head)
+    assert not first_guard.compare_and_swap(replacement, RetentionAnchorHead(5, "f" * 64))
+    assert first_guard.read_head() == next_head
 
     print("PASS: DynamoDB strong reads, concurrent CAS, stale writer rejection, and lost-response retry")
 
