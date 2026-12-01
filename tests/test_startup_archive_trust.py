@@ -134,6 +134,7 @@ def test_build_service_rejects_one_sided_journal_pair_without_bootstrapping_peer
     assert evidence.is_file()
     assert not traces.exists()
 
+
 def test_build_service_passes_verified_archive_checkpoints_to_both_stores(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -252,6 +253,7 @@ def test_doctor_watch_rejects_one_sided_journal_pair(
             ]
         )
     assert started == []
+
 
 def test_doctor_watch_verifies_archive_before_starting_monitor(
     tmp_path: Path,
