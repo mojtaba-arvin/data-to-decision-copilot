@@ -319,12 +319,12 @@ def verify_archive_chain(
 
             if empty_genesis:
                 if (
-                    len(segments) != 1
+                    index != 1
                     or first_previous != GENESIS
                     or first_entry != GENESIS
                     or last_entry != GENESIS
                 ):
-                    raise ValueError("an empty journal must be a single genesis segment")
+                    raise ValueError("an empty genesis segment must be first and unique")
             else:
                 if first != expected_sequence:
                     raise ValueError(
