@@ -118,6 +118,8 @@ def validate_windows_acl_snapshot(
         raise PermissionError("Windows acknowledgement must be a regular non-reparse-point file")
     if not _WINDOWS_SID_PATTERN.fullmatch(snapshot.owner_sid):
         raise PermissionError("Windows acknowledgement owner SID is invalid")
+    if not _WINDOWS_SID_PATTERN.fullmatch(snapshot.current_user_sid):
+        raise PermissionError("Windows acknowledgement invoking-user SID is invalid")
     if (
         snapshot.owner_sid != snapshot.current_user_sid
         and not (
