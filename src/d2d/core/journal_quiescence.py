@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _ACK_FIELDS = {
     "format_version",
@@ -156,7 +156,10 @@ def validate_journal_quiescence(
         document: Any = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("quiescence acknowledgement must be valid UTF-8 JSON") from exc
-    if not isinstance(document, dict) or set(document) != _ACK_FIELDS:
+    if not isinstance(document, dict) or not all(isinstance(key, str) for key in document):
+        raise ValueError("quiescence acknowledgement must be a JSON object with string keys")
+    document = cast(dict[str, object], document)
+    if set(document) != _ACK_FIELDS:
         raise ValueError("quiescence acknowledgement fields do not match format version 1")
     if raw != canonical_json(document) + b"\n":
         raise ValueError("quiescence acknowledgement must use canonical JSON")
