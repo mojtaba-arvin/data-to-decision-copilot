@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import socket
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -55,7 +55,7 @@ def _databases(directory: Path) -> tuple[Path, Path]:
 
 
 def test_valid_acknowledgement_and_empty_process_scan_pass(tmp_path: Path) -> None:
-    now = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
     evidence, traces = _databases(tmp_path)
     acknowledgement = _acknowledgement(
         tmp_path, evidence=evidence, traces=traces, now=now
