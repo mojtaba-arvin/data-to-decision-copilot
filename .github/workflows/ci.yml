@@ -699,3 +699,6 @@ jobs:
             $errors | Format-List
             exit 1
           }
+      - name: Validate Windows acknowledgement ACL enforcement
+        if: runner.os == 'Windows'
+        run: uv run --locked pytest -vv tests/test_windows_journal_acl.py
