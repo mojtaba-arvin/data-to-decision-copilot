@@ -134,8 +134,14 @@ restore drill remain deployment-specific release gates.
 
 This recovery workflow does not change the shared-token security model:
 remote REST remains trusted single-tenant only. It does not establish Issue
-#33 tenant isolation, Issue #34 hostile-catalog sandboxing, or Issue #31
-autonomous recommendation readiness. Core paired-journal rotation and crash recovery are implemented under the operator quiescence and startup-trust requirements. Retention, pruning, and automatic deletion remain disabled pending redundant-copy verification (#194), trusted retention anchors (#199), and governed retention (#149).
+#33 tenant isolation or Issue #31 autonomous recommendation readiness. Linux
+hostile-catalog queries require the explicit Docker sandbox mode delivered by
+#34; macOS and Windows hostile-catalog execution remain unsupported pending
+#211. Core paired-journal rotation and crash recovery are implemented under
+the operator quiescence and startup-trust requirements. Redundant-copy
+verification (#194) and signed retained-prefix anchors (#199) are implemented.
+Governed retention/deletion remains disabled pending #149 and production
+qualification of the independently administered monotonic guard in #207.
 
 
 ## Foreground storage-pressure watch
@@ -155,11 +161,15 @@ The command emits newline-delimited JSON transition events and stops cleanly
 with Ctrl-C. Warning and critical recovery use a two-percentage-point
 hysteresis by default to avoid alert flapping. Event payloads contain logical
 filesystem names and measured free percentage, not filesystem paths or
-application data. This is foreground polling: it is not a daemon, external
-alert delivery integration, or a service-manager unit. It checks filesystem
-capacity only; it does not yet verify journal integrity or monitor worker
-lifecycle. Keep the existing one-shot `d2d doctor` command for a single
-snapshot.
+application data. This remains foreground polling rather than a self-daemonizing process; a
+separate hardened Linux/systemd service unit is available. The monitor reports
+filesystem-pressure transitions and bounded structural journal-integrity
+states, while the independent event tailer collects allowlisted worker and
+non-worker subsystem failures. It does not perform an unbounded full
+application hash-chain scan. Optional external alert delivery is separately
+configured and remains disabled unless an operator supplies an approved
+destination and host allowlist. Keep the existing one-shot `d2d doctor`
+command for a single snapshot.
 
 
 ## POSIX REST shutdown supervision
@@ -188,7 +198,7 @@ systemd retains a final process-tree cleanup. Configure `Restart=on-failure`
 if automatic restart is desired; restart policy is owned by systemd, not by
 the CLI supervisor. Validate the complete unit on the target distribution.
 
-The hard-bounded guarantee is currently POSIX-only. Windows does not have
+The hard-bounded shutdown guarantee is POSIX-only. Windows does not have
 Job Object containment in this release and remains graceful-only; do not
 represent its shutdown as hard-bounded. This supervisor does not replace
 journal recovery, backup verification, or a customer restore drill.
@@ -214,5 +224,9 @@ database open, or synthetic CI measurements.
 The worksheet is a blank customer-owned template. Repository CI and
 maintainers must not supply customer objectives, production evidence, or
 sign-off. An untested, failed, or unapproved target remains an open release
-gate. Off-host encrypted delivery and key custody remain separate deployment
-responsibilities (Issue #159).
+gate. The opt-in off-host encrypted archive implementation is delivered under #159
+and has passed its exact-head CI and disposable LocalStack/real-age integration
+checks; final post-merge main CI confirmation remains pending. Actual AWS
+account/IAM, bucket-policy, Object Lock, workload-identity, outage, and
+deployment-owner restore qualification belongs to #215. Customer-specific
+RPO/RTO acceptance remains #160.
