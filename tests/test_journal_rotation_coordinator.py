@@ -192,16 +192,23 @@ def test_paired_rotation_is_noop_when_both_journals_are_at_verified_genesis(
         tmp_path, evidence=evidence, traces=traces, now=now
     )
 
+    archive = tmp_path / "archive"
     report = rotate_paired_journals(
         evidence,
         traces,
-        tmp_path / "archive",
+        archive,
         acknowledgement,
         now=now,
-        process_provider=lambda: [],
     )
 
     assert not report.rotated
     assert report.phase == "no_changes"
     assert report.next_action == "done"
-    assert not list((tmp_path / "archive").glob("rotation-*"))
+    assert not list(archive.glob("rotation-*"))
+    assert recover_paired_journal_rotations(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+    ) == ()
