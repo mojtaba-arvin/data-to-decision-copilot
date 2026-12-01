@@ -8,11 +8,14 @@ import shlex
 import socket
 import stat
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
+
+from d2d.core.journal_lock import paired_journal_write_lock
 
 _ACK_FIELDS = {
     "format_version",
@@ -420,3 +423,36 @@ def validate_journal_quiescence(
         trace_database=database_paths[1],
         active_writer_pids=active,
     )
+
+
+
+@contextmanager
+def locked_journal_quiescence(
+    acknowledgement_path: str | Path,
+    evidence_database: str | Path,
+    trace_database: str | Path,
+    *,
+    now: datetime | None = None,
+    process_provider: Callable[[], list[tuple[int, str]]] = _host_processes,
+    acknowledgement_reader_sids: Sequence[str] = (),
+    windows_acl_provider: Callable[[Path], WindowsAclSnapshot] = inspect_windows_acknowledgement_acl,
+) -> Generator[JournalQuiescenceReport, None, None]:
+    """Validate quiescence while holding both SDK writer locks through the caller's work.
+
+    The caller must keep this context open through snapshot creation, independent
+    verification, durable publication, checkpoint transitions, and recovery.
+    This does not stop non-cooperating SQLite clients or prevent service restarts;
+    the operator attestation remains mandatory. The helper itself never rotates
+    or mutates either journal.
+    """
+    with paired_journal_write_lock((evidence_database, trace_database)):
+        report = validate_journal_quiescence(
+            acknowledgement_path,
+            evidence_database,
+            trace_database,
+            now=now,
+            process_provider=process_provider,
+            acknowledgement_reader_sids=acknowledgement_reader_sids,
+            windows_acl_provider=windows_acl_provider,
+        )
+        yield report
