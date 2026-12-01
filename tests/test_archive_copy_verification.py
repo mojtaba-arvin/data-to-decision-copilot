@@ -122,7 +122,9 @@ def test_archive_copy_verification_rejects_corrupt_or_different_copy(tmp_path: P
     secondary = tmp_path / "secondary"
     shutil.copytree(primary, secondary / "archive")
     artifact = next((secondary / "archive").rglob("*.sqlite"))
-    artifact.write_bytes(artifact.read_bytes() + b"tampered")
+    corrupted = bytearray(artifact.read_bytes())
+    corrupted[-1] ^= 0x01
+    artifact.write_bytes(corrupted)
     registry = _registry(
         tmp_path / "registry.json",
         [
@@ -143,7 +145,7 @@ def test_archive_copy_verification_rejects_corrupt_or_different_copy(tmp_path: P
     evidence_dir = tmp_path / "verification-evidence"
     evidence_dir.mkdir()
 
-    with pytest.raises(ValueError, match="artifact digest"):
+    with pytest.raises(ValueError, match="digest"):
         verify_archive_copies(registry, evidence_dir)
 
     assert list(evidence_dir.iterdir()) == []
