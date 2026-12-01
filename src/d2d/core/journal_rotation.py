@@ -476,6 +476,8 @@ def _validate_transition_payload(
             published = _absolute_path(payload["published_directory"], "published_directory")
             manifests: list[dict[str, Any]] = []
             for manifest_path in published.glob("*.manifest.json"):
+                if manifest_path.is_symlink() or not manifest_path.is_file():
+                    raise ValueError("published rotation manifest must be a regular file")
                 try:
                     document = json.loads(manifest_path.read_bytes())
                 except (OSError, json.JSONDecodeError) as exc:
