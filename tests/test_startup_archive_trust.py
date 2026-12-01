@@ -175,9 +175,10 @@ def test_build_service_fails_closed_on_incomplete_rotation_intent(
     prepared_record = completed_intent.read_text(encoding="utf-8").splitlines()[0]
     pending_directory = archive / "rotation-incomplete"
     pending_directory.mkdir()
-    (pending_directory / "rotation-intent.jsonl").write_text(
-        prepared_record + "\\n", encoding="utf-8"
-    )
+    pending_intent = pending_directory / "rotation-intent.jsonl"
+    pending_intent.write_text(prepared_record + "\\n", encoding="utf-8")
+    if os.name != "nt":
+        pending_intent.chmod(0o600)
 
     with pytest.raises(RuntimeError, match="pending journal rotation intent"):
         application.build_service(
@@ -197,11 +198,19 @@ def test_doctor_watch_rejects_one_sided_journal_pair(
     SQLiteEvidenceStore(evidence)
     started: list[bool] = []
 
-    def fake_monitor(**kwargs: Any) -> int:
+    def fake_inspect_storage(*args: Any, **kwargs: Any) -> dict[str, Any]:
         started.append(True)
-        return 0
+        return {"status": "ok", "filesystems": []}
 
-    monkeypatch.setattr(cli, "run_storage_monitor", fake_monitor)
+    def fake_integrity(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"status": "ok", "journals": []}
+
+    def stop_watch(_interval: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "inspect_storage", fake_inspect_storage)
+    monkeypatch.setattr(cli, "inspect_journal_integrity", fake_integrity)
+    monkeypatch.setattr(cli.time, "sleep", stop_watch)
     with pytest.raises(RuntimeError, match="both Evidence and DecisionTrace journals"):
         cli.main(
             [
@@ -222,11 +231,19 @@ def test_doctor_watch_verifies_archive_before_starting_monitor(
     _catalog, evidence, traces, archive, _ack = _rotated_runtime(tmp_path)
     started: list[bool] = []
 
-    def fake_monitor(**kwargs: Any) -> int:
+    def fake_inspect_storage(*args: Any, **kwargs: Any) -> dict[str, Any]:
         started.append(True)
-        return 0
+        return {"status": "ok", "filesystems": []}
 
-    monkeypatch.setattr(cli, "run_storage_monitor", fake_monitor)
+    def fake_integrity(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"status": "ok", "journals": []}
+
+    def stop_watch(_interval: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "inspect_storage", fake_inspect_storage)
+    monkeypatch.setattr(cli, "inspect_journal_integrity", fake_integrity)
+    monkeypatch.setattr(cli.time, "sleep", stop_watch)
 
     assert cli.main(
         [
