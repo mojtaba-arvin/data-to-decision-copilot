@@ -436,7 +436,7 @@ def locked_journal_quiescence(
     process_provider: Callable[[], list[tuple[int, str]]] = _host_processes,
     acknowledgement_reader_sids: Sequence[str] = (),
     windows_acl_provider: Callable[[Path], WindowsAclSnapshot] = inspect_windows_acknowledgement_acl,
-) -> Generator[JournalQuiescenceReport, None, None]:
+) -> Generator[JournalQuiescenceReport]:
     """Validate quiescence while holding both SDK writer locks through the caller's work.
 
     The caller must keep this context open through snapshot creation, independent
