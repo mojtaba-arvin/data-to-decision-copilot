@@ -412,8 +412,9 @@ def publish_retention_anchor(
         if root == protected or root in protected.parents or protected in root.parents:
             raise ValueError("retention anchor trust directory overlaps a protected archive path")
 
+    replacement = RetentionAnchorHead(anchor.generation, anchor.sha256)
     current = head_guard.read_head()
-    if current != expected_head:
+    if current not in (expected_head, replacement):
         raise ValueError("retention anchor head changed; compare-and-swap precondition is stale")
     if expected_head is None:
         if anchor.generation != 1 or anchor.document["previous_anchor_sha256"] is not None:
@@ -424,7 +425,6 @@ def publish_retention_anchor(
     ):
         raise ValueError("retention anchor generation does not extend the trusted head")
 
-    replacement = RetentionAnchorHead(anchor.generation, anchor.sha256)
     target = root / _anchor_filename(replacement)
     if target.is_symlink():
         raise FileExistsError("retention anchor destination must not be a symlink")
@@ -445,12 +445,6 @@ def publish_retention_anchor(
                     raise ValueError("retention anchor generation already contains different bytes")
         finally:
             temporary.unlink(missing_ok=True)
-        if os.name != "nt":
-            directory_fd = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
     elif target.read_bytes() != raw:
         raise ValueError("retention anchor immutable destination contains different bytes")
 
@@ -460,7 +454,14 @@ def publish_retention_anchor(
     if read_back.sha256 != replacement.sha256 or read_back.generation != replacement.generation:
         raise ValueError("retention anchor independent read-back identity mismatch")
 
-    if not head_guard.compare_and_swap(expected_head, replacement):
+    if os.name != "nt":
+        directory_fd = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+
+    if current != replacement and not head_guard.compare_and_swap(expected_head, replacement):
         latest = head_guard.read_head()
         if latest != replacement:
             raise ValueError("retention anchor head compare-and-swap failed")
