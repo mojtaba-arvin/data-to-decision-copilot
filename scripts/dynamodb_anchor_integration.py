@@ -12,6 +12,8 @@ from d2d.core.retention_anchors import RetentionAnchorHead
 
 
 class _DynamoDBClient(Protocol):
+    meta: Any
+
     def get_item(self, **kwargs: Any) -> Any: ...
 
     def put_item(self, **kwargs: Any) -> Any: ...
@@ -20,6 +22,7 @@ class _DynamoDBClient(Protocol):
 class _LostResponseClient:
     def __init__(self, client: _DynamoDBClient) -> None:
         self._client = client
+        self.meta = client.meta
         self._lose_next_response = True
 
     def get_item(self, **kwargs: Any) -> Any:
