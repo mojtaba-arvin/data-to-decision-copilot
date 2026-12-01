@@ -76,7 +76,7 @@ def test_valid_acknowledgement_and_empty_process_scan_pass(tmp_path: Path) -> No
 
 
 def test_preflight_refuses_active_d2d_writer_even_with_valid_ack(tmp_path: Path) -> None:
-    now = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
     evidence, traces = _databases(tmp_path)
     acknowledgement = _acknowledgement(
         tmp_path, evidence=evidence, traces=traces, now=now
@@ -103,7 +103,7 @@ def test_preflight_refuses_active_d2d_writer_even_with_valid_ack(tmp_path: Path)
 def test_preflight_requires_all_operator_quiescence_confirmations(
     tmp_path: Path, field: str, value: object, message: str
 ) -> None:
-    now = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
     evidence, traces = _databases(tmp_path)
     acknowledgement = _acknowledgement(
         tmp_path, evidence=evidence, traces=traces, now=now, **{field: value}
@@ -116,7 +116,7 @@ def test_preflight_requires_all_operator_quiescence_confirmations(
 
 
 def test_preflight_rejects_expired_or_wrong_host_acknowledgement(tmp_path: Path) -> None:
-    now = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
     evidence, traces = _databases(tmp_path)
     expired = _acknowledgement(
         tmp_path,
@@ -142,7 +142,7 @@ def test_preflight_rejects_expired_or_wrong_host_acknowledgement(tmp_path: Path)
 def test_preflight_rejects_database_path_mismatch_and_process_scan_failure(
     tmp_path: Path,
 ) -> None:
-    now = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
     evidence, traces = _databases(tmp_path)
     other = tmp_path / "other.sqlite"
     other.touch()
