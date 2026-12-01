@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -568,6 +568,7 @@ def _quiescence_context(
     *,
     now: datetime | None,
     process_provider: Callable[[], Any] | None,
+    acknowledgement_reader_sids: Sequence[str],
 ) -> Any:
     if process_provider is None:
         return locked_journal_quiescence(
@@ -575,6 +576,7 @@ def _quiescence_context(
             evidence_path,
             trace_path,
             now=now,
+            acknowledgement_reader_sids=acknowledgement_reader_sids,
         )
     return locked_journal_quiescence(
         acknowledgement_path,
@@ -582,6 +584,7 @@ def _quiescence_context(
         trace_path,
         now=now,
         process_provider=process_provider,
+        acknowledgement_reader_sids=acknowledgement_reader_sids,
     )
 
 
@@ -829,6 +832,7 @@ def rotate_paired_journals(
     *,
     now: datetime | None = None,
     process_provider: Callable[[], Any] | None = None,
+    acknowledgement_reader_sids: Sequence[str] = (),
     fault_injector: FaultInjector = None,
 ) -> PairedRotationReport:
     """Snapshot, publish, and atomically replace both active journals under quiescence."""
@@ -844,6 +848,7 @@ def rotate_paired_journals(
         trace_path,
         now=now,
         process_provider=process_provider,
+        acknowledgement_reader_sids=acknowledgement_reader_sids,
     ):
         if _pending_intents(archive_root):
             raise RuntimeError("recover the existing interrupted rotation before starting another")
@@ -941,6 +946,7 @@ def recover_paired_journal_rotations(
     *,
     now: datetime | None = None,
     process_provider: Callable[[], Any] | None = None,
+    acknowledgement_reader_sids: Sequence[str] = (),
     fault_injector: FaultInjector = None,
 ) -> tuple[PairedRotationReport, ...]:
     """Idempotently finish every pending rotation after operator-confirmed quiescence."""
@@ -954,6 +960,7 @@ def recover_paired_journal_rotations(
         trace_path,
         now=now,
         process_provider=process_provider,
+        acknowledgement_reader_sids=acknowledgement_reader_sids,
     ):
         pending = _pending_intents(archive_root)
         if len(pending) > 1:
