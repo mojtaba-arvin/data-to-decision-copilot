@@ -560,6 +560,30 @@ def _inject(fault_injector: FaultInjector, point: str) -> None:
         fault_injector(point)
 
 
+def _quiescence_context(
+    acknowledgement_path: str | Path,
+    evidence_path: Path,
+    trace_path: Path,
+    *,
+    now: datetime | None,
+    process_provider: Callable[[], Any] | None,
+) -> Any:
+    if process_provider is None:
+        return locked_journal_quiescence(
+            acknowledgement_path,
+            evidence_path,
+            trace_path,
+            now=now,
+        )
+    return locked_journal_quiescence(
+        acknowledgement_path,
+        evidence_path,
+        trace_path,
+        now=now,
+        process_provider=process_provider,
+    )
+
+
 def _published_payload(
     prepared: dict[str, Any],
     published_directory: Path,
@@ -813,7 +837,7 @@ def rotate_paired_journals(
     if evidence_path == trace_path or os.path.samefile(evidence_path, trace_path):
         raise ValueError("Evidence and DecisionTrace databases must be distinct")
 
-    with locked_journal_quiescence(
+    with _quiescence_context(
         acknowledgement_path,
         evidence_path,
         trace_path,
