@@ -93,7 +93,18 @@ Restore must build into a new destination, verify the entire archive chain, reco
 
 ## Signing and key management
 
-Unsigned archives detect accidental corruption but do not protect against an attacker who can rewrite all archive files and manifests. Higher-assurance deployments should sign manifest digests using an offline or OS-protected key. Private keys must never be stored beside archives or in the SQLite database. The verifier must support public-key-only offline verification, key IDs, key rotation, and explicit trust-store updates. Signature absence must be visible in the report and must not be represented as authenticated provenance.
+Unsigned archives detect accidental corruption but do not protect against an attacker who can rewrite all archive files and manifests. Higher-assurance deployments may sign canonical manifest digests using an offline or OS-protected key. Private keys must never be stored beside archives or in the SQLite database. The verifier must support public-key-only offline verification, stable key IDs, key rotation, revocation, and explicit trust-store updates. Signature absence must be visible in the report and must not be represented as authenticated provenance.
+
+The optional API implementation and operational boundaries are documented in
+[Detached archive signatures and offline trust store](../operations/archive-signatures.md).
+Signing remains independent of rotation and retention. The built-in OpenSSL
+provider is explicit and optional; HSM/KMS providers can implement the same
+interface. Retired keys remain valid for historical verification, while
+revoked keys are rejected. The envelope's signed-at value is self-asserted and
+is not a trusted timestamp. Trust-store publication uses generation/digest
+compare-and-swap and atomic replacement, but deployments that must resist an
+attacker rolling back the local trust-store file need an independent monotonic
+anchor.
 
 ## Retention and deletion
 
@@ -274,64 +285,3 @@ acquire locks. A rotation coordinator must repeat it while holding both
 journal locks and preserve the operator's maintenance controls through
 durable publication and recovery. No rotation or retention is enabled by
 this preflight.
-
-
-## Implementation increment: durable rotation intent ledger
-
-The first state-machine primitive is an append-only, hash-chained JSONL intent
-ledger stored as a no-overwrite file directly inside the archive directory.
-Each event is canonical JSON, sequence-numbered, linked to the prior event
-digest, bounded in size, and flushed before the caller may proceed. Creation
-uses exclusive creation plus parent-directory sync on POSIX and a same-directory
-write-through no-replace rename on Windows. The archive directory must already
-exist and must not be a symlink.
-
-The v1 transition order is deliberately fixed:
-
-1. `prepared`: records both active database paths, archive directory, and
-   independently trusted prior checkpoint sequence/hash for each journal.
-2. `segments_published`: records both manifest digests, the paired published
-   directory, and the next checkpoint sequence/hash for each journal.
-3. `evidence_replaced`: records the digest of the replacement active Evidence
-   database.
-4. `trace_replaced`: records the digest of the replacement active DecisionTrace
-   database.
-5. `completed`: marks the paired transition complete.
-
-The reader validates exact fields, canonical encoding, contiguous sequence,
-phase order, prior-event linkage, event digests, path boundaries, and checkpoint
-advancement. Repeating the current phase with identical data is idempotent;
-conflicting repeats, skipped phases, tampering, or a partial final event fail
-closed. Recovery can derive the next required action from the last verified
-phase and must always complete forward after paired segment publication.
-
-This ledger is a recovery record, not producer authentication; its hash chain
-does not replace detached signatures or independent archive verification.
-It is also not a rotation coordinator yet: no command currently creates
-segments, replaces active databases, advances checkpoints, or invokes recovery
-from this ledger. Rotation and retention remain disabled until those operations
-are integrated and crash-injection-tested at every boundary.
-
-
-The intent payload also records the source active-database digests at
-`prepared`, and the immutable published directory contains the replacement
-active-database files whose paths and digests are recorded at
-`segments_published`. The `evidence_replaced` and `trace_replaced` events
-must repeat the corresponding published replacement digest. A recovery worker
-can therefore distinguish the expected source database from the intended
-replacement and must refuse an active file matching neither digest. The
-published replacement files remain in the archive directory as recovery
-sources; the coordinator must copy them to an adjacent temporary active path
-and atomically replace the active file rather than consuming the only copy.
-
-
-Before writing `prepared`, the coordinator must close all SQLite handles,
-checkpoint/truncate WAL, and ensure neither active database has a `-wal` or
-`-shm` sidecar; the recorded source digests are computed from the resulting
-closed database files. During incomplete recovery, the ledger compares active
-files against the recorded source/replacement digests and refuses any third
-state. If a replacement file reached the active path just before a crash but
-its event did not, the reader reports a `record_*_replaced` action rather than
-replacing the file again. The `completed` event records both replacement
-digests, after which normal application writes may change the live databases
-without invalidating the completed historical ledger.
