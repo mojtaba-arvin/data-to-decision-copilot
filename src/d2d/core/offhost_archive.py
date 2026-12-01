@@ -9,6 +9,7 @@ import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from d2d.core.archive_encryption import decrypt_archive, encrypt_archive
 from d2d.core.archive_transport import ArchiveObjectDescriptor
@@ -23,6 +24,28 @@ _BUNDLE_FILES = (
     "query-history.sqlite",
 )
 _MAX_BUNDLE_BYTES = 100 * 1024 * 1024 * 1024
+
+
+def validate_s3_endpoint_url(endpoint_url: str | None) -> None:
+    """Allow HTTPS endpoints, or plain HTTP only for loopback development services."""
+    if endpoint_url is None:
+        return
+    parsed = urlsplit(endpoint_url)
+    host = parsed.hostname
+    if (
+        host is None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("S3 endpoint URL must be an origin without credentials, path, query, or fragment")
+    if parsed.scheme == "https":
+        return
+    if parsed.scheme == "http" and host.lower() in {"localhost", "127.0.0.1", "::1"}:
+        return
+    raise ValueError("S3 endpoint URL must use HTTPS; HTTP is allowed only for loopback test services")
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +171,7 @@ def upload_runtime_archive(
     """Back up, package, encrypt, and upload ciphertext as a versioned S3 object."""
     if not bucket.strip():
         raise ValueError("off-host archive bucket is required")
+    validate_s3_endpoint_url(endpoint_url)
     client = _s3_client(endpoint_url=endpoint_url, timeout_seconds=timeout_seconds)
     transport = S3ArchiveTransport(client=client, bucket=bucket)
     with tempfile.TemporaryDirectory(prefix="d2d-offhost-upload-") as directory:
