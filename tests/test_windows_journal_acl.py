@@ -60,8 +60,9 @@ def test_native_windows_acknowledgement_acl_is_restricted_and_reader_is_read_onl
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows ACL APIs")
 def test_native_windows_acl_inspection_rejects_reparse_point(tmp_path: Path) -> None:
-    target = tmp_path / "target.json"
-    target.write_text("{}", encoding="utf-8")
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "target.json").write_text("{}", encoding="utf-8")
     junction = tmp_path / "ack-junction"
     subprocess.run(
         ["cmd.exe", "/c", f'mklink /J "{junction}" "{target}"'],
