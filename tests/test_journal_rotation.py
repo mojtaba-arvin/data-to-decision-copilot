@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -173,3 +174,19 @@ def test_rotation_intent_is_no_overwrite_and_requires_utc_clock(
             prepared=prepared,
             now=datetime(2026, 12, 1, 8, 0),
         )
+
+
+
+def test_rotation_intent_rejects_hardlinked_journal_paths(tmp_path: Path) -> None:
+    intent, prepared = _prepared(tmp_path)
+    evidence = Path(prepared["evidence_database"])
+    hardlink = tmp_path / "trace-hardlink.sqlite"
+    try:
+        os.link(evidence, hardlink)
+    except OSError as exc:
+        pytest.skip(f"filesystem does not support hard links: {exc}")
+
+    invalid = dict(prepared)
+    invalid["trace_database"] = str(hardlink.resolve())
+    with pytest.raises(ValueError, match="must be distinct"):
+        RotationIntentLog.create(intent, prepared=invalid)
