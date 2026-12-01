@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest
 
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.journal_quiescence import canonical_json
 from d2d.core.journal_restore import restore_paired_journals
 from d2d.core.journal_rotation_coordinator import (
     recover_paired_journal_rotations,
     rotate_paired_journals,
 )
-from d2d.core.journal_quiescence import canonical_json
 from d2d.core.sql_executor import QueryResult
 
 
