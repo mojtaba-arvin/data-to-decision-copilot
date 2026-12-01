@@ -44,8 +44,6 @@ class JournalQuiescenceReport:
     active_writer_pids: tuple[int, ...]
 
 
-
-
 @dataclass(frozen=True, slots=True)
 class WindowsAclEntry:
     """One explicit Windows file-system access rule, identified by SID."""
@@ -70,12 +68,21 @@ class WindowsAclSnapshot:
 _WINDOWS_ADMINISTRATORS_SID = "S-1-5-32-544"
 # Only the minimum file read rights are allowed for a designated service reader.
 _WINDOWS_READ_ONLY_RIGHTS = 1 | 8 | 128 | 131072 | 1048576
-_WINDOWS_SID_PATTERN = re.compile(r"S-1-(?:[0-9]+-)*[0-9]+\\Z")
+_WINDOWS_SID_PATTERN = re.compile(r"S-1-(?:[0-9]+-)*[0-9]+\Z")
 _WINDOWS_ACL_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
-$item = Get-Item -LiteralPath $env:D2D_ACK_PATH -Force
-if ($item.PSIsContainer -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
-    throw 'Acknowledgement must be a regular non-reparse-point file.'
+$currentPath = [IO.Path]::GetFullPath($env:D2D_ACK_PATH)
+while ($currentPath) {
+    $item = Get-Item -LiteralPath $currentPath -Force
+    if ($item.PSIsContainer -and $currentPath -eq [IO.Path]::GetFullPath($env:D2D_ACK_PATH)) {
+        throw 'Acknowledgement must be a regular non-reparse-point file.'
+    }
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'Acknowledgement path must not contain a reparse point.'
+    }
+    $parentPath = Split-Path -Parent $currentPath
+    if (-not $parentPath -or $parentPath -eq $currentPath) { break }
+    $currentPath = $parentPath
 }
 $acl = Get-Acl -LiteralPath $env:D2D_ACK_PATH
 $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
@@ -134,7 +141,7 @@ def validate_windows_acl_snapshot(
 def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
     """Read Windows owner/DACL facts without interpolating paths into PowerShell."""
     environment = os.environ.copy()
-    environment["D2D_ACK_PATH"] = str(path.resolve(strict=True))
+    environment["D2D_ACK_PATH"] = os.path.abspath(path)
     try:
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_ACL_SCRIPT],
@@ -182,6 +189,7 @@ def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
             raise PermissionError("Windows acknowledgement ACL contains a malformed access rule")
         entries.append(WindowsAclEntry(sid, rights, access_type, inherited))
     return WindowsAclSnapshot(owner_sid, current_sid, protected, regular_file, tuple(entries))
+
 
 def canonical_json(value: Any) -> bytes:
     return json.dumps(
