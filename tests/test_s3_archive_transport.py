@@ -10,6 +10,9 @@ import pytest
 from d2d.core.archive_transport import ArchiveTransportIntegrityError
 from d2d.core.s3_archive_transport import S3ArchiveTransport
 
+class _S3NotFound(Exception):
+    response = {"Error": {"Code": "NoSuchVersion"}}
+
 class _FakeS3:
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], tuple[bytes, dict[str, str]]] = {}
@@ -30,9 +33,7 @@ class _FakeS3:
     def head_object(self, **kwargs: Any) -> dict[str, Any]:
         key = (kwargs["Key"], kwargs.get("VersionId"))
         if key not in self.objects:
-            error = RuntimeError("not found")
-            error.response = {"Error": {"Code": "NoSuchVersion"}}
-            raise error
+            raise _S3NotFound("not found")
         data, metadata = self.objects[key]
         return {"VersionId": key[1], "ContentLength": len(data), "Metadata": metadata}
 
