@@ -120,7 +120,7 @@ if (Test-Path -LiteralPath $logDirectory) {
 }
 New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
 $serviceSid = "*S-1-5-19" # NT AUTHORITY\LocalService
-& icacls.exe $DataDirectory /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F" ($serviceSid + ":(OI)(CI)RX") /T /C
+& icacls.exe $DataDirectory /grant:r ($serviceSid + ":(OI)(CI)RX") /T /C
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply read-only service data ACLs." }
 & icacls.exe $logDirectory /grant:r ($serviceSid + ":(OI)(CI)M") /T /C
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply service log ACLs." }
