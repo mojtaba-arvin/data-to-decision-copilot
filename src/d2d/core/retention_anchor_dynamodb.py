@@ -94,7 +94,7 @@ class DynamoDBRetentionAnchorHeadGuard:
             return True
         if current != expected:
             return False
-        names = {"#guard_id": "guard_id"}
+        names: dict[str, str] = {}
         arguments: dict[str, Any] = {
             "TableName": self._table_name,
             "Item": {
@@ -105,6 +105,7 @@ class DynamoDBRetentionAnchorHeadGuard:
             "ExpressionAttributeNames": names,
         }
         if expected is None:
+            names["#guard_id"] = "guard_id"
             arguments["ConditionExpression"] = "attribute_not_exists(#guard_id)"
         else:
             names.update({"#generation": "generation", "#sha256": "sha256"})
