@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -34,7 +34,7 @@ def _publish_no_replace(temporary: Path, destination: Path) -> None:
             os.close(descriptor)
 
 def _run_age(arguments: list[str], *, timeout_seconds: float) -> None:
-    if isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
+    if isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
         raise ValueError("age operation timeout must be positive")
     try:
         result = subprocess.run(
@@ -77,10 +77,14 @@ def encrypt_archive(
             timeout_seconds=timeout_seconds,
         )
         _regular_file(temporary, "encrypted archive")
-        with temporary.open("rb") as stream:
+        with temporary.open("rb+") as stream:
             os.fsync(stream.fileno())
-        digest = hashlib.sha256(temporary.read_bytes()).hexdigest()
-        size = temporary.stat().st_size
+            digest_state = hashlib.sha256()
+            size = 0
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest_state.update(chunk)
+                size += len(chunk)
+        digest = digest_state.hexdigest()
         if size < 1:
             raise RuntimeError("age produced an empty encrypted archive")
         _publish_no_replace(temporary, target)
@@ -115,7 +119,7 @@ def decrypt_archive(
             timeout_seconds=timeout_seconds,
         )
         _regular_file(temporary, "decrypted archive")
-        with temporary.open("rb") as stream:
+        with temporary.open("rb+") as stream:
             os.fsync(stream.fileno())
         if temporary.stat().st_size < 1:
             raise RuntimeError("age produced an empty decrypted archive")
