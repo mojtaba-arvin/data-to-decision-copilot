@@ -225,7 +225,8 @@ recovery procedure is documented in
     wiring, DecisionTrace persistence, or production semantic verifier is supplied.
     Issue #31 remains the release gate and Issue #35 remains open.
 - [x] Core paired-journal rotation, checkpoint advancement, crash recovery, restore, and startup trust are implemented (#37; PRs #183, #186, #187, #190, #193). Exact-head CI runs #46600798921 and #46604831262 passed all required jobs.
-- [ ] Redundant archive-copy verification (#194), trusted retained-prefix anchors (#199), and governed retention/deletion (#149) remain gated. No journal pruning or automatic deletion is enabled.
+- [x] Independently located redundant archive-copy verification is implemented in #194 (PR #196). Verification records operator-declared failure domains; it does not prove off-site placement or durability.
+- [ ] Trusted retained-prefix anchors (#199) and the governed retention/deletion state machine (#149) remain gated. No journal pruning or automatic deletion is enabled.
 
 
 ### REST shutdown and request logging implementation boundary
