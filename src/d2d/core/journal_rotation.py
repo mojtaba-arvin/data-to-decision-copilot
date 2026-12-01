@@ -361,7 +361,10 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
             expected_phase = _PHASES[len(events)]
             if phase != expected_phase:
                 raise ValueError("rotation intent phase transition is invalid")
-            _validate_transition_payload(events[0]["payload"], phase, payload)
+            published_payload = events[1]["payload"] if len(events) > 1 else None
+            _validate_transition_payload(
+                events[0]["payload"], phase, payload, published_payload
+            )
         elif phase != "prepared":
             raise ValueError("rotation intent ledger must start with prepared")
         previous = claimed
