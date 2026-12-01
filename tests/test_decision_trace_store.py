@@ -261,6 +261,11 @@ def test_checkpoint_metadata_preserves_trace_sequence_after_archived_prefix(tmp_
         connection.execute("DROP TRIGGER decision_trace_no_delete")
         connection.execute("DELETE FROM decision_trace_journal")
         connection.execute(
+            "CREATE TRIGGER decision_trace_no_delete "
+            "BEFORE DELETE ON decision_trace_journal "
+            "BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END"
+        )
+        connection.execute(
             "UPDATE trace_store_meta SET value = '2' WHERE key = 'checkpoint_sequence'"
         )
         connection.execute(
