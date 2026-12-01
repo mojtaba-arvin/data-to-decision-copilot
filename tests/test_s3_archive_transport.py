@@ -51,7 +51,7 @@ class _FakeS3:
 
     def get_object(self, **kwargs: Any) -> dict[str, Any]:
         data, _ = self.objects[(kwargs["Key"], kwargs["VersionId"])]
-        return {"Body": BytesIO(data)}
+        return {"Body": BytesIO(data), "VersionId": kwargs["VersionId"]}
 
 def test_s3_transport_upload_inspect_and_download_exact_version(tmp_path: Path) -> None:
     client = _FakeS3()
