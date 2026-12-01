@@ -476,8 +476,9 @@ def _validate_transition_payload(
                     raise ValueError("published rotation manifest is malformed") from exc
                 if not isinstance(document, dict):
                     raise ValueError("published rotation manifest must be a JSON object")
-                if document.get("journal_kind") == journal_kind:
-                    manifests.append(cast(dict[str, Any], document))
+                manifest_document = cast(dict[str, Any], document)
+                if manifest_document.get("journal_kind") == journal_kind:
+                    manifests.append(manifest_document)
 
             if next_sequence > prior_sequence:
                 if len(manifests) != 1:
