@@ -18,7 +18,6 @@ from typing import Any, cast
 from d2d.core.archive_signatures import (
     ArchiveTrustStore,
     Ed25519KeyProvider,
-    TrustedArchiveKey,
 )
 
 _FORMAT_VERSION = 1
