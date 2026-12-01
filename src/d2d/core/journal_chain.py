@@ -424,8 +424,8 @@ def verify_archive_chain(
         return ArchiveChainReport(
             valid=False, segments_checked=0, records_checked=0, last_sequence=0,
             head_sha256=GENESIS, error=str(exc),
-            earliest_recoverable_sequence=start_sequence if isinstance(start_sequence, int) and not isinstance(start_sequence, bool) and start_sequence > 0 else 1,
-            retained_prefix=start_sequence > 1 if isinstance(start_sequence, int) and not isinstance(start_sequence, bool) else False,
+            earliest_recoverable_sequence=start_sequence if not isinstance(start_sequence, bool) and start_sequence > 0 else 1,
+            retained_prefix=start_sequence > 1 and not isinstance(start_sequence, bool),
             anchor_id=anchor_id,
             anchor_generation=anchor_generation,
         )
