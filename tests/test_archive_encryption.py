@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from d2d.core.archive_transport import ArchiveObjectDescriptor
+from d2d.core.archive_transport import ArchiveObjectDescriptor, ArchiveTransportIntegrityError
 from d2d.core.archive_encryption import decrypt_archive, encrypt_archive
 
 def _fake_age(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -56,7 +56,7 @@ def test_age_decrypt_rejects_tampered_ciphertext_before_subprocess(tmp_path: Pat
     identity.write_text("identity", encoding="utf-8")
     identity.chmod(0o600)
     descriptor = ArchiveObjectDescriptor("runtime/bundle.age", "v1", 10, hashlib.sha256(b"ciphertext").hexdigest())
-    with pytest.raises(Exception, match="size or SHA-256"):
+    with pytest.raises(ArchiveTransportIntegrityError, match="size or SHA-256"):
         decrypt_archive(ciphertext, destination, identity_file=identity, expected_object=descriptor)
     assert not called
 
