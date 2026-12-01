@@ -202,7 +202,7 @@ def test_journal_preflight_cli_emits_sanitized_report(
         assert acknowledgement_path == acknowledgement
         assert evidence_database == evidence
         assert trace_database == traces
-        assert acknowledgement_reader_sids == ()
+        assert acknowledgement_reader_sids == []
         return expected
 
     monkeypatch.setattr("d2d.cli.validate_journal_quiescence", fake_validate)
