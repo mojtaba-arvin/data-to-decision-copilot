@@ -37,6 +37,7 @@ if (process.env.D2D_TEST_STALE_TOKEN_RACE === "1") {
   await page.evaluate(() => refresh());
   releaseStaleUnauthorized();
   await page.waitForTimeout(100);
+  await page.evaluate(() => refresh());
   assert.equal(
     await page.locator("#api-token").inputValue(),
     token,
