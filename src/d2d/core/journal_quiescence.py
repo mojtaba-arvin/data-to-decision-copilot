@@ -60,7 +60,6 @@ class WindowsAclSnapshot:
 
     owner_sid: str
     current_user_sid: str
-    current_user_is_admin: bool
     protected: bool
     regular_file: bool
     entries: tuple[WindowsAclEntry, ...]
@@ -89,8 +88,6 @@ $acl = [System.IO.File]::GetAccessControl($env:D2D_ACK_PATH)
 $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $currentSid = $identity.User.Value
-$principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
-$currentUserIsAdmin = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 $entries = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object {
     [pscustomobject]@{
         Sid = $_.IdentityReference.Value
@@ -102,7 +99,6 @@ $entries = @($acl.GetAccessRules($true, $true, [System.Security.Principal.Securi
 [pscustomobject]@{
     OwnerSid = $ownerSid
     CurrentUserSid = $currentSid
-    CurrentUserIsAdmin = [bool]$currentUserIsAdmin
     Protected = [bool]$acl.AreAccessRulesProtected
     RegularFile = $true
     Entries = $entries
@@ -120,16 +116,18 @@ def validate_windows_acl_snapshot(
         raise PermissionError("Windows acknowledgement owner SID is invalid")
     if not _WINDOWS_SID_PATTERN.fullmatch(snapshot.current_user_sid):
         raise PermissionError("Windows acknowledgement invoking-user SID is invalid")
-    if (
-        snapshot.owner_sid != snapshot.current_user_sid
-        and not (
-            snapshot.owner_sid == _WINDOWS_ADMINISTRATORS_SID
-            and snapshot.current_user_is_admin
-        )
-    ):
+    if snapshot.owner_sid not in {snapshot.current_user_sid, _WINDOWS_ADMINISTRATORS_SID}:
         raise PermissionError("Windows acknowledgement owner does not match the invoking operator")
     if not snapshot.protected:
         raise PermissionError("Windows acknowledgement DACL must be protected from inheritance")
+    if not any(
+        entry.sid == snapshot.current_user_sid
+        and entry.access_type == "Allow"
+        and not entry.inherited
+        and entry.rights & ~_WINDOWS_READ_ONLY_RIGHTS
+        for entry in snapshot.entries
+    ):
+        raise PermissionError("Windows acknowledgement must grant the invoking operator explicit write access")
     if not reader_sids:
         raise PermissionError("Windows preflight requires at least one explicit acknowledgement reader SID")
 
@@ -189,14 +187,12 @@ def inspect_windows_acknowledgement_acl(path: Path) -> WindowsAclSnapshot:
     document = cast(dict[str, object], parsed)
     owner_sid = document.get("OwnerSid")
     current_sid = document.get("CurrentUserSid")
-    current_user_is_admin = document.get("CurrentUserIsAdmin")
     protected = document.get("Protected")
     regular_file = document.get("RegularFile")
     raw_entries = document.get("Entries")
     if (
         not isinstance(owner_sid, str)
         or not isinstance(current_sid, str)
-        or not isinstance(current_user_is_admin, bool)
         or not isinstance(protected, bool)
         or not isinstance(regular_file, bool)
         or not isinstance(raw_entries, list)
@@ -221,7 +217,7 @@ def inspect_windows_acknowledgement_acl(path: Path) -> WindowsAclSnapshot:
             raise PermissionError("Windows acknowledgement ACL contains a malformed access rule")
         entries.append(WindowsAclEntry(sid, rights, access_type, inherited))
     return WindowsAclSnapshot(
-        owner_sid, current_sid, current_user_is_admin, protected, regular_file, tuple(entries)
+        owner_sid, current_sid, protected, regular_file, tuple(entries)
     )
 
 
