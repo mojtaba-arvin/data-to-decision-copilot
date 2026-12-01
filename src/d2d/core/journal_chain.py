@@ -198,7 +198,7 @@ def create_archive_segment_manifest(
     temporary = Path(temporary_name)
     try:
         with os.fdopen(descriptor, "wb") as stream:
-            stream.write(_canonical(document) + b"\\n")
+            stream.write(_canonical(document) + b"\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.link(temporary, manifest)
