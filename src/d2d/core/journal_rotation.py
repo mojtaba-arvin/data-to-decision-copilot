@@ -404,20 +404,49 @@ class RotationIntentLog:
             previous_sha256=GENESIS,
             created_at_utc=timestamp,
         )
-        flags = (
-            os.O_WRONLY
-            | os.O_CREAT
-            | os.O_EXCL
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_BINARY", 0)
-        )
-        descriptor = os.open(target, flags, 0o600)
-        try:
-            _write_all(descriptor, _canonical(event) + b"\n")
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
-        _sync_parent(target)
+        event_bytes = _canonical(event) + b"\n"
+        if os.name == "nt":
+            temporary = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+            descriptor = os.open(temporary, flags, 0o600)
+            try:
+                _write_all(descriptor, event_bytes)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            try:
+                import ctypes
+
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                move_file = kernel32.MoveFileExW
+                move_file.argtypes = [
+                    ctypes.c_wchar_p,
+                    ctypes.c_wchar_p,
+                    ctypes.c_uint32,
+                ]
+                move_file.restype = ctypes.c_int
+                if not move_file(str(temporary), str(target), 0x00000008):
+                    error = ctypes.get_last_error()
+                    if error in {80, 183}:
+                        raise FileExistsError(error, os.strerror(error), str(target))
+                    raise OSError(error, os.strerror(error), str(target))
+            finally:
+                if temporary.exists():
+                    temporary.unlink()
+        else:
+            flags = (
+                os.O_WRONLY
+                | os.O_CREAT
+                | os.O_EXCL
+                | getattr(os, "O_NOFOLLOW", 0)
+            )
+            descriptor = os.open(target, flags, 0o600)
+            try:
+                _write_all(descriptor, event_bytes)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            _sync_parent(target)
         return RotationIntentLog.read(target)
 
     @staticmethod
