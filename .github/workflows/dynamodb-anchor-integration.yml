@@ -1,0 +1,45 @@
+name: DynamoDB retention-anchor integration
+
+on:
+  pull_request:
+    paths:
+      - "src/d2d/core/retention_anchors.py"
+      - "src/d2d/core/retention_anchor_dynamodb.py"
+      - "scripts/dynamodb_anchor_integration.py"
+      - ".github/workflows/dynamodb-anchor-integration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dynamodb-anchor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      localstack:
+        image: localstack/localstack:3.8.1
+        ports:
+          - 4566:4566
+        options: >-
+          --health-cmd "curl -fsS http://localhost:4566/_localstack/health || exit 1"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      D2D_DYNAMODB_ENDPOINT: http://127.0.0.1:4566
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install project and disposable integration client
+        run: |
+          uv sync --locked --all-groups
+          uv pip install --python .venv/bin/python boto3
+      - name: Exercise DynamoDB conditional head guard
+        run: .venv/bin/python scripts/dynamodb_anchor_integration.py
