@@ -93,8 +93,11 @@ def test_concurrent_initial_writers_have_exactly_one_winner() -> None:
     client = _FakeDynamoDB()
     guard = _guard(client)
     candidates = [_head(1, "a"), _head(1, "b")]
+    def attempt(candidate: RetentionAnchorHead) -> bool:
+        return guard.compare_and_swap(None, candidate)
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda value: guard.compare_and_swap(None, value), candidates))
+        results = list(pool.map(attempt, candidates))
     assert sorted(results) == [False, True]
     assert guard.read_head() in candidates
 
