@@ -50,6 +50,10 @@ class ArchiveChainRestoreReport:
     last_sequence: int
     head_sha256: str
     manifest_sha256: str | None
+    earliest_recoverable_sequence: int = 1
+    retained_prefix: bool = False
+    anchor_id: str | None = None
+    anchor_generation: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -471,6 +475,12 @@ def restore_archive_chain(
     journal_kind: JournalKind,
     schema_version: int,
     verify_segment: Callable[[Path, int, str], SegmentVerification],
+    start_sequence: int = 1,
+    start_previous_sha256: str = GENESIS,
+    start_manifest_sha256: str = GENESIS,
+    expected_first_segment_id: str | None = None,
+    anchor_id: str | None = None,
+    anchor_generation: int | None = None,
 ) -> ArchiveChainRestoreReport:
     """Reconstruct a complete genesis-to-head journal at a new destination.
 
@@ -494,6 +504,12 @@ def restore_archive_chain(
         journal_kind=journal_kind,
         schema_version=schema_version,
         verify_segment=verify_segment,
+        start_sequence=start_sequence,
+        start_previous_sha256=start_previous_sha256,
+        start_manifest_sha256=start_manifest_sha256,
+        expected_first_segment_id=expected_first_segment_id,
+        anchor_id=anchor_id,
+        anchor_generation=anchor_generation,
     )
     if not chain_report.valid:
         raise ValueError(f"cannot restore an invalid archive chain: {chain_report.error}")
@@ -568,7 +584,7 @@ def restore_archive_chain(
                     )
             elif (
                 int(count) != chain_report.records_checked
-                or first != 1
+                or first != start_sequence
                 or last != chain_report.last_sequence
                 or str(head) != chain_report.head_sha256
             ):
@@ -576,7 +592,7 @@ def restore_archive_chain(
                     "reconstructed journal bounds or head do not match archive chain"
                 )
 
-        restored_report = verify_segment(staged, 1, GENESIS)
+        restored_report = verify_segment(staged, start_sequence, start_previous_sha256)
         if (
             not restored_report.valid
             or restored_report.records_checked != chain_report.records_checked
@@ -588,6 +604,12 @@ def restore_archive_chain(
             journal_kind=journal_kind,
             schema_version=schema_version,
             verify_segment=verify_segment,
+            start_sequence=start_sequence,
+            start_previous_sha256=start_previous_sha256,
+            start_manifest_sha256=start_manifest_sha256,
+            expected_first_segment_id=expected_first_segment_id,
+            anchor_id=anchor_id,
+            anchor_generation=anchor_generation,
         )
         if (
             not final_chain_report.valid
@@ -632,4 +654,8 @@ def restore_archive_chain(
         last_sequence=chain_report.last_sequence,
         head_sha256=chain_report.head_sha256,
         manifest_sha256=chain_report.manifest_sha256,
+        earliest_recoverable_sequence=chain_report.earliest_recoverable_sequence,
+        retained_prefix=chain_report.retained_prefix,
+        anchor_id=chain_report.anchor_id,
+        anchor_generation=chain_report.anchor_generation,
     )
