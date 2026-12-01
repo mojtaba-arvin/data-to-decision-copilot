@@ -193,6 +193,10 @@ class SQLiteEvidenceStore:
         with journal_write_lock(self.path):
             return self._initialize_checkpoint_metadata_unlocked()
 
+    def initialize_checkpoint_metadata_unlocked(self) -> tuple[int, str]:
+        """Initialize metadata when the caller already holds this journal's writer lock."""
+        return self._initialize_checkpoint_metadata_unlocked()
+
     def _initialize_checkpoint_metadata_unlocked(self) -> tuple[int, str]:
         """Install additive checkpoint metadata without changing journal records.
 
