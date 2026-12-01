@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-
 _ACK_FIELDS = {
     "format_version",
     "host_id",
