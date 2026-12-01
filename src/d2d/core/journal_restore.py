@@ -591,3 +591,19 @@ def verify_paired_journal_archives(
         trace_manifest_sha256=report.trace_manifest_sha256,
         traces_evidence_checked=report.traces_evidence_checked,
     )
+
+
+def write_genesis_segment_manifest(
+    database: Path,
+    manifest: Path,
+    *,
+    journal_kind: str,
+    schema_version: int,
+) -> None:
+    """Publish a canonical genesis manifest for an empty journal segment."""
+    _write_genesis_segment_manifest(
+        database,
+        manifest,
+        journal_kind=journal_kind,
+        schema_version=schema_version,
+    )
