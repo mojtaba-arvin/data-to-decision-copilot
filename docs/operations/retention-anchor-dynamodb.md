@@ -1,0 +1,73 @@
+# DynamoDB retention-anchor head guard
+
+This adapter stores the current signed retention-anchor generation and SHA-256
+in a dedicated DynamoDB item. It is an integration option for deployments
+that already operate AWS; it is not enabled by default and does not make
+retention deletion safe by itself.
+
+## Table contract
+
+Create a DynamoDB table with:
+- Partition key: `guard_id` (String), no sort key.
+- Point-in-time recovery enabled.
+- Deletion protection enabled.
+- Server-side encryption enabled (AWS-owned or customer-managed KMS key).
+- A separately administered AWS account or security boundary from the D2D
+  host and archive storage.
+- CloudTrail data-plane logging for GetItem and PutItem, with alerting for
+  table deletion, restore, policy changes, and unexpected writers.
+
+The adapter uses the single partition key value `retention-anchor-head`.
+The item contains only `guard_id`, `generation`, and `sha256`. Strongly
+consistent reads and conditional PutItem expressions implement read-head
+and compare-and-swap. No archive bytes, private keys, or customer data are
+stored in DynamoDB.
+
+## IAM and custody
+
+Use a dedicated workload role with only `dynamodb:GetItem` and
+`dynamodb:PutItem` on the exact table. Do not grant the workload role
+`DeleteItem`, `DeleteTable`, `UpdateTable`, `RestoreTableFromBackup`,
+or IAM administration. Table administration and recovery must be owned by
+a different operator/account. Protect the table KMS key and CloudTrail
+configuration under the same independent administration boundary.
+
+Credentials must be supplied by the AWS SDK normal workload identity
+chain (for example, an instance/task role or web-identity role). Never place
+access keys in CLI arguments, source files, fixtures, logs, or repository
+secrets. Configure bounded SDK connect/read timeouts and retry limits in the
+host AWS SDK client configuration. An unavailable or ambiguous write must
+fail closed; retrying the same replacement is idempotent.
+
+## Python integration
+
+Install and configure boto3 in the deployment environment, then inject its
+DynamoDB client into DynamoDBRetentionAnchorHeadGuard:
+
+```python
+import boto3
+
+from d2d.core.retention_anchor_dynamodb import DynamoDBRetentionAnchorHeadGuard
+
+client = boto3.client("dynamodb", region_name="REGION")
+guard = DynamoDBRetentionAnchorHeadGuard(
+    client=client,
+    table_name="D2D_RETENTION_ANCHOR_TABLE",
+)
+```
+
+The client must be configured with explicit finite connection/read timeouts
+and bounded retries. The adapter does not create tables, select a region,
+assume roles, or acquire credentials.
+
+## Limits and qualification
+
+The deterministic contract tests exercise strong-read requests, initialization
+races, stale generations, forks, lost responses, and malformed state. They
+do not prove AWS account separation, IAM correctness, provider availability,
+disaster recovery, or customer acceptance. Before production use, run a
+disposable AWS integration drill with two independent principals and verify
+concurrent writers, lost responses, provider outages, credential denial and
+rotation, restore/rollback attempts, and recovery. Keep retention deletion
+disabled until #149 independently passes its governance and fault-injection
+gates and the complete deployment is qualified.
