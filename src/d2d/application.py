@@ -358,8 +358,8 @@ def build_service(
     source.open()
     history_store: SQLiteQueryHistoryStore | None = None
     try:
-        evidence_exists = evidence_path.is_file()
-        trace_exists = trace_path.is_file()
+        evidence_exists = Path(evidence_path).is_file()
+        trace_exists = Path(trace_path).is_file()
         if evidence_exists != trace_exists:
             raise RuntimeError(
                 "service startup requires both Evidence and DecisionTrace journals; "
