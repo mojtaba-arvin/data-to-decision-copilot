@@ -34,3 +34,15 @@ DuckDB catalogs are external source data, opened read-only by the application. T
 ## Consequences
 
 The application-owned stores now have a consistent version marker. Query history receives an additive 0 → 1 migration; Evidence and DecisionTrace already carry version 1. DuckDB source files remain read-only and outside the application's migration boundary. The first release's immutable fixtures and full migration/rollback matrix remain release-gated work tracked by Issue #136.
+
+
+## Existing-store open contract
+
+Opening an existing Evidence or DecisionTrace database performs a read-only
+schema preflight before any schema DDL: the expected metadata and journal
+tables, exact column sets, schema-version marker, and append-only UPDATE/DELETE
+triggers must all be present and supported. Missing or malformed structures
+fail closed and are never silently recreated. A genuinely empty database is
+initialized separately with one transaction that creates its tables, triggers,
+and schema-version marker together; an interrupted initial creation therefore
+cannot leave a partially versioned store.
