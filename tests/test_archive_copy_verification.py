@@ -339,3 +339,89 @@ def test_archive_copy_verification_rejects_nested_archive_roots(tmp_path: Path) 
         verify_archive_copies(registry, evidence_dir)
 
     assert list(evidence_dir.iterdir()) == []
+
+
+
+def test_archive_copy_verification_rejects_same_path_alias(tmp_path: Path) -> None:
+    primary = _archive_pair(tmp_path / "primary")
+    registry = _registry(
+        tmp_path / "registry.json",
+        [
+            {
+                "copy_id": "primary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-a",
+                "placement_claim": "primary",
+            },
+            {
+                "copy_id": "secondary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-b",
+                "placement_claim": "local",
+            },
+        ],
+    )
+    evidence_dir = tmp_path / "verification-evidence"
+    evidence_dir.mkdir()
+
+    with pytest.raises(ValueError, match="path or filesystem aliases"):
+        verify_archive_copies(registry, evidence_dir)
+
+
+def test_archive_copy_verification_rejects_duplicate_failure_domain(
+    tmp_path: Path,
+) -> None:
+    primary = _archive_pair(tmp_path / "primary")
+    secondary = tmp_path / "secondary"
+    shutil.copytree(primary, secondary / "archive")
+    registry = _registry(
+        tmp_path / "registry.json",
+        [
+            {
+                "copy_id": "primary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-a",
+                "placement_claim": "primary",
+            },
+            {
+                "copy_id": "secondary",
+                "archive_root": str(secondary / "archive"),
+                "failure_domain": "RACK-A",
+                "placement_claim": "local",
+            },
+        ],
+    )
+    evidence_dir = tmp_path / "verification-evidence"
+    evidence_dir.mkdir()
+
+    with pytest.raises(ValueError, match="distinct failure domains"):
+        verify_archive_copies(registry, evidence_dir)
+
+
+def test_archive_copy_verification_rejects_different_valid_segment_inventories(
+    tmp_path: Path,
+) -> None:
+    primary = _archive_pair(tmp_path / "primary")
+    secondary = _archive_pair(tmp_path / "secondary")
+    registry = _registry(
+        tmp_path / "registry.json",
+        [
+            {
+                "copy_id": "primary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-a",
+                "placement_claim": "primary",
+            },
+            {
+                "copy_id": "secondary",
+                "archive_root": str(secondary),
+                "failure_domain": "rack-b",
+                "placement_claim": "local",
+            },
+        ],
+    )
+    evidence_dir = tmp_path / "verification-evidence"
+    evidence_dir.mkdir()
+
+    with pytest.raises(ValueError, match="identical verified segments"):
+        verify_archive_copies(registry, evidence_dir)
