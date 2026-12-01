@@ -13,6 +13,7 @@ from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.isolated_query_executor import IsolatedDuckDBQueryExecutor
+from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
 from d2d.core.model_planning import ModelBackedQueryPlanner, ModelProviderIdentity
 from d2d.core.ollama_provider import OllamaStructuredPlanProvider
 from d2d.core.query_planning import QueryExecutor, QueryPlanner, QueryPlanningRuntime
@@ -319,6 +320,7 @@ def build_service(
     history_path: str = "d2d-history.sqlite",
     history_max_records: int | None = None,
     trace_path: str = "d2d-traces.sqlite",
+    journal_archive_dir: str | Path | None = None,
     provider: str = "rules",
     model: str = "qwen3:8b",
     ollama_timeout_seconds: float = 30.0,
@@ -356,9 +358,22 @@ def build_service(
     source.open()
     history_store: SQLiteQueryHistoryStore | None = None
     try:
-        evidence_store = SQLiteEvidenceStore(evidence_path)
         history_store = SQLiteQueryHistoryStore(history_path, max_records=history_max_records)
-        trace_store = SQLiteDecisionTraceStore(trace_path)
+        # Bootstrap only the SQLite schemas. Trust is established below from the
+        # independently verified paired archive chain before these stores are used.
+        SQLiteEvidenceStore(evidence_path)
+        SQLiteDecisionTraceStore(trace_path)
+        evidence_checkpoint, trace_checkpoint = load_verified_trusted_checkpoints(
+            evidence_path,
+            trace_path,
+            journal_archive_dir,
+        )
+        evidence_store = SQLiteEvidenceStore(
+            evidence_path, trusted_checkpoint=evidence_checkpoint
+        )
+        trace_store = SQLiteDecisionTraceStore(
+            trace_path, trusted_checkpoint=trace_checkpoint
+        )
         return CopilotService(
             source=source,
             executor=(
