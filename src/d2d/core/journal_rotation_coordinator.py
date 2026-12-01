@@ -198,6 +198,8 @@ def _load_archive_state(
         if archive_root.exists() and not archive_root.is_dir():
             raise ValueError("journal archive root must be a directory")
         if archive_root.exists():
+            if os.name != "nt" and archive_root.stat().st_mode & 0o022:
+                raise PermissionError("archive root must not be group/other writable")
             pending = _pending_intents(archive_root)
             if pending:
                 raise RuntimeError(
