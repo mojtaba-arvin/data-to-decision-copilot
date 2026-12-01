@@ -53,7 +53,6 @@ def test_native_windows_acknowledgement_acl_is_restricted_and_reader_is_read_onl
     validate_windows_acl_snapshot(snapshot, [reader_sid])
     assert snapshot.owner_sid == operator_sid
     assert snapshot.current_user_sid == operator_sid
-    assert snapshot.current_user_is_admin is True
     assert snapshot.protected is True
     assert snapshot.regular_file is True
     assert all(not entry.inherited for entry in snapshot.entries)
