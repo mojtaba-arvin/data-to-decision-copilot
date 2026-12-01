@@ -57,9 +57,9 @@ checks and must not be interpreted as a full hash-chain verification.
 If startup reports a pending rotation intent, keep all writers stopped and
 automatic restart disabled. Revalidate or renew the host-bound maintenance
 acknowledgement, then run `d2d journal recover` with the same database paths
-and archive root. After recovery, verify the archive with
-`d2d journal verify` and restart the service/monitor with
-`--journal-archive-dir` configured.
+and archive root. After recovery, restart the service/monitor with
+`--journal-archive-dir` configured; startup repeats the independent paired
+archive-chain verification before reporting healthy or serving queries.
 
 Never delete or edit intent records, manifests, segments, checkpoint metadata,
 or active databases to make startup proceed. Preserve all artifacts for
