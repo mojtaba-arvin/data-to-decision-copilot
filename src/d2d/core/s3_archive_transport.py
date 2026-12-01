@@ -6,6 +6,7 @@ import hashlib
 import math
 import os
 import tempfile
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -14,12 +15,15 @@ from d2d.core.archive_transport import (
     ArchiveObjectDescriptor,
     ArchiveTransportIntegrityError,
     ArchiveTransportNotFoundError,
+    ArchiveTransportTransientError,
     verify_download,
 )
 
 
 class S3Client(Protocol):
     """Minimal injected S3 client surface; configure finite SDK timeouts/retries."""
+
+    meta: Any
 
     def get_bucket_versioning(self, **kwargs: Any) -> Mapping[str, Any]: ...
 
@@ -63,8 +67,34 @@ class S3ArchiveTransport:
     def __init__(self, *, client: S3Client, bucket: str) -> None:
         if not bucket.strip():
             raise ValueError("S3 archive bucket is required")
+        config = getattr(getattr(client, "meta", None), "config", None)
+        connect_timeout = getattr(config, "connect_timeout", None)
+        read_timeout = getattr(config, "read_timeout", None)
+        retries = getattr(config, "retries", None)
+        if (
+            isinstance(connect_timeout, bool)
+            or not isinstance(connect_timeout, (int, float))
+            or not math.isfinite(connect_timeout)
+            or connect_timeout <= 0
+            or isinstance(read_timeout, bool)
+            or not isinstance(read_timeout, (int, float))
+            or not math.isfinite(read_timeout)
+            or read_timeout <= 0
+            or not isinstance(retries, Mapping)
+            or retries.get("total_max_attempts") != 1
+        ):
+            raise ValueError(
+                "S3 client must configure finite connect/read timeouts and exactly one SDK attempt"
+            )
+        self._connect_timeout = float(connect_timeout)
+        self._read_timeout = float(read_timeout)
         self._client = client
         self._bucket = bucket
+
+    def _check_budget(self, timeout_seconds: float) -> None:
+        _timeout(timeout_seconds)
+        if self._connect_timeout > timeout_seconds or self._read_timeout > timeout_seconds:
+            raise ValueError("S3 client connect/read timeouts must not exceed the operation budget")
 
     def _versioning_enabled(self) -> None:
         response = self._client.get_bucket_versioning(Bucket=self._bucket)
@@ -79,7 +109,7 @@ class S3ArchiveTransport:
         expected_sha256: str,
         timeout_seconds: float,
     ) -> ArchiveObjectDescriptor:
-        _timeout(timeout_seconds)
+        self._check_budget(timeout_seconds)
         if source.is_symlink() or not source.is_file():
             raise ValueError("archive upload source must be a regular, non-symlink file")
         ArchiveObjectDescriptor(object_key, "pending", 1, "a" * 64)
@@ -126,7 +156,7 @@ class S3ArchiveTransport:
         version_id: str | None = None,
         timeout_seconds: float,
     ) -> ArchiveObjectDescriptor | None:
-        _timeout(timeout_seconds)
+        self._check_budget(timeout_seconds)
         ArchiveObjectDescriptor(object_key, "pending", 1, "a" * 64)
         arguments: dict[str, Any] = {"Bucket": self._bucket, "Key": object_key}
         if version_id is not None:
@@ -162,7 +192,7 @@ class S3ArchiveTransport:
         version_id: str,
         timeout_seconds: float,
     ) -> ArchiveObjectDescriptor:
-        _timeout(timeout_seconds)
+        self._check_budget(timeout_seconds)
         if not version_id or version_id == "null":
             raise ValueError("an exact non-null S3 object version is required")
         descriptor = self.inspect(object_key, version_id=version_id, timeout_seconds=timeout_seconds)
@@ -180,9 +210,12 @@ class S3ArchiveTransport:
         body = response.get("Body")
         if body is None or not callable(getattr(body, "read", None)):
             raise ArchiveTransportIntegrityError("S3 download response has no readable body")
+        started = time.monotonic()
         try:
             with destination.open("xb") as stream:
                 while chunk := body.read(1024 * 1024):
+                    if time.monotonic() - started > timeout_seconds:
+                        raise ArchiveTransportTransientError("S3 download exceeded its operation budget")
                     if not isinstance(chunk, bytes):
                         raise ArchiveTransportIntegrityError("S3 returned a non-byte object chunk")
                     stream.write(chunk)
