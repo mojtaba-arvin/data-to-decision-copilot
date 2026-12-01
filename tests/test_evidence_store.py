@@ -270,3 +270,23 @@ def test_evidence_store_rejects_missing_append_only_trigger_without_repair(
             "SELECT COUNT(*) FROM sqlite_master "
             "WHERE type = 'trigger' AND name = 'evidence_no_delete'"
         ).fetchone()[0] == 0
+
+
+
+def test_evidence_store_rejects_malformed_table_columns_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "malformed-evidence.sqlite"
+    SQLiteEvidenceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("ALTER TABLE evidence_journal DROP COLUMN entry_sha256")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="evidence journal schema mismatch: evidence_journal"):
+        SQLiteEvidenceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        columns = {
+            str(row[1]) for row in connection.execute("PRAGMA table_info(evidence_journal)")
+        }
+    assert "entry_sha256" not in columns
