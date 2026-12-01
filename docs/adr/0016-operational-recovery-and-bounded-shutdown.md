@@ -107,7 +107,7 @@ does not prove source-data rebuildability or external-service availability.
   deployment responsibilities.
 - The workflow remains single-tenant. It does not add tenant isolation,
   hostile-catalog sandboxing, or autonomous-decision readiness.
-- Journal rotation, pruning, and automatic deletion remain disabled.
+- Core paired-journal rotation and crash recovery are implemented under the operator quiescence and startup-trust requirements. Retention, pruning, and automatic deletion remain disabled pending #194 and #149.
 
 A successful restore means the bundled data files and their internal journal/
 evidence relationships passed verification. It does not claim recovery of
@@ -164,8 +164,9 @@ Retain the following design constraints for future implementation:
 4. Re-provision and verify excluded source/model dependencies independently.
 5. Implement and test process-supervised shutdown, including deadline expiry,
    worker descendants, signals, and supervisor failure on each claimed OS.
-6. Keep journal rotation/pruning disabled until its independent crash-recovery,
-   archive, restore, redundancy, and retention gates are met.
+6. Keep retention/pruning/deletion disabled until redundant-copy verification
+   (#194) and governed retention/deletion policy (#149) are implemented and accepted.
+   Core rotation/recovery/restore is tracked as complete in #37.
 
 
 ## Proposed implementation under validation: PR #130
