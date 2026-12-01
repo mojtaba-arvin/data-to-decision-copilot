@@ -65,21 +65,10 @@ def test_native_windows_acl_inspection_rejects_reparse_point(tmp_path: Path) -> 
     target.write_text("{}", encoding="utf-8")
     junction = tmp_path / "ack-junction"
     subprocess.run(
-        [
-            "powershell.exe",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "New-Item -ItemType Junction -Path $env:D2D_JUNCTION -Target $env:D2D_TARGET | Out-Null",
-        ],
-        env={
-            **os.environ,
-            "D2D_JUNCTION": str(junction),
-            "D2D_TARGET": str(target),
-        },
+        ["cmd.exe", "/c", f'mklink /J "{junction}" "{target}"'],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=15,
         check=True,
     )
 
