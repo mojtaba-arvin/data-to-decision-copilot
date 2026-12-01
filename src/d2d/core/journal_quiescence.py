@@ -115,7 +115,7 @@ def _is_d2d_writer(command_line: str) -> bool:
         if token in {"d2d", "d2d.exe"}:
             if any(value in {"serve", "query", "mcp"} for value in normalized[index + 1 :]):
                 return True
-        if token in {"d2d", "d2d.cli"} and index + 2 < len(normalized):
+        if token == "d2d.cli" and index + 1 < len(normalized):
             if normalized[index + 1] in {"serve", "query", "mcp"}:
                 return True
     return False
