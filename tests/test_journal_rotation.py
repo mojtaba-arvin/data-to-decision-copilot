@@ -278,3 +278,33 @@ def test_rotation_intent_rejects_pending_wal_and_source_digest_mismatch(
     invalid["evidence_source_database_sha256"] = "9" * 64
     with pytest.raises(ValueError, match="does not match the active file"):
         RotationIntentLog.create(intent, prepared=invalid)
+
+
+
+def test_rotation_intent_rejects_replacement_digest_mismatch(tmp_path: Path) -> None:
+    intent, prepared = _prepared(tmp_path)
+    RotationIntentLog.create(intent, prepared=prepared)
+    segments = _published(tmp_path)
+    segments["evidence_replacement_sha256"] = "9" * 64
+
+    with pytest.raises(ValueError, match="replacement database digest mismatch"):
+        RotationIntentLog.append(intent, "segments_published", segments)
+
+
+def test_rotation_intent_rejects_unexpected_active_database_during_recovery(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    RotationIntentLog.create(intent, prepared=prepared)
+    segments = _published(tmp_path)
+    RotationIntentLog.append(intent, "segments_published", segments)
+
+    evidence_active = Path(prepared["evidence_database"])
+    original = evidence_active.read_bytes()
+    evidence_active.write_bytes(b"unexpected third state")
+
+    with pytest.raises(ValueError, match="matches neither source nor published replacement"):
+        RotationIntentLog.read(intent)
+
+    evidence_active.write_bytes(original)
+    assert RotationIntentLog.read(intent).next_action == "replace_evidence"
