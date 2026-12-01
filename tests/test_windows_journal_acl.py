@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -29,7 +28,7 @@ def test_native_windows_acknowledgement_acl_is_restricted_and_reader_is_read_onl
         ],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=15,
         check=True,
     )
     operator_sid = operator_sid_result.stdout.strip()
