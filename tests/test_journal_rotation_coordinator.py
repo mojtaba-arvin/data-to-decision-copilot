@@ -63,12 +63,14 @@ def _assert_active_pair_verifies(
     traces: Path,
     archive: Path,
 ) -> None:
-    trusted = load_verified_trusted_checkpoints(evidence, traces, archive)
+    evidence_checkpoint, trace_checkpoint = load_verified_trusted_checkpoints(
+        evidence, traces, archive
+    )
     evidence_report = SQLiteEvidenceStore(
-        evidence, trusted_checkpoint=trusted.evidence
+        evidence, trusted_checkpoint=evidence_checkpoint
     ).verify()
     trace_report = SQLiteDecisionTraceStore(
-        traces, trusted_checkpoint=trusted.trace
+        traces, trusted_checkpoint=trace_checkpoint
     ).verify()
     assert evidence_report.valid
     assert trace_report.valid
@@ -168,10 +170,12 @@ def test_paired_rotation_advances_verified_archive_chain_across_cycles(
         process_provider=lambda: [],
     )
     assert first.evidence_checkpoint == (1, first_head)
-    trusted = load_verified_trusted_checkpoints(evidence, traces, archive)
+    evidence_checkpoint, _ = load_verified_trusted_checkpoints(
+        evidence, traces, archive
+    )
     second_head = _append_evidence(
         evidence,
-        trusted_checkpoint=trusted.evidence,
+        trusted_checkpoint=evidence_checkpoint,
         source_id="warehouse-next",
         data_version="snapshot-43",
     )
