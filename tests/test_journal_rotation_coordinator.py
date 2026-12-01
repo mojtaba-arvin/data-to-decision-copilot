@@ -16,6 +16,7 @@ from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_quiescence import canonical_json
 from d2d.core.journal_restore import restore_paired_journals
 from d2d.core.journal_rotation_coordinator import (
+    load_verified_trusted_checkpoints,
     recover_paired_journal_rotations,
     rotate_paired_journals,
 )
@@ -55,6 +56,23 @@ def _maintenance_ack(
     if os.name != "nt":
         path.chmod(0o600)
     return path
+
+
+def _assert_active_pair_verifies(
+    evidence: Path,
+    traces: Path,
+    archive: Path,
+) -> tuple[object, object]:
+    trusted = load_verified_trusted_checkpoints(evidence, traces, archive)
+    evidence_report = SQLiteEvidenceStore(
+        evidence, trusted_checkpoint=trusted.evidence
+    ).verify()
+    trace_report = SQLiteDecisionTraceStore(
+        traces, trusted_checkpoint=trusted.trace
+    ).verify()
+    assert evidence_report.valid
+    assert trace_report.valid
+    return evidence_report, trace_report
 
 
 def _append_evidence(path: Path) -> str:
@@ -114,10 +132,11 @@ def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
     assert report.trace_checkpoint == (0, "0" * 64)
     assert report.next_action == "done"
     assert report.published_directory is not None
-    assert SQLiteEvidenceStore(evidence).verify().valid
-    assert SQLiteDecisionTraceStore(traces).verify().valid
-    assert SQLiteEvidenceStore(evidence).verify().records_checked == 0
-    assert SQLiteDecisionTraceStore(traces).verify().records_checked == 0
+    evidence_report, trace_report = _assert_active_pair_verifies(
+        evidence, traces, archive
+    )
+    assert evidence_report.records_checked == 0
+    assert trace_report.records_checked == 0
 
     restored = restore_paired_journals(archive, archive, tmp_path / "restored")
     assert restored.evidence_records_restored == 1
@@ -182,8 +201,7 @@ def test_paired_rotation_recovers_idempotently_from_each_durable_boundary(
     assert recovered[0].evidence_checkpoint == (1, expected_head)
     assert recovered[0].trace_checkpoint == (0, "0" * 64)
     assert recovered[0].next_action == "done"
-    assert SQLiteEvidenceStore(evidence).verify().valid
-    assert SQLiteDecisionTraceStore(traces).verify().valid
+    _assert_active_pair_verifies(evidence, traces, archive)
     assert recover_paired_journal_rotations(
         evidence,
         traces,
@@ -243,8 +261,7 @@ def test_paired_rotation_recovers_after_archive_manifest_disk_full(
     assert len(recovered) == 1
     assert recovered[0].phase == "completed"
     assert recovered[0].evidence_checkpoint == (1, expected_head)
-    assert SQLiteEvidenceStore(evidence).verify().valid
-    assert SQLiteDecisionTraceStore(traces).verify().valid
+    _assert_active_pair_verifies(evidence, traces, archive)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX archive-root mode bits")
