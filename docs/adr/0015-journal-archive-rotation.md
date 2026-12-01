@@ -107,7 +107,7 @@ At the time this segment-construction increment merged, the durable coordinator 
 
 Core paired rotation, checkpoint advancement, durable intent/recovery, and startup trust are implemented by PRs #183, #186, #187, #190, and #193. Exact-head CI runs #46600798921 and #46604831262 passed all required jobs. Optional detached signatures and offline trust-store lifecycle are implemented by PR #191; exact-head CI run #46598448826 passed all required jobs.
 
-Retention, pruning, and automatic deletion remain disabled. Redundant-copy verification is a prerequisite tracked by #194, and the governed deletion state machine is tracked separately by #149. Do not infer off-site durability from directory count or operator-declared placement.
+Retention, pruning, and automatic deletion remain disabled. Redundant-copy verification is a prerequisite tracked by #194, trusted paired retention anchors are tracked by #199, and the governed deletion state machine is tracked separately by #149. Do not infer off-site durability from directory count or operator-declared placement.
 
 ## Operator quiescence preflight boundary
 
