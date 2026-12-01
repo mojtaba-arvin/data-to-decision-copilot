@@ -196,10 +196,29 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
             raise ValueError("published rotation segments must advance both journal checkpoints")
         if not published.exists() or not published.is_dir():
             raise ValueError("published rotation segment directory must exist")
+        evidence_replacement = Path(str(payload["evidence_replacement_path"]))
+        trace_replacement = Path(str(payload["trace_replacement_path"]))
+        if (
+            evidence_replacement.is_symlink()
+            or trace_replacement.is_symlink()
+            or not evidence_replacement.is_file()
+            or not trace_replacement.is_file()
+        ):
+            raise ValueError("published active database replacements must be regular files")
+        if (
+            evidence_replacement.resolve(strict=True).parent != published
+            or trace_replacement.resolve(strict=True).parent != published
+            or evidence_replacement.samefile(trace_replacement)
+        ):
+            raise ValueError(
+                "published active database replacements must be distinct files inside the segment directory"
+            )
+        _digest(payload["evidence_replacement_sha256"], "replacement Evidence database")
+        _digest(payload["trace_replacement_sha256"], "replacement DecisionTrace database")
     elif phase == "evidence_replaced":
-        _digest(payload["evidence_database_sha256"], "replacement Evidence database")
+        _digest(payload["evidence_active_sha256"], "replacement Evidence database")
     elif phase == "trace_replaced":
-        _digest(payload["trace_database_sha256"], "replacement DecisionTrace database")
+        _digest(payload["trace_active_sha256"], "replacement DecisionTrace database")
 
 
 def _next_action(phase: RotationPhase) -> str:
