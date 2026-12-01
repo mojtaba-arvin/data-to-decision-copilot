@@ -224,9 +224,8 @@ recovery procedure is documented in
   - [ ] PR #97 adds an isolated structured DecisionPlan contract only; no default
     wiring, DecisionTrace persistence, or production semantic verifier is supplied.
     Issue #31 remains the release gate and Issue #35 remains open.
-- [ ] Journal rotation and retention remain disabled until archive-chain
-  verification, crash recovery, restore drills, redundant copies, and audited
-  deletion policy are complete.
+- [x] Core paired-journal rotation, checkpoint advancement, crash recovery, restore, and startup trust are implemented (#37; PRs #183, #186, #187, #190, #193). Exact-head CI runs #46600798921 and #46604831262 passed all required jobs.
+- [ ] Redundant archive-copy verification (#194), trusted retained-prefix anchors (#199), and governed retention/deletion (#149) remain gated. No journal pruning or automatic deletion is enabled.
 
 
 ### REST shutdown and request logging implementation boundary

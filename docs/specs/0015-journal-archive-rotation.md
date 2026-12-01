@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed design. No journal rotation or retention deletion is implemented by this specification alone.
+Core paired-journal rotation and crash recovery are implemented. Redundant-copy verification and governed retention/deletion remain separate gated work.
 
 ## Context
 
@@ -192,10 +192,7 @@ EvidenceStore multi-segment restore test. The next increment validates the same
 contract for DecisionTrace and replays every restored trace against its paired
 Evidence journal.
 
-This remains restore-only. It does not implement rotation, active checkpoint
-advancement, signatures, redundant archive copies, or retention. Crash/fault
-injection for restore publication and paired Evidence/DecisionTrace recovery
-remain required before the archive lifecycle can be considered operational.
+At this implementation increment, the restore path was restore-only. That remains true of the backup/restore command itself; the separate paired rotation coordinator and crash-recovery state machine were implemented later in PR #190. Restore and rotation remain distinct operator operations.
 
 
 ## Paired journal recovery test boundary
@@ -273,6 +270,19 @@ caller must still acquire the writer lock and create the snapshot with SQLite's
 online backup API. It does not advance active checkpoints, replace active
 databases, coordinate the two journal transitions, or authorize retention.
 
+
+## Current implementation status (2026-12-01)
+
+The core paired-journal rotation lifecycle is implemented on `main`:
+
+- PR #183 adds the operator-maintained quiescence preflight.
+- PR #186 holds both journal writer locks across the preflight/rotation boundary.
+- PR #187 adds the durable, append-only, hash-chained rotation intent ledger.
+- PR #190 implements paired SQLite online-backup rotation, immutable non-genesis segment publication, checkpoint/active-database transitions, and idempotent crash recovery. Exact-head CI run #46600798921 passed all required jobs.
+- PR #193 requires independently verified paired archive-chain trust at service and monitor startup. Exact-head CI run #46604831262 passed all required jobs.
+- PR #191 implements optional detached Ed25519 signatures and offline trust-store lifecycle. Exact-head CI run #46598448826 passed all required jobs.
+
+This implementation does not enable retention or deletion. Redundant-copy verification is tracked by #194; trusted anchors for safe retained-prefix verification are tracked by #199; the separate approval, legal-hold, surviving-copy, and deletion-audit state machine is tracked by #149. Keep journal pruning and deletion disabled until both gates are implemented and accepted. A local second directory or operator placement label is not proof of off-site durability.
 
 ## Operator quiescence preflight boundary
 

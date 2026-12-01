@@ -31,7 +31,7 @@ service does not reset checkpoint metadata, repair journals, or downgrade to
 genesis trust.
 
 Genesis-only development remains supported when both journals have genesis
-checkpoints and no archive has been created. Once rotation is enabled, persist
+checkpoints and no archive has been created. Whenever rotation is used, persist
 `--journal-archive-dir` in the service's deployment configuration so that an
 interrupted intent is detected even if the active databases have not yet
 advanced their checkpoints.

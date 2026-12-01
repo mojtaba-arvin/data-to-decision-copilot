@@ -2,7 +2,7 @@
 
 ## Status
 
-Partially implemented; segment verification and full-chain restore are available. Rotation remains blocked on crash-recovery and idempotency tests.
+Core paired rotation, checkpoint transitions, and crash recovery are implemented. Retention/deletion remains disabled pending redundant-copy verification and governed retention.
 
 ## Context
 
@@ -70,7 +70,7 @@ The paired operator backup now has regression coverage for selected failure wind
 - If final artifact fsync reports ENOSPC, or atomic no-replace directory publication fails, no destination or staging directory is left behind and both live journals remain verifiable (PR #68).
 - A paired online backup captures committed Evidence and DecisionTrace pages in WAL mode while independent read transactions remain open; the restored pair verifies and historical trace replay succeeds (PR #69).
 
-These tests do not establish a globally atomic point-in-time snapshot across two independent SQLite databases. Operators requiring one business-time cut must quiesce writes. They also do not complete process/power-loss injection at every durability boundary, concurrent-writer stress during backup/rotation, lock-contention testing, checkpoint transition recovery, or idempotent rotation. Rotation and retention remain disabled.
+At the time of PRs #67–#69, these tests did not establish a globally atomic point-in-time snapshot across two independent SQLite databases. Operators requiring one business-time cut must quiesce writes. The later rotation coordinator and crash-recovery tests are recorded in the current implementation status below. Retention remains disabled.
 
 
 ## Cross-process writer coordination (PR #174)
@@ -91,9 +91,7 @@ same-volume `MoveFileExW(MOVEFILE_WRITE_THROUGH)` without replacement. This
 does not make the paired directory publication or the two-database checkpoint
 transition globally atomic.
 
-This is a concurrency foundation only. It does not advance checkpoints, replace
-active databases, or enable rotation/retention. Those operations remain disabled
-until the durable state machine and crash-recovery tests are complete.
+At the time PR #174 merged, this was a concurrency foundation only. The durable state machine, checkpoint transition, active-database replacement, and crash recovery were subsequently implemented by PR #190. Retention remains a separate disabled capability.
 
 
 ## Non-genesis segment construction increment
@@ -102,9 +100,14 @@ A canonical v2 manifest can now be generated for an existing segment snapshot
 using an explicitly supplied predecessor checkpoint and previous manifest
 digest. Publication validates the snapshot's checkpoint metadata, contiguous
 record range, boundary hashes, and all records before no-overwrite publication.
-This does not change the decision that rotation is disabled until a durable
-coordinator can recover every archive-publication and active-database transition.
+At the time this segment-construction increment merged, the durable coordinator had not yet landed. PR #190 subsequently implemented and tested the paired rotation coordinator and recovery transitions.
 
+
+## Current implementation status (2026-12-01)
+
+Core paired rotation, checkpoint advancement, durable intent/recovery, and startup trust are implemented by PRs #183, #186, #187, #190, and #193. Exact-head CI runs #46600798921 and #46604831262 passed all required jobs. Optional detached signatures and offline trust-store lifecycle are implemented by PR #191; exact-head CI run #46598448826 passed all required jobs.
+
+Retention, pruning, and automatic deletion remain disabled. Redundant-copy verification is a prerequisite tracked by #194, trusted paired retention anchors are tracked by #199, and the governed deletion state machine is tracked separately by #149. Do not infer off-site durability from directory count or operator-declared placement.
 
 ## Operator quiescence preflight boundary
 
