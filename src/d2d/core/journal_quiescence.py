@@ -154,7 +154,7 @@ def validate_journal_quiescence(
         raise ValueError("quiescence acknowledgement must be valid UTF-8 JSON") from exc
     if not isinstance(document, dict) or set(document) != _ACK_FIELDS:
         raise ValueError("quiescence acknowledgement fields do not match format version 1")
-    if raw.rstrip(b"\n") != _canonical(document):
+    if raw != _canonical(document) + b"\n":
         raise ValueError("quiescence acknowledgement must use canonical JSON")
     if document.get("format_version") != 1:
         raise ValueError("unsupported quiescence acknowledgement format version")
