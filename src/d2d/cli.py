@@ -20,6 +20,7 @@ from threading import Thread
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
 from d2d.application import build_service
+from d2d.core.journal_quiescence import validate_journal_quiescence
 from d2d.core.journal_restore import (
     backup_paired_journals,
     restore_paired_journals,
@@ -72,6 +73,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("--evidence-archive", type=Path, required=True)
     verify.add_argument("--trace-archive", type=Path, required=True)
+    preflight = journal_subparsers.add_parser(
+        "preflight",
+        help="Validate operator quiescence attestation and detect active D2D writers",
+    )
+    preflight.add_argument("--evidence-db", type=Path, default=Path("d2d-evidence.sqlite"))
+    preflight.add_argument("--trace-db", type=Path, default=Path("d2d-traces.sqlite"))
+    preflight.add_argument("--acknowledgement", type=Path, required=True)
 
     recovery = subparsers.add_parser(
         "recovery", help="Create or restore a verified full runtime recovery bundle"
@@ -333,7 +341,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Created synthetic demo catalog: {destination}")
         return 0
     if args.command == "journal":
-        if args.journal_action == "backup":
+        if args.journal_action == "preflight":
+            report = validate_journal_quiescence(
+                args.acknowledgement,
+                args.evidence_db,
+                args.trace_db,
+            )
+        elif args.journal_action == "backup":
             report = backup_paired_journals(
                 args.evidence_db,
                 args.trace_db,
