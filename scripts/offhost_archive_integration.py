@@ -90,6 +90,20 @@ def main() -> None:
             timeout_seconds=30,
         )
         assert restored.read_bytes() == source.read_bytes()
+        wrong_key_output = root / "wrong-key-restored.bundle"
+        try:
+            decrypt_archive(
+                downloaded,
+                wrong_key_output,
+                identity_file=rotated_identity,
+                expected_object=remote,
+                timeout_seconds=30,
+            )
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("age accepted a recipient identity that does not match the ciphertext")
+        assert not wrong_key_output.exists()
 
         # Re-encrypting for a rotated recipient demonstrates externally managed
         # key rotation without persisting private key material in the bundle.
