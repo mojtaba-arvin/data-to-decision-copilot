@@ -378,12 +378,29 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
     archive = _absolute_path(prepared["archive_directory"], "archive_directory")
     if path.resolve(strict=False).parent != archive:
         raise ValueError("rotation intent ledger must live in its archive directory")
+    evidence_path = _absolute_path(prepared["evidence_database"], "evidence_database")
+    trace_path = _absolute_path(prepared["trace_database"], "trace_database")
+    _ensure_no_sqlite_sidecars(evidence_path)
+    _ensure_no_sqlite_sidecars(trace_path)
+    if len(events) == 1:
+        if _file_sha256(evidence_path) != prepared["evidence_source_database_sha256"]:
+            raise ValueError("prepared Evidence database no longer matches its source digest")
+        if _file_sha256(trace_path) != prepared["trace_source_database_sha256"]:
+            raise ValueError("prepared DecisionTrace database no longer matches its source digest")
     return events
 
 
 def _file_sha256(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _ensure_no_sqlite_sidecars(path: Path) -> None:
+    for suffix in ("-wal", "-shm"):
+        if Path(f"{path}{suffix}").exists():
+            raise ValueError(
+                "rotation requires closed journals with no SQLite WAL/SHM sidecars"
+            )
 
 
 def _validate_transition_payload(
@@ -480,6 +497,14 @@ class RotationIntentLog:
         if not _ROTATION_ID.fullmatch(rotation_id):
             raise ValueError("rotation intent ID must be 32 lowercase hexadecimal characters")
         _validate_payload("prepared", prepared)
+        evidence_path = _absolute_path(prepared["evidence_database"], "evidence_database")
+        trace_path = _absolute_path(prepared["trace_database"], "trace_database")
+        _ensure_no_sqlite_sidecars(evidence_path)
+        _ensure_no_sqlite_sidecars(trace_path)
+        if _file_sha256(evidence_path) != prepared["evidence_source_database_sha256"]:
+            raise ValueError("prepared Evidence database digest does not match the active file")
+        if _file_sha256(trace_path) != prepared["trace_source_database_sha256"]:
+            raise ValueError("prepared DecisionTrace database digest does not match the active file")
         archive = _absolute_path(prepared["archive_directory"], "archive_directory")
         if target.resolve(strict=False).parent != archive:
             raise ValueError("rotation intent ledger must live in its archive directory")
