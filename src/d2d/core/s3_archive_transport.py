@@ -83,8 +83,7 @@ class S3ArchiveTransport:
             raise ValueError("archive upload source must be a regular, non-symlink file")
         ArchiveObjectDescriptor(object_key, "pending", 1, "a" * 64)
         self._versioning_enabled()
-        snapshot = tempfile.TemporaryFile(mode="w+b")
-        try:
+        with tempfile.TemporaryFile(mode="w+b") as snapshot:
             digest = hashlib.sha256()
             with source.open("rb") as original:
                 for chunk in iter(lambda: original.read(1024 * 1024), b""):
@@ -107,8 +106,6 @@ class S3ArchiveTransport:
                 Metadata={"sha256": actual},
                 ChecksumSHA256=base64.b64encode(bytes.fromhex(actual)).decode("ascii"),
             )
-        finally:
-            snapshot.close()
         version = response.get("VersionId")
         if not isinstance(version, str) or not version or version == "null":
             raise ArchiveTransportIntegrityError(
