@@ -1,6 +1,6 @@
 """Deterministic concurrency regressions for paired journal snapshots."""
 
-from concurrent.futures import ThreadPoolExecutor
+import threading
 from pathlib import Path
 
 import pytest
@@ -62,7 +62,7 @@ def make_trace(evidence_store: SQLiteEvidenceStore, value: int) -> DecisionTrace
     )
 
 
-def test_paired_backup_rejects_concurrent_cross_snapshot_append(
+def test_paired_backup_serializes_concurrent_cross_snapshot_append(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -74,20 +74,22 @@ def test_paired_backup_rejects_concurrent_cross_snapshot_append(
     destination = tmp_path / "must-not-publish"
 
     original_backup = SQLiteDecisionTraceStore.backup
+    writer_thread: threading.Thread | None = None
 
     def append_referencing_trace_between_snapshots(
         store: SQLiteDecisionTraceStore,
         snapshot_path: str | Path,
     ):
-        # The Evidence online backup has completed. Run a real writer on another
-        # thread and wait for its commit before taking the Trace online backup.
+        # The pair lock is already held. A writer must wait until both online
+        # snapshots and their archive publication have completed.
         def concurrent_writer() -> None:
             live_evidence = SQLiteEvidenceStore(evidence_path)
             trace = make_trace(live_evidence, 2)
             SQLiteDecisionTraceStore(trace_path).append(trace)
 
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(concurrent_writer).result(timeout=10)
+        nonlocal writer_thread
+        writer_thread = threading.Thread(target=concurrent_writer)
+        writer_thread.start()
         return original_backup(store, snapshot_path)
 
     monkeypatch.setattr(
@@ -96,14 +98,14 @@ def test_paired_backup_rejects_concurrent_cross_snapshot_append(
         append_referencing_trace_between_snapshots,
     )
 
-    with pytest.raises(
-        ValueError,
-        match="paired journal backup failed trace/evidence verification",
-    ):
-        backup_paired_journals(evidence_path, trace_path, destination)
+    report = backup_paired_journals(evidence_path, trace_path, destination)
+    assert writer_thread is not None
+    writer_thread.join(timeout=2)
+    assert not writer_thread.is_alive()
 
-    assert not destination.exists()
-    assert list(tmp_path.glob(".must-not-publish.backup-*")) == []
+    assert destination.is_dir()
+    assert report.evidence_records == 1
+    assert report.trace_records == 1
     live_evidence = SQLiteEvidenceStore(evidence_path)
     live_traces = SQLiteDecisionTraceStore(trace_path)
     assert live_evidence.count() == 2
@@ -125,18 +127,19 @@ def test_paired_backup_publishes_a_consistent_older_restore_point_during_append(
     destination = tmp_path / "consistent-backup"
 
     original_backup = SQLiteDecisionTraceStore.backup
+    writer_thread: threading.Thread | None = None
 
     def append_unreferenced_evidence_between_snapshots(
         store: SQLiteDecisionTraceStore,
         snapshot_path: str | Path,
     ):
-        # The Evidence snapshot is already fixed. A later Evidence-only append
-        # must not make the older Evidence + Trace pair internally inconsistent.
+        # The pair lock keeps the later append outside both snapshots.
         def concurrent_writer() -> None:
             SQLiteEvidenceStore(evidence_path).append(make_evidence(11))
 
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(concurrent_writer).result(timeout=10)
+        nonlocal writer_thread
+        writer_thread = threading.Thread(target=concurrent_writer)
+        writer_thread.start()
         return original_backup(store, snapshot_path)
 
     monkeypatch.setattr(
@@ -146,6 +149,9 @@ def test_paired_backup_publishes_a_consistent_older_restore_point_during_append(
     )
 
     report = backup_paired_journals(evidence_path, trace_path, destination)
+    assert writer_thread is not None
+    writer_thread.join(timeout=2)
+    assert not writer_thread.is_alive()
     assert report.evidence_records == 1
     assert report.trace_records == 1
     assert report.traces_evidence_checked == 1

@@ -25,6 +25,7 @@ jobs:
   quality:
     name: Quality (Ruff, Pyright, tests)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Validate pull request branch name
@@ -93,8 +94,10 @@ jobs:
         run: uv run --locked ruff check .
       - name: Pyright
         run: uv run --locked pyright
+      - name: Journal lock and paired snapshot concurrency regressions
+        run: timeout 90s uv run --locked pytest -vv tests/test_journal_lock.py tests/test_paired_backup_concurrency.py tests/test_evidence_store.py::test_concurrent_appends_receive_unique_ordered_sequences
       - name: Tests and coverage
-        run: uv run --locked pytest --cov=d2d --cov-report=term-missing
+        run: timeout 300s uv run --locked pytest -vv --durations=20 --cov=d2d --cov-report=term-missing
       - name: Synthetic performance smoke
         run: uv run --locked python benchmarks/run_benchmark.py --rows 10000 --iterations 5
 
@@ -657,6 +660,7 @@ jobs:
 
   cross-platform-monitor-contract:
     name: Cross-platform monitor contract (${{ matrix.os }})
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -676,7 +680,7 @@ jobs:
       - name: Install project and test dependencies
         run: uv sync --locked --all-groups
       - name: Validate monitor templates and SIGTERM cleanup contract
-        run: uv run --locked pytest tests/test_service_manager_templates.py tests/test_cli_supervisor.py
+        run: uv run --locked pytest -vv tests/test_service_manager_templates.py tests/test_cli_supervisor.py tests/test_journal_lock.py tests/test_paired_backup_concurrency.py
       - name: Validate launchd property list
         if: runner.os == 'macOS'
         run: plutil -lint contrib/macos/com.data-to-decision-copilot.storage-monitor.plist

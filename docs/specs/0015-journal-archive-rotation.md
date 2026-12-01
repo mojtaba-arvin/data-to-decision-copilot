@@ -226,3 +226,22 @@ pair atomically with no replacement. Empty genesis journals are supported.
 This closes the operator paired-journal backup/restore path, not the complete
 archive lifecycle. Rotation, checkpoint advancement, crash recovery, redundant
 copies, signatures, and retention remain disabled.
+
+
+## Cross-process writer coordination
+
+The SDK's Evidence and DecisionTrace append methods acquire stable, adjacent
+advisory lock files before opening their SQLite write transaction. Paired
+archive backup acquires both journal locks in lexicographic path order and holds
+them through both online snapshots, cross-journal verification, durable artifact
+publication, and parent-directory synchronization. This prevents cooperating
+SDK writers from committing between the two snapshots and avoids lock-order
+deadlocks. The lock files are persistent and must not be deleted while the
+runtime may be active.
+
+This is a prerequisite for rotation, not rotation itself. External SQLite
+writers and older application versions that do not honor these locks are not
+coordinated; operators must stop those writers before archive or rotation
+operations. Checkpoint advancement, active-database replacement, crash recovery,
+and idempotent retry remain disabled until their state machine is implemented
+and fault-injection tested.

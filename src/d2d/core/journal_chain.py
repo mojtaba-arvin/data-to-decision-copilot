@@ -426,16 +426,33 @@ def restore_archive_chain(
         ):
             raise ValueError("archive chain changed during restore")
 
-        with staged.open("rb") as stream:
+        with staged.open("r+b") as stream:
             os.fsync(stream.fileno())
-        os.link(staged, target)
-        directory_fd = os.open(
-            target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-        )
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        if os.name == "nt":
+            import ctypes
+
+            win_dll = ctypes.WinDLL
+            win_error = ctypes.WinError
+            get_last_error = ctypes.get_last_error
+            kernel32 = win_dll("kernel32", use_last_error=True)
+            move_file_ex = kernel32.MoveFileExW
+            move_file_ex.argtypes = [
+                ctypes.c_wchar_p,
+                ctypes.c_wchar_p,
+                ctypes.c_uint32,
+            ]
+            move_file_ex.restype = ctypes.c_int
+            if not move_file_ex(str(staged), str(target), 0x00000008):
+                raise win_error(get_last_error())
+        else:
+            os.link(staged, target)
+            directory_fd = os.open(
+                target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+            )
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
 
     return ArchiveChainRestoreReport(
         destination=str(target),

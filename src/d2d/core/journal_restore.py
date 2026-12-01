@@ -26,6 +26,7 @@ from d2d.core.journal_chain import (
     restore_archive_chain,
     verify_archive_chain,
 )
+from d2d.core.journal_lock import paired_journal_write_lock
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +160,7 @@ def _rename_directory_no_replace(source: Path, destination: Path) -> None:
 
 
 def _fsync_file(path: Path) -> None:
-    with path.open("rb") as stream:
+    with path.open("r+b") as stream:
         os.fsync(stream.fileno())
 
 
@@ -380,6 +381,18 @@ def _write_genesis_segment_manifest(
 
 
 def backup_paired_journals(
+    evidence_database: str | Path,
+    trace_database: str | Path,
+    destination: str | Path,
+) -> PairedJournalBackupReport:
+    """Back up both journals while excluding all cooperating append writers."""
+    with paired_journal_write_lock((evidence_database, trace_database)):
+        return _backup_paired_journals_unlocked(
+            evidence_database, trace_database, destination
+        )
+
+
+def _backup_paired_journals_unlocked(
     evidence_database: str | Path,
     trace_database: str | Path,
     destination: str | Path,

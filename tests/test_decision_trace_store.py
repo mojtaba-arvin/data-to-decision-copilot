@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -724,17 +725,22 @@ def test_paired_backup_rejects_cross_snapshot_evidence_reference_skew(
     destination = tmp_path / "must-not-publish"
 
     original_backup = SQLiteDecisionTraceStore.backup
+    writer_thread: threading.Thread | None = None
 
     def append_trace_after_evidence_snapshot(
         store: SQLiteDecisionTraceStore,
         snapshot_path: str | Path,
     ):
-        # The paired backup has already captured Evidence at this point.
-        # Adding both a new Evidence row and its Trace makes the Trace snapshot
-        # refer to data absent from the earlier Evidence snapshot.
-        live_evidence = SQLiteEvidenceStore(evidence_path)
-        trace = make_trace(live_evidence, 909)
-        store.append(trace)
+        # Paired backup holds both cooperative writer locks. A normal SDK
+        # writer must wait until the consistent pair has been published.
+        def concurrent_writer() -> None:
+            live_evidence = SQLiteEvidenceStore(evidence_path)
+            trace = make_trace(live_evidence, 909)
+            SQLiteDecisionTraceStore(trace_path).append(trace)
+
+        nonlocal writer_thread
+        writer_thread = threading.Thread(target=concurrent_writer)
+        writer_thread.start()
         return original_backup(store, snapshot_path)
 
     monkeypatch.setattr(
@@ -743,15 +749,16 @@ def test_paired_backup_rejects_cross_snapshot_evidence_reference_skew(
         append_trace_after_evidence_snapshot,
     )
 
-    with pytest.raises(
-        ValueError,
-        match="paired journal backup failed trace/evidence verification",
-    ):
-        journal_restore.backup_paired_journals(
-            evidence_path, trace_path, destination
-        )
+    report = journal_restore.backup_paired_journals(
+        evidence_path, trace_path, destination
+    )
+    assert writer_thread is not None
+    writer_thread.join(timeout=2)
+    assert not writer_thread.is_alive()
 
-    assert not destination.exists()
+    assert destination.is_dir()
+    assert report.evidence_records == 0
+    assert report.trace_records == 0
     assert evidence_store.verify().valid
     assert SQLiteDecisionTraceStore(trace_path).verify().valid
     assert SQLiteEvidenceStore(evidence_path).count() == 1
