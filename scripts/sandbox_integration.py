@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -39,8 +38,6 @@ def main() -> None:
         catalog.chmod(0o444)
 
         executor = IsolatedDuckDBQueryExecutor(catalog, container_image=image)
-        import asyncio
-
         result = asyncio.run(executor.execute("SELECT value FROM facts"))
         assert result.columns == ("value",)
         assert result.rows == ((42,),)
