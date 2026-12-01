@@ -5,6 +5,7 @@ import base64
 import hashlib
 import math
 import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
@@ -62,23 +63,34 @@ class S3ArchiveTransport:
         if source.is_symlink() or not source.is_file():
             raise ValueError("archive upload source must be a regular, non-symlink file")
         digest = hashlib.sha256()
-        with source.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        actual = digest.hexdigest()
-        size = source.stat().st_size
+        snapshot = tempfile.TemporaryFile(mode="w+b")
+        try:
+            with source.open("rb") as original:
+                for chunk in iter(lambda: original.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                    snapshot.write(chunk)
+            actual = digest.hexdigest()
+            size = snapshot.tell()
+            snapshot.flush()
+            os.fsync(snapshot.fileno())
+        except Exception:
+            snapshot.close()
+            raise
         if actual != expected_sha256:
             raise ArchiveTransportIntegrityError("local archive digest does not match expected SHA-256")
         ArchiveObjectDescriptor(object_key, "pending", size, actual)
         self._versioning_enabled()
-        with source.open("rb") as stream:
+        snapshot.seek(0)
+        try:
             response = self._client.put_object(
                 Bucket=self._bucket,
                 Key=object_key,
-                Body=stream,
+                Body=snapshot,
                 Metadata={"sha256": actual},
                 ChecksumSHA256=base64.b64encode(bytes.fromhex(actual)).decode("ascii"),
             )
+        finally:
+            snapshot.close()
         version = response.get("VersionId")
         if not isinstance(version, str) or not version or version == "null":
             raise ArchiveTransportIntegrityError("S3 did not return an immutable object version ID")
@@ -91,6 +103,7 @@ class S3ArchiveTransport:
         self, object_key: str, *, version_id: str | None = None, timeout_seconds: float
     ) -> ArchiveObjectDescriptor | None:
         _timeout(timeout_seconds)
+        ArchiveObjectDescriptor(object_key, "pending", 1, "a" * 64)
         arguments: dict[str, Any] = {"Bucket": self._bucket, "Key": object_key}
         if version_id is not None:
             arguments["VersionId"] = version_id
@@ -127,6 +140,8 @@ class S3ArchiveTransport:
         if not destination.parent.is_dir() or destination.parent.is_symlink():
             raise ValueError("S3 download parent must be an existing real directory")
         response = self._client.get_object(Bucket=self._bucket, Key=object_key, VersionId=version_id)
+        if response.get("VersionId") != version_id:
+            raise ArchiveTransportIntegrityError("S3 download response did not match the requested version")
         body = response.get("Body")
         if body is None or not callable(getattr(body, "read", None)):
             raise ArchiveTransportIntegrityError("S3 download response has no readable body")
