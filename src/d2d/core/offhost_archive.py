@@ -1,6 +1,8 @@
 """Opt-in encrypted off-host runtime backup and verified restore orchestration."""
 from __future__ import annotations
 
+import math
+import os
 import shutil
 import tarfile
 import tempfile
@@ -58,8 +60,9 @@ def _s3_client(
             "off-host archive commands require the optional boto3 dependency; "
             "install it with 'python -m pip install "boto3>=1.35,<2"'"
         ) from error
-    if timeout_seconds <= 0 or connect_timeout_seconds <= 0 or read_timeout_seconds <= 0:
-        raise ValueError("off-host operation and SDK timeouts must be positive")
+    values = (timeout_seconds, connect_timeout_seconds, read_timeout_seconds)
+    if any(not math.isfinite(value) or value <= 0 for value in values):
+        raise ValueError("off-host operation and SDK timeouts must be finite and positive")
     if connect_timeout_seconds > timeout_seconds or read_timeout_seconds > timeout_seconds:
         raise ValueError("SDK connect/read timeouts must not exceed the operation timeout")
     return boto3.client(
@@ -119,7 +122,6 @@ def _unpack_bundle(archive_path: Path, destination: Path) -> None:
                 with source, target.open("xb") as output:
                     shutil.copyfileobj(source, output, length=1024 * 1024)
                     output.flush()
-                    import os
                     os.fsync(output.fileno())
     except Exception:
         shutil.rmtree(destination, ignore_errors=True)
