@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from d2d.core.journal_quiescence import (
-    _windows_ack_acl,
+    inspect_windows_acknowledgement_acl,
     validate_windows_acl_snapshot,
 )
 
@@ -49,7 +49,7 @@ def test_native_windows_acknowledgement_acl_is_restricted_and_reader_is_read_onl
         check=True,
     )
 
-    snapshot = _windows_ack_acl(acknowledgement)
+    snapshot = inspect_windows_acknowledgement_acl(acknowledgement)
     validate_windows_acl_snapshot(snapshot, [reader_sid])
     assert snapshot.owner_sid == operator_sid
     assert snapshot.current_user_sid == operator_sid
@@ -72,4 +72,4 @@ def test_native_windows_acl_inspection_rejects_reparse_point(tmp_path: Path) -> 
     )
 
     with pytest.raises(PermissionError, match="cannot inspect Windows acknowledgement ACL"):
-        _windows_ack_acl(junction)
+        inspect_windows_acknowledgement_acl(junction)
