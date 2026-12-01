@@ -167,9 +167,16 @@ def create_archive_segment_manifest(
     first_entry = _digest(first_row[1], "first entry hash")
     last_entry = _digest(last_row[0], "last entry hash")
 
+    snapshot_bytes = database.stat().st_size
+    snapshot_digest = _sha256_file(database)
     report = verify_segment(database, first_sequence, predecessor)
     if not report.valid or report.records_checked != records:
         raise ValueError("segment database failed independent record verification")
+    if (
+        database.stat().st_size != snapshot_bytes
+        or _sha256_file(database) != snapshot_digest
+    ):
+        raise ValueError("segment database changed during manifest verification")
 
     payload: dict[str, Any] = {
         "format_version": 2,
@@ -184,8 +191,8 @@ def create_archive_segment_manifest(
         "first_entry_sha256": first_entry,
         "last_entry_sha256": last_entry,
         "previous_manifest_sha256": previous_manifest,
-        "database_bytes": database.stat().st_size,
-        "database_sha256": _sha256_file(database),
+        "database_bytes": snapshot_bytes,
+        "database_sha256": snapshot_digest,
     }
     document = {
         **payload,
