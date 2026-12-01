@@ -12,7 +12,7 @@ import os
 import re
 import stat
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import uuid4
@@ -107,13 +107,16 @@ def _timestamp(value: object) -> str:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError("rotation intent timestamp is invalid") from exc
-    if parsed.tzinfo is None or parsed.utcoffset() != UTC.utcoffset(parsed):
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
         raise ValueError("rotation intent timestamp must use UTC")
     return parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _now() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+def _created_at(now: datetime | None) -> str:
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None or current.utcoffset() != timedelta(0):
+        raise ValueError("rotation intent clock must be timezone-aware UTC")
+    return _timestamp(current.astimezone(UTC).isoformat().replace("+00:00", "Z"))
 
 
 def _absolute_path(value: object, field: str) -> Path:
@@ -143,15 +146,22 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
             raise ValueError("rotation intent Evidence and DecisionTrace paths must be distinct")
         if evidence == archive or traces == archive:
             raise ValueError("rotation intent archive directory must differ from journal paths")
-        _nonnegative_integer(
+        evidence_sequence = _nonnegative_integer(
             payload["evidence_checkpoint_sequence"], "evidence_checkpoint_sequence"
         )
-        _nonnegative_integer(
+        trace_sequence = _nonnegative_integer(
             payload["trace_checkpoint_sequence"], "trace_checkpoint_sequence"
         )
-        _digest(payload["evidence_checkpoint_sha256"], "evidence checkpoint")
-        _digest(payload["trace_checkpoint_sha256"], "trace checkpoint")
+        evidence_hash = _digest(payload["evidence_checkpoint_sha256"], "evidence checkpoint")
+        trace_hash = _digest(payload["trace_checkpoint_sha256"], "trace checkpoint")
+        if evidence_sequence == 0 and evidence_hash != GENESIS:
+            raise ValueError("genesis Evidence checkpoint must use the genesis hash")
+        if trace_sequence == 0 and trace_hash != GENESIS:
+            raise ValueError("genesis DecisionTrace checkpoint must use the genesis hash")
     elif phase == "segments_published":
+        raw_published = Path(str(payload["published_directory"]))
+        if raw_published.is_symlink():
+            raise ValueError("published rotation segment directory must not be a symlink")
         published = _absolute_path(payload["published_directory"], "published_directory")
         _digest(payload["evidence_manifest_sha256"], "Evidence manifest")
         _digest(payload["trace_manifest_sha256"], "DecisionTrace manifest")
@@ -291,7 +301,7 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
         ):
             raise ValueError("rotation intent event sequence is not contiguous")
         phase = document["phase"]
-        if phase not in _PHASES:
+        if not isinstance(phase, str) or phase not in _PHASES:
             raise ValueError("rotation intent phase is unsupported")
         _timestamp(document["created_at_utc"])
         payload = document["payload"]
@@ -306,6 +316,8 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
         if claimed != actual:
             raise ValueError("rotation intent event digest mismatch")
         if events:
+            if len(events) >= len(_PHASES):
+                raise ValueError("rotation intent ledger contains too many transitions")
             expected_phase = _PHASES[len(events)]
             if phase != expected_phase:
                 raise ValueError("rotation intent phase transition is invalid")
@@ -335,11 +347,18 @@ def _validate_transition_payload(
         if payload["trace_next_checkpoint_sequence"] <= prepared["trace_checkpoint_sequence"]:
             raise ValueError("DecisionTrace rotation checkpoint must advance beyond its prior checkpoint")
     elif phase == "evidence_replaced":
-        if not isinstance(payload["evidence_database_sha256"], str):
-            raise ValueError("replacement Evidence database digest is invalid")
+        _digest(payload["evidence_database_sha256"], "replacement Evidence database")
     elif phase == "trace_replaced":
-        if not isinstance(payload["trace_database_sha256"], str):
-            raise ValueError("replacement DecisionTrace database digest is invalid")
+        _digest(payload["trace_database_sha256"], "replacement DecisionTrace database")
+    elif phase == "segments_published":
+        archive = _absolute_path(prepared["archive_directory"], "archive_directory")
+        published = _absolute_path(payload["published_directory"], "published_directory")
+        try:
+            published.relative_to(archive)
+        except ValueError as exc:
+            raise ValueError("published rotation segments must be inside the archive directory") from exc
+        if published == archive:
+            raise ValueError("published rotation segments must use a dedicated child directory")
 
 
 class RotationIntentLog:
@@ -366,9 +385,7 @@ class RotationIntentLog:
         archive = _absolute_path(prepared["archive_directory"], "archive_directory")
         if target.resolve(strict=False).parent != archive:
             raise ValueError("rotation intent ledger must live in its archive directory")
-        timestamp = _timestamp(
-            (now or datetime.now(UTC)).astimezone(UTC).isoformat().replace("+00:00", "Z")
-        )
+        timestamp = _created_at(now)
         event = _event(
             rotation_id=rotation_id,
             sequence=1,
@@ -419,9 +436,7 @@ class RotationIntentLog:
             phase=phase,
             payload=payload,
             previous_sha256=current["event_sha256"],
-            created_at_utc=_timestamp(
-                (now or datetime.now(UTC)).astimezone(UTC).isoformat().replace("+00:00", "Z")
-            ),
+            created_at_utc=_created_at(now),
         )
         flags = (
             os.O_WRONLY
