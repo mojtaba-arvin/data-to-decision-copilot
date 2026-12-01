@@ -171,7 +171,19 @@ def test_rotation_intent_requires_published_segments_inside_archive(
     outside = tmp_path / "outside-segment"
     outside.mkdir()
     payload = _published(tmp_path)
+    evidence_replacement = outside / "evidence-active.sqlite"
+    trace_replacement = outside / "trace-active.sqlite"
+    evidence_replacement.write_bytes(b"empty active Evidence database")
+    trace_replacement.write_bytes(b"empty active DecisionTrace database")
     payload["published_directory"] = str(outside.resolve())
+    payload["evidence_replacement_path"] = str(evidence_replacement.resolve())
+    payload["trace_replacement_path"] = str(trace_replacement.resolve())
+    payload["evidence_replacement_sha256"] = hashlib.sha256(
+        evidence_replacement.read_bytes()
+    ).hexdigest()
+    payload["trace_replacement_sha256"] = hashlib.sha256(
+        trace_replacement.read_bytes()
+    ).hexdigest()
 
     with pytest.raises(ValueError, match="inside the archive directory"):
         RotationIntentLog.append(intent, "segments_published", payload)
