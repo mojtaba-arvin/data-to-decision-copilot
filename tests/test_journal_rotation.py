@@ -82,6 +82,14 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
     assert repeated.sequence == report.sequence
     assert repeated.event_sha256 == report.event_sha256
 
+    with pytest.raises(ValueError, match="not yet the published replacement"):
+        RotationIntentLog.append(
+            intent,
+            "evidence_replaced",
+            {"evidence_active_sha256": segments["evidence_replacement_sha256"]},
+            now=now,
+        )
+
     evidence_active = Path(prepared["evidence_database"])
     evidence_replacement = Path(segments["evidence_replacement_path"])
     evidence_active.write_bytes(evidence_replacement.read_bytes())
@@ -97,6 +105,13 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
         now=now,
     )
     assert report.next_action == "replace_trace"
+    with pytest.raises(ValueError, match="not yet the published replacement"):
+        RotationIntentLog.append(
+            intent,
+            "trace_replaced",
+            {"trace_active_sha256": segments["trace_replacement_sha256"]},
+            now=now,
+        )
     trace_active = Path(prepared["trace_database"])
     trace_replacement = Path(segments["trace_replacement_path"])
     trace_active.write_bytes(trace_replacement.read_bytes())
@@ -245,4 +260,21 @@ def test_rotation_intent_rejects_hardlinked_journal_paths(tmp_path: Path) -> Non
     invalid = dict(prepared)
     invalid["trace_database"] = str(hardlink.resolve())
     with pytest.raises(ValueError, match="must be distinct"):
+        RotationIntentLog.create(intent, prepared=invalid)
+
+
+
+def test_rotation_intent_rejects_pending_wal_and_source_digest_mismatch(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    wal = Path(f"{prepared['evidence_database']}-wal")
+    wal.write_bytes(b"pending WAL data")
+    with pytest.raises(ValueError, match="no SQLite WAL/SHM sidecars"):
+        RotationIntentLog.create(intent, prepared=prepared)
+
+    wal.unlink()
+    invalid = dict(prepared)
+    invalid["evidence_source_database_sha256"] = "9" * 64
+    with pytest.raises(ValueError, match="does not match the active file"):
         RotationIntentLog.create(intent, prepared=invalid)
