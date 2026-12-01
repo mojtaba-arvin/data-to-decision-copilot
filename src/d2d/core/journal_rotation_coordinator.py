@@ -20,7 +20,11 @@ from uuid import uuid4
 from d2d.core.decision_trace import DecisionTrace
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore, read_trace_checkpoint
 from d2d.core.evidence import Evidence
-from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport, read_evidence_checkpoint
+from d2d.core.evidence_store import (
+    SQLiteEvidenceStore,
+    VerificationReport,
+    read_evidence_checkpoint,
+)
 from d2d.core.journal_chain import GENESIS, create_archive_segment_manifest
 from d2d.core.journal_quiescence import locked_journal_quiescence
 from d2d.core.journal_restore import (
@@ -388,7 +392,6 @@ def _create_tail_snapshot(
     journal_mode: str,
 ) -> None:
     _set_empty_checkpoint(kind, destination, checkpoint, journal_mode)
-    store_class = SQLiteEvidenceStore if kind == "evidence" else SQLiteDecisionTraceStore
     table = "evidence_journal" if kind == "evidence" else "decision_trace_journal"
     with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as connection:
         rows = connection.execute(
