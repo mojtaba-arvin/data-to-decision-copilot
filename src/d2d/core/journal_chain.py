@@ -114,7 +114,7 @@ def create_archive_segment_manifest(
         raise ValueError("unsupported journal kind")
     if schema_version < 1:
         raise ValueError("schema_version must be positive")
-    if not isinstance(first_sequence, int) or isinstance(first_sequence, bool) or first_sequence < 1:
+    if isinstance(first_sequence, bool) or first_sequence < 1:
         raise ValueError("first_sequence must be a positive integer")
     predecessor = _digest(previous_sha256, "previous entry hash")
     previous_manifest = _digest(previous_manifest_sha256, "previous manifest digest")
