@@ -98,6 +98,22 @@ class SQLiteEvidenceStore:
                 )
             }
             is_new_store = not existing_tables
+            if not is_new_store:
+                if not {"journal_meta", "evidence_journal"}.issubset(existing_tables):
+                    raise RuntimeError(
+                        "evidence journal schema version metadata is missing or incomplete"
+                    )
+                existing_version = connection.execute(
+                    "SELECT value FROM journal_meta WHERE key = 'schema_version'"
+                ).fetchone()
+                if existing_version is None:
+                    raise RuntimeError(
+                        "evidence journal schema version metadata is missing or incomplete"
+                    )
+                if existing_version[0] != str(SCHEMA_VERSION):
+                    raise RuntimeError(
+                        f"unsupported evidence journal schema version: {existing_version[0]}"
+                    )
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS journal_meta (
