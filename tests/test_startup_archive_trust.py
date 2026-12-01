@@ -15,6 +15,7 @@ from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_quiescence import canonical_json
+from d2d.core.journal_rotation import RotationIntentLog
 from d2d.core.journal_rotation_coordinator import (
     load_verified_trusted_checkpoints,
     rotate_paired_journals,
@@ -172,13 +173,14 @@ def test_build_service_fails_closed_on_incomplete_rotation_intent(
 ) -> None:
     catalog, evidence, traces, archive, _ack = _rotated_runtime(tmp_path)
     completed_intent = next(archive.glob("rotation-*/rotation-intent.jsonl"))
-    prepared_record = completed_intent.read_text(encoding="utf-8").splitlines()[0]
+    completed_report = RotationIntentLog.read(completed_intent)
     pending_directory = archive / "rotation-incomplete"
     pending_directory.mkdir()
     pending_intent = pending_directory / "rotation-intent.jsonl"
-    pending_intent.write_text(prepared_record + "\\n", encoding="utf-8")
-    if os.name != "nt":
-        pending_intent.chmod(0o600)
+    RotationIntentLog.create(
+        pending_intent,
+        prepared=completed_report.prepared_payload,
+    )
 
     with pytest.raises(RuntimeError, match="pending journal rotation intent"):
         application.build_service(
