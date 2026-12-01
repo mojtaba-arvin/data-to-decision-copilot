@@ -43,7 +43,7 @@ class JournalQuiescenceReport:
     active_writer_pids: tuple[int, ...]
 
 
-def _canonical(value: Any) -> bytes:
+def canonical_json(value: Any) -> bytes:
     return json.dumps(
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
@@ -100,7 +100,7 @@ def _host_processes() -> list[tuple[int, str]]:
     return processes
 
 
-def _is_d2d_writer(command_line: str) -> bool:
+def is_d2d_writer_command(command_line: str) -> bool:
     try:
         tokens = shlex.split(command_line, posix=os.name != "nt")
     except ValueError:
@@ -153,12 +153,12 @@ def validate_journal_quiescence(
 
     raw = supplied_ack.read_bytes()
     try:
-        document = json.loads(raw)
+        document: Any = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("quiescence acknowledgement must be valid UTF-8 JSON") from exc
     if not isinstance(document, dict) or set(document) != _ACK_FIELDS:
         raise ValueError("quiescence acknowledgement fields do not match format version 1")
-    if raw != _canonical(document) + b"\n":
+    if raw != canonical_json(document) + b"\n":
         raise ValueError("quiescence acknowledgement must use canonical JSON")
     format_version = document.get("format_version")
     if not isinstance(format_version, int) or isinstance(format_version, bool) or format_version != 1:
@@ -215,7 +215,7 @@ def validate_journal_quiescence(
     active = tuple(
         sorted(
             pid for pid, command in processes
-            if pid != os.getpid() and _is_d2d_writer(command)
+            if pid != os.getpid() and is_d2d_writer_command(command)
         )
     )
     if active:
