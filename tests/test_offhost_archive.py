@@ -79,7 +79,7 @@ def test_runtime_bundle_tar_rejects_symlink_members(tmp_path: Path) -> None:
 
 
 def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
-    upload = buildbuild_parser().parse_args([
+    upload = build_parser().parse_args([
         "offhost", "upload",
         "--catalog", "catalog.duckdb",
         "--evidence-db", "evidence.sqlite",
