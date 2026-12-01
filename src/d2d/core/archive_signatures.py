@@ -456,7 +456,11 @@ class ArchiveTrustStore:
     ) -> ArchiveTrustStore:
         if self.document_sha256 is None:
             raise ValueError("trust store must be loaded before it can be updated")
-        if not _KEY_ID.fullmatch(new_key_id) or self.find_key(new_key_id) is not None:
+        if (
+            not isinstance(new_key_id, str)
+            or not _KEY_ID.fullmatch(new_key_id)
+            or self.find_key(new_key_id) is not None
+        ):
             raise ValueError("new trust-store key ID is invalid or already exists")
         old_key = self.find_key(old_key_id)
         if old_key is None or old_key.status != "active":
@@ -512,6 +516,12 @@ class ArchiveTrustStore:
         expected_sha256: str,
     ) -> ArchiveTrustStore:
         target = Path(path)
+        if (
+            not isinstance(expected_generation, int)
+            or isinstance(expected_generation, bool)
+            or expected_generation < 1
+        ):
+            raise ValueError("expected trust-store generation is invalid")
         _validate_sha256(expected_sha256, "expected trust-store")
         if self.generation != expected_generation + 1 or self.previous_sha256 != expected_sha256:
             raise ValueError("trust-store update must advance exactly one generation")
@@ -659,7 +669,7 @@ def _manifest_digest(manifest_bytes: bytes) -> tuple[str, JournalKind]:
     if not isinstance(document, dict) or raw != _canonical(document):
         raise ValueError("archive manifest must be canonical JSON")
     kind = document.get("journal_kind")
-    if kind not in {"evidence", "decision_trace"}:
+    if not isinstance(kind, str) or kind not in {"evidence", "decision_trace"}:
         raise ValueError("archive manifest journal kind is invalid")
     claimed = _validate_sha256(document.get("manifest_sha256"), "manifest")
     payload = {key: value for key, value in document.items() if key != "manifest_sha256"}
