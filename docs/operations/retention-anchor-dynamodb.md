@@ -63,12 +63,13 @@ assume roles, or acquire credentials.
 ## Limits and qualification
 
 The deterministic contract tests and the dedicated LocalStack integration
-races, stale generations, forks, lost responses, and malformed state against
-a DynamoDB-compatible API. They do not prove AWS account separation, IAM
-correctness, provider availability,
-disaster recovery, or customer acceptance. Before production use, run a
-disposable AWS integration drill with two independent principals and verify
-concurrent writers, lost responses, provider outages, credential denial and
-rotation, restore/rollback attempts, and recovery. Keep retention deletion
-disabled until #149 independently passes its governance and fault-injection
-gates and the complete deployment is qualified.
+workflow exercise strong-read requests, concurrent initialization, stale
+generations, forks, lost responses, and malformed state against a
+DynamoDB-compatible API. They do not prove AWS account separation, IAM
+correctness, provider availability, disaster recovery, or customer
+acceptance. Before production use, run a disposable AWS integration drill
+with two independent principals and verify concurrent writers, lost responses,
+provider outages, credential denial and rotation, restore/rollback attempts,
+and recovery. Keep retention deletion disabled until #149 independently
+passes its governance and fault-injection gates and the complete deployment
+is qualified.
