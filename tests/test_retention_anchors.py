@@ -12,6 +12,9 @@ from d2d.core.archive_signatures import ArchiveTrustStore, TrustedArchiveKey
 from d2d.core.retention_anchors import (
     RetentionAnchor,
     RetentionAnchorEnvelope,
+    RetentionAnchorHead,
+    load_current_retention_anchor,
+    publish_retention_anchor,
     sign_retention_anchor,
     validate_retention_anchor,
     verify_retained_prefix_pair,
@@ -227,3 +230,127 @@ def test_retained_prefix_pair_uses_one_signed_anchor_for_both_journals(
     assert calls[1]["expected_first_segment_id"] == "trace-segment-5"
     assert all(call["anchor_id"] == "anchor-001" for call in calls)
     assert all(call["anchor_generation"] == 1 for call in calls)
+
+
+
+class _MemoryHeadGuard:
+    def __init__(self) -> None:
+        self.current: RetentionAnchorHead | None = None
+
+    def read_head(self) -> RetentionAnchorHead | None:
+        return self.current
+
+    def compare_and_swap(
+        self,
+        expected: RetentionAnchorHead | None,
+        replacement: RetentionAnchorHead,
+    ) -> bool:
+        if self.current == replacement:
+            return True
+        if self.current != expected:
+            return False
+        self.current = replacement
+        return True
+
+
+def test_publish_retention_anchor_is_durable_read_back_verified_and_idempotent(
+    tmp_path: Path,
+) -> None:
+    provider = _TestProvider()
+    envelope = sign_retention_anchor(
+        RetentionAnchor(_anchor_document()),
+        key_id="anchor-key",
+        trust_store=_trust_store(),
+        provider=provider,
+        now=datetime(2026, 12, 1, 10, 5, tzinfo=UTC),
+    )
+    trust_directory = tmp_path / "independent-trust"
+    archive_directory = tmp_path / "archive-copy"
+    trust_directory.mkdir()
+    archive_directory.mkdir()
+    guard = _MemoryHeadGuard()
+
+    published = publish_retention_anchor(
+        envelope.to_bytes(),
+        trust_directory=trust_directory,
+        protected_paths=[archive_directory],
+        expected_head=None,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert guard.read_head() == published
+    assert (trust_directory / f"anchor-1-{published.sha256}.json").read_bytes() == envelope.to_bytes()
+    loaded = load_current_retention_anchor(
+        trust_directory=trust_directory,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert loaded is not None
+    assert loaded.sha256 == published.sha256
+
+    # A retry after the external head CAS succeeded but the caller lost its response
+    # must be safe and must not advance or overwrite the immutable generation.
+    retried = publish_retention_anchor(
+        envelope.to_bytes(),
+        trust_directory=trust_directory,
+        protected_paths=[archive_directory],
+        expected_head=None,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert retried == published
+    assert guard.read_head() == published
+
+
+def test_publish_retention_anchor_rejects_archive_local_trust_directory(
+    tmp_path: Path,
+) -> None:
+    provider = _TestProvider()
+    envelope = sign_retention_anchor(
+        RetentionAnchor(_anchor_document()),
+        key_id="anchor-key",
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    archive_directory = tmp_path / "archive"
+    archive_directory.mkdir()
+    with pytest.raises(ValueError, match="overlaps a protected archive path"):
+        publish_retention_anchor(
+            envelope.to_bytes(),
+            trust_directory=archive_directory,
+            protected_paths=[archive_directory / "segments"],
+            expected_head=None,
+            head_guard=_MemoryHeadGuard(),
+            trust_store=_trust_store(),
+            provider=provider,
+        )
+
+
+def test_publish_retention_anchor_rejects_stale_external_head(
+    tmp_path: Path,
+) -> None:
+    provider = _TestProvider()
+    envelope = sign_retention_anchor(
+        RetentionAnchor(_anchor_document()),
+        key_id="anchor-key",
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    trust_directory = tmp_path / "trust"
+    trust_directory.mkdir()
+    guard = _MemoryHeadGuard()
+    guard.current = RetentionAnchorHead(2, "f" * 64)
+
+    with pytest.raises(ValueError, match="precondition is stale"):
+        publish_retention_anchor(
+            envelope.to_bytes(),
+            trust_directory=trust_directory,
+            protected_paths=[tmp_path / "archive"],
+            expected_head=None,
+            head_guard=guard,
+            trust_store=_trust_store(),
+            provider=provider,
+        )
