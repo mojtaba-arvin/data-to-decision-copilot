@@ -578,6 +578,8 @@ def verify_paired_journal_archives(
             trace_archive,
             Path(temporary) / "verified",
         )
+    if report.evidence_manifest_sha256 is None or report.trace_manifest_sha256 is None:
+        raise ValueError("verified archive restore did not produce both manifest digests")
     return PairedJournalVerificationReport(
         evidence_segments_checked=report.evidence_segments_checked,
         evidence_records_verified=report.evidence_records_restored,
