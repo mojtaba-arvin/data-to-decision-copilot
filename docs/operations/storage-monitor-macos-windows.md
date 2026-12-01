@@ -96,9 +96,10 @@ substitute a v3 preview binary: WinSW v2 uses the `serviceaccount/domain` and
      Select-Object Name, State, StartName
    ```
 
-   The installer verifies the wrapper hash, grants SID `S-1-5-19`
-   read/traverse access to data files and modify access only to the log
-   directory, installs the service, and verifies `Win32_Service.StartName`
+   The installer verifies the wrapper hash, preserves existing application
+   writer ACLs, resets only LocalService's explicit data-file grant to
+   read/traverse, grants it modify access only to the log directory, installs
+   the service, and verifies `Win32_Service.StartName`
    is `NT AUTHORITY\LocalService` before starting it. It refuses to overwrite
    an existing service.
 4. Inspect status with `Get-Service D2DStorageMonitor`. WinSW writes bounded
