@@ -153,11 +153,11 @@ def validate_journal_quiescence(
 
     raw = supplied_ack.read_bytes()
     try:
-        document: Any = json.loads(raw)
+        document: object = json.loads(raw)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("quiescence acknowledgement must be valid UTF-8 JSON") from exc
-    if not isinstance(document, dict) or not all(isinstance(key, str) for key in document):
-        raise ValueError("quiescence acknowledgement must be a JSON object with string keys")
+    if not isinstance(document, dict):
+        raise ValueError("quiescence acknowledgement must be a JSON object")
     document = cast(dict[str, object], document)
     if set(document) != _ACK_FIELDS:
         raise ValueError("quiescence acknowledgement fields do not match format version 1")
