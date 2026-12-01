@@ -53,8 +53,10 @@ _PAYLOAD_FIELDS: dict[RotationPhase, set[str]] = {
         "archive_directory",
         "evidence_checkpoint_sequence",
         "evidence_checkpoint_sha256",
+        "evidence_checkpoint_manifest_sha256",
         "trace_checkpoint_sequence",
         "trace_checkpoint_sha256",
+        "trace_checkpoint_manifest_sha256",
         "evidence_source_database_sha256",
         "trace_source_database_sha256",
     },
@@ -170,7 +172,15 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
             payload["trace_checkpoint_sequence"], "trace_checkpoint_sequence"
         )
         evidence_hash = _digest(payload["evidence_checkpoint_sha256"], "evidence checkpoint")
+        _digest(
+            payload["evidence_checkpoint_manifest_sha256"],
+            "Evidence checkpoint manifest",
+        )
         trace_hash = _digest(payload["trace_checkpoint_sha256"], "trace checkpoint")
+        _digest(
+            payload["trace_checkpoint_manifest_sha256"],
+            "DecisionTrace checkpoint manifest",
+        )
         if evidence_sequence == 0 and evidence_hash != GENESIS:
             raise ValueError("genesis Evidence checkpoint must use the genesis hash")
         if trace_sequence == 0 and trace_hash != GENESIS:
@@ -194,8 +204,8 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
         )
         _digest(payload["evidence_next_checkpoint_sha256"], "Evidence next checkpoint")
         _digest(payload["trace_next_checkpoint_sha256"], "DecisionTrace next checkpoint")
-        if evidence_sequence < 1 or trace_sequence < 1:
-            raise ValueError("published rotation segments must advance both journal checkpoints")
+        if evidence_sequence < 0 or trace_sequence < 0:
+            raise ValueError("published rotation checkpoint sequences cannot be negative")
         if not published.exists() or not published.is_dir():
             raise ValueError("published rotation segment directory must exist")
         evidence_replacement = Path(str(payload["evidence_replacement_path"]))
@@ -444,10 +454,24 @@ def _validate_transition_payload(
     published_payload: dict[str, Any] | None = None,
 ) -> None:
     if phase == "segments_published":
-        if payload["evidence_next_checkpoint_sequence"] <= prepared["evidence_checkpoint_sequence"]:
-            raise ValueError("Evidence rotation checkpoint must advance beyond its prior checkpoint")
-        if payload["trace_next_checkpoint_sequence"] <= prepared["trace_checkpoint_sequence"]:
-            raise ValueError("DecisionTrace rotation checkpoint must advance beyond its prior checkpoint")
+        for kind in ("evidence", "trace"):
+            next_sequence = payload[f"{kind}_next_checkpoint_sequence"]
+            prior_sequence = prepared[f"{kind}_checkpoint_sequence"]
+            next_hash = payload[f"{kind}_next_checkpoint_sha256"]
+            prior_hash = prepared[f"{kind}_checkpoint_sha256"]
+            next_manifest = payload[f"{kind}_manifest_sha256"]
+            prior_manifest = prepared[f"{kind}_checkpoint_manifest_sha256"]
+            if next_sequence < prior_sequence:
+                raise ValueError(f"{kind} rotation checkpoint cannot move backwards")
+            if next_sequence == prior_sequence:
+                if next_hash != prior_hash or next_manifest != prior_manifest:
+                    raise ValueError(
+                        f"{kind} unchanged checkpoint must preserve its entry and manifest digests"
+                    )
+            elif next_manifest == prior_manifest:
+                raise ValueError(
+                    f"{kind} advanced checkpoint must publish a new segment manifest"
+                )
         archive = _absolute_path(prepared["archive_directory"], "archive_directory")
         published = _absolute_path(payload["published_directory"], "published_directory")
         if published.parent != archive:
