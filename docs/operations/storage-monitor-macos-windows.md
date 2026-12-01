@@ -31,8 +31,10 @@ Template: `contrib/macos/com.data-to-decision-copilot.storage-monitor.plist`.
    directories. Create a dedicated non-login `_d2d` account/group using the
    host's approved account-management process.
 2. Grant `_d2d` read/traverse access to the four data stores and worker-event
-   file, and write access only to `/var/log/d2d`. Ensure the application
-   producer can write the worker-event file if that source is enabled.
+   file, and read/traverse access to `/var/lib/d2d/journal-archive`; grant
+   write access only to `/var/log/d2d`. The archive root must be owned by
+   `_d2d` with mode `0700` and must not be group- or other-writable. Ensure
+   the application producer can write the worker-event file if that source is enabled.
 3. Review the absolute paths and Python environment in the plist. Install it
    root-owned and non-writable by the service account:
 
