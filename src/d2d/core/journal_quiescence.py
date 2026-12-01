@@ -188,7 +188,7 @@ def validate_journal_quiescence(
     current = now or datetime.now(UTC)
     if current.tzinfo is None or current.utcoffset() != timedelta(0):
         raise ValueError("preflight clock must be timezone-aware UTC")
-    current = current.astimezone(timezone.utc)
+    current = current.astimezone(UTC)
     if issued > current + timedelta(seconds=30):
         raise ValueError("quiescence acknowledgement issue time is in the future")
     if expires <= current:
