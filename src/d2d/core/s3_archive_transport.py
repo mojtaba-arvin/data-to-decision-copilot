@@ -33,6 +33,14 @@ class S3Client(Protocol):
 
     def get_object(self, **kwargs: Any) -> Mapping[str, Any]: ...
 
+    def create_multipart_upload(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
+    def upload_part(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
+    def complete_multipart_upload(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
+    def abort_multipart_upload(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
 
 def _error_code(error: Exception) -> str | None:
     response_value: object = getattr(error, "response", None)
@@ -64,7 +72,14 @@ class S3ArchiveTransport:
     must be enabled; unversioned/null-version uploads fail closed.
     """
 
-    def __init__(self, *, client: S3Client, bucket: str) -> None:
+    def __init__(
+        self,
+        *,
+        client: S3Client,
+        bucket: str,
+        multipart_threshold_bytes: int = 64 * 1024 * 1024,
+        multipart_part_size_bytes: int = 16 * 1024 * 1024,
+    ) -> None:
         if not bucket.strip():
             raise ValueError("S3 archive bucket is required")
         config = getattr(getattr(client, "meta", None), "config", None)
@@ -90,10 +105,24 @@ class S3ArchiveTransport:
             raise ValueError(
                 "S3 client must configure finite connect/read timeouts and exactly one SDK attempt"
             )
+        if (
+            isinstance(multipart_threshold_bytes, bool)
+            or not isinstance(multipart_threshold_bytes, int)
+            or multipart_threshold_bytes < 1
+        ):
+            raise ValueError("S3 multipart threshold must be a positive integer")
+        if (
+            isinstance(multipart_part_size_bytes, bool)
+            or not isinstance(multipart_part_size_bytes, int)
+            or not 5 * 1024 * 1024 <= multipart_part_size_bytes <= 5 * 1024 * 1024 * 1024
+        ):
+            raise ValueError("S3 multipart part size must be between 5 MiB and 5 GiB")
         self._connect_timeout = float(connect_timeout)
         self._read_timeout = float(read_timeout)
         self._client = client
         self._bucket = bucket
+        self._multipart_threshold_bytes = multipart_threshold_bytes
+        self._multipart_part_size_bytes = multipart_part_size_bytes
 
     def _check_budget(self, timeout_seconds: float) -> None:
         _timeout(timeout_seconds)
@@ -104,6 +133,63 @@ class S3ArchiveTransport:
         response = self._client.get_bucket_versioning(Bucket=self._bucket)
         if response.get("Status") != "Enabled":
             raise ArchiveTransportIntegrityError("S3 bucket versioning must be enabled")
+
+    def _multipart_upload(
+        self,
+        snapshot: Any,
+        *,
+        object_key: str,
+        sha256: str,
+        timeout_seconds: float,
+    ) -> Mapping[str, Any]:
+        created = self._client.create_multipart_upload(
+            Bucket=self._bucket,
+            Key=object_key,
+            Metadata={"sha256": sha256},
+        )
+        upload_id = created.get("UploadId")
+        if not isinstance(upload_id, str) or not upload_id:
+            raise ArchiveTransportIntegrityError("S3 did not return a multipart upload ID")
+        upload = {"Bucket": self._bucket, "Key": object_key, "UploadId": upload_id}
+        started = time.monotonic()
+        parts: list[dict[str, object]] = []
+        try:
+            part_number = 1
+            while chunk := snapshot.read(self._multipart_part_size_bytes):
+                if part_number > 10000:
+                    raise ValueError("S3 multipart upload exceeds the 10,000-part limit")
+                if time.monotonic() - started > timeout_seconds:
+                    raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
+                response = self._client.upload_part(
+                    **upload,
+                    PartNumber=part_number,
+                    Body=chunk,
+                )
+                if time.monotonic() - started > timeout_seconds:
+                    raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
+                etag = response.get("ETag")
+                if not isinstance(etag, str) or not etag:
+                    raise ArchiveTransportIntegrityError("S3 multipart part is missing its ETag")
+                parts.append({"PartNumber": part_number, "ETag": etag})
+                part_number += 1
+            if not parts:
+                raise ArchiveTransportIntegrityError("S3 multipart upload cannot be empty")
+            completed = self._client.complete_multipart_upload(
+                **upload,
+                MultipartUpload={"Parts": parts},
+            )
+            if time.monotonic() - started > timeout_seconds:
+                raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
+            return completed
+        except Exception as error:
+            try:
+                self._client.abort_multipart_upload(**upload)
+            except Exception:
+                raise ArchiveTransportTransientError(
+                    "S3 multipart upload failed and abort cleanup could not be confirmed; "
+                    "configure a bucket lifecycle rule to remove abandoned multipart uploads"
+                ) from error
+            raise
 
     def upload(
         self,
@@ -134,13 +220,21 @@ class S3ArchiveTransport:
             snapshot.flush()
             os.fsync(snapshot.fileno())
             snapshot.seek(0)
-            response = self._client.put_object(
-                Bucket=self._bucket,
-                Key=object_key,
-                Body=snapshot,
-                Metadata={"sha256": actual},
-                ChecksumSHA256=base64.b64encode(bytes.fromhex(actual)).decode("ascii"),
-            )
+            if size >= self._multipart_threshold_bytes:
+                response = self._multipart_upload(
+                    snapshot,
+                    object_key=object_key,
+                    sha256=actual,
+                    timeout_seconds=timeout_seconds,
+                )
+            else:
+                response = self._client.put_object(
+                    Bucket=self._bucket,
+                    Key=object_key,
+                    Body=snapshot,
+                    Metadata={"sha256": actual},
+                    ChecksumSHA256=base64.b64encode(bytes.fromhex(actual)).decode("ascii"),
+                )
         version = response.get("VersionId")
         if not isinstance(version, str) or not version or version == "null":
             raise ArchiveTransportIntegrityError(
