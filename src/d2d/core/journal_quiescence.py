@@ -147,7 +147,7 @@ def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_ACL_SCRIPT],
             capture_output=True,
             text=True,
-            timeout=5,
+            timeout=15,
             check=True,
             env=environment,
         )
