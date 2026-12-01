@@ -351,6 +351,8 @@ class ArchiveTrustStore:
         if not target.parent.is_dir():
             raise ValueError("archive trust-store directory must already exist")
         store = cls(generation=1, previous_sha256=None, keys=tuple(keys))
+        if not any(key.status == "active" for key in store.keys):
+            raise ValueError("initial archive trust store requires an active signing key")
         data = store.to_bytes()
         _atomic_publish(target, data, replace_existing=False)
         return cls.load(target)
@@ -370,7 +372,16 @@ class ArchiveTrustStore:
                 raise PermissionError("archive trust store must not be group/other writable")
             if metadata.st_size > _MAX_TRUST_STORE_BYTES:
                 raise ValueError("archive trust store exceeds the size limit")
-            raw = os.read(descriptor, _MAX_TRUST_STORE_BYTES + 1)
+            chunks: list[bytes] = []
+            total = 0
+            while chunk := os.read(
+                descriptor, min(8192, _MAX_TRUST_STORE_BYTES + 1 - total)
+            ):
+                chunks.append(chunk)
+                total += len(chunk)
+                if total > _MAX_TRUST_STORE_BYTES:
+                    raise ValueError("archive trust store exceeds the size limit")
+            raw = b"".join(chunks)
         finally:
             os.close(descriptor)
         if len(raw) > _MAX_TRUST_STORE_BYTES:
@@ -383,7 +394,11 @@ class ArchiveTrustStore:
             raise ValueError("archive trust store must be a canonical JSON object")
         if set(document) != {"format_version", "generation", "previous_sha256", "keys"}:
             raise ValueError("archive trust-store fields are incomplete or unexpected")
-        if document["format_version"] != 1:
+        if (
+            not isinstance(document["format_version"], int)
+            or isinstance(document["format_version"], bool)
+            or document["format_version"] != 1
+        ):
             raise ValueError("unsupported archive trust-store version")
         generation = document["generation"]
         if not isinstance(generation, int) or isinstance(generation, bool) or generation < 1:
@@ -513,7 +528,11 @@ class ArchiveTrustStore:
 
 
 def _validate_trust_store(store: ArchiveTrustStore) -> None:
-    if store.generation < 1:
+    if (
+        not isinstance(store.generation, int)
+        or isinstance(store.generation, bool)
+        or store.generation < 1
+    ):
         raise ValueError("archive trust-store generation must be positive")
     if store.generation == 1 and store.previous_sha256 is not None:
         raise ValueError("initial archive trust store cannot have a previous digest")
