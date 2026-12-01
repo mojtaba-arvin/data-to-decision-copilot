@@ -134,7 +134,11 @@ def validate_windows_acl_snapshot(
     readers = set(reader_sids)
     if any(not _WINDOWS_SID_PATTERN.fullmatch(sid) for sid in readers):
         raise ValueError("acknowledgement reader identities must be Windows SIDs")
-    if snapshot.owner_sid in readers or _WINDOWS_ADMINISTRATORS_SID in readers:
+    if (
+        snapshot.owner_sid in readers
+        or snapshot.current_user_sid in readers
+        or _WINDOWS_ADMINISTRATORS_SID in readers
+    ):
         raise ValueError("acknowledgement reader SID must be distinct from the operator and Administrators")
 
     allowed = {
