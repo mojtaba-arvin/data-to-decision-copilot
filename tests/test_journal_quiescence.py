@@ -239,14 +239,12 @@ def _windows_acl_snapshot(
     *,
     owner_sid: str = "S-1-5-21-100",
     current_user_sid: str = "S-1-5-21-100",
-    current_user_is_admin: bool = False,
     protected: bool = True,
     regular_file: bool = True,
 ) -> WindowsAclSnapshot:
     return WindowsAclSnapshot(
         owner_sid=owner_sid,
         current_user_sid=current_user_sid,
-        current_user_is_admin=current_user_is_admin,
         protected=protected,
         regular_file=regular_file,
         entries=entries,
@@ -319,7 +317,6 @@ def test_windows_acknowledgement_acl_accepts_elevated_administrator_owner() -> N
             WindowsAclEntry(reader_sid, 1 | 8 | 128 | 131072 | 1048576, "Allow", False),
         ),
         owner_sid="S-1-5-32-544",
-        current_user_is_admin=True,
     )
 
     validate_windows_acl_snapshot(snapshot, [reader_sid])
