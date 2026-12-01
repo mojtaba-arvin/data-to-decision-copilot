@@ -958,3 +958,24 @@ def test_decision_trace_store_rejects_unsupported_future_schema_version(tmp_path
             "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
         ).fetchone()[0] == "999"
 
+def test_decision_trace_store_rejects_missing_schema_metadata_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "unversioned-traces.sqlite"
+    SQLiteDecisionTraceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(
+            "DELETE FROM trace_store_meta WHERE key = 'schema_version'"
+        )
+        connection.commit()
+
+    with pytest.raises(
+        RuntimeError,
+        match="decision trace schema version metadata is missing or incomplete",
+    ):
+        SQLiteDecisionTraceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM trace_store_meta WHERE key = 'schema_version'"
+        ).fetchone()[0] == 0
