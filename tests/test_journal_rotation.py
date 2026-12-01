@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from datetime import UTC, datetime
@@ -27,6 +28,8 @@ def _prepared(directory: Path) -> tuple[Path, dict[str, Any]]:
         "evidence_checkpoint_sha256": GENESIS,
         "trace_checkpoint_sequence": 0,
         "trace_checkpoint_sha256": GENESIS,
+        "evidence_source_database_sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+        "trace_source_database_sha256": hashlib.sha256(traces.read_bytes()).hexdigest(),
     }
     return intent, payload
 
@@ -34,6 +37,10 @@ def _prepared(directory: Path) -> tuple[Path, dict[str, Any]]:
 def _published(directory: Path) -> dict[str, Any]:
     published = directory / "archive" / "segment-000001"
     published.mkdir()
+    evidence_replacement = published / "evidence-active.sqlite"
+    trace_replacement = published / "trace-active.sqlite"
+    evidence_replacement.write_bytes(b"empty active Evidence database")
+    trace_replacement.write_bytes(b"empty active DecisionTrace database")
     return {
         "published_directory": str(published.resolve()),
         "evidence_manifest_sha256": "1" * 64,
@@ -42,6 +49,12 @@ def _published(directory: Path) -> dict[str, Any]:
         "evidence_next_checkpoint_sha256": "3" * 64,
         "trace_next_checkpoint_sequence": 7,
         "trace_next_checkpoint_sha256": "4" * 64,
+        "evidence_replacement_path": str(evidence_replacement.resolve()),
+        "trace_replacement_path": str(trace_replacement.resolve()),
+        "evidence_replacement_sha256": hashlib.sha256(
+            evidence_replacement.read_bytes()
+        ).hexdigest(),
+        "trace_replacement_sha256": hashlib.sha256(trace_replacement.read_bytes()).hexdigest(),
     }
 
 
