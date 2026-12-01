@@ -5,10 +5,12 @@ import os
 import socket
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event, Thread
 
 import pytest
 
 from d2d.cli import main
+from d2d.core.journal_lock import paired_journal_write_lock
 from d2d.core.journal_quiescence import (
     JournalQuiescenceReport,
     WindowsAclEntry,
@@ -16,6 +18,7 @@ from d2d.core.journal_quiescence import (
     canonical_json,
     inspect_windows_acknowledgement_acl,
     is_d2d_writer_command,
+    locked_journal_quiescence,
     validate_journal_quiescence,
     validate_windows_acl_snapshot,
 )
@@ -362,3 +365,38 @@ def test_preflight_rejects_symlink_acknowledgement(tmp_path: Path) -> None:
         validate_journal_quiescence(
             link, evidence, traces, process_provider=lambda: []
         )
+
+
+
+def test_locked_preflight_holds_both_writer_locks_until_context_exits(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _databases(tmp_path)
+    acknowledgement = _acknowledgement(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    attempting = Event()
+    acquired = Event()
+
+    def competing_writer() -> None:
+        attempting.set()
+        with paired_journal_write_lock((evidence, traces)):
+            acquired.set()
+
+    writer = Thread(target=competing_writer, daemon=True)
+    with locked_journal_quiescence(
+        acknowledgement,
+        evidence,
+        traces,
+        now=now,
+        process_provider=lambda: [],
+    ) as report:
+        assert report.active_writer_pids == ()
+        writer.start()
+        assert attempting.wait(timeout=1)
+        assert not acquired.wait(timeout=0.1)
+
+    assert acquired.wait(timeout=1)
+    writer.join(timeout=1)
+    assert not writer.is_alive()
