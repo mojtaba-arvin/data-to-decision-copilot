@@ -116,3 +116,21 @@ crash recovery.
 
 No journal rows are deleted or modified by this command. Retention remains
 disabled.
+
+
+## Coordinator integration contract
+
+Rotation implementation must use the internal
+`locked_journal_quiescence(...)` context manager rather than calling the
+point-in-time validator on its own. The context acquires both SDK writer locks
+in stable path order, repeats the attestation/process preflight while those
+locks are held, and retains both locks until the caller exits the context.
+The future coordinator must keep the context open across both SQLite online
+snapshots, independent segment and cross-journal verification, durable paired
+publication, checkpoint transitions, and crash recovery.
+
+This is a locking/preflight primitive only. No CLI rotation command uses it
+yet; it does not create segments, advance checkpoints, replace active
+databases, or enable retention. It cannot stop legacy or external SQLite
+clients that ignore the advisory lock protocol, and it cannot prevent service
+restart. The operator-maintained maintenance window remains mandatory.
