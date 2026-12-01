@@ -282,7 +282,7 @@ The core paired-journal rotation lifecycle is implemented on `main`:
 - PR #193 requires independently verified paired archive-chain trust at service and monitor startup. Exact-head CI run #46604831262 passed all required jobs.
 - PR #191 implements optional detached Ed25519 signatures and offline trust-store lifecycle. Exact-head CI run #46598448826 passed all required jobs.
 
-This implementation does not enable retention or deletion. Redundant-copy verification is tracked by #194; the separate approval, legal-hold, surviving-copy, and deletion-audit state machine is tracked by #149. Keep journal pruning and deletion disabled until both gates are implemented and accepted. A local second directory or operator placement label is not proof of off-site durability.
+This implementation does not enable retention or deletion. Redundant-copy verification is tracked by #194; trusted anchors for safe retained-prefix verification are tracked by #199; the separate approval, legal-hold, surviving-copy, and deletion-audit state machine is tracked by #149. Keep journal pruning and deletion disabled until both gates are implemented and accepted. A local second directory or operator placement label is not proof of off-site durability.
 
 ## Operator quiescence preflight boundary
 
