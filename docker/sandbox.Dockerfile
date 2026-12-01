@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:0.6.10 AS uv
+FROM ghcr.io/astral-sh/uv:latest AS uv
 
 FROM python:3.13-slim
 COPY --from=uv /uv /uvx /bin/
