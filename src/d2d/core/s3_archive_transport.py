@@ -17,12 +17,18 @@ from d2d.core.archive_transport import (
     verify_download,
 )
 
+
 class S3Client(Protocol):
     """Minimal injected S3 client surface; configure finite SDK timeouts/retries."""
+
     def get_bucket_versioning(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
     def put_object(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
     def head_object(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
     def get_object(self, **kwargs: Any) -> Mapping[str, Any]: ...
+
 
 def _error_code(error: Exception) -> str | None:
     response = getattr(error, "response", None)
@@ -34,9 +40,16 @@ def _error_code(error: Exception) -> str | None:
     code = details.get("Code")
     return code if isinstance(code, str) else None
 
+
 def _timeout(value: float) -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
         raise ValueError("S3 operation timeout must be a finite positive number")
+
 
 class S3ArchiveTransport:
     """Upload and retrieve exact S3 object versions; never trust ETag as a digest.
@@ -45,6 +58,7 @@ class S3ArchiveTransport:
     retries no greater than the caller operation budget. Bucket versioning
     must be enabled; unversioned/null-version uploads fail closed.
     """
+
     def __init__(self, *, client: S3Client, bucket: str) -> None:
         if not isinstance(bucket, str) or not bucket.strip():
             raise ValueError("S3 archive bucket is required")
@@ -57,31 +71,35 @@ class S3ArchiveTransport:
             raise ArchiveTransportIntegrityError("S3 bucket versioning must be enabled")
 
     def upload(
-        self, source: Path, object_key: str, *, expected_sha256: str, timeout_seconds: float
+        self,
+        source: Path,
+        object_key: str,
+        *,
+        expected_sha256: str,
+        timeout_seconds: float,
     ) -> ArchiveObjectDescriptor:
         _timeout(timeout_seconds)
         if source.is_symlink() or not source.is_file():
             raise ValueError("archive upload source must be a regular, non-symlink file")
-        digest = hashlib.sha256()
+        ArchiveObjectDescriptor(object_key, "pending", 1, "a" * 64)
+        self._versioning_enabled()
         snapshot = tempfile.TemporaryFile(mode="w+b")
         try:
+            digest = hashlib.sha256()
             with source.open("rb") as original:
                 for chunk in iter(lambda: original.read(1024 * 1024), b""):
                     digest.update(chunk)
                     snapshot.write(chunk)
             actual = digest.hexdigest()
             size = snapshot.tell()
+            if actual != expected_sha256:
+                raise ArchiveTransportIntegrityError(
+                    "local archive digest does not match expected SHA-256"
+                )
+            descriptor = ArchiveObjectDescriptor(object_key, "pending", size, actual)
             snapshot.flush()
             os.fsync(snapshot.fileno())
-        except Exception:
-            snapshot.close()
-            raise
-        if actual != expected_sha256:
-            raise ArchiveTransportIntegrityError("local archive digest does not match expected SHA-256")
-        ArchiveObjectDescriptor(object_key, "pending", size, actual)
-        self._versioning_enabled()
-        snapshot.seek(0)
-        try:
+            snapshot.seek(0)
             response = self._client.put_object(
                 Bucket=self._bucket,
                 Key=object_key,
@@ -93,14 +111,22 @@ class S3ArchiveTransport:
             snapshot.close()
         version = response.get("VersionId")
         if not isinstance(version, str) or not version or version == "null":
-            raise ArchiveTransportIntegrityError("S3 did not return an immutable object version ID")
-        descriptor = self.inspect(object_key, version_id=version, timeout_seconds=timeout_seconds)
-        if descriptor is None or descriptor.sha256 != actual or descriptor.size_bytes != size:
-            raise ArchiveTransportIntegrityError("S3 object read-back identity does not match uploaded bytes")
-        return descriptor
+            raise ArchiveTransportIntegrityError(
+                "S3 did not return an immutable object version ID"
+            )
+        uploaded = self.inspect(object_key, version_id=version, timeout_seconds=timeout_seconds)
+        if uploaded is None or uploaded.sha256 != descriptor.sha256 or uploaded.size_bytes != descriptor.size_bytes:
+            raise ArchiveTransportIntegrityError(
+                "S3 object read-back identity does not match uploaded bytes"
+            )
+        return uploaded
 
     def inspect(
-        self, object_key: str, *, version_id: str | None = None, timeout_seconds: float
+        self,
+        object_key: str,
+        *,
+        version_id: str | None = None,
+        timeout_seconds: float,
     ) -> ArchiveObjectDescriptor | None:
         _timeout(timeout_seconds)
         ArchiveObjectDescriptor(object_key, "pending", 1, "a" * 64)
@@ -127,7 +153,12 @@ class S3ArchiveTransport:
         return ArchiveObjectDescriptor(object_key, returned_version, size, metadata["sha256"])
 
     def download(
-        self, object_key: str, destination: Path, *, version_id: str, timeout_seconds: float
+        self,
+        object_key: str,
+        destination: Path,
+        *,
+        version_id: str,
+        timeout_seconds: float,
     ) -> ArchiveObjectDescriptor:
         _timeout(timeout_seconds)
         if not isinstance(version_id, str) or not version_id or version_id == "null":
@@ -141,7 +172,9 @@ class S3ArchiveTransport:
             raise ValueError("S3 download parent must be an existing real directory")
         response = self._client.get_object(Bucket=self._bucket, Key=object_key, VersionId=version_id)
         if response.get("VersionId") != version_id:
-            raise ArchiveTransportIntegrityError("S3 download response did not match the requested version")
+            raise ArchiveTransportIntegrityError(
+                "S3 download response did not match the requested version"
+            )
         body = response.get("Body")
         if body is None or not callable(getattr(body, "read", None)):
             raise ArchiveTransportIntegrityError("S3 download response has no readable body")
@@ -153,6 +186,7 @@ class S3ArchiveTransport:
                     stream.write(chunk)
                 stream.flush()
                 os.fsync(stream.fileno())
+            os.chmod(destination, 0o600)
             verify_download(destination, descriptor)
         except Exception:
             destination.unlink(missing_ok=True)
