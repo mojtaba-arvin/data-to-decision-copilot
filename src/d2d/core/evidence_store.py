@@ -98,12 +98,32 @@ class SQLiteEvidenceStore:
                     "SELECT name FROM sqlite_master WHERE type = 'table'"
                 )
             }
-            is_new_store = not existing_tables
-            if not is_new_store:
-                if not {"journal_meta", "evidence_journal"}.issubset(existing_tables):
-                    raise RuntimeError(
-                        "evidence journal schema version metadata is missing or incomplete"
+            if existing_tables:
+                required_tables = {"journal_meta", "evidence_journal"}
+                if not required_tables.issubset(existing_tables):
+                    raise RuntimeError("evidence journal schema is incomplete")
+                expected_columns = {
+                    "journal_meta": {"key", "value"},
+                    "evidence_journal": {
+                        "sequence", "evidence_id", "payload", "record_sha256",
+                        "previous_sha256", "entry_sha256",
+                    },
+                }
+                for table, expected in expected_columns.items():
+                    actual = {
+                        str(row["name"])
+                        for row in connection.execute(f"PRAGMA table_info({table})")
+                    }
+                    if actual != expected:
+                        raise RuntimeError(f"evidence journal schema mismatch: {table}")
+                triggers = {
+                    str(row[0])
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'trigger'"
                     )
+                }
+                if not {"evidence_no_update", "evidence_no_delete"}.issubset(triggers):
+                    raise RuntimeError("evidence journal append-only triggers are missing")
                 existing_version = connection.execute(
                     "SELECT value FROM journal_meta WHERE key = 'schema_version'"
                 ).fetchone()
@@ -115,42 +135,33 @@ class SQLiteEvidenceStore:
                     raise RuntimeError(
                         f"unsupported evidence journal schema version: {existing_version[0]}"
                     )
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS journal_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS evidence_journal (
-                    sequence INTEGER PRIMARY KEY,
-                    evidence_id TEXT NOT NULL UNIQUE,
-                    payload TEXT NOT NULL,
-                    record_sha256 TEXT NOT NULL,
-                    previous_sha256 TEXT NOT NULL,
-                    entry_sha256 TEXT NOT NULL
-                );
-                CREATE TRIGGER IF NOT EXISTS evidence_no_update
-                BEFORE UPDATE ON evidence_journal
-                BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END;
-                CREATE TRIGGER IF NOT EXISTS evidence_no_delete
-                BEFORE DELETE ON evidence_journal
-                BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END;
-                """
-            )
-            row = connection.execute(
-                "SELECT value FROM journal_meta WHERE key = 'schema_version'"
-            ).fetchone()
-            if row is None:
-                if not is_new_store:
-                    raise RuntimeError(
-                        "evidence journal schema version metadata is missing or incomplete"
-                    )
+            else:
+                connection.executescript(
+                    """
+                    CREATE TABLE journal_meta (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    );
+                    CREATE TABLE evidence_journal (
+                        sequence INTEGER PRIMARY KEY,
+                        evidence_id TEXT NOT NULL UNIQUE,
+                        payload TEXT NOT NULL,
+                        record_sha256 TEXT NOT NULL,
+                        previous_sha256 TEXT NOT NULL,
+                        entry_sha256 TEXT NOT NULL
+                    );
+                    CREATE TRIGGER evidence_no_update
+                    BEFORE UPDATE ON evidence_journal
+                    BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END;
+                    CREATE TRIGGER evidence_no_delete
+                    BEFORE DELETE ON evidence_journal
+                    BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END;
+                    """
+                )
                 connection.execute(
                     "INSERT INTO journal_meta(key, value) VALUES (?, ?)",
                     ("schema_version", str(SCHEMA_VERSION)),
                 )
-            elif row[0] != str(SCHEMA_VERSION):
-                raise RuntimeError(f"unsupported evidence journal schema version: {row[0]}")
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=10.0, isolation_level=None)
