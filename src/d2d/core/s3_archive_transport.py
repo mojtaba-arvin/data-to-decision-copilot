@@ -194,9 +194,16 @@ class S3ArchiveTransport:
                 if time.monotonic() - started > timeout_seconds:
                     raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
                 etag = response.get("ETag")
+                checksum = response.get("ChecksumCRC32")
                 if not isinstance(etag, str) or not etag:
                     raise ArchiveTransportIntegrityError("S3 multipart part is missing its ETag")
-                parts.append({"PartNumber": part_number, "ETag": etag})
+                if not isinstance(checksum, str) or not checksum:
+                    raise ArchiveTransportIntegrityError("S3 multipart part is missing its CRC32 checksum")
+                parts.append({
+                    "PartNumber": part_number,
+                    "ETag": etag,
+                    "ChecksumCRC32": checksum,
+                })
                 part_number += 1
             if not parts:
                 raise ArchiveTransportIntegrityError("S3 multipart upload cannot be empty")
