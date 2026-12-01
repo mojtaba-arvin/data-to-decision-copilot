@@ -12,6 +12,7 @@ from d2d.core.journal_restore import backup_paired_journals
 
 
 def _archive_pair(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
     evidence = root / "evidence.sqlite"
     traces = root / "traces.sqlite"
     SQLiteEvidenceStore(evidence)
