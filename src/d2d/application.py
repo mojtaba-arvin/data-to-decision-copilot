@@ -358,9 +358,16 @@ def build_service(
     source.open()
     history_store: SQLiteQueryHistoryStore | None = None
     try:
+        evidence_exists = evidence_path.is_file()
+        trace_exists = trace_path.is_file()
+        if evidence_exists != trace_exists:
+            raise RuntimeError(
+                "service startup requires both Evidence and DecisionTrace journals; "
+                "refusing one-sided bootstrap"
+            )
         history_store = SQLiteQueryHistoryStore(history_path, max_records=history_max_records)
-        # Bootstrap only the SQLite schemas. Trust is established below from the
-        # independently verified paired archive chain before these stores are used.
+        # Bootstrap only a brand-new pair of SQLite schemas. Trust is established
+        # below from the independently verified archive chain before use.
         SQLiteEvidenceStore(evidence_path)
         SQLiteDecisionTraceStore(trace_path)
         evidence_checkpoint, trace_checkpoint = load_verified_trusted_checkpoints(
