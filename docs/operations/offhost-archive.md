@@ -126,11 +126,15 @@ overwrite the original object or the source runtime during incident recovery.
 
 Deterministic tests cover encryption command boundaries, ciphertext tamper
 rejection, no-overwrite publication, strict runtime bundle packaging/extraction,
-CLI option wiring, version-pinned upload/inspect/download, and missing
-bucket-versioning behavior. The off-host upload and restore commands now wire
-the local full-runtime backup/restore verifier to the encrypted S3 transport. They do not prove a real age binary,
+CLI option wiring, endpoint allowlisting, version-pinned upload/inspect/download,
+and missing bucket-versioning behavior. The off-host integration workflow now
+also creates a synthetic runtime, uploads its encrypted full-runtime bundle to
+LocalStack, restores the exact object version to a fresh destination, and
+checks that all four databases pass the existing runtime restore verifier. They do not prove a real age binary,
 provider-specific AWS account/IAM behavior, credential rotation under a real
-workload role, network outage recovery, or a customer-qualified RPO/RTO.
+workload role, network outage recovery, or a customer-qualified RPO/RTO. The LocalStack workflow is a disposable
+compatibility drill, not evidence of AWS account separation, production IAM,
+customer backup retention, or service-level objectives.
 Those remain required before #159 can close. The off-host workflow remains
 opt-in and does not include source files, deployment secrets, TLS keys, or
 model weights.
