@@ -135,8 +135,7 @@ restore drill remain deployment-specific release gates.
 This recovery workflow does not change the shared-token security model:
 remote REST remains trusted single-tenant only. It does not establish Issue
 #33 tenant isolation, Issue #34 hostile-catalog sandboxing, or Issue #31
-autonomous recommendation readiness. Journal rotation, pruning, and automatic
-deletion remain disabled.
+autonomous recommendation readiness. Core paired-journal rotation and crash recovery are implemented under the operator quiescence and startup-trust requirements. Retention, pruning, and automatic deletion remain disabled pending redundant-copy verification (#194) and governed retention (#149).
 
 
 ## Foreground storage-pressure watch
