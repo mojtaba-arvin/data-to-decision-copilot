@@ -26,8 +26,12 @@ def _prepared(directory: Path) -> tuple[Path, dict[str, Any]]:
         "archive_directory": str(archive.resolve()),
         "evidence_checkpoint_sequence": 0,
         "evidence_checkpoint_sha256": GENESIS,
+        "evidence_checkpoint_manifest_sha256": GENESIS,
+        "evidence_journal_mode": "delete",
         "trace_checkpoint_sequence": 0,
         "trace_checkpoint_sha256": GENESIS,
+        "trace_checkpoint_manifest_sha256": GENESIS,
+        "trace_journal_mode": "delete",
         "evidence_source_database_sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
         "trace_source_database_sha256": hashlib.sha256(traces.read_bytes()).hexdigest(),
     }
@@ -41,6 +45,24 @@ def _published(directory: Path) -> dict[str, Any]:
     trace_replacement = published / "trace-active.sqlite"
     evidence_replacement.write_bytes(b"empty active Evidence database")
     trace_replacement.write_bytes(b"empty active DecisionTrace database")
+    for kind, sequence, entry_hash, manifest_hash in (
+        ("evidence", 12, "3" * 64, "1" * 64),
+        ("decision_trace", 7, "4" * 64, "2" * 64),
+    ):
+        document = {
+            "journal_kind": kind,
+            "manifest_sha256": manifest_hash,
+            "previous_manifest_sha256": GENESIS,
+            "first_sequence": 1,
+            "last_sequence": sequence,
+            "first_previous_sha256": GENESIS,
+            "last_entry_sha256": entry_hash,
+            "records": sequence,
+        }
+        (published / f"{kind}.manifest.json").write_text(
+            json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
     return {
         "published_directory": str(published.resolve()),
         "evidence_manifest_sha256": "1" * 64,
@@ -211,6 +233,9 @@ def test_rotation_intent_requires_published_segments_inside_archive(
     outside = tmp_path / "outside-segment"
     outside.mkdir()
     payload = _published(tmp_path)
+    original_published = Path(payload["published_directory"])
+    for manifest_path in original_published.glob("*.manifest.json"):
+        (outside / manifest_path.name).write_bytes(manifest_path.read_bytes())
     evidence_replacement = outside / "evidence-active.sqlite"
     trace_replacement = outside / "trace-active.sqlite"
     evidence_replacement.write_bytes(b"empty active Evidence database")

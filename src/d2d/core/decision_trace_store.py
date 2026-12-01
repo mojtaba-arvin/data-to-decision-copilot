@@ -195,6 +195,10 @@ class SQLiteDecisionTraceStore:
         with journal_write_lock(self.path):
             return self._initialize_checkpoint_metadata_unlocked()
 
+    def initialize_checkpoint_metadata_unlocked(self) -> tuple[int, str]:
+        """Initialize metadata when the caller already holds this journal's writer lock."""
+        return self._initialize_checkpoint_metadata_unlocked()
+
     def _initialize_checkpoint_metadata_unlocked(self) -> tuple[int, str]:
         """Install additive checkpoint metadata without changing trace records.
 
@@ -489,3 +493,8 @@ class SQLiteDecisionTraceStore:
         if not report.valid:
             raise ValueError(f"decision trace replay verification failed: {report.error}")
         return trace
+
+
+def read_trace_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
+    """Read the persisted checkpoint without initializing or mutating metadata."""
+    return _read_checkpoint(connection)

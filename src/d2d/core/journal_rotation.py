@@ -53,8 +53,12 @@ _PAYLOAD_FIELDS: dict[RotationPhase, set[str]] = {
         "archive_directory",
         "evidence_checkpoint_sequence",
         "evidence_checkpoint_sha256",
+        "evidence_checkpoint_manifest_sha256",
+        "evidence_journal_mode",
         "trace_checkpoint_sequence",
         "trace_checkpoint_sha256",
+        "trace_checkpoint_manifest_sha256",
+        "trace_journal_mode",
         "evidence_source_database_sha256",
         "trace_source_database_sha256",
     },
@@ -170,7 +174,19 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
             payload["trace_checkpoint_sequence"], "trace_checkpoint_sequence"
         )
         evidence_hash = _digest(payload["evidence_checkpoint_sha256"], "evidence checkpoint")
+        _digest(
+            payload["evidence_checkpoint_manifest_sha256"],
+            "Evidence checkpoint manifest",
+        )
         trace_hash = _digest(payload["trace_checkpoint_sha256"], "trace checkpoint")
+        _digest(
+            payload["trace_checkpoint_manifest_sha256"],
+            "DecisionTrace checkpoint manifest",
+        )
+        if payload["evidence_journal_mode"] not in {"delete", "wal"}:
+            raise ValueError("Evidence journal mode must be DELETE or WAL")
+        if payload["trace_journal_mode"] not in {"delete", "wal"}:
+            raise ValueError("DecisionTrace journal mode must be DELETE or WAL")
         if evidence_sequence == 0 and evidence_hash != GENESIS:
             raise ValueError("genesis Evidence checkpoint must use the genesis hash")
         if trace_sequence == 0 and trace_hash != GENESIS:
@@ -194,8 +210,8 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
         )
         _digest(payload["evidence_next_checkpoint_sha256"], "Evidence next checkpoint")
         _digest(payload["trace_next_checkpoint_sha256"], "DecisionTrace next checkpoint")
-        if evidence_sequence < 1 or trace_sequence < 1:
-            raise ValueError("published rotation segments must advance both journal checkpoints")
+        if evidence_sequence < 0 or trace_sequence < 0:
+            raise ValueError("published rotation checkpoint sequences cannot be negative")
         if not published.exists() or not published.is_dir():
             raise ValueError("published rotation segment directory must exist")
         evidence_replacement = Path(str(payload["evidence_replacement_path"]))
@@ -444,12 +460,74 @@ def _validate_transition_payload(
     published_payload: dict[str, Any] | None = None,
 ) -> None:
     if phase == "segments_published":
-        if payload["evidence_next_checkpoint_sequence"] <= prepared["evidence_checkpoint_sequence"]:
-            raise ValueError("Evidence rotation checkpoint must advance beyond its prior checkpoint")
-        if payload["trace_next_checkpoint_sequence"] <= prepared["trace_checkpoint_sequence"]:
-            raise ValueError("DecisionTrace rotation checkpoint must advance beyond its prior checkpoint")
+        for kind, journal_kind in (
+            ("evidence", "evidence"),
+            ("trace", "decision_trace"),
+        ):
+            next_sequence = payload[f"{kind}_next_checkpoint_sequence"]
+            prior_sequence = prepared[f"{kind}_checkpoint_sequence"]
+            next_hash = payload[f"{kind}_next_checkpoint_sha256"]
+            prior_hash = prepared[f"{kind}_checkpoint_sha256"]
+            next_manifest = payload[f"{kind}_manifest_sha256"]
+            prior_manifest = prepared[f"{kind}_checkpoint_manifest_sha256"]
+            if next_sequence < prior_sequence:
+                raise ValueError(f"{kind} rotation checkpoint cannot move backwards")
+
+            published = _absolute_path(payload["published_directory"], "published_directory")
+            manifests: list[dict[str, Any]] = []
+            for manifest_path in published.glob("*.manifest.json"):
+                if manifest_path.is_symlink() or not manifest_path.is_file():
+                    raise ValueError("published rotation manifest must be a regular file")
+                try:
+                    document = json.loads(manifest_path.read_bytes())
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise ValueError("published rotation manifest is malformed") from exc
+                if not isinstance(document, dict):
+                    raise ValueError("published rotation manifest must be a JSON object")
+                manifest_document = cast(dict[str, Any], document)
+                if manifest_document.get("journal_kind") == journal_kind:
+                    manifests.append(manifest_document)
+
+            if next_sequence > prior_sequence:
+                if len(manifests) != 1:
+                    raise ValueError(f"{kind} checkpoint advance requires exactly one new segment manifest")
+                manifest = manifests[0]
+                if (
+                    manifest.get("manifest_sha256") != next_manifest
+                    or manifest.get("previous_manifest_sha256") != prior_manifest
+                    or manifest.get("first_sequence") != prior_sequence + 1
+                    or manifest.get("last_sequence") != next_sequence
+                    or manifest.get("first_previous_sha256") != prior_hash
+                    or manifest.get("last_entry_sha256") != next_hash
+                    or manifest.get("records") != next_sequence - prior_sequence
+                ):
+                    raise ValueError(f"{kind} published segment does not match its rotation checkpoints")
+            elif next_hash != prior_hash:
+                raise ValueError(f"{kind} unchanged checkpoint must preserve its entry hash")
+            elif next_manifest == prior_manifest:
+                if manifests:
+                    raise ValueError(f"{kind} unchanged checkpoint must not publish a new segment")
+            else:
+                if not (
+                    prior_sequence == 0
+                    and prior_hash == GENESIS
+                    and prior_manifest == GENESIS
+                    and next_hash == GENESIS
+                    and len(manifests) == 1
+                ):
+                    raise ValueError(f"{kind} unchanged checkpoint has an unexpected manifest advance")
+                manifest = manifests[0]
+                if (
+                    manifest.get("manifest_sha256") != next_manifest
+                    or manifest.get("previous_manifest_sha256") != GENESIS
+                    or manifest.get("first_sequence") != 1
+                    or manifest.get("last_sequence") != 0
+                    or manifest.get("records") != 0
+                    or manifest.get("first_previous_sha256") != GENESIS
+                    or manifest.get("last_entry_sha256") != GENESIS
+                ):
+                    raise ValueError(f"{kind} empty genesis manifest is malformed")
         archive = _absolute_path(prepared["archive_directory"], "archive_directory")
-        published = _absolute_path(payload["published_directory"], "published_directory")
         if published.parent != archive:
             raise ValueError(
                 "published rotation segments must be inside the archive directory as a direct child"

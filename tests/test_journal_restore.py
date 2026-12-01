@@ -148,6 +148,11 @@ def test_paired_archive_verification_is_read_only_and_checks_both_genesis_chains
     assert report.traces_evidence_checked == 0
     assert report.evidence_head_sha256 == "0" * 64
     assert report.trace_head_sha256 == "0" * 64
+    assert report.evidence_manifest_sha256
+    assert report.trace_manifest_sha256
+    shared_root_report = verify_paired_journal_archives(archive, archive)
+    assert shared_root_report.evidence_manifest_sha256 == report.evidence_manifest_sha256
+    assert shared_root_report.trace_manifest_sha256 == report.trace_manifest_sha256
     assert after == before
 
 

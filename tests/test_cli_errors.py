@@ -85,9 +85,11 @@ def test_cli_journal_verify_reports_full_chain_summary(
         evidence_segments_checked=2,
         evidence_records_verified=7,
         evidence_head_sha256="a" * 64,
+        evidence_manifest_sha256="c" * 64,
         trace_segments_checked=2,
         trace_records_verified=3,
         trace_head_sha256="b" * 64,
+        trace_manifest_sha256="d" * 64,
         traces_evidence_checked=3,
     )
     captured: dict[str, object] = {}
@@ -114,9 +116,11 @@ def test_cli_journal_verify_reports_full_chain_summary(
         "evidence_segments_checked": 2,
         "evidence_records_verified": 7,
         "evidence_head_sha256": "a" * 64,
+        "evidence_manifest_sha256": "c" * 64,
         "trace_segments_checked": 2,
         "trace_records_verified": 3,
         "trace_head_sha256": "b" * 64,
+        "trace_manifest_sha256": "d" * 64,
         "traces_evidence_checked": 3,
     }
     assert output.err == ""

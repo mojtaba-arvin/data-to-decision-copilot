@@ -26,6 +26,10 @@ from d2d.core.journal_restore import (
     restore_paired_journals,
     verify_paired_journal_archives,
 )
+from d2d.core.journal_rotation_coordinator import (
+    recover_paired_journal_rotations,
+    rotate_paired_journals,
+)
 from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
@@ -86,6 +90,22 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         help="Windows service-reader SID allowed read-only access to the acknowledgement; may be repeated",
     )
+
+    for action, description in (
+        ("rotate", "Rotate both journals into a verified immutable archive"),
+        ("recover", "Resume an interrupted paired journal rotation"),
+    ):
+        rotation = journal_subparsers.add_parser(action, help=description)
+        rotation.add_argument("--evidence-db", type=Path, default=Path("d2d-evidence.sqlite"))
+        rotation.add_argument("--trace-db", type=Path, default=Path("d2d-traces.sqlite"))
+        rotation.add_argument("--archive-dir", type=Path, required=True)
+        rotation.add_argument("--acknowledgement", type=Path, required=True)
+        rotation.add_argument(
+            "--ack-reader-sid",
+            action="append",
+            default=[],
+            help="Windows service-reader SID allowed read-only access to the acknowledgement; may be repeated",
+        )
 
     recovery = subparsers.add_parser(
         "recovery", help="Create or restore a verified full runtime recovery bundle"
@@ -366,6 +386,24 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.trace_archive,
                 args.output,
             )
+        elif args.journal_action == "rotate":
+            report = rotate_paired_journals(
+                args.evidence_db,
+                args.trace_db,
+                args.archive_dir,
+                args.acknowledgement,
+                acknowledgement_reader_sids=args.ack_reader_sid,
+            )
+        elif args.journal_action == "recover":
+            reports = recover_paired_journal_rotations(
+                args.evidence_db,
+                args.trace_db,
+                args.archive_dir,
+                args.acknowledgement,
+                acknowledgement_reader_sids=args.ack_reader_sid,
+            )
+            print(json.dumps([asdict(item) for item in reports], ensure_ascii=False, indent=2))
+            return 0
         else:
             report = verify_paired_journal_archives(
                 args.evidence_archive,

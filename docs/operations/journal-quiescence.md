@@ -107,30 +107,79 @@ resolved database paths, and detected writer PIDs; it never emits process
 command lines.
 
 A successful preflight is only a point-in-time observation. It does not stop
-processes, prevent a later restart, detect every third-party SQLite client, or
-acquire the journal locks. Keep the maintenance controls in force. Rotation
-must remain disabled until a coordinator acquires both advisory locks in
-stable path order, repeats this preflight, and holds the locks through snapshot,
-independent verification, durable publication, checkpoint transition, and
-crash recovery.
+processes, prevent a later restart, or detect every third-party SQLite client.
+Keep the maintenance controls in force for the complete rotation and recovery
+window.
 
-No journal rows are deleted or modified by this command. Retention remains
-disabled.
+The `d2d journal rotate` and `d2d journal recover` commands use the internal
+`locked_journal_quiescence(...)` context manager. It acquires both SDK writer
+locks in stable path order, repeats the attestation/process preflight while
+those locks are held, and retains both locks across snapshots, independent
+segment and cross-journal verification, durable publication, active-database
+replacement, checkpoint transition, and crash recovery. The lock remains
+advisory: it cannot stop legacy or external SQLite clients that ignore the
+protocol, or prevent a service restart. The operator-maintained maintenance
+window remains mandatory.
 
+## Rotate and recover
 
-## Coordinator integration contract
+Run rotation only after all application and external SQLite writers are
+stopped and automatic restart/rescheduling is disabled. The archive root must
+be dedicated to this Evidence/DecisionTrace pair and must not be group- or
+other-writable on POSIX:
 
-Rotation implementation must use the internal
-`locked_journal_quiescence(...)` context manager rather than calling the
-point-in-time validator on its own. The context acquires both SDK writer locks
-in stable path order, repeats the attestation/process preflight while those
-locks are held, and retains both locks until the caller exits the context.
-The future coordinator must keep the context open across both SQLite online
-snapshots, independent segment and cross-journal verification, durable paired
-publication, checkpoint transitions, and crash recovery.
+```sh
+d2d journal rotate \
+  --evidence-db ./d2d-evidence.sqlite \
+  --trace-db ./d2d-traces.sqlite \
+  --archive-dir ./journal-archive \
+  --acknowledgement ./journal-maintenance-ack.json
+```
 
-This is a locking/preflight primitive only. No CLI rotation command uses it
-yet; it does not create segments, advance checkpoints, replace active
-databases, or enable retention. It cannot stop legacy or external SQLite
-clients that ignore the advisory lock protocol, and it cannot prevent service
-restart. The operator-maintained maintenance window remains mandatory.
+On Windows, pass `--ack-reader-sid` for each service identity that is
+explicitly granted read-only access to the acknowledgement file. The
+acknowledgement reader SID is validated against the file DACL; do not grant
+write access to the service identity.
+
+If the process stops after a durable rotation phase, keep all writers stopped
+and automatic restart disabled. Revalidate or renew the host-bound
+acknowledgement if it has expired, then run:
+
+```sh
+d2d journal recover \
+  --evidence-db ./d2d-evidence.sqlite \
+  --trace-db ./d2d-traces.sqlite \
+  --archive-dir ./journal-archive \
+  --acknowledgement ./journal-maintenance-ack.json
+```
+
+Do not delete or edit a rotation intent, staging directory, published segment,
+or active database to make recovery proceed. If recovery fails, preserve the
+complete archive and active files for investigation and keep writers stopped.
+
+## Evidence required before restarting writers
+
+Before re-enabling services or scheduled writers:
+
+1. Require the rotation/recovery JSON report to show `phase=completed` and
+   `next_action=done` for the rotation being handled.
+2. Run `d2d journal verify --evidence-archive ./journal-archive
+   --trace-archive ./journal-archive` and retain the full JSON output.
+3. Confirm the verified Evidence and DecisionTrace record counts and logical
+   heads match the rotation report and the active stores' persisted checkpoints.
+4. Confirm there are no incomplete `rotation-*/rotation-intent.jsonl` records,
+   no unexpected SQLite `-wal`/`-shm` sidecars, and no active writer PIDs
+   reported by a fresh preflight.
+5. Record the maintenance ticket, report output, archive location, and the
+   operator who authorized restart.
+
+Only after these checks pass may the operator re-enable the service and its
+automatic restart policy. For systemd, restore the unit's previous enabled
+state and start it; for launchd, bootstrap the reviewed LaunchDaemon; for
+Windows, restore the service's previous startup type and start it. Verify the
+service reaches its expected healthy state and that the read-only storage
+monitor reports no journal integrity failure.
+
+No journal rows are deleted or modified by preflight, rotation, or recovery.
+Retention and pruning remain disabled; redundant off-host archive copies and
+deletion governance remain separate work in Issue #149.
