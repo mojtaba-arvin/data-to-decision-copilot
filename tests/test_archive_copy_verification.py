@@ -291,3 +291,63 @@ def test_archive_copy_verification_publication_failure_cleans_temporary_file(
 
     assert error.value.errno == errno.ENOSPC
     assert list(evidence_dir.iterdir()) == []
+
+
+
+def test_archive_copy_verification_rejects_missing_paired_chain(tmp_path: Path) -> None:
+    primary = _archive_pair(tmp_path / "primary")
+    secondary = tmp_path / "secondary"
+    shutil.copytree(primary, secondary / "archive")
+    shutil.rmtree(secondary / "archive" / "traces")
+    registry = _registry(
+        tmp_path / "registry.json",
+        [
+            {
+                "copy_id": "primary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-a",
+                "placement_claim": "primary",
+            },
+            {
+                "copy_id": "secondary",
+                "archive_root": str(secondary / "archive"),
+                "failure_domain": "rack-b",
+                "placement_claim": "local",
+            },
+        ],
+    )
+    evidence_dir = tmp_path / "verification-evidence"
+    evidence_dir.mkdir()
+
+    with pytest.raises(ValueError, match="decision_trace archive contains no segment manifests"):
+        verify_archive_copies(registry, evidence_dir)
+
+    assert list(evidence_dir.iterdir()) == []
+
+
+def test_archive_copy_verification_rejects_nested_archive_roots(tmp_path: Path) -> None:
+    primary = _archive_pair(tmp_path / "primary")
+    registry = _registry(
+        tmp_path / "registry.json",
+        [
+            {
+                "copy_id": "primary",
+                "archive_root": str(primary),
+                "failure_domain": "rack-a",
+                "placement_claim": "primary",
+            },
+            {
+                "copy_id": "secondary",
+                "archive_root": str(primary / "evidence"),
+                "failure_domain": "rack-b",
+                "placement_claim": "local",
+            },
+        ],
+    )
+    evidence_dir = tmp_path / "verification-evidence"
+    evidence_dir.mkdir()
+
+    with pytest.raises(ValueError, match="must not be nested"):
+        verify_archive_copies(registry, evidence_dir)
+
+    assert list(evidence_dir.iterdir()) == []
