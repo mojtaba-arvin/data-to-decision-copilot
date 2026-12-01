@@ -207,6 +207,10 @@ def _parser() -> argparse.ArgumentParser:
             "--isolated-worker", action="store_true",
             help="Execute each DuckDB query in a resource-limited child process (POSIX only)",
         )
+        command.add_argument(
+            "--sandbox-image",
+            help="Optional immutable sha256 Docker image ID for Linux OS-enforced isolation; requires --isolated-worker",
+        )
         if name in {"query", "serve", "mcp"}:
             command.add_argument(
                 "--worker-event-log",
@@ -526,6 +530,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             model=args.model,
             ollama_timeout_seconds=args.ollama_timeout_seconds,
             isolated_worker=args.isolated_worker,
+            sandbox_image=args.sandbox_image,
         )
         if args.command == "query":
             try:

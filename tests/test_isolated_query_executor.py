@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -211,3 +212,40 @@ def test_isolated_worker_failure_event_redacts_stderr(
     assert "query_worker_failed" in caplog.text
     assert "private-token" not in caplog.text
     assert "/private/operator/catalog" not in caplog.text
+
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Docker sandbox is Linux-host only")
+def test_docker_sandbox_command_enforces_isolation_and_mounts_only_catalog(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "catalog.duckdb"
+    database.write_bytes(b"catalog")
+    image = "sha256:" + ("a" * 64)
+    executor = IsolatedDuckDBQueryExecutor(database, container_image=image)
+    command = executor._worker_command(  # pyright: ignore[reportPrivateUsage]
+        tmp_path / "worker.cid"
+    )
+
+    assert command[0:2] == ["docker", "run"]
+    assert "--network=none" in command
+    assert "--read-only" in command
+    assert "--pull=never" in command
+    assert "--memory-swap" in command
+    assert "--cpus=1" in command
+    assert "--pids-limit=32" in command
+    assert "--cap-drop=ALL" in command
+    assert "--security-opt=no-new-privileges:true" in command
+    assert "--user" in command
+    assert "65534:65534" in command
+    assert "--tmpfs" in command
+    assert f"type=bind,src={database.resolve()},dst=/catalog/catalog.duckdb,readonly" in command
+    assert command[-1] == image
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Docker sandbox is Linux-host only")
+def test_docker_sandbox_rejects_mutable_image_tags(tmp_path: Path) -> None:
+    database = tmp_path / "catalog.duckdb"
+    database.write_bytes(b"catalog")
+    with pytest.raises(ValueError, match="immutable local sha256"):
+        IsolatedDuckDBQueryExecutor(database, container_image="d2d-sandbox:latest")
