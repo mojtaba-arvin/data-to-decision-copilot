@@ -12,18 +12,22 @@ from pathlib import Path
 
 from d2d.core.archive_transport import ArchiveObjectDescriptor, verify_download
 
+
 @dataclass(frozen=True, slots=True)
 class EncryptedArchiveDescriptor:
     size_bytes: int
     sha256: str
 
+
 def _regular_file(path: Path, label: str) -> None:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{label} must be an existing regular, non-symlink file")
 
+
 def _publish_no_replace(temporary: Path, destination: Path) -> None:
     if destination.exists() or destination.is_symlink():
         raise FileExistsError("archive destination already exists")
+    os.chmod(temporary, 0o600)
     os.link(temporary, destination)
     temporary.unlink()
     if os.name != "nt":
@@ -33,9 +37,14 @@ def _publish_no_replace(temporary: Path, destination: Path) -> None:
         finally:
             os.close(descriptor)
 
+
 def _run_age(arguments: list[str], *, timeout_seconds: float) -> None:
-    if isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
-        raise ValueError("age operation timeout must be positive")
+    if (
+        isinstance(timeout_seconds, bool)
+        or not math.isfinite(timeout_seconds)
+        or timeout_seconds <= 0
+    ):
+        raise ValueError("age operation timeout must be a finite positive number")
     try:
         result = subprocess.run(
             arguments,
@@ -52,6 +61,7 @@ def _run_age(arguments: list[str], *, timeout_seconds: float) -> None:
     if result.returncode != 0:
         raise RuntimeError("age operation failed; key material and subprocess output were suppressed")
 
+
 def encrypt_archive(
     source: str | Path,
     destination: str | Path,
@@ -60,11 +70,15 @@ def encrypt_archive(
     timeout_seconds: float = 300,
     age_binary: str = "age",
 ) -> EncryptedArchiveDescriptor:
-    """Encrypt a bundle for an externally managed age recipient and publish atomically."""
+    """Encrypt for an externally managed age recipient and publish atomically."""
     supplied = Path(source)
     target = Path(destination)
     _regular_file(supplied, "archive source")
-    if not isinstance(recipient, str) or not recipient.startswith("age1") or any(c.isspace() for c in recipient):
+    if (
+        not isinstance(recipient, str)
+        or not recipient.startswith("age1")
+        or any(character.isspace() for character in recipient)
+    ):
         raise ValueError("age recipient must be a valid non-empty age1 recipient")
     if not target.parent.is_dir() or target.parent.is_symlink():
         raise ValueError("archive destination parent must be an existing real directory")
@@ -89,6 +103,7 @@ def encrypt_archive(
             raise RuntimeError("age produced an empty encrypted archive")
         _publish_no_replace(temporary, target)
     return EncryptedArchiveDescriptor(size, digest)
+
 
 def decrypt_archive(
     ciphertext: str | Path,
