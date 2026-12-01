@@ -20,8 +20,10 @@ d2d serve \
   --journal-archive-dir ./journal-archive
 ```
 
-The service bootstraps missing SQLite schemas, then verifies the paired archive
-chain before constructing the stores used by the query runtime. If either
+The service bootstraps SQLite schemas only when both journal files are absent.
+If exactly one journal file exists, startup fails instead of creating a peer
+that could conceal data loss. It then verifies the paired archive chain before
+constructing the stores used by the query runtime. If either
 active checkpoint is non-genesis, omitting the archive root is a startup error.
 The active checkpoints must match the independently restored archive heads.
 A missing, tampered, incomplete, or mismatched archive is a hard failure; the
