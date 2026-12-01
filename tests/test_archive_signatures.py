@@ -339,3 +339,41 @@ def test_trust_store_is_canonical_versioned_and_no_overwrite(tmp_path: Path) -> 
     path.write_bytes(_canonical(document))
     with pytest.raises(ValueError, match="previous trust-store"):
         ArchiveTrustStore.load(path)
+
+
+
+def test_signature_with_another_known_key_id_is_invalid(tmp_path: Path) -> None:
+    private_one, public_one = _keypair(tmp_path, "key-one")
+    _private_two, public_two = _keypair(tmp_path, "key-two")
+    store = ArchiveTrustStore.create(
+        tmp_path / "trust.json",
+        [
+            TrustedArchiveKey(
+                "key-one", public_one, "active", "2026-12-01T00:00:00Z"
+            ),
+            TrustedArchiveKey(
+                "key-two", public_two, "active", "2026-12-01T00:00:00Z"
+            ),
+        ],
+    )
+    provider = OpenSSLEd25519KeyProvider({"key-one": private_one})
+    manifest = _manifest()
+    envelope = sign_archive_manifest(
+        manifest,
+        journal_kind="evidence",
+        key_id="key-one",
+        trust_store=store,
+        provider=provider,
+    )
+    wrong_key = envelope.to_document()
+    wrong_key["key_id"] = "key-two"
+
+    report = verify_archive_manifest(
+        manifest,
+        wrong_key,
+        journal_kind="evidence",
+        trust_store=store,
+        provider=provider,
+    )
+    assert report.status == "invalid"
+    assert report.authentic is False
