@@ -90,6 +90,13 @@ class SQLiteDecisionTraceStore:
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection:
+            existing_tables = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            is_new_store = not existing_tables
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS trace_store_meta (
@@ -116,6 +123,10 @@ class SQLiteDecisionTraceStore:
                 "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
             ).fetchone()
             if row is None:
+                if not is_new_store:
+                    raise RuntimeError(
+                        "decision trace schema version metadata is missing or incomplete"
+                    )
                 connection.execute(
                     "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
                     ("schema_version", str(SCHEMA_VERSION)),
