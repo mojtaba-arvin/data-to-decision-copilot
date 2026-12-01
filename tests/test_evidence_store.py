@@ -225,3 +225,27 @@ def test_evidence_store_rejects_unsupported_future_schema_version(tmp_path: Path
             "SELECT value FROM journal_meta WHERE key = 'schema_version'"
         ).fetchone()[0] == "999"
 
+def test_evidence_store_rejects_missing_schema_metadata_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "unversioned-evidence.sqlite"
+    SQLiteEvidenceStore(path).append(make_evidence())
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(
+            "DELETE FROM journal_meta WHERE key = 'schema_version'"
+        )
+        connection.commit()
+
+    with pytest.raises(
+        RuntimeError,
+        match="evidence journal schema version metadata is missing or incomplete",
+    ):
+        SQLiteEvidenceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM evidence_journal"
+        ).fetchone()[0] == 1
+        assert connection.execute(
+            "SELECT COUNT(*) FROM journal_meta WHERE key = 'schema_version'"
+        ).fetchone()[0] == 0
