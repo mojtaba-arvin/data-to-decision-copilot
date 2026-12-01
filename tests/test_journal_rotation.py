@@ -108,12 +108,25 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
         now=now,
     )
     assert report.next_action == "complete"
-    report = RotationIntentLog.append(intent, "completed", {}, now=now)
+    report = RotationIntentLog.append(
+        intent,
+        "completed",
+        {
+            "evidence_active_sha256": segments["evidence_replacement_sha256"],
+            "trace_active_sha256": segments["trace_replacement_sha256"],
+        },
+        now=now,
+    )
 
     assert report.phase == "completed"
     assert report.sequence == 5
     assert report.next_action == "done"
     assert RotationIntentLog.read(intent) == report
+
+    # Later application writes may change active files; a completed ledger stays readable.
+    evidence_active.write_bytes(evidence_active.read_bytes() + b"next journal entry")
+    trace_active.write_bytes(trace_active.read_bytes() + b"next trace entry")
+    assert RotationIntentLog.read(intent).phase == "completed"
 
 
 def test_rotation_intent_rejects_skipped_or_conflicting_transitions(
