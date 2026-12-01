@@ -8,7 +8,7 @@ import os
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from d2d.core.archive_transport import (
     ArchiveObjectDescriptor,
@@ -31,12 +31,14 @@ class S3Client(Protocol):
 
 
 def _error_code(error: Exception) -> str | None:
-    response = getattr(error, "response", None)
-    if not isinstance(response, Mapping):
+    response_value: object = getattr(error, "response", None)
+    if not isinstance(response_value, Mapping):
         return None
-    details = response.get("Error")
-    if not isinstance(details, Mapping):
+    response = cast(Mapping[str, object], response_value)
+    details_value = response.get("Error")
+    if not isinstance(details_value, Mapping):
         return None
+    details = cast(Mapping[str, object], details_value)
     code = details.get("Code")
     return code if isinstance(code, str) else None
 
@@ -44,7 +46,6 @@ def _error_code(error: Exception) -> str | None:
 def _timeout(value: float) -> None:
     if (
         isinstance(value, bool)
-        or not isinstance(value, (int, float))
         or not math.isfinite(value)
         or value <= 0
     ):
@@ -60,7 +61,7 @@ class S3ArchiveTransport:
     """
 
     def __init__(self, *, client: S3Client, bucket: str) -> None:
-        if not isinstance(bucket, str) or not bucket.strip():
+        if not bucket.strip():
             raise ValueError("S3 archive bucket is required")
         self._client = client
         self._bucket = bucket
@@ -137,17 +138,21 @@ class S3ArchiveTransport:
                 return None
             raise
         returned_version = response.get("VersionId")
-        metadata = response.get("Metadata")
-        size = response.get("ContentLength")
+        metadata_value: object = response.get("Metadata")
+        size_value: object = response.get("ContentLength")
         if not isinstance(returned_version, str) or not returned_version or returned_version == "null":
             raise ArchiveTransportIntegrityError("S3 object is not backed by an immutable version")
         if version_id is not None and returned_version != version_id:
             raise ArchiveTransportIntegrityError("S3 returned a different object version")
-        if not isinstance(metadata, Mapping) or not isinstance(metadata.get("sha256"), str):
+        if not isinstance(metadata_value, Mapping):
             raise ArchiveTransportIntegrityError("S3 object is missing its SHA-256 metadata")
-        if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+        metadata = cast(Mapping[str, object], metadata_value)
+        sha256 = metadata.get("sha256")
+        if not isinstance(sha256, str):
+            raise ArchiveTransportIntegrityError("S3 object is missing its SHA-256 metadata")
+        if isinstance(size_value, bool) or not isinstance(size_value, int) or size_value < 1:
             raise ArchiveTransportIntegrityError("S3 object size is invalid")
-        return ArchiveObjectDescriptor(object_key, returned_version, size, metadata["sha256"])
+        return ArchiveObjectDescriptor(object_key, returned_version, size_value, sha256)
 
     def download(
         self,
@@ -158,7 +163,7 @@ class S3ArchiveTransport:
         timeout_seconds: float,
     ) -> ArchiveObjectDescriptor:
         _timeout(timeout_seconds)
-        if not isinstance(version_id, str) or not version_id or version_id == "null":
+        if not version_id or version_id == "null":
             raise ValueError("an exact non-null S3 object version is required")
         descriptor = self.inspect(object_key, version_id=version_id, timeout_seconds=timeout_seconds)
         if descriptor is None:
