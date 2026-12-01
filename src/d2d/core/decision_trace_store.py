@@ -138,32 +138,50 @@ class SQLiteDecisionTraceStore:
                         f"{existing_version['value']}"
                     )
             else:
-                connection.executescript(
-                    """
-                    CREATE TABLE trace_store_meta (
-                        key TEXT PRIMARY KEY,
-                        value TEXT NOT NULL
-                    );
-                    CREATE TABLE decision_trace_journal (
-                        sequence INTEGER PRIMARY KEY,
-                        trace_id TEXT NOT NULL UNIQUE,
-                        payload TEXT NOT NULL,
-                        record_sha256 TEXT NOT NULL,
-                        previous_sha256 TEXT NOT NULL,
-                        entry_sha256 TEXT NOT NULL
-                    );
-                    CREATE TRIGGER decision_trace_no_update
-                    BEFORE UPDATE ON decision_trace_journal
-                    BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END;
-                    CREATE TRIGGER decision_trace_no_delete
-                    BEFORE DELETE ON decision_trace_journal
-                    BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END;
-                    """
-                )
-                connection.execute(
-                    "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
-                    ("schema_version", str(SCHEMA_VERSION)),
-                )
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    connection.execute(
+                        """
+                        CREATE TABLE trace_store_meta (
+                            key TEXT PRIMARY KEY,
+                            value TEXT NOT NULL
+                        )
+                        """
+                    )
+                    connection.execute(
+                        """
+                        CREATE TABLE decision_trace_journal (
+                            sequence INTEGER PRIMARY KEY,
+                            trace_id TEXT NOT NULL UNIQUE,
+                            payload TEXT NOT NULL,
+                            record_sha256 TEXT NOT NULL,
+                            previous_sha256 TEXT NOT NULL,
+                            entry_sha256 TEXT NOT NULL
+                        )
+                        """
+                    )
+                    connection.execute(
+                        """
+                        CREATE TRIGGER decision_trace_no_update
+                        BEFORE UPDATE ON decision_trace_journal
+                        BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END
+                        """
+                    )
+                    connection.execute(
+                        """
+                        CREATE TRIGGER decision_trace_no_delete
+                        BEFORE DELETE ON decision_trace_journal
+                        BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END
+                        """
+                    )
+                    connection.execute(
+                        "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
+                        ("schema_version", str(SCHEMA_VERSION)),
+                    )
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=10.0, isolation_level=None)
