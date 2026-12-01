@@ -14,8 +14,8 @@ from d2d.core.journal_quiescence import (
     WindowsAclEntry,
     WindowsAclSnapshot,
     canonical_json,
-    is_d2d_writer_command,
     inspect_windows_acknowledgement_acl,
+    is_d2d_writer_command,
     validate_journal_quiescence,
     validate_windows_acl_snapshot,
 )
