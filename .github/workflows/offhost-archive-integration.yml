@@ -47,4 +47,4 @@ jobs:
           uv sync --locked --all-groups
           uv pip install --python .venv/bin/python boto3
       - name: Exercise real age and versioned S3-compatible recovery path
-        run: uv run --locked python scripts/offhost_archive_integration.py
+        run: .venv/bin/python scripts/offhost_archive_integration.py
