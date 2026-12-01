@@ -319,7 +319,7 @@ def build_service(
     evidence_path: str = "d2d-evidence.sqlite",
     history_path: str = "d2d-history.sqlite",
     history_max_records: int | None = None,
-    trace_path: str = "d2d-traces.sqlite",
+    trace_path: str | Path | None = None,
     journal_archive_dir: str | Path | None = None,
     provider: str = "rules",
     model: str = "qwen3:8b",
@@ -335,6 +335,15 @@ def build_service(
         raise ValueError("isolated query workers require a persistent catalog file")
     if not math.isfinite(ollama_timeout_seconds) or not 0.1 <= ollama_timeout_seconds <= 120:
         raise ValueError("Ollama timeout must be finite and between 0.1 and 120 seconds")
+    if trace_path is None:
+        evidence_candidate = Path(evidence_path)
+        trace_path = str(
+            Path("d2d-traces.sqlite")
+            if evidence_candidate == Path("d2d-evidence.sqlite")
+            else evidence_candidate.with_name("d2d-traces.sqlite")
+        )
+    else:
+        trace_path = str(trace_path)
     _validate_service_paths(
         catalog_path=catalog_path,
         evidence_path=evidence_path,
