@@ -55,6 +55,16 @@ def _error_code(error: Exception) -> str | None:
     return code if isinstance(code, str) else None
 
 
+def _is_transient(error: Exception) -> bool:
+    if isinstance(error, (TimeoutError, ConnectionError)):
+        return True
+    return _error_code(error) in {
+        "InternalError", "SlowDown", "ServiceUnavailable", "RequestTimeout",
+        "RequestTimeoutException", "Throttling", "ThrottlingException",
+        "500", "502", "503", "504",
+    }
+
+
 def _timeout(value: float) -> None:
     if (
         isinstance(value, bool)
@@ -79,6 +89,7 @@ class S3ArchiveTransport:
         bucket: str,
         multipart_threshold_bytes: int = 64 * 1024 * 1024,
         multipart_part_size_bytes: int = 16 * 1024 * 1024,
+        max_retries: int = 1,
     ) -> None:
         if not bucket.strip():
             raise ValueError("S3 archive bucket is required")
@@ -122,7 +133,10 @@ class S3ArchiveTransport:
         self._client = client
         self._bucket = bucket
         self._multipart_threshold_bytes = multipart_threshold_bytes
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or not 0 <= max_retries <= 3:
+            raise ValueError("S3 retry count must be between zero and three")
         self._multipart_part_size_bytes = multipart_part_size_bytes
+        self._max_retries = max_retries
 
     def _check_budget(self, timeout_seconds: float) -> None:
         _timeout(timeout_seconds)
@@ -160,11 +174,21 @@ class S3ArchiveTransport:
                     raise ValueError("S3 multipart upload exceeds the 10,000-part limit")
                 if time.monotonic() - started > timeout_seconds:
                     raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
-                response = self._client.upload_part(
-                    **upload,
-                    PartNumber=part_number,
-                    Body=chunk,
-                )
+                for attempt in range(self._max_retries + 1):
+                    try:
+                        response = self._client.upload_part(
+                            **upload,
+                            PartNumber=part_number,
+                            Body=chunk,
+                        )
+                        break
+                    except Exception as error:
+                        if attempt >= self._max_retries or not _is_transient(error):
+                            raise
+                        if time.monotonic() - started > timeout_seconds:
+                            raise ArchiveTransportTransientError(
+                                "S3 multipart upload exceeded its operation budget"
+                            ) from error
                 if time.monotonic() - started > timeout_seconds:
                     raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
                 etag = response.get("ETag")
@@ -300,32 +324,55 @@ class S3ArchiveTransport:
             raise FileExistsError("S3 download destination already exists")
         if not destination.parent.is_dir() or destination.parent.is_symlink():
             raise ValueError("S3 download parent must be an existing real directory")
-        response = self._client.get_object(Bucket=self._bucket, Key=object_key, VersionId=version_id)
-        if response.get("VersionId") != version_id:
-            raise ArchiveTransportIntegrityError(
-                "S3 download response did not match the requested version"
-            )
-        body = response.get("Body")
-        if body is None or not callable(getattr(body, "read", None)):
-            raise ArchiveTransportIntegrityError("S3 download response has no readable body")
         started = time.monotonic()
-        try:
-            with destination.open("xb") as stream:
-                while chunk := body.read(1024 * 1024):
-                    if time.monotonic() - started > timeout_seconds:
-                        raise ArchiveTransportTransientError("S3 download exceeded its operation budget")
-                    if not isinstance(chunk, bytes):
-                        raise ArchiveTransportIntegrityError("S3 returned a non-byte object chunk")
-                    stream.write(chunk)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.chmod(destination, 0o600)
-            verify_download(destination, descriptor)
-        except Exception:
-            destination.unlink(missing_ok=True)
-            raise
-        finally:
-            close = getattr(body, "close", None)
-            if callable(close):
-                close()
-        return descriptor
+        last_error: Exception | None = None
+        for attempt in range(self._max_retries + 1):
+            body: Any = None
+            try:
+                response = self._client.get_object(
+                    Bucket=self._bucket, Key=object_key, VersionId=version_id
+                )
+                if response.get("VersionId") != version_id:
+                    raise ArchiveTransportIntegrityError(
+                        "S3 download response did not match the requested version"
+                    )
+                body = response.get("Body")
+                if body is None or not callable(getattr(body, "read", None)):
+                    raise ArchiveTransportIntegrityError("S3 download response has no readable body")
+                with destination.open("xb") as stream:
+                    while chunk := body.read(1024 * 1024):
+                        if time.monotonic() - started > timeout_seconds:
+                            raise ArchiveTransportTransientError(
+                                "S3 download exceeded its operation budget"
+                            )
+                        if not isinstance(chunk, bytes):
+                            raise ArchiveTransportIntegrityError(
+                                "S3 returned a non-byte object chunk"
+                            )
+                        stream.write(chunk)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.chmod(destination, 0o600)
+                verify_download(destination, descriptor)
+                return descriptor
+            except ArchiveTransportIntegrityError:
+                destination.unlink(missing_ok=True)
+                raise
+            except Exception as error:
+                destination.unlink(missing_ok=True)
+                last_error = error
+                if attempt >= self._max_retries or not _is_transient(error):
+                    break
+                if time.monotonic() - started > timeout_seconds:
+                    break
+            finally:
+                close = getattr(body, "close", None)
+                if callable(close):
+                    close()
+        if last_error is not None and _is_transient(last_error):
+            raise ArchiveTransportTransientError(
+                "S3 exact-version download failed after the bounded retry budget"
+            ) from last_error
+        if last_error is not None:
+            raise last_error
+        raise ArchiveTransportTransientError("S3 exact-version download failed")
