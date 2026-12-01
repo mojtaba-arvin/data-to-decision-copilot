@@ -23,6 +23,8 @@ class _FakeS3:
         self.multipart_uploads: dict[str, dict[str, Any]] = {}
         self.next_upload = 0
         self.fail_part = False
+        self.fail_part_once = False
+        self.fail_get_once = False
         self.fail_abort = False
         self.aborted_uploads = 0
         self.meta = SimpleNamespace(
@@ -55,6 +57,9 @@ class _FakeS3:
         return {"VersionId": key[1], "ContentLength": len(data), "Metadata": metadata}
 
     def get_object(self, **kwargs: Any) -> dict[str, Any]:
+        if self.fail_get_once:
+            self.fail_get_once = False
+            raise TimeoutError("simulated transient download failure")
         data, _ = self.objects[(kwargs["Key"], kwargs["VersionId"])]
         return {"Body": BytesIO(data), "VersionId": kwargs["VersionId"]}
 
@@ -69,6 +74,9 @@ class _FakeS3:
         return {"UploadId": upload_id}
 
     def upload_part(self, **kwargs: Any) -> dict[str, str]:
+        if self.fail_part_once:
+            self.fail_part_once = False
+            raise TimeoutError("simulated transient part failure")
         if self.fail_part:
             raise TimeoutError("simulated part failure")
         upload = self.multipart_uploads[kwargs["UploadId"]]
@@ -207,3 +215,52 @@ def test_s3_transport_validates_multipart_part_size() -> None:
             bucket="d2d-archives",
             multipart_part_size_bytes=1024,
         )
+
+
+def test_s3_transport_retries_transient_multipart_part_once(tmp_path: Path) -> None:
+    client = _FakeS3()
+    client.fail_part_once = True
+    transport = S3ArchiveTransport(
+        client=client,
+        bucket="d2d-archives",
+        multipart_threshold_bytes=1,
+        multipart_part_size_bytes=5 * 1024 * 1024,
+    )
+    source = tmp_path / "large-bundle.age"
+    payload = b"retry-part"
+    source.write_bytes(payload)
+
+    uploaded = transport.upload(
+        source,
+        "runtime/retry-part.age",
+        expected_sha256=hashlib.sha256(payload).hexdigest(),
+        timeout_seconds=30,
+    )
+
+    assert uploaded.version_id == "version-1"
+    assert client.multipart_uploads == {}
+
+
+def test_s3_transport_retries_transient_exact_version_download(tmp_path: Path) -> None:
+    client = _FakeS3()
+    transport = S3ArchiveTransport(client=client, bucket="d2d-archives")
+    source = tmp_path / "bundle.age"
+    source.write_bytes(b"download-retry")
+    uploaded = transport.upload(
+        source,
+        "runtime/download-retry.age",
+        expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+        timeout_seconds=10,
+    )
+    client.fail_get_once = True
+    destination = tmp_path / "restored.age"
+
+    result = transport.download(
+        "runtime/download-retry.age",
+        destination,
+        version_id=uploaded.version_id,
+        timeout_seconds=10,
+    )
+
+    assert result == uploaded
+    assert destination.read_bytes() == source.read_bytes()
