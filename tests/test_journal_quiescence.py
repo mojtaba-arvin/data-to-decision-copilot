@@ -239,12 +239,14 @@ def _windows_acl_snapshot(
     *,
     owner_sid: str = "S-1-5-21-100",
     current_user_sid: str = "S-1-5-21-100",
+    current_user_is_admin: bool = False,
     protected: bool = True,
     regular_file: bool = True,
 ) -> WindowsAclSnapshot:
     return WindowsAclSnapshot(
         owner_sid=owner_sid,
         current_user_sid=current_user_sid,
+        current_user_is_admin=current_user_is_admin,
         protected=protected,
         regular_file=regular_file,
         entries=entries,
@@ -287,7 +289,7 @@ def test_windows_acknowledgement_acl_accepts_only_operator_admin_and_readers() -
                 (), owner_sid="S-1-5-21-999", current_user_sid="S-1-5-21-100"
             ),
             ["S-1-5-21-200"],
-            "owned by the invoking operator",
+            "owner does not match the invoking operator",
         ),
         (
             _windows_acl_snapshot((), regular_file=False),
@@ -306,6 +308,21 @@ def test_windows_acknowledgement_acl_rejects_unsafe_snapshots(
 ) -> None:
     with pytest.raises(PermissionError, match=message):
         validate_windows_acl_snapshot(snapshot, readers)
+
+
+def test_windows_acknowledgement_acl_accepts_elevated_administrator_owner() -> None:
+    reader_sid = "S-1-5-18"
+    snapshot = _windows_acl_snapshot(
+        (
+            WindowsAclEntry("S-1-5-21-100", 2032127, "Allow", False),
+            WindowsAclEntry("S-1-5-32-544", 2032127, "Allow", False),
+            WindowsAclEntry(reader_sid, 1 | 8 | 128 | 131072 | 1048576, "Allow", False),
+        ),
+        owner_sid="S-1-5-32-544",
+        current_user_is_admin=True,
+    )
+
+    validate_windows_acl_snapshot(snapshot, [reader_sid])
 
 
 def test_windows_acknowledgement_acl_requires_valid_reader_sid() -> None:
