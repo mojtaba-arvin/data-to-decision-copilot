@@ -112,6 +112,13 @@ if (Test-Path -LiteralPath $dataDirectoryFullPath) {
         throw "The journal data directory must not be a symlink or reparse point."
     }
 }
+$archiveDirectory = Join-Path $dataDirectoryFullPath "journal-archive"
+if (Test-Path -LiteralPath $archiveDirectory) {
+    if ((Get-Item -LiteralPath $archiveDirectory).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "The journal archive directory must not be a symlink or reparse point."
+    }
+}
+New-Item -ItemType Directory -Force -Path $archiveDirectory | Out-Null
 $logDirectory = Join-Path $dataDirectoryFullPath "logs"
 if (Test-Path -LiteralPath $logDirectory) {
     if ((Get-Item -LiteralPath $logDirectory).Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -122,6 +129,11 @@ New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
 $serviceSid = "*S-1-5-19" # NT AUTHORITY\LocalService
 & icacls.exe $DataDirectory /grant:r ($serviceSid + ":(OI)(CI)RX") /T /C
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply read-only service data ACLs." }
+& icacls.exe $archiveDirectory /grant:r ($serviceSid + ":(OI)(CI)RX") /T /C
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply read-only archive ACLs." }
+& icacls.exe $archiveDirectory /setowner "BUILTIN\Administrators" /T /C
+if ($LASTEXITCODE -ne 0) { throw "Failed to set protected archive ownership." }
+Assert-RestrictedServiceConfigPath -Path $archiveDirectory
 & icacls.exe $logDirectory /grant:r ($serviceSid + ":(OI)(CI)M") /T /C
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply service log ACLs." }
 

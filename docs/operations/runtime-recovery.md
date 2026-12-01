@@ -148,7 +148,8 @@ d2d doctor --watch --interval-seconds 30 \
   --catalog ./analytics.duckdb \
   --evidence-db ./d2d-evidence.sqlite \
   --history-db ./d2d-history.sqlite \
-  --trace-db ./d2d-traces.sqlite
+  --trace-db ./d2d-traces.sqlite \\
+  --journal-archive-dir ./journal-archive
 ```
 
 The command emits newline-delimited JSON transition events and stops cleanly

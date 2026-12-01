@@ -157,6 +157,10 @@ Do not delete or edit a rotation intent, staging directory, published segment,
 or active database to make recovery proceed. If recovery fails, preserve the
 complete archive and active files for investigation and keep writers stopped.
 
+## Startup trust enforcement
+
+Service and read-only monitor startup must independently verify the paired archive chain before trusting non-genesis active checkpoints. Configure `--journal-archive-dir` on `d2d query`, `d2d serve`, `d2d mcp`, and `d2d doctor --watch`. See [Journal startup trust](journal-startup-trust.md) for fail-closed behavior and recovery.
+
 ## Evidence required before restarting writers
 
 Before re-enabling services or scheduled writers:

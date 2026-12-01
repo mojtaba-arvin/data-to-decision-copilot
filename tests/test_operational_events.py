@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.operational_events import (
     WorkerEventMonitor,
     close_worker_event_log,
@@ -186,6 +188,10 @@ def test_doctor_watch_reads_worker_failures_without_leaking_raw_fields(
     import d2d.cli
 
     event_log = tmp_path / "worker-events.jsonl"
+    evidence_db = tmp_path / "evidence.sqlite"
+    trace_db = tmp_path / "traces.sqlite"
+    SQLiteEvidenceStore(evidence_db)
+    SQLiteDecisionTraceStore(trace_db)
     wrote_event = False
 
     def fake_inspect_storage(*_args: object, **_kwargs: object) -> dict[str, Any]:
@@ -231,6 +237,10 @@ def test_doctor_watch_reads_worker_failures_without_leaking_raw_fields(
         "--watch",
         "--interval-seconds",
         "1",
+        "--evidence-db",
+        str(evidence_db),
+        "--trace-db",
+        str(trace_db),
         "--worker-event-log",
         str(event_log),
         "--worker-event-interval-seconds",

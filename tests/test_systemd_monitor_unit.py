@@ -25,6 +25,7 @@ def test_systemd_storage_monitor_uses_foreground_watch_and_journald() -> None:
         encoding="utf-8"
     )
     assert "doctor --watch" in unit
+    assert "--journal-archive-dir ${D2D_JOURNAL_ARCHIVE_DIR}" in unit
     assert "Restart=on-failure" in unit
     assert "KillSignal=SIGINT" in unit
     assert "StandardOutput=journal" in unit
@@ -40,6 +41,7 @@ def test_systemd_environment_template_contains_paths_not_credentials() -> None:
         "D2D_EVIDENCE_DB",
         "D2D_HISTORY_DB",
         "D2D_TRACE_DB",
+        "D2D_JOURNAL_ARCHIVE_DIR",
         "D2D_INTERVAL_SECONDS",
     ):
         assert f"{name}=" in environment

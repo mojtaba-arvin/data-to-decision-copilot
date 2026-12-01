@@ -18,6 +18,7 @@ d2d doctor --watch \
   --evidence-db /var/lib/d2d/evidence.sqlite \
   --history-db /var/lib/d2d/query-history.sqlite \
   --trace-db /var/lib/d2d/decision-traces.sqlite \
+  --journal-archive-dir /var/lib/d2d/journal-archive \
   --alert-webhook-url https://alerts.example.invalid/d2d/events \
   --alert-allowed-host alerts.example.invalid
 ```

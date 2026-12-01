@@ -31,8 +31,10 @@ Template: `contrib/macos/com.data-to-decision-copilot.storage-monitor.plist`.
    directories. Create a dedicated non-login `_d2d` account/group using the
    host's approved account-management process.
 2. Grant `_d2d` read/traverse access to the four data stores and worker-event
-   file, and write access only to `/var/log/d2d`. Ensure the application
-   producer can write the worker-event file if that source is enabled.
+   file, and read/traverse access to `/var/lib/d2d/journal-archive`; grant
+   write access only to `/var/log/d2d`. The archive root must be owned by
+   `_d2d` with mode `0700` and must not be group- or other-writable. Ensure
+   the application producer can write the worker-event file if that source is enabled.
 3. Review the absolute paths and Python environment in the plist. Install it
    root-owned and non-writable by the service account:
 
@@ -76,9 +78,10 @@ substitute a v3 preview binary: WinSW v2 uses the `serviceaccount/domain` and
 
 1. Install Python 3.13 x64 and the application into
    `C:\Program Files\d2d\venv`. Create
-   `C:\ProgramData\d2d` and populate the four database files. The service
-   runs as the built-in, non-administrator `NT AUTHORITY\LocalService`
-   account; no password or interactive login is required.
+   `C:\ProgramData\d2d`, populate the four database files, and create
+   `C:\ProgramData\d2d\journal-archive`. The service runs as the built-in,
+   non-administrator `NT AUTHORITY\LocalService` account; no password or
+   interactive login is required.
 2. Download `WinSW-x64.exe` from the official
    [WinSW v2.14.2 release](https://github.com/winsw/winsw/releases/tag/v2.14.2),
    verify the SHA-256 above, and place the reviewed binary at
@@ -98,14 +101,15 @@ substitute a v3 preview binary: WinSW v2 uses the `serviceaccount/domain` and
 
    The installer verifies the wrapper hash, preserves existing application
    writer ACLs, resets only LocalService's explicit data-file grant to
-   read/traverse, grants it modify access only to the log directory, installs
-   the service, and verifies `Win32_Service.StartName`
+   read/traverse (including the archive root), grants it modify access only to
+   the log directory, installs the service, and verifies `Win32_Service.StartName`
    is `NT AUTHORITY\LocalService` before starting it. It refuses to overwrite
    an existing service.
 4. Inspect status with `Get-Service D2DStorageMonitor`. WinSW writes bounded
    rolling logs (1 MiB, three files) under
-   `C:\ProgramData\d2d\logs`; use Event Viewer / Windows Application log
-   for SCM and wrapper service failures.
+   `C:\ProgramData\d2d\logs`. LocalService receives read/traverse access to
+   the archive root but no archive write/prune permission. Use Event Viewer /
+   Windows Application log for SCM and wrapper service failures.
 5. Stop with `Stop-Service D2DStorageMonitor`; the wrapper has a five-second
    stop timeout. WinSW requests console shutdown first; the monitor's default
    KeyboardInterrupt path closes its read-only monitor resources. If it does

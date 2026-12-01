@@ -10,6 +10,7 @@
     <string>--evidence-db</string><string>/var/lib/d2d/d2d-evidence.sqlite</string>
     <string>--history-db</string><string>/var/lib/d2d/d2d-history.sqlite</string>
     <string>--trace-db</string><string>/var/lib/d2d/d2d-traces.sqlite</string>
+    <string>--journal-archive-dir</string><string>/var/lib/d2d/journal-archive</string>
     <string>--worker-event-log</string><string>/var/lib/d2d/worker-events.jsonl</string>
     <string>--worker-event-interval-seconds</string><string>1</string>
   </array>

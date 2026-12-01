@@ -22,6 +22,8 @@ def test_launchd_monitor_template_is_non_secret_and_least_privilege() -> None:
     arguments = document["ProgramArguments"]
     assert arguments[:3] == ["/opt/d2d/venv/bin/d2d", "doctor", "--watch"]
     assert "--worker-event-log" in arguments
+    assert "--journal-archive-dir" in arguments
+    assert "/var/lib/d2d/journal-archive" in arguments
     assert "alert-webhook-url" not in " ".join(arguments)
     assert "password" not in str(document).lower()
     assert "token" not in str(document).lower()
@@ -40,6 +42,8 @@ def test_windows_monitor_template_uses_localservice_and_bounded_logs() -> None:
     assert root.findtext("autoRefresh") == "false"
     assert root.findtext("executable", "").endswith("Scripts\\d2d.exe")
     assert "doctor --watch" in root.findtext("arguments", "")
+    assert "--journal-archive-dir" in root.findtext("arguments", "")
+    assert "C:\\ProgramData\\d2d\\journal-archive" in root.findtext("arguments", "")
     assert root.findtext("logpath") == "C:\\ProgramData\\d2d\\logs"
     assert root.findtext("log/sizeThreshold") == "1048576"
     assert root.findtext("log/keepFiles") == "3"
@@ -59,6 +63,9 @@ def test_windows_installer_pins_wrapper_and_checks_service_identity() -> None:
     assert "77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448" in script
     assert "Get-FileHash" in script
     assert "S-1-5-19" in script
+    assert 'Join-Path $dataDirectoryFullPath "journal-archive"' in script
+    assert 'icacls.exe $archiveDirectory /grant:r' in script
+    assert 'Assert-RestrictedServiceConfigPath -Path $archiveDirectory' in script
     assert "Win32_Service" in script
     assert "LocalService" in script
     assert "Assert-RestrictedServiceConfigPath" in script

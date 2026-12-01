@@ -13,6 +13,7 @@ from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.isolated_query_executor import IsolatedDuckDBQueryExecutor
+from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
 from d2d.core.model_planning import ModelBackedQueryPlanner, ModelProviderIdentity
 from d2d.core.ollama_provider import OllamaStructuredPlanProvider
 from d2d.core.query_planning import QueryExecutor, QueryPlanner, QueryPlanningRuntime
@@ -318,7 +319,8 @@ def build_service(
     evidence_path: str = "d2d-evidence.sqlite",
     history_path: str = "d2d-history.sqlite",
     history_max_records: int | None = None,
-    trace_path: str = "d2d-traces.sqlite",
+    trace_path: str | Path | None = None,
+    journal_archive_dir: str | Path | None = None,
     provider: str = "rules",
     model: str = "qwen3:8b",
     ollama_timeout_seconds: float = 30.0,
@@ -333,6 +335,15 @@ def build_service(
         raise ValueError("isolated query workers require a persistent catalog file")
     if not math.isfinite(ollama_timeout_seconds) or not 0.1 <= ollama_timeout_seconds <= 120:
         raise ValueError("Ollama timeout must be finite and between 0.1 and 120 seconds")
+    if trace_path is None:
+        evidence_candidate = Path(evidence_path)
+        trace_path = str(
+            Path("d2d-traces.sqlite")
+            if evidence_candidate == Path("d2d-evidence.sqlite")
+            else evidence_candidate.with_name("d2d-traces.sqlite")
+        )
+    else:
+        trace_path = str(trace_path)
     _validate_service_paths(
         catalog_path=catalog_path,
         evidence_path=evidence_path,
@@ -356,9 +367,29 @@ def build_service(
     source.open()
     history_store: SQLiteQueryHistoryStore | None = None
     try:
-        evidence_store = SQLiteEvidenceStore(evidence_path)
+        evidence_exists = Path(evidence_path).is_file()
+        trace_exists = Path(trace_path).is_file()
+        if evidence_exists != trace_exists:
+            raise RuntimeError(
+                "service startup requires both Evidence and DecisionTrace journals; "
+                "refusing one-sided bootstrap"
+            )
         history_store = SQLiteQueryHistoryStore(history_path, max_records=history_max_records)
-        trace_store = SQLiteDecisionTraceStore(trace_path)
+        # Bootstrap only a brand-new pair of SQLite schemas. Trust is established
+        # below from the independently verified archive chain before use.
+        SQLiteEvidenceStore(evidence_path)
+        SQLiteDecisionTraceStore(trace_path)
+        evidence_checkpoint, trace_checkpoint = load_verified_trusted_checkpoints(
+            evidence_path,
+            trace_path,
+            journal_archive_dir,
+        )
+        evidence_store = SQLiteEvidenceStore(
+            evidence_path, trusted_checkpoint=evidence_checkpoint
+        )
+        trace_store = SQLiteDecisionTraceStore(
+            trace_path, trusted_checkpoint=trace_checkpoint
+        )
         return CopilotService(
             source=source,
             executor=(
