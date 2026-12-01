@@ -954,7 +954,7 @@ def recover_paired_journal_rotations(
     trace_path = _ensure_database(trace_database)
     archive_root = _archive_root(archive_directory)
     completed: list[PairedRotationReport] = []
-    with _locked_quiescence_context(
+    with _quiescence_context(
         acknowledgement_path,
         evidence_path,
         trace_path,
