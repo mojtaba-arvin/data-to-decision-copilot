@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from d2d.core import archive_copy_verification
 from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
@@ -39,24 +38,13 @@ def _registry(path: Path, copies: list[dict[str, str]], **overrides: object) -> 
 
 
 def test_archive_copy_verification_publishes_immutable_evidence_and_does_not_mutate_copies(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     primary = _archive_pair(tmp_path / "primary")
     secondary = tmp_path / "secondary"
     shutil.copytree(primary, secondary / "archive")
     secondary_archive = secondary / "archive"
 
-    original_secure_directory = archive_copy_verification._secure_directory
-
-    def distinct_devices(path: str | Path, *, field: str) -> tuple[Path, int]:
-        resolved, device = original_secure_directory(path, field=field)
-        if field.startswith("copies["):
-            return resolved, 100 + int(field.split("[", 1)[1].split("]", 1)[0])
-        return resolved, device
-
-    monkeypatch.setattr(
-        "d2d.core.archive_copy_verification._secure_directory", distinct_devices
-    )
     before = {
         path.relative_to(primary): path.read_bytes()
         for path in primary.rglob("*")
