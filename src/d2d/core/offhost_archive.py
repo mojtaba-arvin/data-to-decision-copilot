@@ -88,7 +88,8 @@ def _s3_client(
         raise ValueError("off-host operation and SDK timeouts must be finite and positive")
     if connect_timeout_seconds > timeout_seconds or read_timeout_seconds > timeout_seconds:
         raise ValueError("SDK connect/read timeouts must not exceed the operation timeout")
-    client_factory = cast(Any, boto3.client)
+    boto3_module = cast(Any, boto3)
+    client_factory = boto3_module.client
     config_factory = cast(Any, Config)
     return client_factory(
         "s3",
