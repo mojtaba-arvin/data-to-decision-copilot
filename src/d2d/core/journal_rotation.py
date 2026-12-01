@@ -594,8 +594,30 @@ class RotationIntentLog:
             raise ValueError("rotation intent phase transition is invalid")
         _validate_payload(phase, payload)
         published_payload = events[1]["payload"] if len(events) > 1 else None
+        prepared_payload = events[0]["payload"]
+        if phase == "evidence_replaced":
+            if published_payload is None:
+                raise ValueError("Evidence replacement phase requires published segments")
+            active_path = Path(str(prepared_payload["evidence_database"]))
+            if _file_sha256(active_path) != published_payload["evidence_replacement_sha256"]:
+                raise ValueError("Evidence active database is not yet the published replacement")
+        elif phase == "trace_replaced":
+            if published_payload is None:
+                raise ValueError("DecisionTrace replacement phase requires published segments")
+            active_path = Path(str(prepared_payload["trace_database"]))
+            if _file_sha256(active_path) != published_payload["trace_replacement_sha256"]:
+                raise ValueError("DecisionTrace active database is not yet the published replacement")
+        elif phase == "completed":
+            if published_payload is None:
+                raise ValueError("completed rotation requires published segments")
+            evidence_path = Path(str(prepared_payload["evidence_database"]))
+            trace_path = Path(str(prepared_payload["trace_database"]))
+            if _file_sha256(evidence_path) != published_payload["evidence_replacement_sha256"]:
+                raise ValueError("Evidence active database is not yet replaced")
+            if _file_sha256(trace_path) != published_payload["trace_replacement_sha256"]:
+                raise ValueError("DecisionTrace active database is not yet replaced")
         _validate_transition_payload(
-            events[0]["payload"], phase, payload, published_payload
+            prepared_payload, phase, payload, published_payload
         )
         event = _event(
             rotation_id=current["rotation_id"],
