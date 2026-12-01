@@ -773,3 +773,83 @@ def test_create_non_genesis_manifest_rejects_snapshot_mutation_during_verificati
         )
 
     assert not manifest.exists()
+
+
+def test_verify_archive_chain_accepts_only_the_anchor_selected_retained_prefix(
+    tmp_path: Path,
+):
+    previous_entry = "a" * 64
+    previous_manifest = "b" * 64
+    segment = make_segment(
+        tmp_path, name="retained-evidence-11", first=11, last=12,
+        previous_entry=previous_entry, previous_manifest=previous_manifest,
+    )
+
+    report = verify_archive_chain(
+        [segment[:2]],
+        journal_kind="evidence",
+        schema_version=1,
+        verify_segment=segment_verifier,
+        start_sequence=11,
+        start_previous_sha256=previous_entry,
+        start_manifest_sha256=previous_manifest,
+        expected_first_segment_id="retained-evidence-11",
+        anchor_id="anchor-001",
+        anchor_generation=3,
+    )
+
+    assert report.valid
+    assert report.retained_prefix
+    assert report.earliest_recoverable_sequence == 11
+    assert report.anchor_id == "anchor-001"
+    assert report.anchor_generation == 3
+    assert report.records_checked == 2
+    assert report.last_sequence == 12
+
+    wrong_segment = verify_archive_chain(
+        [segment[:2]],
+        journal_kind="evidence",
+        schema_version=1,
+        verify_segment=segment_verifier,
+        start_sequence=11,
+        start_previous_sha256=previous_entry,
+        start_manifest_sha256=previous_manifest,
+        expected_first_segment_id="some-other-segment",
+        anchor_id="anchor-001",
+        anchor_generation=3,
+    )
+    assert not wrong_segment.valid
+    assert "segment ID" in (wrong_segment.error or "")
+
+
+def test_restore_archive_chain_preserves_retained_prefix_boundary(tmp_path: Path):
+    previous_entry = "c" * 64
+    previous_manifest = "d" * 64
+    segment = make_segment(
+        tmp_path, name="retained-restore-11", first=11, last=12,
+        previous_entry=previous_entry, previous_manifest=previous_manifest,
+    )
+    destination = tmp_path / "restored-prefix.sqlite"
+
+    report = restore_archive_chain(
+        [segment[:2]],
+        destination,
+        journal_kind="evidence",
+        schema_version=1,
+        verify_segment=segment_verifier,
+        start_sequence=11,
+        start_previous_sha256=previous_entry,
+        start_manifest_sha256=previous_manifest,
+        expected_first_segment_id="retained-restore-11",
+        anchor_id="anchor-restore",
+        anchor_generation=4,
+    )
+
+    assert report.retained_prefix
+    assert report.earliest_recoverable_sequence == 11
+    assert report.anchor_id == "anchor-restore"
+    assert report.anchor_generation == 4
+    with sqlite3.connect(destination) as connection:
+        assert connection.execute(
+            "SELECT MIN(sequence), MAX(sequence) FROM evidence_journal"
+        ).fetchone() == (11, 12)

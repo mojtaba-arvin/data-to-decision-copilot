@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from d2d.core.retention_anchors import (
     RetentionAnchorEnvelope,
     sign_retention_anchor,
     validate_retention_anchor,
+    verify_retained_prefix_pair,
     verify_retention_anchor,
 )
 
@@ -175,3 +177,53 @@ def test_signed_retention_anchor_rejects_noncanonical_envelope() -> None:
 
     with pytest.raises(ValueError, match="canonical JSON"):
         RetentionAnchorEnvelope.from_bytes(raw)
+
+
+
+def test_retained_prefix_pair_uses_one_signed_anchor_for_both_journals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from d2d.core import journal_chain
+
+    provider = _TestProvider()
+    envelope = sign_retention_anchor(
+        RetentionAnchor(_anchor_document()),
+        key_id="anchor-key",
+        trust_store=_trust_store(),
+        provider=provider,
+        now=datetime(2026, 12, 1, 10, 5, tzinfo=UTC),
+    )
+    calls: list[dict[str, Any]] = []
+
+    def fake_verify(segments: Any, **kwargs: Any) -> journal_chain.ArchiveChainReport:
+        calls.append(kwargs)
+        return journal_chain.ArchiveChainReport(
+            valid=True, segments_checked=1, records_checked=2,
+            last_sequence=20, head_sha256="e" * 64,
+        )
+
+    monkeypatch.setattr(journal_chain, "verify_archive_chain", fake_verify)
+
+    def noop(path: Path, first: int, previous: str) -> None:
+        del path, first, previous
+        return None
+    reports = verify_retained_prefix_pair(
+        envelope.to_bytes(),
+        segments={"evidence": (), "decision_trace": ()},
+        schema_versions={"evidence": 1, "decision_trace": 1},
+        verify_segments={"evidence": noop, "decision_trace": noop},
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+
+    assert set(reports) == {"evidence", "decision_trace"}
+    assert calls[0]["start_sequence"] == 11
+    assert calls[0]["start_previous_sha256"] == "1" * 64
+    assert calls[0]["start_manifest_sha256"] == "2" * 64
+    assert calls[0]["expected_first_segment_id"] == "evidence-segment-11"
+    assert calls[1]["start_sequence"] == 5
+    assert calls[1]["start_previous_sha256"] == "3" * 64
+    assert calls[1]["start_manifest_sha256"] == "4" * 64
+    assert calls[1]["expected_first_segment_id"] == "trace-segment-5"
+    assert all(call["anchor_id"] == "anchor-001" for call in calls)
+    assert all(call["anchor_generation"] == 1 for call in calls)

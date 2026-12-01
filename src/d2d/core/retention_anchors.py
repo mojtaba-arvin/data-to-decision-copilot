@@ -10,9 +10,10 @@ import base64
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, cast
 
 from d2d.core.archive_signatures import (
@@ -301,3 +302,47 @@ def verify_retention_anchor(
     if not provider.verify(key.public_key_pem, message, signature):
         raise ValueError("retention anchor signature verification failed")
     return envelope.anchor
+
+
+
+def verify_retained_prefix_pair(
+    raw: bytes,
+    *,
+    segments: Mapping[str, Sequence[tuple[str | Path, str | Path]]],
+    schema_versions: Mapping[str, int],
+    verify_segments: Mapping[str, Callable[[Path, int, str], Any]],
+    trust_store: ArchiveTrustStore,
+    provider: Ed25519KeyProvider,
+) -> dict[str, Any]:
+    """Verify both retained journal prefixes from one trusted signed anchor.
+
+    This verifies chain continuity from the anchor checkpoint; it does not
+    establish genesis-to-head availability for records already pruned.
+    """
+    from d2d.core.journal_chain import verify_archive_chain
+
+    expected_kinds = set(_JOURNALS)
+    if set(segments) != expected_kinds or set(schema_versions) != expected_kinds:
+        raise ValueError("retained-prefix verification requires both journal kinds")
+    if set(verify_segments) != expected_kinds:
+        raise ValueError("retained-prefix verification requires both journal verifiers")
+
+    anchor = verify_retention_anchor(raw, trust_store=trust_store, provider=provider)
+    reports: dict[str, Any] = {}
+    for kind in _JOURNALS:
+        journal = cast(dict[str, Any], anchor.document["journals"][kind])
+        start_sequence = int(journal["last_pruned_sequence"]) + 1
+        report = verify_archive_chain(
+            segments[kind],
+            journal_kind=cast(Any, kind),
+            schema_version=schema_versions[kind],
+            verify_segment=verify_segments[kind],
+            start_sequence=start_sequence,
+            start_previous_sha256=str(journal["last_pruned_entry_sha256"]),
+            start_manifest_sha256=str(journal["last_pruned_manifest_sha256"]),
+            expected_first_segment_id=str(journal["first_retained_segment_id"]),
+            anchor_id=anchor.anchor_id,
+            anchor_generation=anchor.generation,
+        )
+        reports[kind] = report
+    return reports
