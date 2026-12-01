@@ -27,6 +27,7 @@ from d2d.core.journal_restore import (
     verify_paired_journal_archives,
 )
 from d2d.core.journal_rotation_coordinator import (
+    load_verified_trusted_checkpoints,
     recover_paired_journal_rotations,
     rotate_paired_journals,
 )
@@ -135,6 +136,11 @@ def _parser() -> argparse.ArgumentParser:
     doctor.add_argument("--evidence-db", type=Path, default=Path("d2d-evidence.sqlite"))
     doctor.add_argument("--history-db", type=Path, default=Path("d2d-history.sqlite"))
     doctor.add_argument("--trace-db", type=Path, default=Path("d2d-traces.sqlite"))
+    doctor.add_argument(
+        "--journal-archive-dir",
+        type=Path,
+        help="Verified paired archive root required for non-genesis journal checkpoints",
+    )
     doctor.add_argument("--warning-free-percent", type=float, default=15.0)
     doctor.add_argument("--critical-free-percent", type=float, default=5.0)
     doctor.add_argument("--watch", action="store_true", help="Continuously monitor storage and emit JSONL transitions")
@@ -171,6 +177,11 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--evidence-db", default="d2d-evidence.sqlite")
         command.add_argument("--history-db", default="d2d-history.sqlite")
         command.add_argument("--trace-db", default="d2d-traces.sqlite")
+        command.add_argument(
+            "--journal-archive-dir",
+            type=Path,
+            help="Verified paired archive root required for non-genesis journal checkpoints",
+        )
         command.add_argument(
             "--history-max-records",
             type=int,
@@ -236,6 +247,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
     if args.command == "doctor":
+        if args.watch:
+            evidence_exists = args.evidence_db.is_file()
+            trace_exists = args.trace_db.is_file()
+            if evidence_exists != trace_exists:
+                raise RuntimeError(
+                    "storage monitor requires both Evidence and DecisionTrace journals "
+                    "to establish paired startup trust"
+                )
+            if evidence_exists and trace_exists:
+                load_verified_trusted_checkpoints(
+                    args.evidence_db,
+                    args.trace_db,
+                    args.journal_archive_dir,
+                )
         paths = {
             "catalog": args.catalog,
             "evidence_journal": args.evidence_db,
@@ -480,6 +505,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             history_path=args.history_db,
             history_max_records=args.history_max_records,
             trace_path=args.trace_db,
+            journal_archive_dir=args.journal_archive_dir,
             provider=args.provider,
             model=args.model,
             ollama_timeout_seconds=args.ollama_timeout_seconds,
