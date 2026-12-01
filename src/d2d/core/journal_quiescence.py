@@ -397,6 +397,8 @@ def validate_journal_quiescence(
         database_paths.append(str(path.resolve(strict=True)))
         if document.get(field) != database_paths[-1]:
             raise ValueError(f"quiescence acknowledgement {field} does not match the requested database")
+    if database_paths[0] == database_paths[1]:
+        raise ValueError("evidence and trace databases must be distinct")
 
     try:
         processes = process_provider()
