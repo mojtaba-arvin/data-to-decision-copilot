@@ -267,3 +267,31 @@ def test_s3_transport_retries_transient_exact_version_download(tmp_path: Path) -
 
     assert result == uploaded
     assert destination.read_bytes() == source.read_bytes()
+
+
+def test_s3_transport_rejects_truncated_or_tampered_exact_version(tmp_path: Path) -> None:
+    client = _FakeS3()
+    transport = S3ArchiveTransport(client=client, bucket="d2d-archives")
+    source = tmp_path / "bundle.age"
+    source.write_bytes(b"complete-ciphertext")
+    uploaded = transport.upload(
+        source,
+        "runtime/truncated.age",
+        expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+        timeout_seconds=10,
+    )
+    client.objects[("runtime/truncated.age", uploaded.version_id)] = (
+        b"short",
+        {"sha256": uploaded.sha256},
+    )
+    destination = tmp_path / "truncated.age"
+
+    with pytest.raises(ArchiveTransportIntegrityError, match="size or SHA-256"):
+        transport.download(
+            "runtime/truncated.age",
+            destination,
+            version_id=uploaded.version_id,
+            timeout_seconds=10,
+        )
+
+    assert not destination.exists()
