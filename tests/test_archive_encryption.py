@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from d2d.core.archive_transport import ArchiveObjectDescriptor, ArchiveTransportIntegrityError
 from d2d.core.archive_encryption import decrypt_archive, encrypt_archive
+from d2d.core.archive_transport import ArchiveObjectDescriptor, ArchiveTransportIntegrityError
 
 def _fake_age(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
     del kwargs
