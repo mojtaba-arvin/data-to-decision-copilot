@@ -223,7 +223,9 @@ def test_docker_sandbox_command_enforces_isolation_and_mounts_only_catalog(
     database.write_bytes(b"catalog")
     image = "sha256:" + ("a" * 64)
     executor = IsolatedDuckDBQueryExecutor(database, container_image=image)
-    command = executor._worker_command(tmp_path / "worker.cid")
+    command = executor._worker_command(  # pyright: ignore[reportPrivateUsage]
+        tmp_path / "worker.cid"
+    )
 
     assert command[0:2] == ["docker", "run"]
     assert "--network=none" in command
