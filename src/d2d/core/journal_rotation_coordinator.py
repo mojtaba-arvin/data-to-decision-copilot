@@ -303,7 +303,9 @@ def load_verified_trusted_checkpoints(
     return state.evidence, state.trace
 
 
-def _checkpoint_database(path: Path) -> str:
+def _checkpoint_database(kind: str, path: Path) -> str:
+    store = SQLiteEvidenceStore(path) if kind == "evidence" else SQLiteDecisionTraceStore(path)
+    store.initialize_checkpoint_metadata_unlocked()
     connection = sqlite3.connect(path, timeout=30.0, isolation_level=None)
     try:
         connection.execute("PRAGMA busy_timeout = 30000")
@@ -849,8 +851,8 @@ def rotate_paired_journals(
     ):
         if _pending_intents(archive_root):
             raise RuntimeError("recover the existing interrupted rotation before starting another")
-        evidence_mode = _checkpoint_database(evidence_path)
-        trace_mode = _checkpoint_database(trace_path)
+        evidence_mode = _checkpoint_database("evidence", evidence_path)
+        trace_mode = _checkpoint_database("trace", trace_path)
         state = _load_archive_state(evidence_path, trace_path, archive_root)
         evidence_persisted = state.evidence
         trace_persisted = state.trace
