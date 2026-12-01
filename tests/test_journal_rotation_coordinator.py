@@ -76,8 +76,14 @@ def _assert_active_pair_verifies(
     assert trace_report.records_checked == 0
 
 
-def _append_evidence(path: Path) -> str:
-    store = SQLiteEvidenceStore(path)
+def _append_evidence(
+    path: Path,
+    *,
+    trusted_checkpoint: tuple[int, str] | None = None,
+    source_id: str = "warehouse",
+    data_version: str = "snapshot-42",
+) -> str:
+    store = SQLiteEvidenceStore(path, trusted_checkpoint=trusted_checkpoint)
     evidence = create_execution_evidence(
         sql="SELECT 7 AS value",
         dialect="duckdb",
@@ -88,10 +94,10 @@ def _append_evidence(path: Path) -> str:
             output_bytes=8,
             truncated=False,
         ),
-        source_id="warehouse",
+        source_id=source_id,
         schema_fingerprint="a" * 64,
         execution_ms=1.0,
-        data_version="snapshot-42",
+        data_version=data_version,
     )
     store.append(evidence)
     report = store.verify()
@@ -140,6 +146,54 @@ def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
     assert restored.evidence_head_sha256 == expected_head
     assert restored.trace_records_restored == 0
     assert restored.traces_evidence_checked == 0
+
+
+def test_paired_rotation_advances_verified_archive_chain_across_cycles(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    first_head = _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+
+    first = rotate_paired_journals(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+    assert first.evidence_checkpoint == (1, first_head)
+    trusted = load_verified_trusted_checkpoints(evidence, traces, archive)
+    second_head = _append_evidence(
+        evidence,
+        trusted_checkpoint=trusted.evidence,
+        source_id="warehouse-next",
+        data_version="snapshot-43",
+    )
+
+    second = rotate_paired_journals(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+
+    assert second.rotated
+    assert second.phase == "completed"
+    assert second.evidence_checkpoint == (2, second_head)
+    assert second.trace_checkpoint == (0, "0" * 64)
+    _assert_active_pair_verifies(evidence, traces, archive)
+    restored = restore_paired_journals(archive, archive, tmp_path / "restored")
+    assert restored.evidence_records_restored == 2
+    assert restored.evidence_head_sha256 == second_head
+    assert restored.trace_records_restored == 0
 
 
 @pytest.mark.parametrize(
