@@ -3,7 +3,7 @@
   <name>Data-to-Decision Copilot Storage Monitor</name>
   <description>Read-only storage and journal-integrity monitor for Data-to-Decision Copilot.</description>
   <executable>C:\Program Files\d2d\venv\Scripts\d2d.exe</executable>
-  <arguments>doctor --watch --interval-seconds 30 --catalog "C:\ProgramData\d2d\analytics.duckdb" --evidence-db "C:\ProgramData\d2d\d2d-evidence.sqlite" --history-db "C:\ProgramData\d2d\d2d-history.sqlite" --trace-db "C:\ProgramData\d2d\d2d-traces.sqlite" --worker-event-log "C:\ProgramData\d2d\worker-events.jsonl" --worker-event-interval-seconds 1</arguments>
+  <arguments>doctor --watch --interval-seconds 30 --catalog "C:\ProgramData\d2d\analytics.duckdb" --evidence-db "C:\ProgramData\d2d\d2d-evidence.sqlite" --history-db "C:\ProgramData\d2d\d2d-history.sqlite" --trace-db "C:\ProgramData\d2d\d2d-traces.sqlite" --journal-archive-dir "C:\ProgramData\d2d\journal-archive" --worker-event-log "C:\ProgramData\d2d\worker-events.jsonl" --worker-event-interval-seconds 1</arguments>
   <workingdirectory>C:\ProgramData\d2d</workingdirectory>
   <serviceaccount><domain>NT AUTHORITY</domain><user>LocalService</user></serviceaccount>
   <autoRefresh>false</autoRefresh>
