@@ -489,3 +489,8 @@ class SQLiteDecisionTraceStore:
         if not report.valid:
             raise ValueError(f"decision trace replay verification failed: {report.error}")
         return trace
+
+
+def read_trace_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
+    """Read the persisted checkpoint without initializing or mutating metadata."""
+    return _read_checkpoint(connection)
