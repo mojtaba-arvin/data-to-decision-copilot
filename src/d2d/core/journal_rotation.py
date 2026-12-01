@@ -19,8 +19,8 @@ from uuid import uuid4
 
 GENESIS = "0" * 64
 _MAX_LEDGER_BYTES = 64 * 1024
-_ROTATION_ID = re.compile(r"[0-9a-f]{32}\\Z")
-_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
+_ROTATION_ID = re.compile(r"[0-9a-f]{32}\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 RotationPhase = Literal[
     "prepared",
@@ -261,7 +261,7 @@ def _read_bytes(path: Path) -> bytes:
 
 def _parse_events(path: Path) -> list[dict[str, Any]]:
     raw = _read_bytes(path)
-    if not raw or not raw.endswith(b"\\n"):
+    if not raw or not raw.endswith(b"\n"):
         raise ValueError("rotation intent ledger has an incomplete final event")
     lines = raw.splitlines()
     events: list[dict[str, Any]] = []
@@ -346,19 +346,20 @@ def _validate_transition_payload(
             raise ValueError("Evidence rotation checkpoint must advance beyond its prior checkpoint")
         if payload["trace_next_checkpoint_sequence"] <= prepared["trace_checkpoint_sequence"]:
             raise ValueError("DecisionTrace rotation checkpoint must advance beyond its prior checkpoint")
-    elif phase == "evidence_replaced":
-        _digest(payload["evidence_database_sha256"], "replacement Evidence database")
-    elif phase == "trace_replaced":
-        _digest(payload["trace_database_sha256"], "replacement DecisionTrace database")
-    elif phase == "segments_published":
         archive = _absolute_path(prepared["archive_directory"], "archive_directory")
         published = _absolute_path(payload["published_directory"], "published_directory")
         try:
             published.relative_to(archive)
         except ValueError as exc:
-            raise ValueError("published rotation segments must be inside the archive directory") from exc
+            raise ValueError(
+                "published rotation segments must be inside the archive directory"
+            ) from exc
         if published == archive:
             raise ValueError("published rotation segments must use a dedicated child directory")
+    elif phase == "evidence_replaced":
+        _digest(payload["evidence_database_sha256"], "replacement Evidence database")
+    elif phase == "trace_replaced":
+        _digest(payload["trace_database_sha256"], "replacement DecisionTrace database")
 
 
 class RotationIntentLog:
@@ -403,7 +404,7 @@ class RotationIntentLog:
         )
         descriptor = os.open(target, flags, 0o600)
         try:
-            _write_all(descriptor, _canonical(event) + b"\\n")
+            _write_all(descriptor, _canonical(event) + b"\n")
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
@@ -448,7 +449,7 @@ class RotationIntentLog:
         try:
             if not stat.S_ISREG(os.fstat(descriptor).st_mode):
                 raise ValueError("rotation intent ledger must be a regular file")
-            _write_all(descriptor, _canonical(event) + b"\\n")
+            _write_all(descriptor, _canonical(event) + b"\n")
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
