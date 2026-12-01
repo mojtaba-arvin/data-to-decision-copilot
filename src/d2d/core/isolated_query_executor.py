@@ -11,8 +11,10 @@ import contextlib
 import json
 import logging
 import os
+import re
 import signal
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,12 +66,68 @@ class IsolatedDuckDBQueryExecutor:
         *,
         limits: ExecutionLimits | None = None,
         worker_limits: WorkerLimits | None = None,
+        container_image: str | None = None,
+        docker_binary: str = "docker",
     ) -> None:
         if os.name != "posix":
             raise RuntimeError("isolated DuckDB worker currently requires POSIX")
-        self._database = str(database)
+        self._container_image = container_image
+        self._docker_binary = docker_binary
+        self._host_database: Path | None = None
+        if container_image is not None:
+            if sys.platform != "linux":
+                raise RuntimeError("OS-enforced Docker sandbox currently requires a Linux host")
+            if re.fullmatch(r"sha256:[0-9a-f]{64}", container_image) is None:
+                raise ValueError("sandbox image must be an immutable local sha256 image ID")
+            if not docker_binary or not docker_binary.strip():
+                raise ValueError("Docker executable path is required")
+            supplied = Path(database).expanduser()
+            if supplied.is_symlink() or not supplied.is_file():
+                raise ValueError("sandbox catalog must be an existing regular, non-symlink file")
+            resolved = supplied.resolve(strict=True)
+            if "," in str(resolved):
+                raise ValueError("sandbox catalog path must not contain a comma")
+            self._host_database = resolved
+            self._database = "/catalog/catalog.duckdb"
+        else:
+            self._database = str(database)
         self._limits = limits or ExecutionLimits()
         self._worker_limits = worker_limits or WorkerLimits()
+
+    def _worker_command(self, cidfile: Path | None) -> list[str]:
+        if self._container_image is None:
+            return [sys.executable, "-m", "d2d.core.isolated_worker"]
+        if cidfile is None or self._host_database is None:
+            raise RuntimeError("Docker sandbox command is missing its container metadata")
+        memory = str(self._worker_limits.process_memory_bytes)
+        return [
+            self._docker_binary,
+            "run",
+            "--rm",
+            "--interactive",
+            "--cidfile",
+            str(cidfile),
+            "--pull=never",
+            "--network=none",
+            "--read-only",
+            "--memory",
+            memory,
+            "--memory-swap",
+            memory,
+            "--cpus=1",
+            "--pids-limit=32",
+            "--ulimit",
+            "nofile=64:64",
+            "--user",
+            "65534:65534",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,nodev,size=64m",
+            "--mount",
+            f"type=bind,src={self._host_database},dst=/catalog/catalog.duckdb,readonly",
+            self._container_image,
+        ]
 
     async def execute(
         self,
@@ -96,6 +154,13 @@ class IsolatedDuckDBQueryExecutor:
             raise QueryExecutionError("isolated worker request exceeds configured IPC limit")
 
         supervised_child = os.environ.get("D2D_SUPERVISED_CHILD") == "1"
+        cidfile: Path | None = None
+        if self._container_image is not None:
+            descriptor, filename = tempfile.mkstemp(prefix="d2d-sandbox-", suffix=".cid")
+            os.close(descriptor)
+            os.unlink(filename)
+            cidfile = Path(filename)
+        command = self._worker_command(cidfile)
         timeout = (
             self._limits.timeout_seconds
             + self._worker_limits.startup_grace_seconds
@@ -103,15 +168,15 @@ class IsolatedDuckDBQueryExecutor:
         started_at = time.monotonic()
         try:
             process = await asyncio.create_subprocess_exec(
-                sys.executable,
-                "-m",
-                "d2d.core.isolated_worker",
+                *command,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=not supervised_child,
             )
         except OSError as exc:
+            if cidfile is not None:
+                cidfile.unlink(missing_ok=True)
             _emit_worker_event(
                 "query_worker_start_failed",
                 level=logging.ERROR,
@@ -128,7 +193,11 @@ class IsolatedDuckDBQueryExecutor:
                 process.communicate(payload), timeout=timeout
             )
         except TimeoutError as exc:
-            await self._terminate(process)
+            await self._terminate(
+                process,
+                docker_binary=self._docker_binary if self._container_image is not None else None,
+                cidfile=cidfile,
+            )
             _emit_worker_event(
                 "query_worker_timeout",
                 level=logging.WARNING,
@@ -139,12 +208,19 @@ class IsolatedDuckDBQueryExecutor:
                 f"isolated DuckDB worker exceeded {timeout:g}s wall-clock limit"
             ) from exc
         except asyncio.CancelledError:
-            await self._terminate(process)
+            await self._terminate(
+                process,
+                docker_binary=self._docker_binary if self._container_image is not None else None,
+                cidfile=cidfile,
+            )
             _emit_worker_event(
                 "query_worker_cancelled",
                 duration_seconds=round(time.monotonic() - started_at, 6),
             )
             raise
+        finally:
+            if cidfile is not None:
+                cidfile.unlink(missing_ok=True)
 
         if len(stdout) > self._limits.max_bytes + 65_536:
             _emit_worker_event(
@@ -252,7 +328,30 @@ class IsolatedDuckDBQueryExecutor:
         )
 
     @staticmethod
-    async def _terminate(process: asyncio.subprocess.Process) -> None:
+    async def _terminate(
+        process: asyncio.subprocess.Process,
+        *,
+        docker_binary: str | None = None,
+        cidfile: Path | None = None,
+    ) -> None:
+        if docker_binary is not None and cidfile is not None and cidfile.is_file():
+            container_id = cidfile.read_text(encoding="ascii").strip()
+            if container_id:
+                killer: asyncio.subprocess.Process | None = None
+                try:
+                    killer = await asyncio.create_subprocess_exec(
+                        docker_binary,
+                        "kill",
+                        container_id,
+                        stdin=asyncio.subprocess.DEVNULL,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    await asyncio.wait_for(killer.communicate(), timeout=5.0)
+                except (OSError, TimeoutError):
+                    if killer is not None and killer.returncode is None:
+                        killer.kill()
+                        await killer.communicate()
         if process.returncode is not None:
             return
         with contextlib.suppress(ProcessLookupError):
