@@ -9,6 +9,7 @@ import pytest
 from d2d.core.retention_anchors import RetentionAnchorHead
 from d2d.core.retention_anchor_dynamodb import DynamoDBRetentionAnchorHeadGuard
 
+
 class _ConditionalFailure(Exception):
     response = {"Error": {"Code": "ConditionalCheckFailedException"}}
 
