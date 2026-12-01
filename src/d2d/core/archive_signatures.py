@@ -628,6 +628,27 @@ class OpenSSLEd25519KeyProvider:
         return result.returncode == 0
 
 
+def _manifest_digest(manifest_bytes: bytes) -> tuple[str, JournalKind]:
+    raw = manifest_bytes[:-1] if manifest_bytes.endswith(b"\n") else manifest_bytes
+    if not raw or raw.endswith(b"\n"):
+        raise ValueError("archive manifest must have at most one trailing newline")
+    try:
+        document = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("archive manifest is invalid JSON") from exc
+    if not isinstance(document, dict) or raw != _canonical(document):
+        raise ValueError("archive manifest must be canonical JSON")
+    kind = document.get("journal_kind")
+    if kind not in {"evidence", "decision_trace"}:
+        raise ValueError("archive manifest journal kind is invalid")
+    claimed = _validate_sha256(document.get("manifest_sha256"), "manifest")
+    payload = {key: value for key, value in document.items() if key != "manifest_sha256"}
+    actual = hashlib.sha256(_canonical(payload)).hexdigest()
+    if claimed != actual:
+        raise ValueError("archive manifest canonical digest mismatch")
+    return claimed, cast(JournalKind, kind)
+
+
 def _signature_message(
     *,
     journal_kind: JournalKind,
@@ -658,10 +679,13 @@ def sign_archive_manifest(
 ) -> SignatureEnvelope:
     if journal_kind not in {"evidence", "decision_trace"}:
         raise ValueError("archive journal kind is invalid")
+    _validate_trust_store(trust_store)
     key = trust_store.find_key(key_id)
     if key is None or key.status != "active":
         raise ValueError("archive signing requires an active trusted key")
-    digest = hashlib.sha256(manifest_bytes).hexdigest()
+    digest, manifest_kind = _manifest_digest(manifest_bytes)
+    if manifest_kind != journal_kind:
+        raise ValueError("archive manifest journal kind does not match the requested signature")
     signed_at = _now_utc(now)
     message = _signature_message(
         journal_kind=journal_kind,
@@ -691,7 +715,28 @@ def verify_archive_manifest(
     trust_store: ArchiveTrustStore,
     provider: Ed25519KeyProvider,
 ) -> SignatureVerificationReport:
-    digest = hashlib.sha256(manifest_bytes).hexdigest()
+    try:
+        digest, manifest_kind = _manifest_digest(manifest_bytes)
+    except ValueError as exc:
+        return SignatureVerificationReport(
+            "invalid",
+            False,
+            journal_kind,
+            hashlib.sha256(manifest_bytes).hexdigest(),
+            envelope.key_id if isinstance(envelope, SignatureEnvelope) else None,
+            "Ed25519" if envelope is not None else None,
+            str(exc),
+        )
+    if manifest_kind != journal_kind:
+        return SignatureVerificationReport(
+            "invalid",
+            False,
+            journal_kind,
+            digest,
+            None,
+            None,
+            "archive manifest journal kind does not match the requested journal",
+        )
     if envelope is None:
         return SignatureVerificationReport(
             status="unsigned",
@@ -702,10 +747,8 @@ def verify_archive_manifest(
             algorithm=None,
             reason="archive manifest is unsigned; hash-chain integrity is not producer authenticity",
         )
-    signature_envelope = (
-        envelope
-        if isinstance(envelope, SignatureEnvelope)
-        else SignatureEnvelope.from_document(envelope)
+    signature_envelope = SignatureEnvelope.from_document(
+        envelope.to_document() if isinstance(envelope, SignatureEnvelope) else envelope
     )
     if signature_envelope.journal_kind != journal_kind:
         return SignatureVerificationReport(
@@ -727,6 +770,7 @@ def verify_archive_manifest(
             signature_envelope.algorithm,
             "signature manifest digest does not match the supplied manifest",
         )
+    _validate_trust_store(trust_store)
     key = trust_store.find_key(signature_envelope.key_id)
     if key is None:
         return SignatureVerificationReport(
@@ -748,17 +792,9 @@ def verify_archive_manifest(
             signature_envelope.algorithm,
             "signature was made by a revoked key",
         )
+    # signed_at is covered by the signature but is self-asserted; without a
+    # trusted timestamp authority it is informational, not proof of signing time.
     signed_at = _parse_utc(signature_envelope.signed_at_utc)
-    if signed_at < _parse_utc(key.created_at_utc):
-        return SignatureVerificationReport(
-            "invalid",
-            False,
-            journal_kind,
-            digest,
-            key.key_id,
-            signature_envelope.algorithm,
-            "signature predates the trusted key",
-        )
     message = _signature_message(
         journal_kind=journal_kind,
         key_id=signature_envelope.key_id,
