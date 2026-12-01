@@ -75,8 +75,7 @@ def encrypt_archive(
     target = Path(destination)
     _regular_file(supplied, "archive source")
     if (
-        not isinstance(recipient, str)
-        or not recipient.startswith("age1")
+        not recipient.startswith("age1")
         or any(character.isspace() for character in recipient)
     ):
         raise ValueError("age recipient must be a valid non-empty age1 recipient")
