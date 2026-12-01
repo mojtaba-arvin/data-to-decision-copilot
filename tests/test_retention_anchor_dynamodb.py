@@ -147,8 +147,10 @@ def test_compare_and_swap_rejects_skipped_or_rollback_generations() -> None:
         guard.compare_and_swap(first, _head(3, "c"))
     with pytest.raises(ValueError, match="advance by exactly one"):
         guard.compare_and_swap(first, _head(1, "b"))
+
+    empty_client = _FakeDynamoDB()
     with pytest.raises(ValueError, match="first.*generation must be one"):
-        guard.compare_and_swap(None, _head(2, "b"))
+        _guard(empty_client).compare_and_swap(None, _head(2, "b"))
 
     assert guard.read_head() == first
 
