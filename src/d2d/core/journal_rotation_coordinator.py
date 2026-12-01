@@ -18,16 +18,11 @@ from typing import Any
 from uuid import uuid4
 
 from d2d.core.decision_trace import DecisionTrace
-from d2d.core.decision_trace_store import (
-    SQLiteDecisionTraceStore,
-    _read_checkpoint as _read_trace_checkpoint,
-)
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.decision_trace_store import _read_checkpoint as _read_trace_checkpoint
 from d2d.core.evidence import Evidence
-from d2d.core.evidence_store import (
-    SQLiteEvidenceStore,
-    VerificationReport,
-    _read_checkpoint as _read_evidence_checkpoint,
-)
+from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
+from d2d.core.evidence_store import _read_checkpoint as _read_evidence_checkpoint
 from d2d.core.journal_chain import GENESIS, create_archive_segment_manifest
 from d2d.core.journal_quiescence import locked_journal_quiescence
 from d2d.core.journal_restore import (
@@ -852,8 +847,8 @@ def rotate_paired_journals(
     ):
         if _pending_intents(archive_root):
             raise RuntimeError("recover the existing interrupted rotation before starting another")
-        _checkpoint_database(evidence_path)
-        _checkpoint_database(trace_path)
+        evidence_mode = _checkpoint_database(evidence_path)
+        trace_mode = _checkpoint_database(trace_path)
         state = _load_archive_state(evidence_path, trace_path, archive_root)
         evidence_persisted = state.evidence
         trace_persisted = state.trace
