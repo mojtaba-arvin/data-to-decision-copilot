@@ -91,6 +91,13 @@ class SQLiteEvidenceStore:
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection:
+            existing_tables = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            is_new_store = not existing_tables
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS journal_meta (
@@ -117,6 +124,10 @@ class SQLiteEvidenceStore:
                 "SELECT value FROM journal_meta WHERE key = 'schema_version'"
             ).fetchone()
             if row is None:
+                if not is_new_store:
+                    raise RuntimeError(
+                        "evidence journal schema version metadata is missing or incomplete"
+                    )
                 connection.execute(
                     "INSERT INTO journal_meta(key, value) VALUES (?, ?)",
                     ("schema_version", str(SCHEMA_VERSION)),
