@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from d2d.core.journal_quiescence import canonical_json
@@ -59,7 +59,7 @@ def _inject(fault_injector: FaultInjector, point: str) -> None:
 def _require_mapping(value: object, field: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"{field} must be an object")
-    return value
+    return cast(dict[str, Any], value)
 
 
 def _require_text(value: object, field: str, *, maximum: int = 256) -> str:
@@ -110,6 +110,7 @@ def _load_copies(registry: dict[str, Any]) -> tuple[list[ArchiveCopy], bool, boo
     raw_copies = registry.get("copies")
     if not isinstance(raw_copies, list):
         raise ValueError("copy registry copies must be an array")
+    raw_copies = cast(list[object], raw_copies)
     require_distinct_devices = registry.get("require_distinct_devices", True)
     require_distinct_failure_domains = registry.get("require_distinct_failure_domains", True)
     if not isinstance(require_distinct_devices, bool):
