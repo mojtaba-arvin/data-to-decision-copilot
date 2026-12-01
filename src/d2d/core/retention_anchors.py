@@ -262,6 +262,7 @@ def sign_retention_anchor(
     now: datetime | None = None,
 ) -> RetentionAnchorEnvelope:
     validate_retention_anchor(anchor.document)
+    trust_store.to_bytes()
     key = trust_store.find_key(key_id)
     if key is None or key.status != "active":
         raise ValueError("retention anchor signing requires an active trusted key")
@@ -287,6 +288,7 @@ def verify_retention_anchor(
     provider: Ed25519KeyProvider,
 ) -> RetentionAnchor:
     envelope = RetentionAnchorEnvelope.from_bytes(raw)
+    trust_store.to_bytes()
     key = trust_store.find_key(envelope.signature.key_id)
     if key is None:
         raise ValueError("retention anchor signature uses an unknown key")
