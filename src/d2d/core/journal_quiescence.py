@@ -161,7 +161,8 @@ def validate_journal_quiescence(
         raise ValueError("quiescence acknowledgement fields do not match format version 1")
     if raw != _canonical(document) + b"\n":
         raise ValueError("quiescence acknowledgement must use canonical JSON")
-    if document.get("format_version") != 1:
+    format_version = document.get("format_version")
+    if not isinstance(format_version, int) or isinstance(format_version, bool) or format_version != 1:
         raise ValueError("unsupported quiescence acknowledgement format version")
 
     host_id = document.get("host_id")
