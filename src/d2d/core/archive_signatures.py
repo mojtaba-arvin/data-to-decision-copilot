@@ -24,8 +24,8 @@ from uuid import uuid4
 
 from d2d.core.journal_lock import journal_write_lock
 
-_SHA256 = re.compile(r"[0-9a-f]{64}\\Z")
-_KEY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\Z")
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_KEY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _MAX_TRUST_STORE_BYTES = 1024 * 1024
 _MAX_SIGNATURE_ENVELOPE_BYTES = 16 * 1024
 _SIGNATURE_LENGTH = 64
@@ -201,7 +201,9 @@ def _validate_key(key: TrustedArchiveKey) -> None:
     created = _parse_utc(key.created_at_utc)
     if key.status not in {"active", "retired", "revoked"}:
         raise ValueError("trust-store key status is invalid")
-    if key.status == "active" and (key.retired_at_utc or key.revoked_at_utc):
+    if key.status == "active" and (
+        key.retired_at_utc is not None or key.revoked_at_utc is not None
+    ):
         raise ValueError("active trust-store keys cannot have retired/revoked timestamps")
     if key.status == "retired":
         if key.retired_at_utc is None or key.revoked_at_utc is not None:
@@ -756,18 +758,6 @@ def verify_archive_manifest(
             key.key_id,
             signature_envelope.algorithm,
             "signature predates the trusted key",
-        )
-    if key.status == "retired" and (
-        key.retired_at_utc is None or signed_at > _parse_utc(key.retired_at_utc)
-    ):
-        return SignatureVerificationReport(
-            "invalid",
-            False,
-            journal_kind,
-            digest,
-            key.key_id,
-            signature_envelope.algorithm,
-            "retired key cannot sign new archive manifests",
         )
     message = _signature_message(
         journal_kind=journal_kind,
