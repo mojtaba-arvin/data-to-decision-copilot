@@ -1007,3 +1007,24 @@ def test_decision_trace_store_rejects_missing_append_only_trigger_without_repair
             "SELECT COUNT(*) FROM sqlite_master "
             "WHERE type = 'trigger' AND name = 'decision_trace_no_delete'"
         ).fetchone()[0] == 0
+
+
+
+def test_decision_trace_store_rejects_malformed_table_columns_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "malformed-traces.sqlite"
+    SQLiteDecisionTraceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("ALTER TABLE decision_trace_journal DROP COLUMN entry_sha256")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="decision trace schema mismatch: decision_trace_journal"):
+        SQLiteDecisionTraceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        columns = {
+            str(row[1])
+            for row in connection.execute("PRAGMA table_info(decision_trace_journal)")
+        }
+    assert "entry_sha256" not in columns
