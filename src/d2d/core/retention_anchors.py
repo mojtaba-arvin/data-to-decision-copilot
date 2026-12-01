@@ -188,8 +188,11 @@ def validate_retention_anchor(document: Mapping[str, Any]) -> None:
     if not isinstance(verifier_version, str) or not verifier_version.strip() or len(verifier_version) > 128:
         raise ValueError("verifier_version is invalid")
 
-    copies = document["surviving_copies"]
-    if not isinstance(copies, list) or len(copies) < 2:
+    copies_value = document["surviving_copies"]
+    if not isinstance(copies_value, list):
+        raise ValueError("retention anchor surviving_copies must be an array")
+    copies = cast(list[object], copies_value)
+    if len(copies) < 2:
         raise ValueError("retention anchor requires at least two verified surviving copies")
     copy_ids: set[str] = set()
     domains: set[str] = set()
