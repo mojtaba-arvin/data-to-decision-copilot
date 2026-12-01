@@ -62,7 +62,7 @@ def _assert_active_pair_verifies(
     evidence: Path,
     traces: Path,
     archive: Path,
-) -> tuple[object, object]:
+) -> None:
     trusted = load_verified_trusted_checkpoints(evidence, traces, archive)
     evidence_report = SQLiteEvidenceStore(
         evidence, trusted_checkpoint=trusted.evidence
@@ -72,7 +72,8 @@ def _assert_active_pair_verifies(
     ).verify()
     assert evidence_report.valid
     assert trace_report.valid
-    return evidence_report, trace_report
+    assert evidence_report.records_checked == 0
+    assert trace_report.records_checked == 0
 
 
 def _append_evidence(path: Path) -> str:
@@ -132,11 +133,7 @@ def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
     assert report.trace_checkpoint == (0, "0" * 64)
     assert report.next_action == "done"
     assert report.published_directory is not None
-    evidence_report, trace_report = _assert_active_pair_verifies(
-        evidence, traces, archive
-    )
-    assert evidence_report.records_checked == 0
-    assert trace_report.records_checked == 0
+    _assert_active_pair_verifies(evidence, traces, archive)
 
     restored = restore_paired_journals(archive, archive, tmp_path / "restored")
     assert restored.evidence_records_restored == 1
