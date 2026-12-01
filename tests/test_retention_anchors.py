@@ -200,7 +200,9 @@ def test_retained_prefix_pair_uses_one_signed_anchor_for_both_journals(monkeypat
         )
 
     monkeypatch.setattr(journal_chain, "verify_archive_chain", fake_verify)
-    noop = lambda path, first, previous: None
+    def noop(path, first, previous):
+        del path, first, previous
+        return None
     reports = verify_retained_prefix_pair(
         envelope.to_bytes(),
         segments={"evidence": (), "decision_trace": ()},
