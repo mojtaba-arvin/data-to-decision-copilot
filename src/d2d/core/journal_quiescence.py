@@ -121,7 +121,7 @@ def validate_windows_acl_snapshot(
         raise PermissionError("Windows preflight requires at least one explicit acknowledgement reader SID")
 
     readers = set(reader_sids)
-    if any(not isinstance(sid, str) or not _WINDOWS_SID_PATTERN.fullmatch(sid) for sid in readers):
+    if any(not _WINDOWS_SID_PATTERN.fullmatch(sid) for sid in readers):
         raise ValueError("acknowledgement reader identities must be Windows SIDs")
     if snapshot.owner_sid in readers or _WINDOWS_ADMINISTRATORS_SID in readers:
         raise ValueError("acknowledgement reader SID must be distinct from the operator and Administrators")
@@ -138,7 +138,7 @@ def validate_windows_acl_snapshot(
             raise PermissionError("Windows acknowledgement reader SID has write or administrative rights")
 
 
-def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
+def inspect_windows_acknowledgement_acl(path: Path) -> WindowsAclSnapshot:
     """Read Windows owner/DACL facts without interpolating paths into PowerShell."""
     environment = os.environ.copy()
     environment["D2D_ACK_PATH"] = os.path.abspath(path)
@@ -171,7 +171,7 @@ def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
     ):
         raise PermissionError("Windows acknowledgement ACL inspection returned incomplete data")
     entries: list[WindowsAclEntry] = []
-    for raw_entry in raw_entries:
+    for raw_entry in cast(list[object], raw_entries):
         if not isinstance(raw_entry, dict):
             raise PermissionError("Windows acknowledgement ACL contains a malformed access rule")
         entry = cast(dict[str, object], raw_entry)
@@ -281,7 +281,7 @@ def validate_journal_quiescence(
     now: datetime | None = None,
     process_provider: Callable[[], list[tuple[int, str]]] = _host_processes,
     acknowledgement_reader_sids: Sequence[str] = (),
-    windows_acl_provider: Callable[[Path], WindowsAclSnapshot] = _windows_ack_acl,
+    windows_acl_provider: Callable[[Path], WindowsAclSnapshot] = inspect_windows_acknowledgement_acl,
 ) -> JournalQuiescenceReport:
     """Validate a host-bound maintenance attestation and reject active D2D writers.
 
