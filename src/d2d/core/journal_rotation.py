@@ -388,11 +388,35 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
     if events[-1]["phase"] != "completed":
         _ensure_no_sqlite_sidecars(evidence_path)
         _ensure_no_sqlite_sidecars(trace_path)
-    if len(events) == 1:
-        if _file_sha256(evidence_path) != prepared["evidence_source_database_sha256"]:
-            raise ValueError("prepared Evidence database no longer matches its source digest")
-        if _file_sha256(trace_path) != prepared["trace_source_database_sha256"]:
-            raise ValueError("prepared DecisionTrace database no longer matches its source digest")
+        evidence_active_digest = _file_sha256(evidence_path)
+        trace_active_digest = _file_sha256(trace_path)
+        if len(events) == 1:
+            if evidence_active_digest != prepared["evidence_source_database_sha256"]:
+                raise ValueError("prepared Evidence database no longer matches its source digest")
+            if trace_active_digest != prepared["trace_source_database_sha256"]:
+                raise ValueError("prepared DecisionTrace database no longer matches its source digest")
+        else:
+            published = events[1]["payload"]
+            evidence_replacement = published["evidence_replacement_sha256"]
+            trace_replacement = published["trace_replacement_sha256"]
+            if evidence_active_digest not in {
+                prepared["evidence_source_database_sha256"],
+                evidence_replacement,
+            }:
+                raise ValueError(
+                    "active Evidence database matches neither source nor published replacement"
+                )
+            if trace_active_digest not in {
+                prepared["trace_source_database_sha256"],
+                trace_replacement,
+            }:
+                raise ValueError(
+                    "active DecisionTrace database matches neither source nor published replacement"
+                )
+            if len(events) >= 3 and evidence_active_digest != evidence_replacement:
+                raise ValueError("Evidence replacement event has no matching active database")
+            if len(events) >= 4 and trace_active_digest != trace_replacement:
+                raise ValueError("DecisionTrace replacement event has no matching active database")
     return events
 
 
@@ -441,36 +465,18 @@ def _validate_transition_payload(
             raise ValueError("published Evidence replacement database digest mismatch")
         if _file_sha256(trace_path) != payload["trace_replacement_sha256"]:
             raise ValueError("published DecisionTrace replacement database digest mismatch")
-        evidence_active_digest = _file_sha256(evidence_active_path)
-        trace_active_digest = _file_sha256(trace_active_path)
-        if evidence_active_digest not in {
-            prepared["evidence_source_database_sha256"],
-            payload["evidence_replacement_sha256"],
-        }:
-            raise ValueError("active Evidence database matches neither source nor published replacement")
-        if trace_active_digest not in {
-            prepared["trace_source_database_sha256"],
-            payload["trace_replacement_sha256"],
-        }:
-            raise ValueError("active DecisionTrace database matches neither source nor published replacement")
     elif phase == "evidence_replaced":
         if published_payload is None:
             raise ValueError("Evidence replacement phase requires published segments")
         expected = published_payload["evidence_replacement_sha256"]
         if payload["evidence_active_sha256"] != expected:
             raise ValueError("active Evidence digest does not match the published replacement")
-        active_path = Path(str(prepared["evidence_database"]))
-        if _file_sha256(active_path) != expected:
-            raise ValueError("active Evidence database does not match its replacement event")
     elif phase == "trace_replaced":
         if published_payload is None:
             raise ValueError("DecisionTrace replacement phase requires published segments")
         expected = published_payload["trace_replacement_sha256"]
         if payload["trace_active_sha256"] != expected:
             raise ValueError("active DecisionTrace digest does not match the published replacement")
-        active_path = Path(str(prepared["trace_database"]))
-        if _file_sha256(active_path) != expected:
-            raise ValueError("active DecisionTrace database does not match its replacement event")
     elif phase == "completed":
         if published_payload is None:
             raise ValueError("completed rotation requires published segments")
