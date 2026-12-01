@@ -493,7 +493,7 @@ jobs:
 
           unauthenticated="$(curl --insecure --silent -o /dev/null -w "%{http_code}" "$D2D_BASE_URL/v1/schema")"
           test "$unauthenticated" = "401"
-          D2D_TOKEN="$D2D_TOKEN" node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
+          D2D_TOKEN="$D2D_TOKEN" D2D_TEST_STALE_TOKEN_RACE=1 node deployment-bundle/ci-harness/tests/browser/deployment.spec.mjs
           if grep -F "$D2D_TOKEN" "$data/d2d.log"; then
             echo "ERROR: service log exposed the bearer token"
             exit 1
