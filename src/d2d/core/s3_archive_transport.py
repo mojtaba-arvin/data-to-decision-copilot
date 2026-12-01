@@ -158,6 +158,7 @@ class S3ArchiveTransport:
             Bucket=self._bucket,
             Key=object_key,
             Metadata={"sha256": sha256},
+            ChecksumAlgorithm="CRC32",
         )
         upload_id = created.get("UploadId")
         if not isinstance(upload_id, str) or not upload_id:
