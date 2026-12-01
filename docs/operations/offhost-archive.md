@@ -87,6 +87,41 @@ then delegates to the normal runtime restore verifier. The destination must
 not already exist. The age identity file is referenced by path only; its
 contents are never accepted as a command argument or copied into the bundle.
 
+
+## Destination, credential rotation, and incident handling
+
+Remote custom endpoints must use HTTPS. Plain HTTP is accepted only for
+loopback development/test endpoints (localhost, 127.0.0.1, or ::1); endpoint
+URLs containing user information, paths, query strings, or fragments are
+rejected. Prefer the AWS regional S3 endpoint and workload identity. The
+adapter uses one SDK attempt per request and performs only bounded retries
+for idempotent multipart-part and exact-version download operations.
+
+Use short-lived instance/task/web-identity credentials where available; the
+AWS SDK credential provider chain refreshes supported role credentials. For
+rotation or suspected compromise, revoke the affected role/session and issue
+a replacement identity through the organization's IAM process. Never copy
+static credentials into CLI arguments, environment templates, manifests, or
+repository secrets. The public age recipient can be rotated independently:
+encrypt a new immutable object version for the replacement recipient, verify
+its restore, then retire the prior ciphertext only under the separate approved
+retention policy.
+
+Keep S3 bucket versioning enabled. Configure server-side encryption, access
+logging, a lifecycle rule to abort incomplete multipart uploads, and
+Object Lock/retention only according to the organization's approved policy.
+This feature does not delete old object versions or set retention periods.
+Archive deletion remains disabled in the application until #149's independent
+governance and fault-injection gates pass.
+
+For a suspected key, credential, or archive compromise: stop backup/restore
+jobs; revoke the affected workload identity; preserve the exact object key,
+VersionId, digest, and relevant provider audit records; recover to an isolated
+fresh destination using a separately protected age identity; verify the
+runtime manifest and both journal chains; and record the incident and
+credential/key rotation before returning the restored host to service. Do not
+overwrite the original object or the source runtime during incident recovery.
+
 ## Remaining qualification
 
 Deterministic tests cover encryption command boundaries, ciphertext tamper
@@ -94,8 +129,8 @@ rejection, no-overwrite publication, strict runtime bundle packaging/extraction,
 CLI option wiring, version-pinned upload/inspect/download, and missing
 bucket-versioning behavior. The off-host upload and restore commands now wire
 the local full-runtime backup/restore verifier to the encrypted S3 transport. They do not prove a real age binary,
-provider-specific S3 behavior, interrupted multipart cleanup, network outage
-recovery, key rotation, or an end-to-end disposable S3-compatible restore.
+provider-specific AWS account/IAM behavior, credential rotation under a real
+workload role, network outage recovery, or a customer-qualified RPO/RTO.
 Those remain required before #159 can close. The off-host workflow remains
 opt-in and does not include source files, deployment secrets, TLS keys, or
 model weights.
