@@ -68,9 +68,9 @@ class S3ArchiveTransport:
         if not bucket.strip():
             raise ValueError("S3 archive bucket is required")
         config = getattr(getattr(client, "meta", None), "config", None)
-        connect_timeout = getattr(config, "connect_timeout", None)
-        read_timeout = getattr(config, "read_timeout", None)
-        retries = getattr(config, "retries", None)
+        connect_timeout: object = getattr(config, "connect_timeout", None)
+        read_timeout: object = getattr(config, "read_timeout", None)
+        retries_value: object = getattr(config, "retries", None)
         if (
             isinstance(connect_timeout, bool)
             or not isinstance(connect_timeout, (int, float))
@@ -80,9 +80,13 @@ class S3ArchiveTransport:
             or not isinstance(read_timeout, (int, float))
             or not math.isfinite(read_timeout)
             or read_timeout <= 0
-            or not isinstance(retries, Mapping)
-            or retries.get("total_max_attempts") != 1
+            or not isinstance(retries_value, Mapping)
         ):
+            raise ValueError(
+                "S3 client must configure finite connect/read timeouts and exactly one SDK attempt"
+            )
+        retries = cast(Mapping[str, object], retries_value)
+        if retries.get("total_max_attempts") != 1:
             raise ValueError(
                 "S3 client must configure finite connect/read timeouts and exactly one SDK attempt"
             )
