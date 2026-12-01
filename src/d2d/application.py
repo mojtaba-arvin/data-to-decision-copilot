@@ -325,6 +325,7 @@ def build_service(
     model: str = "qwen3:8b",
     ollama_timeout_seconds: float = 30.0,
     isolated_worker: bool = False,
+    sandbox_image: str | None = None,
 ) -> CopilotService:
     """Build the same read-only query pipeline for every product interface."""
     if history_max_records is not None and history_max_records < 1:
@@ -333,6 +334,8 @@ def build_service(
         raise ValueError("isolated query workers require a POSIX platform")
     if isolated_worker and catalog_path == ":memory:":
         raise ValueError("isolated query workers require a persistent catalog file")
+    if sandbox_image is not None and not isolated_worker:
+        raise ValueError("Docker sandbox requires --isolated-worker")
     if not math.isfinite(ollama_timeout_seconds) or not 0.1 <= ollama_timeout_seconds <= 120:
         raise ValueError("Ollama timeout must be finite and between 0.1 and 120 seconds")
     if trace_path is None:
@@ -393,7 +396,7 @@ def build_service(
         return CopilotService(
             source=source,
             executor=(
-                IsolatedDuckDBQueryExecutor(catalog_path)
+                IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
                 if isolated_worker
                 else DuckDBQueryExecutor(catalog_path)
             ),
