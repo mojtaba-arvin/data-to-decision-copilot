@@ -62,9 +62,10 @@ assume roles, or acquire credentials.
 
 ## Limits and qualification
 
-The deterministic contract tests exercise strong-read requests, initialization
-races, stale generations, forks, lost responses, and malformed state. They
-do not prove AWS account separation, IAM correctness, provider availability,
+The deterministic contract tests and the dedicated LocalStack integration
+races, stale generations, forks, lost responses, and malformed state against
+a DynamoDB-compatible API. They do not prove AWS account separation, IAM
+correctness, provider availability,
 disaster recovery, or customer acceptance. Before production use, run a
 disposable AWS integration drill with two independent principals and verify
 concurrent writers, lost responses, provider outages, credential denial and
