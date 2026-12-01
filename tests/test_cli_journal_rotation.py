@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 import d2d.cli
 from d2d.cli import main
@@ -23,12 +26,12 @@ def _report() -> PairedRotationReport:
 
 
 def test_cli_journal_rotate_forwards_paths_and_windows_reader_sids(
-    monkeypatch,
-    capsys,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     captured: dict[str, object] = {}
 
-    def fake_rotate(*args, **kwargs):
+    def fake_rotate(*args: object, **kwargs: Any) -> PairedRotationReport:
         captured["args"] = args
         captured["kwargs"] = kwargs
         return _report()
@@ -66,12 +69,12 @@ def test_cli_journal_rotate_forwards_paths_and_windows_reader_sids(
 
 
 def test_cli_journal_recover_emits_json_array_and_forwards_reader_sids(
-    monkeypatch,
-    capsys,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     captured: dict[str, object] = {}
 
-    def fake_recover(*args, **kwargs):
+    def fake_recover(*args: object, **kwargs: Any) -> tuple[PairedRotationReport, ...]:
         captured["args"] = args
         captured["kwargs"] = kwargs
         return (_report(),)
