@@ -107,7 +107,7 @@ does not prove source-data rebuildability or external-service availability.
   deployment responsibilities.
 - The workflow remains single-tenant. It does not add tenant isolation,
   hostile-catalog sandboxing, or autonomous-decision readiness.
-- Core paired-journal rotation and crash recovery are implemented under the operator quiescence and startup-trust requirements. Retention, pruning, and automatic deletion remain disabled pending #194 and #149.
+- Core paired-journal rotation and crash recovery are implemented under the operator quiescence and startup-trust requirements. Retention, pruning, and automatic deletion remain disabled pending #194, #199, and #149.
 
 A successful restore means the bundled data files and their internal journal/
 evidence relationships passed verification. It does not claim recovery of
