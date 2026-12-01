@@ -77,7 +77,15 @@ def _append_evidence(path: Path) -> str:
     store.append(evidence)
     report = store.verify()
     assert report.valid
-    return report.head_sha256
+    connection = sqlite3.connect(path)
+    try:
+        row = connection.execute(
+            "SELECT entry_sha256 FROM evidence_journal ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+    finally:
+        connection.close()
+    assert row is not None
+    return str(row[0])
 
 
 def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
