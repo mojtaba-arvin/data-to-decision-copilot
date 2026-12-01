@@ -108,7 +108,7 @@ def _is_d2d_writer(command_line: str) -> bool:
         # conservatively treated as a possible writer.
         return "d2d" in command_line.lower()
     normalized = [
-        token.replace("\\", "/").rsplit("/", maxsplit=1)[-1].lower()
+        token.strip('"').strip("'").replace("\\", "/").rsplit("/", maxsplit=1)[-1].lower()
         for token in tokens
     ]
     for index, token in enumerate(normalized):
