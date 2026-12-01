@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def _acknowledgement(
 ) -> Path:
     document: dict[str, object] = {
         "format_version": 1,
-        "host_id": __import__("socket").gethostname(),
+        "host_id": socket.gethostname(),
         "operator": "operator@example.invalid",
         "maintenance_ticket": "CHG-2026-1201",
         "issued_at_utc": (now - timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
