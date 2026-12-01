@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -182,6 +183,43 @@ def test_paired_rotation_recovers_idempotently_from_each_durable_boundary(
         process_provider=lambda: [],
     ) == ()
 
+
+
+def test_paired_rotation_preserves_wal_mode_for_both_active_journals(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    for path in (evidence, traces):
+        connection = sqlite3.connect(path)
+        try:
+            mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()
+            assert mode is not None and str(mode[0]).lower() == "wal"
+        finally:
+            connection.close()
+    _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+
+    rotate_paired_journals(
+        evidence,
+        traces,
+        tmp_path / "archive",
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+
+    for path in (evidence, traces):
+        connection = sqlite3.connect(path)
+        try:
+            mode = connection.execute("PRAGMA journal_mode").fetchone()
+            assert mode is not None and str(mode[0]).lower() == "wal"
+        finally:
+            connection.close()
+        assert not Path(f"{path}-wal").exists()
+        assert not Path(f"{path}-shm").exists()
 
 def test_paired_rotation_is_noop_when_both_journals_are_at_verified_genesis(
     tmp_path: Path,
