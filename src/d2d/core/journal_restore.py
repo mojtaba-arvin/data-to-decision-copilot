@@ -37,9 +37,11 @@ class PairedJournalRestoreReport:
     evidence_segments_checked: int
     evidence_records_restored: int
     evidence_head_sha256: str
+    evidence_manifest_sha256: str
     trace_segments_checked: int
     trace_records_restored: int
     trace_head_sha256: str
+    trace_manifest_sha256: str
     traces_evidence_checked: int
 
 
@@ -50,9 +52,11 @@ class PairedJournalVerificationReport:
     evidence_segments_checked: int
     evidence_records_verified: int
     evidence_head_sha256: str
+    evidence_manifest_sha256: str
     trace_segments_checked: int
     trace_records_verified: int
     trace_head_sha256: str
+    trace_manifest_sha256: str
     traces_evidence_checked: int
 
 
@@ -69,20 +73,24 @@ def _discover_segments(
     if not root.is_dir():
         raise ValueError(f"{journal_kind} archive path must be a directory")
 
-    manifests = sorted(root.glob("*.manifest.json"))
-    if not manifests:
-        raise ValueError(f"{journal_kind} archive contains no segment manifests")
-
+    manifests = sorted(root.rglob("*.manifest.json"))
     discovered: list[tuple[int, Path, Path]] = []
     for manifest_path in manifests:
+        relative = manifest_path.relative_to(root)
+        if any(part.startswith(".") for part in relative.parts):
+            # Private staging trees are not published archive material.
+            continue
         if manifest_path.is_symlink() or not manifest_path.is_file():
             raise ValueError(f"invalid {journal_kind} manifest file: {manifest_path}")
         parsed: Any = json.loads(manifest_path.read_bytes())
         if not isinstance(parsed, dict):
             raise ValueError(f"invalid {journal_kind} manifest: expected an object")
         document = cast(dict[str, Any], parsed)
-        if document.get("journal_kind") != journal_kind:
-            raise ValueError(f"archive contains a non-{journal_kind} manifest")
+        manifest_kind = document.get("journal_kind")
+        if manifest_kind not in {"evidence", "decision_trace"}:
+            raise ValueError(f"invalid journal kind in archive manifest: {manifest_path}")
+        if manifest_kind != journal_kind:
+            continue
         if document.get("schema_version") != schema_version:
             raise ValueError(f"unsupported {journal_kind} schema version")
         first_sequence = document.get("first_sequence")
@@ -103,15 +111,26 @@ def _discover_segments(
             or "\\" in database_name
         ):
             raise ValueError(f"unsafe database_file in {manifest_path.name}")
-        database_path = root / database_name
+        database_path = manifest_path.parent / database_name
         if database_path.is_symlink() or not database_path.is_file():
             raise ValueError(f"missing or unsafe database artifact: {database_path}")
         database = database_path.resolve(strict=True)
         manifest = manifest_path.resolve(strict=True)
-        if database.parent != root or manifest.parent != root:
-            raise ValueError("archive artifacts must remain inside their archive directory")
+        if (
+            root not in manifest.parents
+            or database.parent != manifest.parent
+            or root not in database.parents
+        ):
+            raise ValueError("archive artifacts must remain together inside their archive directory")
+        current = manifest_path.parent
+        while current != root:
+            if current.is_symlink():
+                raise ValueError("archive segment directories must not contain symlinks")
+            current = current.parent
         discovered.append((first_sequence, database, manifest))
 
+    if not discovered:
+        raise ValueError(f"{journal_kind} archive contains no segment manifests")
     discovered.sort(key=lambda item: item[0])
     return [(database, manifest) for _, database, manifest in discovered]
 
@@ -258,9 +277,11 @@ def restore_paired_journals(
         evidence_segments_checked=evidence_report.segments_checked,
         evidence_records_restored=evidence_report.records_restored,
         evidence_head_sha256=evidence_report.head_sha256,
+        evidence_manifest_sha256=evidence_report.manifest_sha256,
         trace_segments_checked=trace_report.segments_checked,
         trace_records_restored=trace_report.records_restored,
         trace_head_sha256=trace_report.head_sha256,
+        trace_manifest_sha256=trace_report.manifest_sha256,
         traces_evidence_checked=trace_verification.evidence_checked,
     )
 
@@ -554,8 +575,10 @@ def verify_paired_journal_archives(
         evidence_segments_checked=report.evidence_segments_checked,
         evidence_records_verified=report.evidence_records_restored,
         evidence_head_sha256=report.evidence_head_sha256,
+        evidence_manifest_sha256=report.evidence_manifest_sha256,
         trace_segments_checked=report.trace_segments_checked,
         trace_records_verified=report.trace_records_restored,
         trace_head_sha256=report.trace_head_sha256,
+        trace_manifest_sha256=report.trace_manifest_sha256,
         traces_evidence_checked=report.traces_evidence_checked,
     )
