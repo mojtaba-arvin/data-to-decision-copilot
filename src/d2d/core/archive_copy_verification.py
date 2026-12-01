@@ -200,6 +200,10 @@ def _collect_segments(
         raise ValueError("archive copy contains no segment manifests")
     segments: list[dict[str, Any]] = []
     for manifest_path in manifests:
+        relative = manifest_path.relative_to(archive_root)
+        if any(part.startswith(".") for part in relative.parts):
+            # Private staging trees are not published archive material.
+            continue
         if manifest_path.is_symlink() or not manifest_path.is_file():
             raise ValueError("archive manifest must be a regular, non-symlink file")
         if os.name != "nt" and manifest_path.stat().st_mode & 0o022:
