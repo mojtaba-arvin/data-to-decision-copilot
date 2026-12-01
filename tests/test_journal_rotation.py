@@ -233,6 +233,9 @@ def test_rotation_intent_requires_published_segments_inside_archive(
     outside = tmp_path / "outside-segment"
     outside.mkdir()
     payload = _published(tmp_path)
+    original_published = Path(payload["published_directory"])
+    for manifest_path in original_published.glob("*.manifest.json"):
+        (outside / manifest_path.name).write_bytes(manifest_path.read_bytes())
     evidence_replacement = outside / "evidence-active.sqlite"
     trace_replacement = outside / "trace-active.sqlite"
     evidence_replacement.write_bytes(b"empty active Evidence database")
