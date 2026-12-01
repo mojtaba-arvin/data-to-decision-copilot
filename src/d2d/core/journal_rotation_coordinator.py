@@ -305,7 +305,14 @@ def load_verified_trusted_checkpoints(
 
 def _checkpoint_database(kind: str, path: Path) -> str:
     store = SQLiteEvidenceStore(path) if kind == "evidence" else SQLiteDecisionTraceStore(path)
-    store.initialize_checkpoint_metadata_unlocked()
+    with closing(_connect(path)) as checkpoint_connection:
+        checkpoint = (
+            read_evidence_checkpoint(checkpoint_connection)
+            if kind == "evidence"
+            else read_trace_checkpoint(checkpoint_connection)
+        )
+    if checkpoint == (0, GENESIS):
+        store.initialize_checkpoint_metadata_unlocked()
     connection = sqlite3.connect(path, timeout=30.0, isolation_level=None)
     try:
         connection.execute("PRAGMA busy_timeout = 30000")
