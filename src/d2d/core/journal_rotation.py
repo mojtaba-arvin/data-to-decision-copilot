@@ -139,10 +139,19 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
         raise ValueError(f"rotation intent {phase} payload fields are incomplete or unexpected")
 
     if phase == "prepared":
+        raw_evidence = Path(str(payload["evidence_database"]))
+        raw_traces = Path(str(payload["trace_database"]))
+        raw_archive = Path(str(payload["archive_directory"]))
+        if raw_evidence.is_symlink() or raw_traces.is_symlink():
+            raise ValueError("rotation intent journal paths must not be symlinks")
+        if raw_archive.is_symlink() or not raw_archive.is_dir():
+            raise ValueError("rotation intent archive directory must be a real directory")
         evidence = _absolute_path(payload["evidence_database"], "evidence_database")
         traces = _absolute_path(payload["trace_database"], "trace_database")
         archive = _absolute_path(payload["archive_directory"], "archive_directory")
-        if evidence == traces:
+        if not evidence.is_file() or not traces.is_file():
+            raise ValueError("rotation intent journal paths must be existing regular files")
+        if evidence == traces or evidence.samefile(traces):
             raise ValueError("rotation intent Evidence and DecisionTrace paths must be distinct")
         if evidence == archive or traces == archive:
             raise ValueError("rotation intent archive directory must differ from journal paths")
