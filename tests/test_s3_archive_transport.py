@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,6 +20,13 @@ class _FakeS3:
         self.objects: dict[tuple[str, str], tuple[bytes, dict[str, str]]] = {}
         self.next_version = 0
         self.versioning = "Enabled"
+        self.meta = SimpleNamespace(
+            config=SimpleNamespace(
+                connect_timeout=1,
+                read_timeout=1,
+                retries={"total_max_attempts": 1},
+            )
+        )
 
     def get_bucket_versioning(self, **kwargs: Any) -> dict[str, str]:
         del kwargs
@@ -69,7 +77,14 @@ def test_s3_transport_requires_versioning_and_expected_digest(tmp_path: Path) ->
     with pytest.raises(ArchiveTransportIntegrityError, match="versioning"):
         transport.upload(source, "runtime/bundle.age", expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(), timeout_seconds=10)
 
-def test_s3_transport_rejects_bad_timeout(tmp_path: Path) -> None:
+def test_s3_transport_rejects_bad_timeout() -> None:
     transport = S3ArchiveTransport(client=_FakeS3(), bucket="d2d-archives")
     with pytest.raises(ValueError, match="timeout"):
         transport.inspect("runtime/bundle.age", timeout_seconds=0)
+
+
+def test_s3_transport_requires_bounded_client_configuration() -> None:
+    client = _FakeS3()
+    client.meta.config.retries = {"total_max_attempts": 2}
+    with pytest.raises(ValueError, match="exactly one SDK attempt"):
+        S3ArchiveTransport(client=client, bucket="d2d-archives")
