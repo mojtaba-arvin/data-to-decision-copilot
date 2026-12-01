@@ -405,20 +405,58 @@ def _validate_transition_payload(
             )
         evidence_path = Path(str(payload["evidence_replacement_path"]))
         trace_path = Path(str(payload["trace_replacement_path"]))
+        evidence_active_path = Path(str(prepared["evidence_database"]))
+        trace_active_path = Path(str(prepared["trace_database"]))
+        if (
+            evidence_path.samefile(evidence_active_path)
+            or evidence_path.samefile(trace_active_path)
+            or trace_path.samefile(evidence_active_path)
+            or trace_path.samefile(trace_active_path)
+        ):
+            raise ValueError("published replacements must not alias active journal databases")
         if _file_sha256(evidence_path) != payload["evidence_replacement_sha256"]:
             raise ValueError("published Evidence replacement database digest mismatch")
         if _file_sha256(trace_path) != payload["trace_replacement_sha256"]:
             raise ValueError("published DecisionTrace replacement database digest mismatch")
+        evidence_active_digest = _file_sha256(evidence_active_path)
+        trace_active_digest = _file_sha256(trace_active_path)
+        if evidence_active_digest not in {
+            prepared["evidence_source_database_sha256"],
+            payload["evidence_replacement_sha256"],
+        }:
+            raise ValueError("active Evidence database matches neither source nor published replacement")
+        if trace_active_digest not in {
+            prepared["trace_source_database_sha256"],
+            payload["trace_replacement_sha256"],
+        }:
+            raise ValueError("active DecisionTrace database matches neither source nor published replacement")
     elif phase == "evidence_replaced":
         if published_payload is None:
             raise ValueError("Evidence replacement phase requires published segments")
-        if payload["evidence_active_sha256"] != published_payload["evidence_replacement_sha256"]:
+        expected = published_payload["evidence_replacement_sha256"]
+        if payload["evidence_active_sha256"] != expected:
             raise ValueError("active Evidence digest does not match the published replacement")
+        active_path = Path(str(prepared["evidence_database"]))
+        if _file_sha256(active_path) != expected:
+            raise ValueError("active Evidence database does not match its replacement event")
     elif phase == "trace_replaced":
         if published_payload is None:
             raise ValueError("DecisionTrace replacement phase requires published segments")
-        if payload["trace_active_sha256"] != published_payload["trace_replacement_sha256"]:
+        expected = published_payload["trace_replacement_sha256"]
+        if payload["trace_active_sha256"] != expected:
             raise ValueError("active DecisionTrace digest does not match the published replacement")
+        active_path = Path(str(prepared["trace_database"]))
+        if _file_sha256(active_path) != expected:
+            raise ValueError("active DecisionTrace database does not match its replacement event")
+    elif phase == "completed":
+        if published_payload is None:
+            raise ValueError("completed rotation requires published segments")
+        evidence_path = Path(str(prepared["evidence_database"]))
+        trace_path = Path(str(prepared["trace_database"]))
+        if _file_sha256(evidence_path) != published_payload["evidence_replacement_sha256"]:
+            raise ValueError("completed rotation has an unexpected active Evidence database")
+        if _file_sha256(trace_path) != published_payload["trace_replacement_sha256"]:
+            raise ValueError("completed rotation has an unexpected active DecisionTrace database")
 
 
 class RotationIntentLog:
