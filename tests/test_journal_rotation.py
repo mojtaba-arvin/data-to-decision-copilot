@@ -58,7 +58,7 @@ def _published(directory: Path) -> dict[str, Any]:
             "records": sequence,
         }
         (published / f"{kind}.manifest.json").write_text(
-            json.dumps(document, sort_keys=True, separators=(",", ":")) + "\\n",
+            json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n",
             encoding="utf-8",
         )
     return {
