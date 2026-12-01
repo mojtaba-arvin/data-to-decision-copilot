@@ -93,7 +93,18 @@ Restore must build into a new destination, verify the entire archive chain, reco
 
 ## Signing and key management
 
-Unsigned archives detect accidental corruption but do not protect against an attacker who can rewrite all archive files and manifests. Higher-assurance deployments should sign manifest digests using an offline or OS-protected key. Private keys must never be stored beside archives or in the SQLite database. The verifier must support public-key-only offline verification, key IDs, key rotation, and explicit trust-store updates. Signature absence must be visible in the report and must not be represented as authenticated provenance.
+Unsigned archives detect accidental corruption but do not protect against an attacker who can rewrite all archive files and manifests. Higher-assurance deployments may sign canonical manifest digests using an offline or OS-protected key. Private keys must never be stored beside archives or in the SQLite database. The verifier must support public-key-only offline verification, stable key IDs, key rotation, revocation, and explicit trust-store updates. Signature absence must be visible in the report and must not be represented as authenticated provenance.
+
+The optional API implementation and operational boundaries are documented in
+[Detached archive signatures and offline trust store](../operations/archive-signatures.md).
+Signing remains independent of rotation and retention. The built-in OpenSSL
+provider is explicit and optional; HSM/KMS providers can implement the same
+interface. Retired keys remain valid for historical verification, while
+revoked keys are rejected. The envelope's signed-at value is self-asserted and
+is not a trusted timestamp. Trust-store publication uses generation/digest
+compare-and-swap and atomic replacement, but deployments that must resist an
+attacker rolling back the local trust-store file need an independent monotonic
+anchor.
 
 ## Retention and deletion
 
