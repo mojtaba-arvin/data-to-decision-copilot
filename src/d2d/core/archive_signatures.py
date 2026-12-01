@@ -127,7 +127,7 @@ class SignatureEnvelope:
             raise ValueError("archive signature envelope is invalid JSON") from exc
         if not isinstance(document, dict) or raw != _canonical(document):
             raise ValueError("archive signature envelope must be a canonical JSON object")
-        return cls.from_document(document)
+        return cls.from_document(cast(Mapping[str, Any], document))
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,13 +195,13 @@ def _validate_public_key_pem(value: object) -> str:
 
 
 def _validate_key(key: TrustedArchiveKey) -> None:
-    if not isinstance(key.key_id, str) or not _KEY_ID.fullmatch(key.key_id):
+    if type(key.key_id) is not str or not _KEY_ID.fullmatch(key.key_id):
         raise ValueError("trust-store key ID is invalid")
     if key.algorithm != "Ed25519":
         raise ValueError("trust-store key algorithm must be Ed25519")
     _validate_public_key_pem(key.public_key_pem)
     created = _parse_utc(key.created_at_utc)
-    if not isinstance(key.status, str) or key.status not in {"active", "retired", "revoked"}:
+    if type(key.status) is not str or key.status not in {"active", "retired", "revoked"}:
         raise ValueError("trust-store key status is invalid")
     if key.status == "active" and (
         key.retired_at_utc is not None or key.revoked_at_utc is not None
@@ -393,6 +393,7 @@ class ArchiveTrustStore:
             raise ValueError("archive trust store is invalid JSON") from exc
         if not isinstance(document, dict) or raw != _canonical(document):
             raise ValueError("archive trust store must be a canonical JSON object")
+        document = cast(dict[str, Any], document)
         if set(document) != {"format_version", "generation", "previous_sha256", "keys"}:
             raise ValueError("archive trust-store fields are incomplete or unexpected")
         if (
@@ -414,7 +415,7 @@ class ArchiveTrustStore:
         if not isinstance(raw_keys, list) or not raw_keys:
             raise ValueError("archive trust store must contain at least one public key")
         keys: list[TrustedArchiveKey] = []
-        for raw_key in raw_keys:
+        for raw_key in cast(list[Any], raw_keys):
             if not isinstance(raw_key, dict) or set(raw_key) != {
                 "key_id",
                 "algorithm",
@@ -425,14 +426,15 @@ class ArchiveTrustStore:
                 "revoked_at_utc",
             }:
                 raise ValueError("archive trust-store key record is malformed")
+            key_data = cast(dict[str, Any], raw_key)
             key = TrustedArchiveKey(
-                key_id=raw_key["key_id"],
-                public_key_pem=raw_key["public_key_pem"],
-                status=cast(KeyStatus, raw_key["status"]),
-                created_at_utc=raw_key["created_at_utc"],
-                retired_at_utc=raw_key["retired_at_utc"],
-                revoked_at_utc=raw_key["revoked_at_utc"],
-                algorithm=raw_key["algorithm"],
+                key_id=key_data["key_id"],
+                public_key_pem=key_data["public_key_pem"],
+                status=cast(KeyStatus, key_data["status"]),
+                created_at_utc=key_data["created_at_utc"],
+                retired_at_utc=key_data["retired_at_utc"],
+                revoked_at_utc=key_data["revoked_at_utc"],
+                algorithm=key_data["algorithm"],
             )
             _validate_key(key)
             keys.append(key)
@@ -458,7 +460,7 @@ class ArchiveTrustStore:
         if self.document_sha256 is None:
             raise ValueError("trust store must be loaded before it can be updated")
         if (
-            not isinstance(new_key_id, str)
+            type(new_key_id) is not str
             or not _KEY_ID.fullmatch(new_key_id)
             or self.find_key(new_key_id) is not None
         ):
@@ -518,8 +520,7 @@ class ArchiveTrustStore:
     ) -> ArchiveTrustStore:
         target = Path(path)
         if (
-            not isinstance(expected_generation, int)
-            or isinstance(expected_generation, bool)
+            type(expected_generation) is not int
             or expected_generation < 1
         ):
             raise ValueError("expected trust-store generation is invalid")
@@ -540,8 +541,7 @@ class ArchiveTrustStore:
 
 def _validate_trust_store(store: ArchiveTrustStore) -> None:
     if (
-        not isinstance(store.generation, int)
-        or isinstance(store.generation, bool)
+        type(store.generation) is not int
         or store.generation < 1
     ):
         raise ValueError("archive trust-store generation must be positive")
@@ -578,9 +578,10 @@ class OpenSSLEd25519KeyProvider:
         if any(not _KEY_ID.fullmatch(key_id) for key_id in self._private_key_paths):
             raise ValueError("private-key mapping contains an invalid key ID")
         executable = openssl_executable or "openssl"
-        self._openssl = shutil.which(executable)
-        if self._openssl is None:
+        resolved_openssl = shutil.which(executable)
+        if resolved_openssl is None:
             raise FileNotFoundError("OpenSSL executable was not found")
+        self._openssl: str = resolved_openssl
         if timeout_seconds <= 0:
             raise ValueError("OpenSSL timeout must be positive")
         self._timeout_seconds = timeout_seconds
@@ -672,6 +673,7 @@ def _manifest_digest(manifest_bytes: bytes) -> tuple[str, JournalKind]:
         raise ValueError("archive manifest is invalid JSON") from exc
     if not isinstance(document, dict) or raw != _canonical(document):
         raise ValueError("archive manifest must be canonical JSON")
+    document = cast(dict[str, Any], document)
     version = document.get("format_version")
     if not isinstance(version, int) or isinstance(version, bool) or version != 1:
         raise ValueError("unsupported archive manifest format version")
