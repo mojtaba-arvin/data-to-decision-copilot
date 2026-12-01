@@ -44,9 +44,45 @@ Create a canonical UTF-8 JSON object with exactly these fields:
 The acknowledgement must be canonical JSON (sorted keys, compact separators,
 UTF-8) followed by one newline. It must be host-bound, valid for no more than
 eight hours, and not expired at preflight time. On POSIX, the file must be
-owned by the invoking user and have mode 0600 or stricter. On Windows,
-restrict its ACL to the operator, administrators, and the identity that must
-read it; the application does not independently validate Windows ACL entries.
+owned by the invoking user and have mode 0600 or stricter.
+
+On Windows, the application inspects the file owner and DACL before parsing
+the acknowledgement. The file must be a regular non-reparse-point file, owned
+by the invoking operator, and have a protected DACL with no inherited or
+unapproved ACEs. The only permitted principals are the operator, the built-in
+Administrators group, and explicitly supplied service-reader SIDs. Service
+reader ACEs must be read-only. Obtain each service account SID from the host,
+not from a localized display name:
+
+```powershell
+$readerSid = (New-Object System.Security.Principal.NTAccount("$env:COMPUTERNAME\d2d-monitor")).Translate(
+  [System.Security.Principal.SecurityIdentifier]
+).Value
+```
+
+Remove inherited entries and grant only the required principals before
+running preflight. Keep the acknowledgement owned by the operator:
+
+```powershell
+$ack = (Resolve-Path .\journal-maintenance-ack.json).Path
+$operator = "$($env:USERDOMAIN)\$($env:USERNAME)"
+icacls.exe $ack /inheritance:r
+icacls.exe $ack /grant:r "${operator}:(F)" "BUILTIN\Administrators:(F)" "$($env:COMPUTERNAME)\d2d-monitor:(R)"
+```
+
+Supply the reader SID explicitly to the Windows preflight. Repeat the flag
+for each service identity that must read the acknowledgement:
+
+```powershell
+d2d journal preflight `
+  --evidence-db C:\ProgramData\d2d\d2d-evidence.sqlite `
+  --trace-db C:\ProgramData\d2d\d2d-traces.sqlite `
+  --acknowledgement $ack `
+  --ack-reader-sid $readerSid
+```
+
+ACL inspection errors, reparse points, unprotected DACLs, inherited ACEs,
+unapproved SIDs, deny ACEs, and write-capable service-reader ACEs fail closed.
 
 The acknowledgement is an explicit operator attestation, not a cryptographic
 proof that external writers are absent. Do not set a field to true unless the
