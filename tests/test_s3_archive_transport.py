@@ -32,7 +32,10 @@ class _FakeS3:
         return {"VersionId": version}
 
     def head_object(self, **kwargs: Any) -> dict[str, Any]:
-        key = (kwargs["Key"], kwargs.get("VersionId"))
+        version = kwargs.get("VersionId")
+        if not isinstance(version, str):
+            raise _S3NotFound("version is required")
+        key = (kwargs["Key"], version)
         if key not in self.objects:
             raise _S3NotFound("not found")
         data, metadata = self.objects[key]
