@@ -168,6 +168,7 @@ def test_writer_command_detection_is_conservative_and_ignores_monitor() -> None:
     assert _is_d2d_writer("d2d serve --host 127.0.0.1")
     assert _is_d2d_writer("python -m d2d query --question test")
     assert _is_d2d_writer("python -m d2d.cli mcp")
+    assert _is_d2d_writer('"C:\\Program Files\\d2d\\venv\\Scripts\\d2d.exe" serve')
     assert not _is_d2d_writer("d2d doctor --watch")
     assert not _is_d2d_writer("python unrelated_script.py")
 
