@@ -94,3 +94,13 @@ transition globally atomic.
 This is a concurrency foundation only. It does not advance checkpoints, replace
 active databases, or enable rotation/retention. Those operations remain disabled
 until the durable state machine and crash-recovery tests are complete.
+
+
+## Non-genesis segment construction increment
+
+A canonical v2 manifest can now be generated for an existing segment snapshot
+using an explicitly supplied predecessor checkpoint and previous manifest
+digest. Publication validates the snapshot's checkpoint metadata, contiguous
+record range, boundary hashes, and all records before no-overwrite publication.
+This does not change the decision that rotation is disabled until a durable
+coordinator can recover every archive-publication and active-database transition.
