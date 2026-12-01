@@ -273,6 +273,7 @@ def validate_journal_quiescence(
     now: datetime | None = None,
     process_provider: Callable[[], list[tuple[int, str]]] = _host_processes,
     acknowledgement_reader_sids: Sequence[str] = (),
+    windows_acl_provider: Callable[[Path], WindowsAclSnapshot] = _windows_ack_acl,
 ) -> JournalQuiescenceReport:
     """Validate a host-bound maintenance attestation and reject active D2D writers.
 
@@ -294,7 +295,7 @@ def validate_journal_quiescence(
         if stat.S_IMODE(metadata.st_mode) & 0o077:
             raise PermissionError("quiescence acknowledgement must not be accessible by group or others")
     else:
-        validate_windows_acl_snapshot(_windows_ack_acl(supplied_ack), acknowledgement_reader_sids)
+        validate_windows_acl_snapshot(windows_acl_provider(supplied_ack), acknowledgement_reader_sids)
 
     raw = supplied_ack.read_bytes()
     try:
