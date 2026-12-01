@@ -188,7 +188,7 @@ def test_build_service_fails_closed_on_incomplete_rotation_intent(
     ).hexdigest()
     RotationIntentLog.create(pending_intent, prepared=prepared)
 
-    with pytest.raises(RuntimeError, match="pending journal rotation intent"):
+    with pytest.raises(RuntimeError, match="interrupted journal rotation requires operator recovery"):
         application.build_service(
             catalog_path=str(catalog),
             evidence_path=str(evidence),
