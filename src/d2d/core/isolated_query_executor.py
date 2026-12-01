@@ -1,8 +1,9 @@
-"""Supervised process-level DuckDB query execution.
+"""Supervised process-level or Linux Docker-sandboxed DuckDB query execution.
 
-The worker is resource-limited and killed as a process group on timeout. This is
-not a complete sandbox: deployments handling hostile inputs must additionally
-deny network egress and confine filesystem access with OS/container controls.
+Without a container image this provides process separation and resource limits
+only. With an immutable container image it additionally applies Docker network,
+filesystem, identity, capability, and cgroup controls; the Docker daemon remains
+part of the trusted computing base.
 """
 from __future__ import annotations
 
@@ -54,10 +55,10 @@ class WorkerLimits:
 
 
 class IsolatedDuckDBQueryExecutor:
-    """Run each query in a fresh supervised process with bounded IPC.
+    """Run each query in a fresh worker with bounded IPC.
 
-    The catalog is opened read-only by DuckDB. This class does not claim network
-    or filesystem sandboxing; use a container/OS policy for untrusted catalogs.
+    With no container_image, this is process isolation only. With a pinned
+    container image, Linux Docker applies the OS-level isolation policy.
     """
 
     def __init__(
@@ -335,23 +336,26 @@ class IsolatedDuckDBQueryExecutor:
         cidfile: Path | None = None,
     ) -> None:
         if docker_binary is not None and cidfile is not None and cidfile.is_file():
-            container_id = cidfile.read_text(encoding="ascii").strip()
-            if container_id:
-                killer: asyncio.subprocess.Process | None = None
-                try:
-                    killer = await asyncio.create_subprocess_exec(
-                        docker_binary,
-                        "kill",
-                        container_id,
-                        stdin=asyncio.subprocess.DEVNULL,
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.DEVNULL,
-                    )
-                    await asyncio.wait_for(killer.communicate(), timeout=5.0)
-                except (OSError, TimeoutError):
-                    if killer is not None and killer.returncode is None:
-                        killer.kill()
-                        await killer.communicate()
+            with contextlib.suppress(OSError, UnicodeError):
+                container_id = cidfile.read_text(encoding="ascii").strip()
+                if container_id:
+                    killer: asyncio.subprocess.Process | None = None
+                    try:
+                        killer = await asyncio.create_subprocess_exec(
+                            docker_binary,
+                            "kill",
+                            container_id,
+                            stdin=asyncio.subprocess.DEVNULL,
+                            stdout=asyncio.subprocess.DEVNULL,
+                            stderr=asyncio.subprocess.DEVNULL,
+                        )
+                        await asyncio.wait_for(killer.communicate(), timeout=5.0)
+                    except (OSError, TimeoutError):
+                        if killer is not None and killer.returncode is None:
+                            with contextlib.suppress(ProcessLookupError):
+                                killer.kill()
+                            with contextlib.suppress(OSError):
+                                await killer.communicate()
         if process.returncode is not None:
             return
         with contextlib.suppress(ProcessLookupError):
