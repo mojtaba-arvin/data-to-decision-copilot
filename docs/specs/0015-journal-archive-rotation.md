@@ -323,3 +323,15 @@ replacement and must refuse an active file matching neither digest. The
 published replacement files remain in the archive directory as recovery
 sources; the coordinator must copy them to an adjacent temporary active path
 and atomically replace the active file rather than consuming the only copy.
+
+
+Before writing `prepared`, the coordinator must close all SQLite handles,
+checkpoint/truncate WAL, and ensure neither active database has a `-wal` or
+`-shm` sidecar; the recorded source digests are computed from the resulting
+closed database files. During incomplete recovery, the ledger compares active
+files against the recorded source/replacement digests and refuses any third
+state. If a replacement file reached the active path just before a crash but
+its event did not, the reader reports a `record_*_replaced` action rather than
+replacing the file again. The `completed` event records both replacement
+digests, after which normal application writes may change the live databases
+without invalidating the completed historical ledger.
