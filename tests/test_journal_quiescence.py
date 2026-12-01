@@ -400,3 +400,21 @@ def test_locked_preflight_holds_both_writer_locks_until_context_exits(
     assert acquired.wait(timeout=1)
     writer.join(timeout=1)
     assert not writer.is_alive()
+
+
+
+def test_preflight_rejects_aliased_evidence_and_trace_paths(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, _traces = _databases(tmp_path)
+    acknowledgement = _acknowledgement(
+        tmp_path, evidence=evidence, traces=evidence, now=now
+    )
+
+    with pytest.raises(ValueError, match="must be distinct"):
+        validate_journal_quiescence(
+            acknowledgement,
+            evidence,
+            evidence,
+            now=now,
+            process_provider=lambda: [],
+        )
