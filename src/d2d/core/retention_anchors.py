@@ -442,7 +442,7 @@ def publish_retention_anchor(
                 os.link(temporary, target)
             except FileExistsError:
                 if target.read_bytes() != raw:
-                    raise ValueError("retention anchor generation already contains different bytes")
+                    raise ValueError("retention anchor generation already contains different bytes") from None
         finally:
             temporary.unlink(missing_ok=True)
     elif target.read_bytes() != raw:
