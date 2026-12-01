@@ -118,7 +118,9 @@ def test_rotation_intent_rejects_tampering_and_incomplete_final_event(
     with pytest.raises(ValueError, match="event digest mismatch"):
         RotationIntentLog.read(intent)
 
-    intent, prepared = _prepared(tmp_path / "second")
+    second_directory = tmp_path / "second"
+    second_directory.mkdir()
+    intent, prepared = _prepared(second_directory)
     RotationIntentLog.create(intent, prepared=prepared, rotation_id="d" * 32)
     with intent.open("ab") as stream:
         stream.write(b'{"partial":')
