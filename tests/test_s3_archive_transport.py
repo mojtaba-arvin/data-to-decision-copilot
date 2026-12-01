@@ -10,6 +10,7 @@ import pytest
 from d2d.core.archive_transport import ArchiveTransportIntegrityError
 from d2d.core.s3_archive_transport import S3ArchiveTransport
 
+
 class _S3NotFound(Exception):
     response = {"Error": {"Code": "NoSuchVersion"}}
 
