@@ -261,6 +261,11 @@ def test_checkpoint_metadata_preserves_trace_sequence_after_archived_prefix(tmp_
         connection.execute("DROP TRIGGER decision_trace_no_delete")
         connection.execute("DELETE FROM decision_trace_journal")
         connection.execute(
+            "CREATE TRIGGER decision_trace_no_delete "
+            "BEFORE DELETE ON decision_trace_journal "
+            "BEGIN SELECT RAISE(ABORT, 'decision trace journal is append-only'); END"
+        )
+        connection.execute(
             "UPDATE trace_store_meta SET value = '2' WHERE key = 'checkpoint_sequence'"
         )
         connection.execute(
@@ -987,3 +992,44 @@ def test_decision_trace_store_rejects_missing_schema_metadata_without_repair(
         assert connection.execute(
             "SELECT COUNT(*) FROM trace_store_meta WHERE key = 'schema_version'"
         ).fetchone()[0] == 0
+
+
+
+def test_decision_trace_store_rejects_missing_append_only_trigger_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "missing-trigger-traces.sqlite"
+    SQLiteDecisionTraceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TRIGGER decision_trace_no_delete")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="append-only triggers are missing"):
+        SQLiteDecisionTraceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM sqlite_master "
+            "WHERE type = 'trigger' AND name = 'decision_trace_no_delete'"
+        ).fetchone()[0] == 0
+
+
+
+def test_decision_trace_store_rejects_malformed_table_columns_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "malformed-traces.sqlite"
+    SQLiteDecisionTraceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("ALTER TABLE decision_trace_journal DROP COLUMN entry_sha256")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="decision trace schema mismatch: decision_trace_journal"):
+        SQLiteDecisionTraceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        columns = {
+            str(row[1])
+            for row in connection.execute("PRAGMA table_info(decision_trace_journal)")
+        }
+    assert "entry_sha256" not in columns

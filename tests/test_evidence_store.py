@@ -166,6 +166,10 @@ def test_checkpoint_metadata_preserves_sequence_after_archived_prefix(tmp_path: 
         connection.execute("DROP TRIGGER evidence_no_delete")
         connection.execute("DELETE FROM evidence_journal")
         connection.execute(
+            "CREATE TRIGGER evidence_no_delete BEFORE DELETE ON evidence_journal "
+            "BEGIN SELECT RAISE(ABORT, 'evidence journal is append-only'); END"
+        )
+        connection.execute(
             "UPDATE journal_meta SET value = '2' WHERE key = 'checkpoint_sequence'"
         )
         connection.execute(
@@ -250,3 +254,43 @@ def test_evidence_store_rejects_missing_schema_metadata_without_repair(
         assert connection.execute(
             "SELECT COUNT(*) FROM journal_meta WHERE key = 'schema_version'"
         ).fetchone()[0] == 0
+
+
+
+def test_evidence_store_rejects_missing_append_only_trigger_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "missing-trigger-evidence.sqlite"
+    SQLiteEvidenceStore(path).append(make_evidence())
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TRIGGER evidence_no_delete")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="append-only triggers are missing"):
+        SQLiteEvidenceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM sqlite_master "
+            "WHERE type = 'trigger' AND name = 'evidence_no_delete'"
+        ).fetchone()[0] == 0
+
+
+
+def test_evidence_store_rejects_malformed_table_columns_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "malformed-evidence.sqlite"
+    SQLiteEvidenceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("ALTER TABLE evidence_journal DROP COLUMN entry_sha256")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="evidence journal schema mismatch: evidence_journal"):
+        SQLiteEvidenceStore(path)
+
+    with closing(sqlite3.connect(path)) as connection:
+        columns = {
+            str(row[1]) for row in connection.execute("PRAGMA table_info(evidence_journal)")
+        }
+    assert "entry_sha256" not in columns
