@@ -8,7 +8,10 @@ from typing import Any
 
 import pytest
 
-from d2d.core.archive_transport import ArchiveTransportIntegrityError, ArchiveTransportTransientError
+from d2d.core.archive_transport import (
+    ArchiveTransportIntegrityError,
+    ArchiveTransportTransientError,
+)
 from d2d.core.s3_archive_transport import S3ArchiveTransport
 
 
