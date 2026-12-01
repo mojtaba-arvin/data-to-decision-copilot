@@ -11,6 +11,7 @@ import pytest
 
 import d2d.application as application
 import d2d.cli as cli
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_quiescence import canonical_json
@@ -18,7 +19,6 @@ from d2d.core.journal_rotation_coordinator import (
     load_verified_trusted_checkpoints,
     rotate_paired_journals,
 )
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 
 
 def _maintenance_ack(
