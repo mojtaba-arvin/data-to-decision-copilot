@@ -19,6 +19,8 @@ class _FakeDynamoDB:
         self.item: dict[str, Any] | None = None
         self.lock = threading.Lock()
         self.lose_next_response = False
+        self.fail_reads = False
+        self.fail_writes = False
         self.consistent_reads: list[bool] = []
         self.meta = SimpleNamespace(
             config=SimpleNamespace(
@@ -29,11 +31,15 @@ class _FakeDynamoDB:
         )
 
     def get_item(self, **kwargs: Any) -> dict[str, Any]:
+        if self.fail_reads:
+            raise TimeoutError("simulated provider read outage")
         self.consistent_reads.append(kwargs["ConsistentRead"])
         with self.lock:
             return {"Item": dict(self.item)} if self.item is not None else {}
 
     def put_item(self, **kwargs: Any) -> dict[str, Any]:
+        if self.fail_writes:
+            raise TimeoutError("simulated provider write outage")
         with self.lock:
             condition = kwargs["ConditionExpression"]
             values = kwargs.get("ExpressionAttributeValues", {})
@@ -129,3 +135,41 @@ def test_client_requires_bounded_sdk_requests() -> None:
     client.meta.config.retries = {"total_max_attempts": 2}
     with pytest.raises(ValueError, match="exactly one SDK attempt"):
         DynamoDBRetentionAnchorHeadGuard(client=client, table_name="retention-anchor-heads")
+
+
+def test_compare_and_swap_rejects_skipped_or_rollback_generations() -> None:
+    client = _FakeDynamoDB()
+    guard = _guard(client)
+    first = _head(1, "a")
+    assert guard.compare_and_swap(None, first)
+
+    with pytest.raises(ValueError, match="advance by exactly one"):
+        guard.compare_and_swap(first, _head(3, "c"))
+    with pytest.raises(ValueError, match="advance by exactly one"):
+        guard.compare_and_swap(first, _head(1, "b"))
+
+    empty_client = _FakeDynamoDB()
+    with pytest.raises(ValueError, match="first.*generation must be one"):
+        _guard(empty_client).compare_and_swap(None, _head(2, "b"))
+
+    assert guard.read_head() == first
+
+
+def test_provider_read_outage_propagates_without_local_fallback() -> None:
+    client = _FakeDynamoDB()
+    client.fail_reads = True
+
+    with pytest.raises(TimeoutError, match="provider read outage"):
+        _guard(client).read_head()
+
+    assert client.item is None
+
+
+def test_provider_write_outage_fails_closed_without_advancing_head() -> None:
+    client = _FakeDynamoDB()
+    client.fail_writes = True
+
+    with pytest.raises(TimeoutError, match="provider write outage"):
+        _guard(client).compare_and_swap(None, _head(1, "a"))
+
+    assert client.item is None

@@ -20,8 +20,10 @@ Create a DynamoDB table with:
 The adapter uses the single partition key value `retention-anchor-head`.
 The item contains only `guard_id`, `generation`, and `sha256`. Strongly
 consistent reads and conditional PutItem expressions implement read-head
-and compare-and-swap. No archive bytes, private keys, or customer data are
-stored in DynamoDB.
+and compare-and-swap. The adapter accepts only generation one for an empty
+head and requires every subsequent replacement to advance by exactly one;
+skipped and rollback generations are rejected before a write. No archive
+bytes, private keys, or customer data are stored in DynamoDB.
 
 ## IAM and custody
 
@@ -65,9 +67,9 @@ assume roles, or acquire credentials.
 ## Limits and qualification
 
 The deterministic contract tests and the dedicated LocalStack integration
-workflow exercise strong-read requests, concurrent initialization, stale
-generations, forks, lost responses, and malformed state against a
-DynamoDB-compatible API. They do not prove AWS account separation, IAM
+workflow exercise strong-read requests, concurrent initialization, stale,
+skipped, and rollback generations, forks, lost responses, provider read/write
+outages, and malformed state against a DynamoDB-compatible API. They do not prove AWS account separation, IAM
 correctness, provider availability, disaster recovery, or customer
 acceptance. Before production use, run a disposable AWS integration drill
 with two independent principals and verify concurrent writers, lost responses,

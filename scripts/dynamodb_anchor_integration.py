@@ -74,7 +74,7 @@ def main() -> None:
     lost_response_guard = DynamoDBRetentionAnchorHeadGuard(
         client=_LostResponseClient(client), table_name=table
     )
-    replacement = RetentionAnchorHead(3, "d" * 64)
+    replacement = RetentionAnchorHead(1, "d" * 64)
     try:
         lost_response_guard.compare_and_swap(None, replacement)
     except TimeoutError:
@@ -83,9 +83,9 @@ def main() -> None:
         raise AssertionError("lost-response fixture did not raise")
     assert lost_response_guard.compare_and_swap(None, replacement)
     assert first_guard.read_head() == replacement
-    next_head = RetentionAnchorHead(4, "e" * 64)
+    next_head = RetentionAnchorHead(2, "e" * 64)
     assert second_guard.compare_and_swap(replacement, next_head)
-    assert not first_guard.compare_and_swap(replacement, RetentionAnchorHead(5, "f" * 64))
+    assert not first_guard.compare_and_swap(replacement, RetentionAnchorHead(3, "f" * 64))
     assert first_guard.read_head() == next_head
 
     print("PASS: DynamoDB strong reads, concurrent CAS, stale writer rejection, and lost-response retry")
