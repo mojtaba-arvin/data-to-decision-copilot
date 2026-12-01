@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,6 +20,13 @@ class _FakeDynamoDB:
         self.lock = threading.Lock()
         self.lose_next_response = False
         self.consistent_reads: list[bool] = []
+        self.meta = SimpleNamespace(
+            config=SimpleNamespace(
+                connect_timeout=1,
+                read_timeout=1,
+                retries={"total_max_attempts": 1},
+            )
+        )
 
     def get_item(self, **kwargs: Any) -> dict[str, Any]:
         self.consistent_reads.append(kwargs["ConsistentRead"])
@@ -114,3 +122,10 @@ def test_malformed_stored_head_fails_closed() -> None:
 def test_table_name_is_required() -> None:
     with pytest.raises(ValueError, match="table name"):
         DynamoDBRetentionAnchorHeadGuard(client=_FakeDynamoDB(), table_name=" ")
+
+
+def test_client_requires_bounded_sdk_requests() -> None:
+    client = _FakeDynamoDB()
+    client.meta.config.retries = {"total_max_attempts": 2}
+    with pytest.raises(ValueError, match="exactly one SDK attempt"):
+        DynamoDBRetentionAnchorHeadGuard(client=client, table_name="retention-anchor-heads")
