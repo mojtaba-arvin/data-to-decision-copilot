@@ -55,6 +55,8 @@ _PAYLOAD_FIELDS: dict[RotationPhase, set[str]] = {
         "evidence_checkpoint_sha256",
         "trace_checkpoint_sequence",
         "trace_checkpoint_sha256",
+        "evidence_source_database_sha256",
+        "trace_source_database_sha256",
     },
     "segments_published": {
         "published_directory",
@@ -64,9 +66,13 @@ _PAYLOAD_FIELDS: dict[RotationPhase, set[str]] = {
         "evidence_next_checkpoint_sha256",
         "trace_next_checkpoint_sequence",
         "trace_next_checkpoint_sha256",
+        "evidence_replacement_path",
+        "trace_replacement_path",
+        "evidence_replacement_sha256",
+        "trace_replacement_sha256",
     },
-    "evidence_replaced": {"evidence_database_sha256"},
-    "trace_replaced": {"trace_database_sha256"},
+    "evidence_replaced": {"evidence_active_sha256"},
+    "trace_replaced": {"trace_active_sha256"},
     "completed": set(),
 }
 
@@ -167,6 +173,8 @@ def _validate_payload(phase: RotationPhase, payload: dict[str, Any]) -> None:
             raise ValueError("genesis Evidence checkpoint must use the genesis hash")
         if trace_sequence == 0 and trace_hash != GENESIS:
             raise ValueError("genesis DecisionTrace checkpoint must use the genesis hash")
+        _digest(payload["evidence_source_database_sha256"], "source Evidence database")
+        _digest(payload["trace_source_database_sha256"], "source DecisionTrace database")
     elif phase == "segments_published":
         raw_published = Path(str(payload["published_directory"]))
         if raw_published.is_symlink():
