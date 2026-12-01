@@ -117,7 +117,6 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _read_persisted_checkpoint(kind: str, path: Path) -> StoreCheckpoint:
-    store = SQLiteEvidenceStore(path) if kind == "evidence" else SQLiteDecisionTraceStore(path)
     with closing(_connect(path)) as connection:
         return (
             read_evidence_checkpoint(connection)
@@ -146,8 +145,7 @@ def _hash_at_sequence(kind: str, path: Path, sequence: int) -> str:
     if sequence == 0:
         return GENESIS
     table = "evidence_journal" if kind == "evidence" else "decision_trace_journal"
-    store = SQLiteEvidenceStore(path) if kind == "evidence" else SQLiteDecisionTraceStore(path)
-    with closing(store._connect()) as connection:
+    with closing(_connect(path)) as connection:
         row = connection.execute(
             f"SELECT entry_sha256 FROM {table} WHERE sequence = ?",
             (sequence,),
@@ -338,7 +336,7 @@ def _set_empty_checkpoint(
     journal_table = "evidence_journal" if kind == "evidence" else "decision_trace_journal"
     store = store_class(path)
     store.initialize_checkpoint_metadata()
-    with closing(store._connect()) as connection:
+    with closing(_connect(path)) as connection:
         actual_mode = str(
             connection.execute(f"PRAGMA journal_mode={journal_mode.upper()}").fetchone()[0]
         ).lower()
@@ -713,7 +711,7 @@ def _resume_intent_unlocked(
     while report.next_action != "done":
         prepared = report.prepared_payload
         published = report.published_payload
-        if prepared is None or published is None:
+        if published is None:
             raise RuntimeError("rotation intent is missing a required durable phase")
         rotation_id = report.rotation_id
         if report.next_action == "replace_evidence":
@@ -966,8 +964,6 @@ def recover_paired_journal_rotations(
             raise RuntimeError("multiple incomplete rotations found; refusing ambiguous recovery")
         for intent_path, report in pending:
             prepared = report.prepared_payload
-            if prepared is None:
-                raise RuntimeError("pending rotation has no prepared source metadata")
             if (
                 Path(str(prepared["evidence_database"])).resolve() != evidence_path
                 or Path(str(prepared["trace_database"])).resolve() != trace_path
