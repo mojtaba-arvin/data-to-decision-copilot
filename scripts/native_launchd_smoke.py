@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import grp
 import os
-from pathlib import Path
 import plistlib
 import pwd
 import shutil
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 from uuid import uuid4
 
 
@@ -66,7 +66,6 @@ def _ensure_service_identity() -> tuple[int, int, bool, bool]:
             ("UserShell", "/usr/bin/false"),
             ("NFSHomeDirectory", "/var/empty"),
             ("RealName", "D2D Storage Monitor"),
-            ("GeneratedUID", str(uuid4()).upper()),
             ("Password", "*"),
             ("IsHidden", "1"),
         ):
