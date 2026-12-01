@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import socket
 import stat
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -42,6 +43,139 @@ class JournalQuiescenceReport:
     trace_database: str
     active_writer_pids: tuple[int, ...]
 
+
+
+
+@dataclass(frozen=True, slots=True)
+class WindowsAclEntry:
+    """One explicit Windows file-system access rule, identified by SID."""
+
+    sid: str
+    rights: int
+    access_type: str
+    inherited: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WindowsAclSnapshot:
+    """DACL facts needed to validate a maintenance acknowledgement."""
+
+    owner_sid: str
+    current_user_sid: str
+    protected: bool
+    entries: tuple[WindowsAclEntry, ...]
+
+
+_WINDOWS_ADMINISTRATORS_SID = "S-1-5-32-544"
+# Only the minimum file read rights are allowed for a designated service reader.
+_WINDOWS_READ_ONLY_RIGHTS = 1 | 8 | 128 | 131072 | 1048576
+_WINDOWS_SID_PATTERN = re.compile(r"S-1-(?:[0-9]+-)*[0-9]+\\Z")
+_WINDOWS_ACL_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$item = Get-Item -LiteralPath $env:D2D_ACK_PATH -Force
+if ($item.PSIsContainer -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+    throw 'Acknowledgement must be a regular non-reparse-point file.'
+}
+$acl = Get-Acl -LiteralPath $env:D2D_ACK_PATH
+$ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+$currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$entries = @($acl.Access | ForEach-Object {
+    [pscustomobject]@{
+        Sid = $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+        Rights = [int]$_.FileSystemRights
+        AccessType = $_.AccessControlType.ToString()
+        Inherited = [bool]$_.IsInherited
+    }
+})
+[pscustomobject]@{
+    OwnerSid = $ownerSid
+    CurrentUserSid = $currentSid
+    Protected = [bool]$acl.AreAccessRulesProtected
+    Entries = $entries
+} | ConvertTo-Json -Compress -Depth 5
+"""
+
+
+def validate_windows_acl_snapshot(
+    snapshot: WindowsAclSnapshot, reader_sids: Sequence[str]
+) -> None:
+    """Reject acknowledgement DACLs broader than the operator/admin/reader set."""
+    if not _WINDOWS_SID_PATTERN.fullmatch(snapshot.owner_sid):
+        raise PermissionError("Windows acknowledgement owner SID is invalid")
+    if snapshot.owner_sid != snapshot.current_user_sid:
+        raise PermissionError("Windows acknowledgement must be owned by the invoking operator")
+    if not snapshot.protected:
+        raise PermissionError("Windows acknowledgement DACL must be protected from inheritance")
+    if not reader_sids:
+        raise PermissionError("Windows preflight requires at least one explicit acknowledgement reader SID")
+
+    readers = set(reader_sids)
+    if any(not isinstance(sid, str) or not _WINDOWS_SID_PATTERN.fullmatch(sid) for sid in readers):
+        raise ValueError("acknowledgement reader identities must be Windows SIDs")
+    if snapshot.owner_sid in readers or _WINDOWS_ADMINISTRATORS_SID in readers:
+        raise ValueError("acknowledgement reader SID must be distinct from the operator and Administrators")
+
+    allowed = {snapshot.owner_sid, _WINDOWS_ADMINISTRATORS_SID, *readers}
+    for entry in snapshot.entries:
+        if entry.inherited:
+            raise PermissionError("Windows acknowledgement must not contain inherited access rules")
+        if entry.sid not in allowed:
+            raise PermissionError("Windows acknowledgement DACL grants access to an unapproved SID")
+        if entry.access_type != "Allow":
+            raise PermissionError("Windows acknowledgement DACL contains a deny rule")
+        if entry.sid in readers and entry.rights & ~_WINDOWS_READ_ONLY_RIGHTS:
+            raise PermissionError("Windows acknowledgement reader SID has write or administrative rights")
+
+
+def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
+    """Read Windows owner/DACL facts without interpolating paths into PowerShell."""
+    environment = os.environ.copy()
+    environment["D2D_ACK_PATH"] = str(path.resolve(strict=True))
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_ACL_SCRIPT],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+            env=environment,
+        )
+        parsed: object = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+        raise PermissionError("cannot inspect Windows acknowledgement ACL; refusing preflight") from exc
+    if not isinstance(parsed, dict):
+        raise PermissionError("Windows acknowledgement ACL inspection returned an invalid result")
+    document = cast(dict[str, object], parsed)
+    owner_sid = document.get("OwnerSid")
+    current_sid = document.get("CurrentUserSid")
+    protected = document.get("Protected")
+    raw_entries = document.get("Entries")
+    if (
+        not isinstance(owner_sid, str)
+        or not isinstance(current_sid, str)
+        or not isinstance(protected, bool)
+        or not isinstance(raw_entries, list)
+    ):
+        raise PermissionError("Windows acknowledgement ACL inspection returned incomplete data")
+    entries: list[WindowsAclEntry] = []
+    for raw_entry in raw_entries:
+        if not isinstance(raw_entry, dict):
+            raise PermissionError("Windows acknowledgement ACL contains a malformed access rule")
+        entry = cast(dict[str, object], raw_entry)
+        sid = entry.get("Sid")
+        rights = entry.get("Rights")
+        access_type = entry.get("AccessType")
+        inherited = entry.get("Inherited")
+        if (
+            not isinstance(sid, str)
+            or not isinstance(rights, int)
+            or isinstance(rights, bool)
+            or not isinstance(access_type, str)
+            or not isinstance(inherited, bool)
+        ):
+            raise PermissionError("Windows acknowledgement ACL contains a malformed access rule")
+        entries.append(WindowsAclEntry(sid, rights, access_type, inherited))
+    return WindowsAclSnapshot(owner_sid, current_sid, protected, tuple(entries))
 
 def canonical_json(value: Any) -> bytes:
     return json.dumps(
@@ -132,6 +266,7 @@ def validate_journal_quiescence(
     *,
     now: datetime | None = None,
     process_provider: Callable[[], list[tuple[int, str]]] = _host_processes,
+    acknowledgement_reader_sids: Sequence[str] = (),
 ) -> JournalQuiescenceReport:
     """Validate a host-bound maintenance attestation and reject active D2D writers.
 
@@ -146,10 +281,14 @@ def validate_journal_quiescence(
     if metadata.st_size > _MAX_ACK_BYTES:
         raise ValueError("quiescence acknowledgement exceeds the size limit")
     if os.name != "nt":
+        if acknowledgement_reader_sids:
+            raise ValueError("Windows acknowledgement reader SIDs are only valid on Windows")
         if metadata.st_uid != os.geteuid():
             raise PermissionError("quiescence acknowledgement must be owned by the invoking user")
         if stat.S_IMODE(metadata.st_mode) & 0o077:
             raise PermissionError("quiescence acknowledgement must not be accessible by group or others")
+    else:
+        validate_windows_acl_snapshot(_windows_ack_acl(supplied_ack), acknowledgement_reader_sids)
 
     raw = supplied_ack.read_bytes()
     try:
