@@ -74,7 +74,7 @@ def _discover_segments(
         raise ValueError(f"{journal_kind} archive path must be a directory")
 
     manifests = sorted(root.rglob("*.manifest.json"))
-    discovered: list[tuple[int, Path, Path]] = []
+    discovered: list[tuple[int, int, Path, Path]] = []
     for manifest_path in manifests:
         relative = manifest_path.relative_to(root)
         if any(part.startswith(".") for part in relative.parts):
@@ -127,12 +127,19 @@ def _discover_segments(
             if current.is_symlink():
                 raise ValueError("archive segment directories must not contain symlinks")
             current = current.parent
-        discovered.append((first_sequence, database, manifest))
+        last_sequence = document.get("last_sequence")
+        if (
+            not isinstance(last_sequence, int)
+            or isinstance(last_sequence, bool)
+            or last_sequence < 0
+        ):
+            raise ValueError(f"invalid last_sequence in {manifest_path.name}")
+        discovered.append((first_sequence, last_sequence, database, manifest))
 
     if not discovered:
         raise ValueError(f"{journal_kind} archive contains no segment manifests")
-    discovered.sort(key=lambda item: item[0])
-    return [(database, manifest) for _, database, manifest in discovered]
+    discovered.sort(key=lambda item: (item[0], item[1]))
+    return [(database, manifest) for _, _, database, manifest in discovered]
 
 
 def _verify_evidence_segment(path: Path, start: int, previous: str):
