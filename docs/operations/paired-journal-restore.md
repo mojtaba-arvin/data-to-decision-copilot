@@ -54,16 +54,23 @@ publishes the entire directory with an atomic no-replace rename. If the host
 does not support an atomic no-replace directory rename, the command fails
 closed; it does not fall back to a non-atomic copy or overwrite.
 
-The restore command does **not** create archives, rotate active journals, advance
-checkpoints, or prune data. Rotation and retention remain disabled pending
-crash-safe lifecycle transitions, fault-injection coverage, redundant-copy
-verification, and an explicit retention policy.
+The restore command does **not** create archives, rotate active journals,
+advance checkpoints, or prune data. Paired archive rotation, checkpoint
+advancement, and crash recovery are implemented separately by
+`d2d journal rotate` and `d2d journal recover`; see
+[the journal quiescence and rotation runbook](journal-quiescence.md).
+Governed retention and deletion remain disabled pending the separate state
+machine in #149 and production qualification of the independently administered
+monotonic guard in #207.
 
 Manifest hash chains provide integrity and tamper detection relative to the
-provided chain, but the current format is unsigned. They do not authenticate
-who produced an archive or protect against an attacker who can replace every
-segment and manifest consistently. Detached signatures and external key
-management remain separate acceptance criteria in Issue #37.
+provided chain, but this restore command does not itself verify detached
+signature envelopes. Optional Ed25519 signatures and the offline public-key
+trust-store lifecycle are implemented separately; see
+[detached archive signatures](archive-signatures.md). Use signature
+verification where producer authenticity is required. Trust-store rollback
+protection still depends on an independently protected monotonic control plane
+or hardware-backed anchor; see #207.
 
 
 ## Operator notes
@@ -119,6 +126,7 @@ DecisionTrace-to-Evidence checks used by restore, then removes the temporary
 databases. The JSON report includes verified segment/record counts and the
 verified logical heads. The source archive is never modified and no persistent
 restore destination is published. This verifies archive integrity and
-cross-journal consistency; it does not authenticate the archive producer
-(see Issue #148), verify independent redundant copies, or enable rotation or
-retention (see Issue #149 and the remaining work in Issue #37).
+cross-journal consistency; it does not verify independent redundant copies
+(use `d2d journal copies verify`, Issue #194) or enable retention/deletion
+(Issues #149 and #207). Rotation and crash recovery are implemented separately
+under Issue #37.
