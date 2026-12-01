@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from d2d.core.journal_rotation import GENESIS, RotationIntentLog
+
+
+def _prepared(directory: Path) -> tuple[Path, dict[str, Any]]:
+    archive = directory / "archive"
+    archive.mkdir()
+    evidence = directory / "evidence.sqlite"
+    traces = directory / "traces.sqlite"
+    evidence.touch()
+    traces.touch()
+    intent = archive / "rotation-intent.jsonl"
+    payload: dict[str, Any] = {
+        "evidence_database": str(evidence.resolve()),
+        "trace_database": str(traces.resolve()),
+        "archive_directory": str(archive.resolve()),
+        "evidence_checkpoint_sequence": 0,
+        "evidence_checkpoint_sha256": GENESIS,
+        "trace_checkpoint_sequence": 0,
+        "trace_checkpoint_sha256": GENESIS,
+    }
+    return intent, payload
+
+
+def _published(directory: Path) -> dict[str, Any]:
+    published = directory / "archive" / "segment-000001"
+    published.mkdir()
+    return {
+        "published_directory": str(published.resolve()),
+        "evidence_manifest_sha256": "1" * 64,
+        "trace_manifest_sha256": "2" * 64,
+        "evidence_next_checkpoint_sequence": 12,
+        "evidence_next_checkpoint_sha256": "3" * 64,
+        "trace_next_checkpoint_sequence": 7,
+        "trace_next_checkpoint_sha256": "4" * 64,
+    }
+
+
+def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+
+    report = RotationIntentLog.create(
+        intent, prepared=prepared, rotation_id="a" * 32, now=now
+    )
+    assert report.phase == "prepared"
+    assert report.sequence == 1
+    assert report.next_action == "publish_segments"
+
+    segments = _published(tmp_path)
+    report = RotationIntentLog.append(intent, "segments_published", segments, now=now)
+    assert report.phase == "segments_published"
+    assert report.sequence == 2
+    assert report.next_action == "replace_evidence"
+
+    # Repeating the same acknowledged transition is idempotent.
+    repeated = RotationIntentLog.append(intent, "segments_published", segments, now=now)
+    assert repeated.sequence == report.sequence
+    assert repeated.event_sha256 == report.event_sha256
+
+    report = RotationIntentLog.append(
+        intent, "evidence_replaced", {"evidence_database_sha256": "5" * 64}, now=now
+    )
+    assert report.next_action == "replace_trace"
+    report = RotationIntentLog.append(
+        intent, "trace_replaced", {"trace_database_sha256": "6" * 64}, now=now
+    )
+    assert report.next_action == "complete"
+    report = RotationIntentLog.append(intent, "completed", {}, now=now)
+
+    assert report.phase == "completed"
+    assert report.sequence == 5
+    assert report.next_action == "done"
+    assert RotationIntentLog.read(intent) == report
+
+
+def test_rotation_intent_rejects_skipped_or_conflicting_transitions(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    RotationIntentLog.create(intent, prepared=prepared, rotation_id="b" * 32)
+
+    with pytest.raises(ValueError, match="transition is invalid"):
+        RotationIntentLog.append(
+            intent, "evidence_replaced", {"evidence_database_sha256": "5" * 64}
+        )
+
+    segments = _published(tmp_path)
+    RotationIntentLog.append(intent, "segments_published", segments)
+    conflicting = dict(segments)
+    conflicting["evidence_manifest_sha256"] = "9" * 64
+    with pytest.raises(ValueError, match="different data"):
+        RotationIntentLog.append(intent, "segments_published", conflicting)
+
+
+def test_rotation_intent_rejects_tampering_and_incomplete_final_event(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    RotationIntentLog.create(intent, prepared=prepared, rotation_id="c" * 32)
+
+    event = json.loads(intent.read_text(encoding="utf-8").splitlines()[0])
+    event["payload"]["evidence_checkpoint_sequence"] = 1
+    intent.write_text(
+        json.dumps(event, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="event digest mismatch"):
+        RotationIntentLog.read(intent)
+
+    intent, prepared = _prepared(tmp_path / "second")
+    RotationIntentLog.create(intent, prepared=prepared, rotation_id="d" * 32)
+    with intent.open("ab") as stream:
+        stream.write(b'{"partial":')
+    with pytest.raises(ValueError, match="incomplete final event"):
+        RotationIntentLog.read(intent)
+
+
+def test_rotation_intent_requires_distinct_journals_and_genesis_hashes(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    invalid = dict(prepared)
+    invalid["trace_database"] = invalid["evidence_database"]
+    with pytest.raises(ValueError, match="must be distinct"):
+        RotationIntentLog.create(intent, prepared=invalid)
+
+    invalid = dict(prepared)
+    invalid["evidence_checkpoint_sha256"] = "1" * 64
+    with pytest.raises(ValueError, match="genesis Evidence checkpoint"):
+        RotationIntentLog.create(intent, prepared=invalid)
+
+
+def test_rotation_intent_requires_published_segments_inside_archive(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    RotationIntentLog.create(intent, prepared=prepared)
+    outside = tmp_path / "outside-segment"
+    outside.mkdir()
+    payload = _published(tmp_path)
+    payload["published_directory"] = str(outside.resolve())
+
+    with pytest.raises(ValueError, match="inside the archive directory"):
+        RotationIntentLog.append(intent, "segments_published", payload)
+
+
+def test_rotation_intent_is_no_overwrite_and_requires_utc_clock(
+    tmp_path: Path,
+) -> None:
+    intent, prepared = _prepared(tmp_path)
+    RotationIntentLog.create(intent, prepared=prepared)
+
+    with pytest.raises(FileExistsError, match="already exists"):
+        RotationIntentLog.create(intent, prepared=prepared)
+
+    other_intent = intent.with_name("naive-clock.jsonl")
+    with pytest.raises(ValueError, match="timezone-aware UTC"):
+        RotationIntentLog.create(
+            other_intent,
+            prepared=prepared,
+            now=datetime(2026, 12, 1, 8, 0),
+        )
