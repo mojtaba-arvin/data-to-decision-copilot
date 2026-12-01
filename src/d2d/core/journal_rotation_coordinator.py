@@ -9,11 +9,12 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from uuid import uuid4
 
 from d2d.core.decision_trace import DecisionTrace
@@ -846,8 +847,8 @@ def rotate_paired_journals(
     ):
         if _pending_intents(archive_root):
             raise RuntimeError("recover the existing interrupted rotation before starting another")
-        evidence_mode = _checkpoint_database(evidence_path)
-        trace_mode = _checkpoint_database(trace_path)
+        _checkpoint_database(evidence_path)
+        _checkpoint_database(trace_path)
         state = _load_archive_state(evidence_path, trace_path, archive_root)
         evidence_persisted = state.evidence
         trace_persisted = state.trace
