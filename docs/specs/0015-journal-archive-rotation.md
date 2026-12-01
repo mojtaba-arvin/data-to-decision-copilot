@@ -274,3 +274,40 @@ acquire locks. A rotation coordinator must repeat it while holding both
 journal locks and preserve the operator's maintenance controls through
 durable publication and recovery. No rotation or retention is enabled by
 this preflight.
+
+
+## Implementation increment: durable rotation intent ledger
+
+The first state-machine primitive is an append-only, hash-chained JSONL intent
+ledger stored as a no-overwrite file directly inside the archive directory.
+Each event is canonical JSON, sequence-numbered, linked to the prior event
+digest, bounded in size, and flushed before the caller may proceed. Creation
+uses exclusive creation plus parent-directory sync on POSIX and a same-directory
+write-through no-replace rename on Windows. The archive directory must already
+exist and must not be a symlink.
+
+The v1 transition order is deliberately fixed:
+
+1. `prepared`: records both active database paths, archive directory, and
+   independently trusted prior checkpoint sequence/hash for each journal.
+2. `segments_published`: records both manifest digests, the paired published
+   directory, and the next checkpoint sequence/hash for each journal.
+3. `evidence_replaced`: records the digest of the replacement active Evidence
+   database.
+4. `trace_replaced`: records the digest of the replacement active DecisionTrace
+   database.
+5. `completed`: marks the paired transition complete.
+
+The reader validates exact fields, canonical encoding, contiguous sequence,
+phase order, prior-event linkage, event digests, path boundaries, and checkpoint
+advancement. Repeating the current phase with identical data is idempotent;
+conflicting repeats, skipped phases, tampering, or a partial final event fail
+closed. Recovery can derive the next required action from the last verified
+phase and must always complete forward after paired segment publication.
+
+This ledger is a recovery record, not producer authentication; its hash chain
+does not replace detached signatures or independent archive verification.
+It is also not a rotation coordinator yet: no command currently creates
+segments, replaces active databases, advances checkpoints, or invokes recovery
+from this ledger. Rotation and retention remain disabled until those operations
+are integrated and crash-injection-tested at every boundary.
