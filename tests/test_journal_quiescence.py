@@ -172,6 +172,7 @@ def test_writer_command_detection_is_conservative_and_ignores_monitor() -> None:
     assert not _is_d2d_writer("d2d doctor --watch")
     assert not _is_d2d_writer("python unrelated_script.py")
 
+
 def test_journal_preflight_cli_emits_sanitized_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
