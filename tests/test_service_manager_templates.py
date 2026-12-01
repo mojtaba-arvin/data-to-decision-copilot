@@ -35,8 +35,9 @@ def test_windows_monitor_template_uses_localservice_and_bounded_logs() -> None:
     assert root.findtext("startmode") == "Automatic"
     assert root.findtext("stoptimeout") == "5 sec"
     assert root.find("onfailure") is not None
-    assert root.findtext("serviceaccount/username") == ".\\d2d-monitor"
-    assert root.findtext("serviceaccount/prompt") == "console"
+    assert root.findtext("serviceaccount/domain") == "NT AUTHORITY"
+    assert root.findtext("serviceaccount/user") == "LocalService"
+    assert root.findtext("autoRefresh") == "false"
     assert root.findtext("executable", "").endswith("Scripts\\d2d.exe")
     assert "doctor --watch" in root.findtext("arguments", "")
     assert root.findtext("logpath") == "C:\\ProgramData\\d2d\\logs"
