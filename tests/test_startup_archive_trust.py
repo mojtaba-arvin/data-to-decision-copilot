@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import socket
 from datetime import UTC, datetime, timedelta
@@ -177,10 +178,15 @@ def test_build_service_fails_closed_on_incomplete_rotation_intent(
     pending_directory = archive / "rotation-incomplete"
     pending_directory.mkdir()
     pending_intent = pending_directory / "rotation-intent.jsonl"
-    RotationIntentLog.create(
-        pending_intent,
-        prepared=completed_report.prepared_payload,
-    )
+    prepared = dict(completed_report.prepared_payload)
+    prepared["archive_directory"] = str(pending_directory.resolve())
+    prepared["evidence_source_database_sha256"] = hashlib.sha256(
+        evidence.read_bytes()
+    ).hexdigest()
+    prepared["trace_source_database_sha256"] = hashlib.sha256(
+        traces.read_bytes()
+    ).hexdigest()
+    RotationIntentLog.create(pending_intent, prepared=prepared)
 
     with pytest.raises(RuntimeError, match="pending journal rotation intent"):
         application.build_service(
