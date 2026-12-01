@@ -118,13 +118,11 @@ class S3ArchiveTransport:
             )
         if (
             isinstance(multipart_threshold_bytes, bool)
-            or not isinstance(multipart_threshold_bytes, int)
             or multipart_threshold_bytes < 1
         ):
             raise ValueError("S3 multipart threshold must be a positive integer")
         if (
             isinstance(multipart_part_size_bytes, bool)
-            or not isinstance(multipart_part_size_bytes, int)
             or not 5 * 1024 * 1024 <= multipart_part_size_bytes <= 5 * 1024 * 1024 * 1024
         ):
             raise ValueError("S3 multipart part size must be between 5 MiB and 5 GiB")
@@ -133,7 +131,7 @@ class S3ArchiveTransport:
         self._client = client
         self._bucket = bucket
         self._multipart_threshold_bytes = multipart_threshold_bytes
-        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or not 0 <= max_retries <= 3:
+        if isinstance(max_retries, bool) or not 0 <= max_retries <= 3:
             raise ValueError("S3 retry count must be between zero and three")
         self._multipart_part_size_bytes = multipart_part_size_bytes
         self._max_retries = max_retries
@@ -174,6 +172,7 @@ class S3ArchiveTransport:
                     raise ValueError("S3 multipart upload exceeds the 10,000-part limit")
                 if time.monotonic() - started > timeout_seconds:
                     raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
+                response: Mapping[str, Any] | None = None
                 for attempt in range(self._max_retries + 1):
                     try:
                         response = self._client.upload_part(
@@ -189,6 +188,8 @@ class S3ArchiveTransport:
                             raise ArchiveTransportTransientError(
                                 "S3 multipart upload exceeded its operation budget"
                             ) from error
+                if response is None:
+                    raise ArchiveTransportTransientError("S3 multipart part was not uploaded")
                 if time.monotonic() - started > timeout_seconds:
                     raise ArchiveTransportTransientError("S3 multipart upload exceeded its operation budget")
                 etag = response.get("ETag")
