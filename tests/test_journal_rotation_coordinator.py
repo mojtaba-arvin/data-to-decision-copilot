@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 import socket
 import sqlite3
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import d2d.core.journal_rotation_coordinator as rotation_module
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
@@ -184,6 +186,85 @@ def test_paired_rotation_recovers_idempotently_from_each_durable_boundary(
     ) == ()
 
 
+
+
+def test_paired_rotation_recovers_after_archive_manifest_disk_full(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    expected_head = _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    original_bytes = (evidence.read_bytes(), traces.read_bytes())
+    original_fsync = rotation_module._fsync_file
+    failed = False
+
+    def fail_manifest_once(path: Path) -> None:
+        nonlocal failed
+        if path.name == "evidence.manifest.json" and not failed:
+            failed = True
+            raise OSError(errno.ENOSPC, "simulated archive disk full")
+        original_fsync(path)
+
+    monkeypatch.setattr(rotation_module, "_fsync_file", fail_manifest_once)
+    with pytest.raises(OSError, match="simulated archive disk full"):
+        rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+        )
+    assert failed
+    assert (evidence.read_bytes(), traces.read_bytes()) == original_bytes
+
+    monkeypatch.setattr(rotation_module, "_fsync_file", original_fsync)
+    recovered = recover_paired_journal_rotations(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+    assert len(recovered) == 1
+    assert recovered[0].phase == "completed"
+    assert recovered[0].evidence_checkpoint == (1, expected_head)
+    assert SQLiteEvidenceStore(evidence).verify().valid
+    assert SQLiteDecisionTraceStore(traces).verify().valid
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX archive-root mode bits")
+def test_paired_rotation_refuses_group_or_other_writable_archive_root(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir(mode=0o700)
+    archive.chmod(0o777)
+    original_bytes = (evidence.read_bytes(), traces.read_bytes())
+
+    with pytest.raises(PermissionError, match="group/other writable"):
+        rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+        )
+
+    assert (evidence.read_bytes(), traces.read_bytes()) == original_bytes
 
 def test_paired_rotation_preserves_wal_mode_for_both_active_journals(
     tmp_path: Path,
