@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -179,7 +180,9 @@ def test_signed_retention_anchor_rejects_noncanonical_envelope() -> None:
 
 
 
-def test_retained_prefix_pair_uses_one_signed_anchor_for_both_journals(monkeypatch) -> None:
+def test_retained_prefix_pair_uses_one_signed_anchor_for_both_journals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from d2d.core import journal_chain
 
     provider = _TestProvider()
@@ -192,7 +195,7 @@ def test_retained_prefix_pair_uses_one_signed_anchor_for_both_journals(monkeypat
     )
     calls: list[dict[str, Any]] = []
 
-    def fake_verify(segments, **kwargs):
+    def fake_verify(segments: Any, **kwargs: Any) -> journal_chain.ArchiveChainReport:
         calls.append(kwargs)
         return journal_chain.ArchiveChainReport(
             valid=True, segments_checked=1, records_checked=2,
@@ -200,7 +203,8 @@ def test_retained_prefix_pair_uses_one_signed_anchor_for_both_journals(monkeypat
         )
 
     monkeypatch.setattr(journal_chain, "verify_archive_chain", fake_verify)
-    def noop(path, first, previous):
+
+    def noop(path: Path, first: int, previous: str) -> None:
         del path, first, previous
         return None
     reports = verify_retained_prefix_pair(
