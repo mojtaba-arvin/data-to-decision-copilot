@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "contrib/macos/com.data-to-decision-copilot.storage-monitor.plist"
 
