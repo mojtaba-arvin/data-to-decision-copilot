@@ -352,7 +352,8 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
         payload = document["payload"]
         if not isinstance(payload, dict):
             raise ValueError("rotation intent payload must be an object")
-        _validate_payload(cast(RotationPhase, phase), cast(dict[str, Any], payload))
+        payload_data = cast(dict[str, Any], payload)
+        _validate_payload(phase, payload_data)
         if _digest(document["previous_sha256"], "previous event hash") != previous:
             raise ValueError("rotation intent event chain is broken")
         claimed = _digest(document["event_sha256"], "event hash")
@@ -366,9 +367,12 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
             expected_phase = _PHASES[len(events)]
             if phase != expected_phase:
                 raise ValueError("rotation intent phase transition is invalid")
-            published_payload = events[1]["payload"] if len(events) > 1 else None
+            prepared_payload = cast(dict[str, Any], events[0]["payload"])
+            published_payload = (
+                cast(dict[str, Any], events[1]["payload"]) if len(events) > 1 else None
+            )
             _validate_transition_payload(
-                events[0]["payload"], phase, payload, published_payload
+                prepared_payload, phase, payload_data, published_payload
             )
         elif phase != "prepared":
             raise ValueError("rotation intent ledger must start with prepared")
