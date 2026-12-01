@@ -63,6 +63,7 @@ class WindowsAclSnapshot:
     owner_sid: str
     current_user_sid: str
     protected: bool
+    regular_file: bool
     entries: tuple[WindowsAclEntry, ...]
 
 
@@ -91,6 +92,7 @@ $entries = @($acl.Access | ForEach-Object {
     OwnerSid = $ownerSid
     CurrentUserSid = $currentSid
     Protected = [bool]$acl.AreAccessRulesProtected
+    RegularFile = $true
     Entries = $entries
 } | ConvertTo-Json -Compress -Depth 5
 """
@@ -100,6 +102,8 @@ def validate_windows_acl_snapshot(
     snapshot: WindowsAclSnapshot, reader_sids: Sequence[str]
 ) -> None:
     """Reject acknowledgement DACLs broader than the operator/admin/reader set."""
+    if not snapshot.regular_file:
+        raise PermissionError("Windows acknowledgement must be a regular non-reparse-point file")
     if not _WINDOWS_SID_PATTERN.fullmatch(snapshot.owner_sid):
         raise PermissionError("Windows acknowledgement owner SID is invalid")
     if snapshot.owner_sid != snapshot.current_user_sid:
@@ -149,11 +153,13 @@ def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
     owner_sid = document.get("OwnerSid")
     current_sid = document.get("CurrentUserSid")
     protected = document.get("Protected")
+    regular_file = document.get("RegularFile")
     raw_entries = document.get("Entries")
     if (
         not isinstance(owner_sid, str)
         or not isinstance(current_sid, str)
         or not isinstance(protected, bool)
+        or not isinstance(regular_file, bool)
         or not isinstance(raw_entries, list)
     ):
         raise PermissionError("Windows acknowledgement ACL inspection returned incomplete data")
@@ -175,7 +181,7 @@ def _windows_ack_acl(path: Path) -> WindowsAclSnapshot:
         ):
             raise PermissionError("Windows acknowledgement ACL contains a malformed access rule")
         entries.append(WindowsAclEntry(sid, rights, access_type, inherited))
-    return WindowsAclSnapshot(owner_sid, current_sid, protected, tuple(entries))
+    return WindowsAclSnapshot(owner_sid, current_sid, protected, regular_file, tuple(entries))
 
 def canonical_json(value: Any) -> bytes:
     return json.dumps(
