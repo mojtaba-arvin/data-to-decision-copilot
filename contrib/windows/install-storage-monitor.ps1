@@ -131,26 +131,9 @@ $serviceSid = "*S-1-5-19" # NT AUTHORITY\LocalService
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply read-only service data ACLs." }
 & icacls.exe $archiveDirectory /grant:r ($serviceSid + ":(OI)(CI)RX") /T /C
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply read-only archive ACLs." }
-$archiveAcl = Get-Acl -LiteralPath $archiveDirectory
-foreach ($rule in $archiveAcl.Access) {
-    if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
-    $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
-    $writeMask = [int](
-        [Security.AccessControl.FileSystemRights]::WriteData -bor
-        [Security.AccessControl.FileSystemRights]::AppendData -bor
-        [Security.AccessControl.FileSystemRights]::WriteAttributes -bor
-        [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
-        [Security.AccessControl.FileSystemRights]::Delete -bor
-        [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
-        [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
-        [Security.AccessControl.FileSystemRights]::TakeOwnership -bor
-        [Security.AccessControl.FileSystemRights]::Modify -bor
-        [Security.AccessControl.FileSystemRights]::FullControl
-    )
-    if ($sid -eq "S-1-5-19" -and ([int]$rule.FileSystemRights -band $writeMask) -ne 0) {
-        throw "LocalService must have read/traverse-only access to the journal archive."
-    }
-}
+& icacls.exe $archiveDirectory /setowner "BUILTIN\Administrators" /T /C
+if ($LASTEXITCODE -ne 0) { throw "Failed to set protected archive ownership." }
+Assert-RestrictedServiceConfigPath -Path $archiveDirectory
 & icacls.exe $logDirectory /grant:r ($serviceSid + ":(OI)(CI)M") /T /C
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply service log ACLs." }
 
