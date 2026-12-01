@@ -11,7 +11,7 @@ import stat
 import tempfile
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
@@ -476,8 +476,8 @@ def _create_segments_and_replacements(
         "trace": str(prepared["trace_checkpoint_manifest_sha256"]),
     }
     journal_modes = {
-        kind: _checkpoint_database(path)
-        for kind, path in sources.items()
+        "evidence": str(prepared["evidence_journal_mode"]),
+        "trace": str(prepared["trace_journal_mode"]),
     }
     next_checkpoints: dict[str, StoreCheckpoint] = {}
 
@@ -884,9 +884,11 @@ def rotate_paired_journals(
             "evidence_checkpoint_sequence": evidence_base[0],
             "evidence_checkpoint_sha256": evidence_base[1],
             "evidence_checkpoint_manifest_sha256": evidence_manifest,
+            "evidence_journal_mode": evidence_mode,
             "trace_checkpoint_sequence": trace_base[0],
             "trace_checkpoint_sha256": trace_base[1],
             "trace_checkpoint_manifest_sha256": trace_manifest,
+            "trace_journal_mode": trace_mode,
             "evidence_source_database_sha256": _sha256_file(evidence_path),
             "trace_source_database_sha256": _sha256_file(trace_path),
         }
