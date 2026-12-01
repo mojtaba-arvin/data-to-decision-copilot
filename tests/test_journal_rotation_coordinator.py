@@ -208,7 +208,7 @@ def test_paired_rotation_recovers_after_archive_manifest_disk_full(
     )
     archive = tmp_path / "archive"
     original_bytes = (evidence.read_bytes(), traces.read_bytes())
-    original_fsync = rotation_module._fsync_file
+    original_fsync = rotation_module.fsync_file
     failed = False
 
     def fail_manifest_once(path: Path) -> None:
@@ -218,7 +218,7 @@ def test_paired_rotation_recovers_after_archive_manifest_disk_full(
             raise OSError(errno.ENOSPC, "simulated archive disk full")
         original_fsync(path)
 
-    monkeypatch.setattr(rotation_module, "_fsync_file", fail_manifest_once)
+    monkeypatch.setattr(rotation_module, "fsync_file", fail_manifest_once)
     with pytest.raises(OSError, match="simulated archive disk full"):
         rotate_paired_journals(
             evidence,
@@ -231,7 +231,7 @@ def test_paired_rotation_recovers_after_archive_manifest_disk_full(
     assert failed
     assert (evidence.read_bytes(), traces.read_bytes()) == original_bytes
 
-    monkeypatch.setattr(rotation_module, "_fsync_file", original_fsync)
+    monkeypatch.setattr(rotation_module, "fsync_file", original_fsync)
     recovered = recover_paired_journal_rotations(
         evidence,
         traces,
