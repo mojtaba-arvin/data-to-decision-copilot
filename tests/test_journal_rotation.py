@@ -83,11 +83,17 @@ def test_rotation_intent_records_ordered_durable_phases_and_recovery_action(
     assert repeated.event_sha256 == report.event_sha256
 
     report = RotationIntentLog.append(
-        intent, "evidence_replaced", {"evidence_database_sha256": "5" * 64}, now=now
+        intent,
+        "evidence_replaced",
+        {"evidence_active_sha256": segments["evidence_replacement_sha256"]},
+        now=now,
     )
     assert report.next_action == "replace_trace"
     report = RotationIntentLog.append(
-        intent, "trace_replaced", {"trace_database_sha256": "6" * 64}, now=now
+        intent,
+        "trace_replaced",
+        {"trace_active_sha256": segments["trace_replacement_sha256"]},
+        now=now,
     )
     assert report.next_action == "complete"
     report = RotationIntentLog.append(intent, "completed", {}, now=now)
