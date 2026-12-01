@@ -202,3 +202,16 @@ def test_journal_preflight_cli_emits_sanitized_report(
     output = json.loads(capsys.readouterr().out)
     assert output["maintenance_ticket"] == "CHG-1"
     assert output["active_writer_pids"] == []
+
+
+def test_preflight_rejects_boolean_format_version(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _databases(tmp_path)
+    acknowledgement = _acknowledgement(
+        tmp_path, evidence=evidence, traces=traces, now=now, format_version=True
+    )
+
+    with pytest.raises(ValueError, match="format version"):
+        validate_journal_quiescence(
+            acknowledgement, evidence, traces, now=now, process_provider=lambda: []
+        )
