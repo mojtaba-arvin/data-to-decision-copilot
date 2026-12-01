@@ -9,6 +9,43 @@ assert.ok(token && token.length >= 32, "D2D_TOKEN must be supplied by the workfl
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ ignoreHTTPSErrors: true });
+if (process.env.D2D_TEST_STALE_TOKEN_RACE === "1") {
+  let releaseStaleUnauthorized;
+  let markInitialRequestStarted;
+  const staleUnauthorized = new Promise((resolve) => {
+    releaseStaleUnauthorized = resolve;
+  });
+  const initialRequestStarted = new Promise((resolve) => {
+    markInitialRequestStarted = resolve;
+  });
+  await page.route("**/health", async (route) => {
+    if (!route.request().headers().authorization) {
+      markInitialRequestStarted();
+      await staleUnauthorized;
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unauthorized" }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(baseUrl);
+  await initialRequestStarted;
+  await page.locator("#api-token").fill(token);
+  await page.evaluate(() => refresh());
+  releaseStaleUnauthorized();
+  await page.waitForTimeout(100);
+  await page.evaluate(() => refresh());
+  assert.equal(
+    await page.locator("#api-token").inputValue(),
+    token,
+    "a stale unauthenticated refresh response cleared the newly entered API token",
+  );
+} else {
+  await page.goto(baseUrl);
+}
 page.on("requestfailed", (request) => {
   console.error("Browser request failed:", request.url(), request.failure()?.errorText);
 });
