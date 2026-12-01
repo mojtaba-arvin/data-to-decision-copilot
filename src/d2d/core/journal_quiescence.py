@@ -1,13 +1,14 @@
 """Fail-closed operator acknowledgement and process preflight for journal rotation."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import json
 import os
 import shlex
 import socket
 import stat
 import subprocess
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
