@@ -111,6 +111,29 @@ def test_build_service_requires_archive_for_non_genesis_checkpoints(
         )
 
 
+
+def test_build_service_rejects_one_sided_journal_pair_without_bootstrapping_peer(
+    tmp_path: Path,
+) -> None:
+    catalog = tmp_path / "analytics.duckdb"
+    connection = duckdb.connect(str(catalog))
+    connection.execute("CREATE TABLE orders (id INTEGER)")
+    connection.close()
+    evidence = tmp_path / "evidence.sqlite"
+    traces = tmp_path / "traces.sqlite"
+    SQLiteEvidenceStore(evidence)
+
+    with pytest.raises(RuntimeError, match="refusing one-sided bootstrap"):
+        application.build_service(
+            catalog_path=str(catalog),
+            evidence_path=str(evidence),
+            history_path=str(tmp_path / "history.sqlite"),
+            trace_path=str(traces),
+        )
+
+    assert evidence.is_file()
+    assert not traces.exists()
+
 def test_build_service_passes_verified_archive_checkpoints_to_both_stores(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
