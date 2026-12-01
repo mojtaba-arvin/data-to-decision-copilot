@@ -63,6 +63,9 @@ def test_windows_installer_pins_wrapper_and_checks_service_identity() -> None:
     assert "77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448" in script
     assert "Get-FileHash" in script
     assert "S-1-5-19" in script
+    assert 'Join-Path $dataDirectoryFullPath "journal-archive"' in script
+    assert 'icacls.exe $archiveDirectory /grant:r' in script
+    assert 'Assert-RestrictedServiceConfigPath -Path $archiveDirectory' in script
     assert "Win32_Service" in script
     assert "LocalService" in script
     assert "Assert-RestrictedServiceConfigPath" in script
