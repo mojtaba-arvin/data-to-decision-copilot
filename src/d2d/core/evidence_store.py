@@ -407,3 +407,8 @@ class SQLiteEvidenceStore:
                 return VerificationReport(False, expected - start_sequence, "entry digest mismatch")
             previous = entry_hash
         return VerificationReport(True, len(rows))
+
+
+def read_evidence_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
+    """Read the persisted checkpoint without initializing or mutating metadata."""
+    return _read_checkpoint(connection)
