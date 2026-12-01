@@ -14,26 +14,26 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from d2d.core.decision_trace import DecisionTrace
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
-from d2d.core.decision_trace_store import _read_checkpoint as _read_trace_checkpoint
+from d2d.core.decision_trace_store import read_trace_checkpoint
 from d2d.core.evidence import Evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
-from d2d.core.evidence_store import _read_checkpoint as _read_evidence_checkpoint
+from d2d.core.evidence_store import read_evidence_checkpoint
 from d2d.core.journal_chain import GENESIS, create_archive_segment_manifest
 from d2d.core.journal_quiescence import locked_journal_quiescence
 from d2d.core.journal_restore import (
     PairedJournalRestoreReport,
-    _fsync_directory,
-    _fsync_file,
-    _rename_directory_no_replace,
-    _write_genesis_segment_manifest,
+    fsync_directory,
+    fsync_file,
+    rename_directory_no_replace,
     restore_paired_journals,
+    write_genesis_segment_manifest,
 )
-from d2d.core.journal_rotation import RotationIntentLog
+from d2d.core.journal_rotation import RotationIntentLog, RotationIntentReport
 
 StoreCheckpoint = tuple[int, str]
 FaultInjector = Callable[[str], None] | None
@@ -108,13 +108,21 @@ def _ensure_database(path_value: str | Path) -> Path:
     return supplied.resolve(strict=True)
 
 
+def _connect(path: Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(path, timeout=10.0, isolation_level=None)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 10000")
+    return connection
+
+
 def _read_persisted_checkpoint(kind: str, path: Path) -> StoreCheckpoint:
     store = SQLiteEvidenceStore(path) if kind == "evidence" else SQLiteDecisionTraceStore(path)
-    with closing(store._connect()) as connection:
+    with closing(_connect(path)) as connection:
         return (
-            _read_evidence_checkpoint(connection)
+            read_evidence_checkpoint(connection)
             if kind == "evidence"
-            else _read_trace_checkpoint(connection)
+            else read_trace_checkpoint(connection)
         )
 
 
@@ -125,7 +133,7 @@ def _read_head(
 ) -> StoreCheckpoint:
     table = "evidence_journal" if kind == "evidence" else "decision_trace_journal"
     store = SQLiteEvidenceStore(path) if kind == "evidence" else SQLiteDecisionTraceStore(path)
-    with closing(store._connect()) as connection:
+    with closing(_connect(path)) as connection:
         row = connection.execute(
             f"SELECT sequence, entry_sha256 FROM {table} ORDER BY sequence DESC LIMIT 1"
         ).fetchone()
@@ -315,7 +323,7 @@ def _checkpoint_database(path: Path) -> str:
     for suffix in ("-wal", "-shm"):
         if Path(f"{path}{suffix}").exists():
             raise RuntimeError("rotation requires closed SQLite WAL/SHM sidecars")
-    _fsync_file(path)
+    fsync_file(path)
     return mode
 
 
@@ -340,9 +348,9 @@ def _set_empty_checkpoint(
         try:
             count = int(connection.execute(f"SELECT COUNT(*) FROM {journal_table}").fetchone()[0])
             current = (
-                _read_evidence_checkpoint(connection)
+                read_evidence_checkpoint(connection)
                 if kind == "evidence"
-                else _read_trace_checkpoint(connection)
+                else read_trace_checkpoint(connection)
             )
             if count != 0 or current != (0, GENESIS):
                 raise RuntimeError("replacement journal must be a new empty genesis database")
@@ -370,7 +378,7 @@ def _set_empty_checkpoint(
             raise RuntimeError("replacement journal has unexpected WAL/SHM sidecars")
     if os.name != "nt":
         path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    _fsync_file(path)
+    fsync_file(path)
     replacement_store = store_class(path, trusted_checkpoint=checkpoint)
     verification = replacement_store.verify()
     if not verification.valid:
@@ -387,19 +395,19 @@ def _create_tail_snapshot(
     _set_empty_checkpoint(kind, destination, checkpoint, journal_mode)
     store_class = SQLiteEvidenceStore if kind == "evidence" else SQLiteDecisionTraceStore
     table = "evidence_journal" if kind == "evidence" else "decision_trace_journal"
-    store = store_class(destination, trusted_checkpoint=checkpoint)
     with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as connection:
         rows = connection.execute(
             f"SELECT payload FROM {table} WHERE sequence > ? ORDER BY sequence",
             (checkpoint[0],),
         ).fetchall()
-    for (payload,) in rows:
-        record = (
-            Evidence.model_validate_json(str(payload))
-            if kind == "evidence"
-            else DecisionTrace.model_validate_json(str(payload))
-        )
-        store.append(record)
+    if kind == "evidence":
+        store = SQLiteEvidenceStore(destination, trusted_checkpoint=checkpoint)
+        for (payload,) in rows:
+            store.append(Evidence.model_validate_json(str(payload)))
+    else:
+        store = SQLiteDecisionTraceStore(destination, trusted_checkpoint=checkpoint)
+        for (payload,) in rows:
+            store.append(DecisionTrace.model_validate_json(str(payload)))
     verification = store.verify()
     if not verification.valid:
         raise RuntimeError(f"reconstructed {kind} tail snapshot is invalid: {verification.error}")
@@ -429,7 +437,7 @@ def _snapshot_segment(
         )
     if os.name != "nt":
         destination.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    _fsync_file(destination)
+    fsync_file(destination)
 
 
 def _create_segments_and_replacements(
@@ -520,13 +528,13 @@ def _create_segments_and_replacements(
             if not report:
                 raise RuntimeError(f"{kind} segment manifest creation failed")
         else:
-            _write_genesis_segment_manifest(
+            write_genesis_segment_manifest(
                 database_path,
                 manifest_path,
                 journal_kind="evidence" if kind == "evidence" else "decision_trace",
                 schema_version=1,
             )
-        _fsync_file(manifest_path)
+        fsync_file(manifest_path)
 
     for kind in ("evidence", "trace"):
         replacement_path = staging_directory / (
@@ -541,11 +549,11 @@ def _create_segments_and_replacements(
 
     for path in staging_directory.iterdir():
         if path.is_file():
-            _fsync_file(path)
-    _fsync_directory(staging_directory)
+            fsync_file(path)
+    fsync_directory(staging_directory)
     _inject(fault_injector, "after_snapshot")
-    _rename_directory_no_replace(staging_directory, published_directory)
-    _fsync_directory(rotation_directory)
+    rename_directory_no_replace(staging_directory, published_directory)
+    fsync_directory(rotation_directory)
     _inject(fault_injector, "after_segments_directory_published")
     return published_directory
 
@@ -604,8 +612,9 @@ def _published_payload(
             document = json.loads(manifest_path.read_bytes())
             if not isinstance(document, dict):
                 raise RuntimeError("published rotation manifest must be an object")
-            if document.get("journal_kind") == journal_kind:
-                candidates.append(document)
+            manifest_document = cast(dict[str, Any], document)
+            if manifest_document.get("journal_kind") == journal_kind:
+                candidates.append(manifest_document)
         if len(candidates) > 1:
             raise RuntimeError(f"multiple new {kind} manifests in one paired rotation")
         if candidates:
@@ -674,10 +683,10 @@ def _atomic_replace_active(
     shutil.copyfile(replacement, temporary)
     if os.name != "nt":
         temporary.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    _fsync_file(temporary)
+    fsync_file(temporary)
     os.replace(temporary, active)
-    _fsync_file(active)
-    _fsync_directory(active.parent)
+    fsync_file(active)
+    fsync_directory(active.parent)
     for suffix in ("-wal", "-shm"):
         if Path(f"{active}{suffix}").exists():
             raise RuntimeError("SQLite sidecars appeared during atomic journal replacement")
@@ -687,12 +696,10 @@ def _resume_intent_unlocked(
     intent_path: Path,
     *,
     fault_injector: FaultInjector = None,
-) -> Any:
+) -> RotationIntentReport:
     report = RotationIntentLog.read(intent_path)
     if report.phase == "prepared":
         prepared = report.prepared_payload
-        if prepared is None:
-            raise RuntimeError("prepared rotation intent has no prepared payload")
         published_directory = Path(str(prepared["archive_directory"])) / "segments"
         if not published_directory.exists():
             _create_segments_and_replacements(
@@ -761,11 +768,9 @@ def _resume_intent_unlocked(
     return report
 
 
-def _rotation_report(report: Any) -> PairedRotationReport:
+def _rotation_report(report: RotationIntentReport) -> PairedRotationReport:
     prepared = report.prepared_payload
     published = report.published_payload
-    if prepared is None:
-        raise RuntimeError("completed rotation has no prepared payload")
     if published is None:
         return PairedRotationReport(
             rotated=False,
