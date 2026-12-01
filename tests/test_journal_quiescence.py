@@ -15,6 +15,7 @@ from d2d.core.journal_quiescence import (
     WindowsAclSnapshot,
     canonical_json,
     is_d2d_writer_command,
+    inspect_windows_acknowledgement_acl,
     validate_journal_quiescence,
     validate_windows_acl_snapshot,
 )
@@ -312,17 +313,16 @@ def test_windows_acknowledgement_acl_requires_valid_reader_sid() -> None:
 def test_windows_acl_inspection_failure_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from d2d.core import journal_quiescence
-
+    
     acknowledgement = tmp_path / "ack.json"
     acknowledgement.write_text("{}", encoding="utf-8")
 
     def fail_inspection(*args: object, **kwargs: object) -> None:
         raise OSError("ACL inspection unavailable")
 
-    monkeypatch.setattr(journal_quiescence.subprocess, "run", fail_inspection)
+    monkeypatch.setattr("d2d.core.journal_quiescence.subprocess.run", fail_inspection)
     with pytest.raises(PermissionError, match="cannot inspect Windows acknowledgement ACL"):
-        journal_quiescence._windows_ack_acl(acknowledgement)
+        inspect_windows_acknowledgement_acl(acknowledgement)
 
 
 def test_preflight_rejects_symlink_acknowledgement(tmp_path: Path) -> None:
