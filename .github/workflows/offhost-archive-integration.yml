@@ -7,6 +7,7 @@ on:
       - "src/d2d/core/archive_transport.py"
       - "src/d2d/core/s3_archive_transport.py"
       - "scripts/offhost_archive_integration.py"
+      - "scripts/offhost_runtime_integration.py"
       - ".github/workflows/offhost-archive-integration.yml"
   workflow_dispatch:
 
