@@ -15,6 +15,7 @@ from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_quiescence import canonical_json
+from d2d.core.sql_executor import QueryResult
 from d2d.core.journal_rotation_coordinator import (
     load_verified_trusted_checkpoints,
     rotate_paired_journals,
@@ -60,15 +61,19 @@ def _rotated_runtime(directory: Path) -> tuple[Path, Path, Path, Path, Path]:
     evidence_store = SQLiteEvidenceStore(evidence)
     evidence_store.append(
         create_execution_evidence(
-            source_id="analytics-catalog",
-            query="How many orders are recorded?",
             sql="SELECT COUNT(*) AS order_count FROM orders",
+            dialect="duckdb",
+            result=QueryResult(
+                columns=("order_count",),
+                rows=((1,),),
+                captured_rows=1,
+                output_bytes=8,
+                truncated=False,
+            ),
+            source_id="analytics-catalog",
             schema_fingerprint="a" * 64,
             execution_ms=1.0,
             data_version="snapshot-1",
-            row_count=1,
-            columns=("order_count",),
-            sample=({"order_count": 1},),
         )
     )
     SQLiteDecisionTraceStore(traces)
