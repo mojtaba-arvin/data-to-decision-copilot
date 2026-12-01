@@ -27,7 +27,7 @@ def test_launchd_monitor_template_is_non_secret_and_least_privilege() -> None:
     assert "token" not in str(document).lower()
 
 
-def test_windows_monitor_template_uses_dedicated_account_and_bounded_logs() -> None:
+def test_windows_monitor_template_uses_localservice_and_bounded_logs() -> None:
     path = ROOT / "contrib/windows/d2d-storage-monitor.xml"
     root = ET.fromstring(path.read_text(encoding="utf-8"))
 
@@ -35,13 +35,49 @@ def test_windows_monitor_template_uses_dedicated_account_and_bounded_logs() -> N
     assert root.findtext("startmode") == "Automatic"
     assert root.findtext("stoptimeout") == "5 sec"
     assert root.find("onfailure") is not None
-    assert root.findtext("serviceaccount/username") == ".\\d2d-monitor"
-    assert root.findtext("serviceaccount/prompt") == "console"
+    assert root.findtext("serviceaccount/domain") == "NT AUTHORITY"
+    assert root.findtext("serviceaccount/user") == "LocalService"
+    assert root.findtext("autoRefresh") == "false"
     assert root.findtext("executable", "").endswith("Scripts\\d2d.exe")
     assert "doctor --watch" in root.findtext("arguments", "")
     assert root.findtext("logpath") == "C:\\ProgramData\\d2d\\logs"
-    assert root.findtext("log/sizeThreshold") == "1024"
+    assert root.findtext("log/sizeThreshold") == "1048576"
     assert root.findtext("log/keepFiles") == "3"
     assert root.find("serviceaccount/password") is None
+    assert root.find("serviceaccount/username") is None
+    assert root.find("serviceaccount/prompt") is None
     assert "password" not in path.read_text(encoding="utf-8").lower()
     assert "token" not in path.read_text(encoding="utf-8").lower()
+
+
+
+def test_windows_installer_pins_wrapper_and_checks_service_identity() -> None:
+    script = (ROOT / "contrib/windows/install-storage-monitor.ps1").read_text(
+        encoding="utf-8"
+    )
+    assert "v2.14.2" in script
+    assert "77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448" in script
+    assert "Get-FileHash" in script
+    assert "S-1-5-19" in script
+    assert "Win32_Service" in script
+    assert "LocalService" in script
+    assert "Assert-RestrictedServiceConfigPath" in script
+    assert "S-1-5-32-544" in script
+    assert "Program Files" in script
+    assert "/inheritance:r" not in script
+    assert '($serviceSid + ":(OI)(CI)RX")' in script
+
+
+def test_native_service_smokes_cover_launchd_identity_and_windows_scm() -> None:
+    launchd = (ROOT / "scripts/native_launchd_smoke.py").read_text(encoding="utf-8")
+    windows = (ROOT / "scripts/native_winsw_smoke.ps1").read_text(encoding="utf-8")
+    assert '"UserName"] = "_d2d"' in launchd
+    assert '"GroupName"] = "_d2d"' in launchd
+    assert '"bootstrap", "system"' in launchd
+    assert '"bootout", f"system/{label}"' in launchd
+    assert "D2D_RUN_NATIVE_SERVICE_TESTS" in launchd
+    assert "WinSW-x64.exe" in windows
+    assert "S-1-5-19" in windows
+    assert "start-count.txt" in windows
+    assert "exit 1" in windows
+    assert "uninstall" in windows

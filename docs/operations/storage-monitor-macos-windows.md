@@ -7,14 +7,15 @@ install or supervise the analytics API itself.
 
 | Platform | Deployment target | Service manager | Current validation |
 |---|---|---|---|
-| macOS | macOS 13 Ventura and newer, Python 3.13 | launchd LaunchDaemon | plist syntax and policy are checked in CI; native launchd lifecycle still requires a macOS host |
-| Windows | Windows 11 22H2+ and Windows Server 2022+, Python 3.13 x64 | WinSW v3 + Windows Service Control Manager | XML and policy are checked in CI; native SCM/service-account/stop behavior still requires a Windows host |
+| macOS | macOS 13 Ventura and newer, Python 3.13 | launchd LaunchDaemon | native bootstrap/identity/graceful-bootout smoke test on macOS CI |
+| Windows | Windows 11 22H2+ and Windows Server 2022+, Python 3.13 x64 | WinSW v2.14.2 + Windows Service Control Manager | XML/policy checks plus a native WinSW install/start/restart/stop/uninstall smoke test on Windows CI |
 
 These are deployment targets, not a claim that native service-manager acceptance
-has passed. The repository's Linux/systemd integration remains the only
-native-host service integration currently exercised by the release workflow.
-Do not describe macOS or Windows deployment as production-certified until
-native-host install, restart, log, stop, upgrade, and recovery drills pass.
+has passed. The cross-platform CI matrix exercises launchd on a native macOS runner and
+WinSW/SCM on a native Windows runner. Those smoke tests validate service
+manager lifecycle and the configured service identity, but do not certify a
+customer host's local filesystem layout, account policy, firewall, upgrade
+procedure, or backup/recovery operations.
 
 The monitor is read-only: it inspects filesystem capacity, SQLite structural
 integrity, and the optional worker-event JSONL source. It does not prune,
@@ -60,44 +61,47 @@ The plist uses `ProgramArguments` directly (no shell), `Umask=077`, a
 non-login account, a bounded restart throttle, and explicit stdout/stderr
 paths. Keep the plist and parent directory root-owned.
 
-## Windows service (WinSW v3)
+## Windows service (WinSW v2.14.2)
 
 Templates:
 - `contrib/windows/d2d-storage-monitor.xml`
 - `contrib/windows/install-storage-monitor.ps1`
 
+The supported wrapper is the x64 WinSW v2.14.2 release asset. Its published
+SHA-256 is
+`77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448`.
+The installer verifies this exact digest before installing the service. Do not
+substitute a v3 preview binary: WinSW v2 uses the `serviceaccount/domain` and
+`serviceaccount/user` schema, while v3 uses `username`.
+
 1. Install Python 3.13 x64 and the application into
    `C:\Program Files\d2d\venv`. Create
-   `C:\ProgramData\d2d` and populate the four database files. Create a
-   dedicated local non-administrator account named `d2d-monitor`; give it no
-   interactive logon rights. Create it from an elevated PowerShell prompt
-   without putting its password in command history:
-
+   `C:\ProgramData\d2d` and populate the four database files. The service
+   runs as the built-in, non-administrator `NT AUTHORITY\LocalService`
+   account; no password or interactive login is required.
+2. Download `WinSW-x64.exe` from the official
+   [WinSW v2.14.2 release](https://github.com/winsw/winsw/releases/tag/v2.14.2),
+   verify the SHA-256 above, and place the reviewed binary at
+   `C:\Program Files\d2d\monitor\d2d-storage-monitor.exe`. Place the XML
+   beside it as `d2d-storage-monitor.xml`. Set the dedicated wrapper tree's
+   owner to Administrators before installation:
    ```powershell
-   $password = Read-Host "Service account password" -AsSecureString
-   New-LocalUser -Name "d2d-monitor" -Password $password -PasswordNeverExpires -UserMayNotChangePassword
+   icacls "C:\Program Files\d2d" /setowner "BUILTIN\Administrators" /T /C
    ```
-
-   Apply the host's local security policy to deny interactive and Remote
-   Desktop logon for this account; retain only the service-logon right.
-2. Obtain WinSW v3 from its official release channel, pin the exact release
-   and verify its published SHA-256 in the deployment change record. Do not
-   download or auto-update the wrapper from the service at runtime. Place the
-   reviewed binary at
-   `C:\Program Files\d2d\monitor\d2d-storage-monitor.exe` and the XML
-   beside it as `d2d-storage-monitor.xml`.
-3. Review the absolute paths. The XML prompts interactively for the
-   `.\d2d-monitor` account password during service installation; the
-   password is not stored in the XML, PowerShell script, command line, or
-   repository. Run an elevated PowerShell session:
+3. Review the absolute paths and run an elevated PowerShell session:
 
    ```powershell
    .\contrib\windows\install-storage-monitor.ps1
-   Get-Service D2DStorageMonitor
+   Get-CimInstance Win32_Service -Filter "Name='D2DStorageMonitor'" |
+     Select-Object Name, State, StartName
    ```
 
-   The script installs the service, grants the service account read-only
-   access to data files, and grants modify access only to the log directory.
+   The installer verifies the wrapper hash, preserves existing application
+   writer ACLs, resets only LocalService's explicit data-file grant to
+   read/traverse, grants it modify access only to the log directory, installs
+   the service, and verifies `Win32_Service.StartName`
+   is `NT AUTHORITY\LocalService` before starting it. It refuses to overwrite
+   an existing service.
 4. Inspect status with `Get-Service D2DStorageMonitor`. WinSW writes bounded
    rolling logs (1 MiB, three files) under
    `C:\ProgramData\d2d\logs`; use Event Viewer / Windows Application log
@@ -108,26 +112,25 @@ Templates:
    not exit within five seconds, WinSW forcibly terminates the child. This is
    bounded shutdown, not a power-loss durability guarantee. The monitor flushes
    each JSONL line as it is emitted and has no persistent in-memory cursor.
-6. Upgrade by stopping the service, updating the venv and reviewed WinSW
-   binary/configuration, then running the wrapper's `refresh` and
-   `restart` commands. Uninstall with the wrapper's `stop` then
-   `uninstall` commands; retain logs and data files according to the host's
-   retention policy. Recovery is service restart plus log/event-source review;
-   do not run automatic journal repair.
+6. The XML sets `autoRefresh=false` to avoid a restricted service account
+   needing extra SCM permissions when configuration timestamps change. For an
+   upgrade, stop and uninstall the service, update the venv and reviewed
+   wrapper/configuration, then reinstall and verify `StartName` again.
+   Uninstall with the wrapper's `stop` then `uninstall` commands; retain logs
+   and data files according to the host's retention policy. Recovery is
+   service restart plus log/event-source review; do not run automatic journal
+   repair.
 
 The Windows template does not enable webhook delivery and contains no secret.
-WinSW's interactive console prompt obtains the local service account password
-at installation time; it is passed to the Service Control Manager rather than
-stored in the XML or command arguments.
-If outbound alerting is later approved, use a separately reviewed
-OS-protected secret-injection mechanism and explicit network egress policy;
-never add tokens to WinSW XML or service command arguments.
+The LocalService account has no password and the installer does not create a
+custom user or prompt for credentials. The wrapper executable and XML must be
+owned by Administrators/SYSTEM and non-writable by LocalService.
+## Remaining customer-host qualification
 
-## Native-host acceptance still required
-
-On each supported OS family, verify: clean install, service account identity
-and ACLs, start-on-boot, crash restart, log rotation/permissions, SIGTERM or
-SCM stop behavior, bounded shutdown, upgrade/restart, uninstall, and recovery
-after an interrupted upgrade. Record OS build, Python version, wrapper/service
-manager version, exact commands, exit codes, and log evidence. CI parsing of
-the templates is not a substitute for these native-host results.
+CI runs native service-manager smoke tests: launchd bootstrap/print/bootout
+under a dedicated non-login `_d2d` account on macOS, and WinSW v2.14.2
+install/start/failure-restart/stop/uninstall under LocalService on Windows.
+A customer deployment still needs host-specific checks for actual data
+directory ACLs, application upgrade/rollback, log retention, and recovery
+after an interrupted package upgrade. Record OS build, Python version,
+wrapper/service-manager version, exact commands, exit codes, and log evidence.

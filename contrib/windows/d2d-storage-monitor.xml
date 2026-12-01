@@ -5,10 +5,11 @@
   <executable>C:\Program Files\d2d\venv\Scripts\d2d.exe</executable>
   <arguments>doctor --watch --interval-seconds 30 --catalog "C:\ProgramData\d2d\analytics.duckdb" --evidence-db "C:\ProgramData\d2d\d2d-evidence.sqlite" --history-db "C:\ProgramData\d2d\d2d-history.sqlite" --trace-db "C:\ProgramData\d2d\d2d-traces.sqlite" --worker-event-log "C:\ProgramData\d2d\worker-events.jsonl" --worker-event-interval-seconds 1</arguments>
   <workingdirectory>C:\ProgramData\d2d</workingdirectory>
-  <serviceaccount><username>.\d2d-monitor</username><prompt>console</prompt><allowservicelogon>true</allowservicelogon></serviceaccount>
+  <serviceaccount><domain>NT AUTHORITY</domain><user>LocalService</user></serviceaccount>
+  <autoRefresh>false</autoRefresh>
   <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
   <startmode>Automatic</startmode><onfailure action="restart" delay="5 sec"/>
   <stoptimeout>5 sec</stoptimeout><stopparentprocessfirst>true</stopparentprocessfirst>
   <logpath>C:\ProgramData\d2d\logs</logpath>
-  <log mode="roll-by-size"><sizeThreshold>1024</sizeThreshold><keepFiles>3</keepFiles></log>
+  <log mode="roll-by-size"><sizeThreshold>1048576</sizeThreshold><keepFiles>3</keepFiles></log>
 </service>

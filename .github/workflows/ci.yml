@@ -660,7 +660,7 @@ jobs:
 
   cross-platform-monitor-contract:
     name: Cross-platform monitor contract (${{ matrix.os }})
-    timeout-minutes: 5
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -684,21 +684,38 @@ jobs:
       - name: Validate launchd property list
         if: runner.os == 'macOS'
         run: plutil -lint contrib/macos/com.data-to-decision-copilot.storage-monitor.plist
-      - name: Parse Windows installer without executing it
+      - name: Exercise native launchd bootstrap, identity, and graceful bootout
+        if: runner.os == 'macOS'
+        run: |
+          python_path="$(uv run --locked python -c 'import sys; print(sys.executable)')"
+          sudo env D2D_RUN_NATIVE_SERVICE_TESTS=1 "$python_path" scripts/native_launchd_smoke.py
+      - name: Parse Windows service scripts without executing them
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
+          foreach ($path in @(
             "contrib/windows/install-storage-monitor.ps1",
-            [ref]$tokens,
-            [ref]$errors
-          ) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | Format-List
-            exit 1
+            "scripts/native_winsw_smoke.ps1"
+          )) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $path,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              Write-Error "PowerShell parse failed for $path"
+              $errors | Format-List
+              exit 1
+            }
           }
       - name: Validate Windows acknowledgement ACL enforcement
         if: runner.os == 'Windows'
         run: uv run --locked pytest -vv tests/test_windows_journal_acl.py
+      - name: Exercise native WinSW install, restart, stop, and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          D2D_RUN_NATIVE_SERVICE_TESTS: "1"
+        run: ./scripts/native_winsw_smoke.ps1
