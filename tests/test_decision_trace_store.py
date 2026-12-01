@@ -958,6 +958,7 @@ def test_decision_trace_store_rejects_unsupported_future_schema_version(tmp_path
             "SELECT value FROM trace_store_meta WHERE key = 'schema_version'"
         ).fetchone()[0] == "999"
 
+
 def test_decision_trace_store_rejects_missing_schema_metadata_without_repair(
     tmp_path: Path,
 ) -> None:
