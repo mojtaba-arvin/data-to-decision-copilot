@@ -55,7 +55,7 @@ from d2d.operational_events import (
 from d2d.runtime_supervisor import supervise_process
 
 
-def _parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="d2d", description="Evidence-backed read-only analytics")
     subparsers = parser.add_subparsers(dest="command", required=True)
     journal = subparsers.add_parser(
@@ -273,7 +273,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    args = build_parser().parse_args(argv)
     if args.command == "recovery":
         if args.recovery_action == "backup":
             report = backup_runtime(
