@@ -68,7 +68,8 @@ class SignatureEnvelope:
         }
 
     def to_bytes(self) -> bytes:
-        return _canonical(self.to_document())
+        validated = SignatureEnvelope.from_document(self.to_document())
+        return _canonical(validated.to_document())
 
     @classmethod
     def from_document(cls, document: Mapping[str, Any]) -> SignatureEnvelope:
@@ -89,7 +90,7 @@ class SignatureEnvelope:
         if document["algorithm"] != "Ed25519":
             raise ValueError("unsupported archive signature algorithm")
         kind = document["journal_kind"]
-        if kind not in {"evidence", "decision_trace"}:
+        if not isinstance(kind, str) or kind not in {"evidence", "decision_trace"}:
             raise ValueError("archive signature journal kind is invalid")
         key_id = document["key_id"]
         if not isinstance(key_id, str) or not _KEY_ID.fullmatch(key_id):
@@ -193,13 +194,13 @@ def _validate_public_key_pem(value: object) -> str:
 
 
 def _validate_key(key: TrustedArchiveKey) -> None:
-    if not _KEY_ID.fullmatch(key.key_id):
+    if not isinstance(key.key_id, str) or not _KEY_ID.fullmatch(key.key_id):
         raise ValueError("trust-store key ID is invalid")
     if key.algorithm != "Ed25519":
         raise ValueError("trust-store key algorithm must be Ed25519")
     _validate_public_key_pem(key.public_key_pem)
     created = _parse_utc(key.created_at_utc)
-    if key.status not in {"active", "retired", "revoked"}:
+    if not isinstance(key.status, str) or key.status not in {"active", "retired", "revoked"}:
         raise ValueError("trust-store key status is invalid")
     if key.status == "active" and (
         key.retired_at_utc is not None or key.revoked_at_utc is not None
