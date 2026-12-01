@@ -6,6 +6,7 @@ prevent callers from accepting a stale table replica as the current head.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any, Protocol, cast
 
@@ -16,6 +17,8 @@ _TABLE_KEY = "retention-anchor-head"
 
 class DynamoDBClient(Protocol):
     """Minimal subset of the boto3 DynamoDB client used by this adapter."""
+
+    meta: Any
 
     def get_item(self, **kwargs: Any) -> Mapping[str, Any]: ...
 
@@ -45,6 +48,29 @@ class DynamoDBRetentionAnchorHeadGuard:
     def __init__(self, *, client: DynamoDBClient, table_name: str) -> None:
         if not table_name.strip():
             raise ValueError("DynamoDB retention-anchor table name is required")
+        config = getattr(getattr(client, "meta", None), "config", None)
+        connect_timeout: object = getattr(config, "connect_timeout", None)
+        read_timeout: object = getattr(config, "read_timeout", None)
+        retries_value: object = getattr(config, "retries", None)
+        if (
+            isinstance(connect_timeout, bool)
+            or not isinstance(connect_timeout, (int, float))
+            or not math.isfinite(connect_timeout)
+            or connect_timeout <= 0
+            or isinstance(read_timeout, bool)
+            or not isinstance(read_timeout, (int, float))
+            or not math.isfinite(read_timeout)
+            or read_timeout <= 0
+            or not isinstance(retries_value, Mapping)
+        ):
+            raise ValueError(
+                "DynamoDB client must configure finite connect/read timeouts and exactly one SDK attempt"
+            )
+        retries = cast(Mapping[str, object], retries_value)
+        if retries.get("total_max_attempts") != 1:
+            raise ValueError(
+                "DynamoDB client must configure finite connect/read timeouts and exactly one SDK attempt"
+            )
         self._client = client
         self._table_name = table_name
 
