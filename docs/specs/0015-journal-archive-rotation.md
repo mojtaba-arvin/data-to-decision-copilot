@@ -245,3 +245,16 @@ coordinated; operators must stop those writers before archive or rotation
 operations. Checkpoint advancement, active-database replacement, crash recovery,
 and idempotent retry remain disabled until their state machine is implemented
 and fault-injection tested.
+
+
+## Operator quiescence preflight boundary
+
+Issue #177 now provides a host-bound, time-limited operator maintenance
+attestation and a process scan for known D2D writer commands. See
+[the journal quiescence runbook](../operations/journal-quiescence.md).
+This is a point-in-time preflight only: it does not prove that arbitrary
+external SQLite writers are absent, prevent a later service restart, or
+acquire locks. A rotation coordinator must repeat it while holding both
+journal locks and preserve the operator's maintenance controls through
+durable publication and recovery. No rotation or retention is enabled by
+this preflight.
