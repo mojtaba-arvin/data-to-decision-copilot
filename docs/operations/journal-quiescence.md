@@ -48,10 +48,10 @@ owned by the invoking user and have mode 0600 or stricter.
 
 On Windows, the application inspects the file owner and DACL before parsing
 the acknowledgement. The file must be a regular non-reparse-point file,
-owned by the invoking operator or by the built-in Administrators group when
-the invoking token is elevated, and have a protected DACL with no inherited or
-unapproved ACEs. The invoking user's SID must be present in the allowlist even
-when an elevated token owns the file as Administrators. The only permitted
+owned by the invoking operator or by the built-in Administrators group, and
+have a protected DACL with no inherited or unapproved ACEs. The invoking
+user's SID must have an explicit write-capable allow ACE even when the file is
+owned by Administrators. The only permitted
 principals are the operator, the built-in Administrators group, and explicitly
 supplied service-reader SIDs. Service reader ACEs must be read-only. Obtain
 each service account SID from the host, not from a localized display name:
