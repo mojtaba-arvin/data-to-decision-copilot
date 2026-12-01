@@ -385,8 +385,9 @@ def _parse_events(path: Path) -> list[dict[str, Any]]:
         raise ValueError("rotation intent ledger must live in its archive directory")
     evidence_path = _absolute_path(prepared["evidence_database"], "evidence_database")
     trace_path = _absolute_path(prepared["trace_database"], "trace_database")
-    _ensure_no_sqlite_sidecars(evidence_path)
-    _ensure_no_sqlite_sidecars(trace_path)
+    if events[-1]["phase"] != "completed":
+        _ensure_no_sqlite_sidecars(evidence_path)
+        _ensure_no_sqlite_sidecars(trace_path)
     if len(events) == 1:
         if _file_sha256(evidence_path) != prepared["evidence_source_database_sha256"]:
             raise ValueError("prepared Evidence database no longer matches its source digest")
