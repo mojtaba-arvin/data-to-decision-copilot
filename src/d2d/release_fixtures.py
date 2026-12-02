@@ -164,7 +164,11 @@ def capture_fixtures(
             evidence=(binding,),
             trace_sha256="0" * 64,
         )
-        trace = trace.model_copy(update={\n            "trace_sha256": _canonical_digest(\n                trace.model_dump(mode="json", exclude={"trace_sha256"})\n            )\n        })
+        trace = trace.model_copy(update={
+            "trace_sha256": _canonical_digest(
+                trace.model_dump(mode="json", exclude={"trace_sha256"})
+            )
+        })
         trace_store.append(trace)
         trace_report = trace_store.verify(evidence_store=evidence_store)
         if not trace_report.valid or trace_report.records_checked != 1:
