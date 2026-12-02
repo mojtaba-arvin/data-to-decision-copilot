@@ -1,0 +1,39 @@
+name: Branch patch-equivalence audit
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/branch-patch-equivalence-audit.yml"
+      - "scripts/audit_branch_equivalence.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branch-patch-equivalence-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Audit historical branch work
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out complete Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch all branch refs
+        run: git fetch --force origin '+refs/heads/*:refs/remotes/origin/*'
+      - name: Audit patch equivalence without mutating refs
+        run: python scripts/audit_branch_equivalence.py --base origin/main | tee branch-equivalence-audit.json
+      - name: Publish audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: branch-equivalence-audit
+          path: branch-equivalence-audit.json
+          if-no-files-found: error
+          retention-days: 30
