@@ -91,7 +91,7 @@ def test_rejects_duplicate_principal_and_digest() -> None:
         IdentityRegistry.from_json(json.dumps(data))
 
 
-def test_loads_owner_only_registry_file(tmp_path: Path) -> None:
+@pytest.mark.skipif(os.name == "nt", reason="Windows ACL verification is not implemented")\ndef test_loads_owner_only_registry_file(tmp_path: Path) -> None:
     path = tmp_path / "identities.json"
     path.write_text(_document(), encoding="utf-8")
     if os.name == "posix":
@@ -123,3 +123,13 @@ def test_rejects_symlink_registry_file(tmp_path: Path) -> None:
     link.symlink_to(target)
     with pytest.raises(IdentityConfigurationError, match="symlink"):
         IdentityRegistry.from_file(link)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows ACL boundary")
+def test_rejects_identity_registry_file_until_windows_acl_verification_exists(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "identities.json"
+    path.write_text(_document(), encoding="utf-8")
+    with pytest.raises(IdentityConfigurationError, match="Windows identity-file ACL"):
+        IdentityRegistry.from_file(path)
