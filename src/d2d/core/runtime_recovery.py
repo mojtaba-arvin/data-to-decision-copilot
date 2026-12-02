@@ -9,9 +9,9 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import re
 import shutil
 import sqlite3
-import re
 import tempfile
 from contextlib import closing
 from dataclasses import dataclass
