@@ -88,6 +88,7 @@ def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
         "--bucket", "archive-bucket",
         "--object-key", "runtime/backup.age",
         "--recipient", "age1publicrecipient",
+        "--tenant-id", "tenant-a",
     ])
     restore = build_parser().parse_args([
         "offhost", "restore",
@@ -96,13 +97,16 @@ def test_offhost_cli_exposes_upload_and_exact_version_restore() -> None:
         "--version-id", "exact-version",
         "--identity-file", "identity.txt",
         "--output", "restored-runtime",
+        "--tenant-id", "tenant-a",
     ])
 
     assert upload.command == "offhost"
     assert upload.offhost_action == "upload"
     assert upload.evidence_db == Path("evidence.sqlite")
+    assert upload.tenant_id == "tenant-a"
     assert restore.offhost_action == "restore"
     assert restore.version_id == "exact-version"
+    assert restore.tenant_id == "tenant-a"
 
 
 @pytest.mark.parametrize(
