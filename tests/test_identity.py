@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from d2d.identity import (
+    IdentityConfigurationError,
+    IdentityRegistry,
+    token_sha256,
+)
+
+
+def _document(*, tenant: str = "tenant-a", active: bool = True) -> str:
+    return json.dumps({
+        "version": 1,
+        "principals": [{
+            "principal_id": "operator-1",
+            "tenant_id": tenant,
+            "token_sha256": token_sha256("a" * 40),
+            "roles": ["schema:read", "query:execute"],
+            "active": active,
+        }],
+    })
+
+
+def test_authenticates_hashed_token_and_exposes_only_principal_metadata() -> None:
+    registry = IdentityRegistry.from_json(_document())
+    principal = registry.authenticate("a" * 40)
+    assert principal is not None
+    assert principal.principal_id == "operator-1"
+    assert principal.tenant_id == "tenant-a"
+    assert principal.roles == frozenset({"schema:read", "query:execute"})
+    assert registry.authenticate("b" * 40) is None
+    assert registry.authenticate(None) is None
+
+
+def test_revoked_principal_is_not_authenticated() -> None:
+    registry = IdentityRegistry.from_json(_document(active=False))
+    assert registry.authenticate("a" * 40) is None
+
+
+def test_rejects_multiple_tenants_until_storage_isolation_exists() -> None:
+    first = json.loads(_document())
+    second = json.loads(_document(tenant="tenant-b"))
+    second["principals"][0]["principal_id"] = "operator-2"
+    second["principals"][0]["token_sha256"] = token_sha256("b" * 40)
+    first["principals"].extend(second["principals"])
+    with pytest.raises(IdentityConfigurationError, match="exactly one tenant"):
+        IdentityRegistry.from_json(json.dumps(first))
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda data: data.update(version=2),
+    lambda data: data.update(extra=True),
+    lambda data: data["principals"][0].update(unknown=True),
+    lambda data: data["principals"][0].update(roles=["admin"]),
+    lambda data: data["principals"][0].update(token_sha256="not-a-digest"),
+])
+def test_rejects_malformed_registry(mutate) -> None:
+    data = json.loads(_document())
+    mutate(data)
+    with pytest.raises(IdentityConfigurationError):
+        IdentityRegistry.from_json(json.dumps(data))
+
+
+def test_rejects_duplicate_principal_and_digest() -> None:
+    data = json.loads(_document())
+    data["principals"].append(dict(data["principals"][0]))
+    with pytest.raises(IdentityConfigurationError, match="unique"):
+        IdentityRegistry.from_json(json.dumps(data))
+
+
+def test_loads_owner_only_registry_file(tmp_path: Path) -> None:
+    path = tmp_path / "identities.json"
+    path.write_text(_document(), encoding="utf-8")
+    if os.name == "posix":
+        path.chmod(0o600)
+    registry = IdentityRegistry.from_file(path)
+    assert registry.authenticate("a" * 40) is not None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission check")
+def test_rejects_group_or_world_readable_registry(tmp_path: Path) -> None:
+    path = tmp_path / "identities.json"
+    path.write_text(_document(), encoding="utf-8")
+    path.chmod(0o644)
+    with pytest.raises(IdentityConfigurationError, match="permissions"):
+        IdentityRegistry.from_file(path)
+
+
+def test_token_digest_helper_requires_strong_token() -> None:
+    with pytest.raises(ValueError, match="32"):
+        token_sha256("short")
