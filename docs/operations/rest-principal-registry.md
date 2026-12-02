@@ -38,8 +38,8 @@ On POSIX, the registry must be a regular, non-symlink file, no larger than
 Windows identity-file mode currently fails closed because native ACL ownership
 and write-access verification has not yet been implemented. Use the legacy
 shared-token compatibility mode on Windows until that gate is completed. The
-multi-tenant resource-map mode is POSIX-only and requires an owner-only storage
-root; it fails closed on Windows. The parser rejects unknown fields, duplicate IDs/digests, unknown roles, and
+multi-tenant resource-map mode currently requires Linux and an owner-only
+storage root; it fails closed on other operating systems. The parser rejects unknown fields, duplicate IDs/digests, unknown roles, and
 malformed digests. Tenant IDs must exactly match the separate resource map in
 multi-tenant mode.
 
