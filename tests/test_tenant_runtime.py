@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -11,7 +12,7 @@ import pytest
 from d2d.tenant_runtime import TenantResourceRegistry
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="tenant resource mode requires verified POSIX ownership and mode"
+    sys.platform != "linux", reason="tenant resource mode currently supports Linux only"
 )
 
 
