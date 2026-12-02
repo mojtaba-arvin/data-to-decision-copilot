@@ -85,6 +85,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/d2d-wheel-smoke"
           "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" -m pip install --disable-pip-version-check dist/*.whl
+          export PATH="$RUNNER_TEMP/d2d-wheel-smoke/bin:$PATH"
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" "$GITHUB_WORKSPACE/scripts/smoke_installed_wheel.py"
       - name: Record artifact hashes
