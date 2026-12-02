@@ -3,11 +3,11 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from pathlib import Path
-from typing import Any
+import pathlib
+import typing
 
 
-_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit_branch_equivalence.py"
+_SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "audit_branch_equivalence.py"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -35,7 +35,7 @@ def _repository(root: Path) -> None:
     _commit(root, "base.txt", "base\n", "base")
 
 
-def _audit(root: Path, base: str, branch: str) -> dict[str, Any]:
+def _audit(root: Path, base: str, branch: str) -> dict[str, typing.Any]:
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), "--base", base, "--branch", branch],
         cwd=root,
