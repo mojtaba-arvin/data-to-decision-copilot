@@ -567,7 +567,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             tls_keyfile=args.tls_keyfile,
             identity_registry_configured=identity_registry is not None,
         )
-        if sys.platform == "linux" and not args._supervised_child:
+        protected_paths: list[str | Path] = []
+    if args.command in {"query", "serve", "mcp"}:
+        protected_paths = [
+            path for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
+            if path is not None
+        ]
+
+    if sys.platform == "linux" and not args._supervised_child:
             child_args = list(sys.argv[1:] if argv is None else argv)
             if "--_supervised-child" not in child_args:
                 child_args.append("--_supervised-child")
@@ -602,10 +609,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     service = None
     worker_event_log_configured = False
-    protected_paths = [
-        path for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
-        if path is not None
-    ]
     try:
         if args.command in {"query", "serve", "mcp"} and args.worker_event_log is not None:
             if not args.isolated_worker:
