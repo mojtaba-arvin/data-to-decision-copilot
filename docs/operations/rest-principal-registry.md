@@ -55,6 +55,21 @@ An authenticated principal without the route role receives HTTP 403; missing,
 invalid, or revoked credentials receive HTTP 401. Audit events record principal
 and tenant IDs, never bearer tokens or token digests.
 
+## Per-principal query concurrency
+
+When the principal registry is enabled, REST query and decision requests also
+pass through a per-principal in-flight limit of **2**. This limit is applied
+after authentication and role authorization, uses the principal ID resolved
+from the registry, and is independent for each principal. Requests above the
+principal limit receive HTTP 503 with the stable `principal_busy` error code.
+The existing service-wide `max_concurrent_queries` limit remains in force as
+a second, aggregate capacity ceiling.
+
+The limiter is process-local and applies to one REST process. It is not a
+requests-per-second rate limit, a distributed quota, or a substitute for
+reverse-proxy/network rate controls. Multiple service replicas each enforce
+their own local ceiling; do not treat this as a global tenant or user quota.
+
 ## Start and operate
 
 ```bash
