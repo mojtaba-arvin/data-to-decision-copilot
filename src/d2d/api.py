@@ -152,6 +152,9 @@ def create_server(
     query_slots = BoundedSemaphore(max_concurrent_queries)
 
     class Handler(BaseHTTPRequestHandler):
+        _principal_id: str | None = None
+        _tenant_id: str | None = None
+
         def setup(self) -> None:
             super().setup()
             cast(_DrainableThreadingHTTPServer, self.server).handler_started()
@@ -244,8 +247,8 @@ def create_server(
                 if principal is None:
                     self._send(401, {"error": "unauthorized"})
                     return False
-                setattr(self, "_principal_id", principal.principal_id)
-                setattr(self, "_tenant_id", principal.tenant_id)
+                self._principal_id = principal.principal_id
+                self._tenant_id = principal.tenant_id
                 if required_role not in principal.roles:
                     self._send(403, {"error": "forbidden"})
                     return False
