@@ -23,6 +23,7 @@ from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
+from d2d.identity import IdentityRegistry
 
 _MAX_BODY_BYTES = 8_192
 _logger = logging.getLogger(__name__)
@@ -87,6 +88,7 @@ def validate_server_config(
     bearer_token: str | None = None,
     tls_certfile: str | None = None,
     tls_keyfile: str | None = None,
+    identity_registry_configured: bool = False,
 ) -> None:
     """Validate REST bind and transport settings without opening service resources."""
     if not 0 <= port <= 65_535:
@@ -101,9 +103,13 @@ def validate_server_config(
         raise ValueError("REST API host must be localhost or a valid IP address") from exc
     if bearer_token is not None and len(bearer_token) < 32:
         raise ValueError("REST bearer token must contain at least 32 characters")
-    if not is_loopback and (not bearer_token or not tls_certfile or not tls_keyfile):
+    if not is_loopback and (
+        (not bearer_token and not identity_registry_configured)
+        or not tls_certfile
+        or not tls_keyfile
+    ):
         raise ValueError(
-            "remote REST binds require a bearer token (32+ characters) and TLS certificate/key"
+            "remote REST binds require a principal registry or shared bearer token and TLS certificate/key"
         )
     if (tls_certfile is None) != (tls_keyfile is None):
         raise ValueError("TLS certificate and key must be configured together")
@@ -123,6 +129,7 @@ def create_server(
     bearer_token: str | None = None,
     tls_certfile: str | None = None,
     tls_keyfile: str | None = None,
+    identity_registry: IdentityRegistry | None = None,
 ) -> _DrainableThreadingHTTPServer:
     """Create a loopback or TLS-protected remote server.
 
@@ -137,11 +144,17 @@ def create_server(
         bearer_token=bearer_token,
         tls_certfile=tls_certfile,
         tls_keyfile=tls_keyfile,
+        identity_registry_configured=identity_registry is not None,
     )
+    if identity_registry is not None and bearer_token is not None:
+        raise ValueError("identity registry and shared bearer token are mutually exclusive")
 
     query_slots = BoundedSemaphore(max_concurrent_queries)
 
     class Handler(BaseHTTPRequestHandler):
+        _principal_id: str | None = None
+        _tenant_id: str | None = None
+
         def setup(self) -> None:
             super().setup()
             cast(_DrainableThreadingHTTPServer, self.server).handler_started()
@@ -179,6 +192,8 @@ def create_server(
                 "method": getattr(self, "command", "UNKNOWN"),
                 "route": getattr(self, "_route_label", "/unknown"),
                 "status": status,
+                "principal_id": getattr(self, "_principal_id", None),
+                "tenant_id": getattr(self, "_tenant_id", None),
                 "duration_ms": round(
                     (time.monotonic() - getattr(self, "_request_started_at", time.monotonic()))
                     * 1000,
@@ -223,7 +238,21 @@ def create_server(
             }, separators=(",", ":")))
             self._send(status, {"error": code})
 
-        def _authorized(self) -> bool:
+        def _authorized(self, required_role: str) -> bool:
+            if identity_registry is not None:
+                supplied = self.headers.get("Authorization", "")
+                prefix = "Bearer "
+                token = supplied[len(prefix):] if supplied.startswith(prefix) else None
+                principal = identity_registry.authenticate(token)
+                if principal is None:
+                    self._send(401, {"error": "unauthorized"})
+                    return False
+                self._principal_id = principal.principal_id
+                self._tenant_id = principal.tenant_id
+                if required_role not in principal.roles:
+                    self._send(403, {"error": "forbidden"})
+                    return False
+                return True
             if bearer_token is None:
                 return True
             supplied = self.headers.get("Authorization", "")
@@ -260,9 +289,22 @@ def create_server(
             self._begin_request()
             request_path = self.path.partition("?")[0]
             if request_path in ("/", "/index.html"):
+                if identity_registry is not None:
+                    self._send(403, {"error": "browser_ui_not_supported_with_identity_registry"})
+                    return
                 self._serve_browser_shell()
                 return
-            if not self._authorized():
+            if request_path in {"/health", "/ready"}:
+                required_role = "service:read"
+            elif request_path == "/v1/schema":
+                required_role = "schema:read"
+            elif request_path == "/v1/history":
+                required_role = "history:read"
+            elif request_path == "/v1/traces" or request_path.startswith("/v1/traces/"):
+                required_role = "trace:read"
+            else:
+                required_role = "service:read"
+            if not self._authorized(required_role):
                 return
             if self.path == "/health":
                 self._send(200, {"status": "ok"})
@@ -298,10 +340,15 @@ def create_server(
 
         def do_POST(self) -> None:
             self._begin_request()
-            if not self._authorized():
-                return
             if self.path not in ("/v1/query", "/v1/decision"):
+                if not self._authorized("service:read"):
+                    return
                 self._send(404, {"error": "not_found"})
+                return
+            required_role = (
+                "query:execute" if self.path == "/v1/query" else "decision:submit"
+            )
+            if not self._authorized(required_role):
                 return
             if self.headers.get_content_type() != "application/json":
                 self._send(415, {"error": "invalid_input"})
