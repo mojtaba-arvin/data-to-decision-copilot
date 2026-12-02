@@ -112,3 +112,14 @@ def test_rejects_group_or_world_readable_registry(tmp_path: Path) -> None:
 def test_token_digest_helper_requires_strong_token() -> None:
     with pytest.raises(ValueError, match="32"):
         token_sha256("short")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX symlink fixture")
+def test_rejects_symlink_registry_file(tmp_path: Path) -> None:
+    target = tmp_path / "target.json"
+    target.write_text(_document(), encoding="utf-8")
+    target.chmod(0o600)
+    link = tmp_path / "identities.json"
+    link.symlink_to(target)
+    with pytest.raises(IdentityConfigurationError, match="symlink"):
+        IdentityRegistry.from_file(link)
