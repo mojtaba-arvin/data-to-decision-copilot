@@ -8,7 +8,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -105,7 +105,7 @@ def capture_fixtures(
             "truncated": False,
         }
         result_sha256 = _canonical_digest(result)
-        created_at = datetime.now(timezone.utc)
+        created_at = datetime.now(UTC)
 
         evidence_store = SQLiteEvidenceStore(evidence_source)
         evidence = Evidence(
