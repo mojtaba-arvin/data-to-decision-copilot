@@ -155,6 +155,7 @@ def create_server(
             raise ValueError("tenant service pool requires an authenticated identity registry")
         if set(identity_registry.tenant_ids) != set(service.tenant_ids):
             raise ValueError("identity registry tenant IDs must exactly match tenant runtime mappings")
+        service.validate_all()
     elif identity_registry is not None and len(identity_registry.tenant_ids) > 1:
         raise ValueError("multiple identity tenants require an isolated TenantServicePool")
 
