@@ -73,6 +73,15 @@ integration are not production anti-rollback evidence.
   operation. It records actor, UTC time, policy revision, pair/segment IDs,
   sequence ranges, manifest/content digests, surviving-copy evidence, and
   expected guard generation/digest.
+- After the intent is durably published and fsynced, atomically advance the
+  independent guard from the exact expected generation/digest to the planned
+  next anchor before unlinking any source segment. Only a confirmed successful
+  compare-and-swap permits deletion to begin; an ambiguous response stops the
+  workflow and requires reconciliation without deleting source data.
+- This ordering is intentionally conservative: a crash after guard advancement
+  but before deletion leaves extra old segments, which can be retained safely;
+  deleting first and advancing the guard later could leave the trusted head
+  pointing at data that no longer exists.
 - After every destructive step, fsync the relevant directory and record
   progress in a crash-recoverable state machine. Publish a completion record
   only after the resulting retained chain and surviving copies are reverified.
