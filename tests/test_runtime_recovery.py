@@ -176,6 +176,7 @@ def test_tenant_bound_runtime_bundle_requires_matching_restore_identity(
     assert manifest["format_version"] == 2
     assert manifest["tenant_id"] == "tenant-a"
     assert backup.tenant_id == "tenant-a"
+    assert backup.format_version == 2
 
     with pytest.raises(ValueError, match="tenant identity"):
         restore_runtime(bundle, tmp_path / "missing-identity")
