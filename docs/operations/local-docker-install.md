@@ -65,8 +65,9 @@ filesystem, applies CPU/memory/process limits, and persists state in a
 dedicated Docker volume.
 
 The app's unauthenticated HTTP listener is enabled only by the explicit
-`--allow-insecure-container-bind` option. This is intended solely for the
-provided Compose setup, whose host port is loopback-only. Do not change the
+`--allow-insecure-container-bind` option. The CLI cannot verify Docker's host
+port-publishing rule: the provided Compose file enforces the loopback-only
+host binding. Use this flag only with that Compose configuration. Do not change the
 port mapping to `0.0.0.0:8765:8765`, expose it to a LAN/VPN/public interface,
 or reuse this mode on a shared/untrusted Docker network. For remote access,
 use the separately documented TLS and principal-authentication deployment
