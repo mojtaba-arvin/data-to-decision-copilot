@@ -1,0 +1,14 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowOnlyNamedD2DWorkloadRoleToReadAndAdvanceAnchorHead",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::<WORKLOAD_ACCOUNT_ID>:role/<WORKLOAD_ROLE_NAME>"
+      },
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem"],
+      "Resource": "arn:aws:dynamodb:<REGION>:<GUARD_ACCOUNT_ID>:table/<TABLE_NAME>"
+    }
+  ]
+}
