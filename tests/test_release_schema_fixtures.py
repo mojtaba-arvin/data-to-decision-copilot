@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
@@ -11,7 +12,7 @@ from d2d.release_fixtures import capture_fixtures
 
 def test_captures_versioned_fixtures_from_installed_release(tmp_path: Path) -> None:
     output = tmp_path / "fixtures"
-    manifest = capture_fixtures(output, release_tag="v0.1.0")
+    manifest = capture_fixtures(output, release_tag=f"v{version('data-to-decision-copilot')}")
     assert manifest["package_version"] == "0.1.0"
     fixtures = cast(dict[str, dict[str, object]], manifest["fixtures"])
     assert set(fixtures) == {
@@ -31,10 +32,13 @@ def test_refuses_to_overwrite_existing_fixture_directory(tmp_path: Path) -> None
     output.mkdir()
     (output / "keep.txt").write_text("preserve", encoding="utf-8")
     with pytest.raises(FileExistsError, match="not empty"):
-        capture_fixtures(output, release_tag="v0.1.0")
+        capture_fixtures(output, release_tag=f"v{version('data-to-decision-copilot')}")
     assert (output / "keep.txt").read_text(encoding="utf-8") == "preserve"
 
 
 def test_rejects_tag_that_does_not_match_installed_package(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="does not match"):
-        capture_fixtures(tmp_path / "fixtures", release_tag="v9.9.9")
+        capture_fixtures(
+            tmp_path / "fixtures",
+            release_tag=f"v{version('data-to-decision-copilot')}-mismatch",
+        )
