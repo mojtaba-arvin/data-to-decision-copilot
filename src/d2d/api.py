@@ -390,7 +390,11 @@ def create_server(
                     return
                 principal_slot_acquired = True
             if not query_slots.acquire(blocking=False):
-                if principal_slot_acquired and principal_id is not None:
+                if (
+                    principal_slot_acquired
+                    and principal_id is not None
+                    and principal_query_slots is not None
+                ):
                     principal_query_slots.release(principal_id)
                 self._send(503, {"error": "server_busy"})
                 return
@@ -426,7 +430,11 @@ def create_server(
                     self._send_request_failure(exc)
             finally:
                 query_slots.release()
-                if principal_slot_acquired and principal_id is not None:
+                if (
+                    principal_slot_acquired
+                    and principal_id is not None
+                    and principal_query_slots is not None
+                ):
                     principal_query_slots.release(principal_id)
 
         def _method_not_allowed(self) -> None:
