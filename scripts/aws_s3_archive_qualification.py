@@ -6,7 +6,6 @@ object and never deletes any remote object or version.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import tempfile
@@ -83,9 +82,15 @@ def _has_tls_deny(policy: dict[str, Any], bucket_arn: str) -> bool:
         resources = statement.get("Resource", [])
         if isinstance(resources, str):
             resources = [resources]
-        if transport in (False, "false", "False") and isinstance(resources, list):
-            if any(isinstance(resource, str) and resource.startswith(bucket_arn) for resource in resources):
-                return True
+        if (
+            transport in (False, "false", "False")
+            and isinstance(resources, list)
+            and any(
+                isinstance(resource, str) and resource.startswith(bucket_arn)
+                for resource in resources
+            )
+        ):
+            return True
     return False
 
 
