@@ -1,0 +1,48 @@
+# Installing the 0.0.1 alpha package
+
+The first PyPI distribution is an intentionally early alpha baseline. It packages
+the current application and interfaces; it does **not** yet promise the future
+stable public Engine API described in the architecture roadmap.
+
+## Requirements
+
+- Python 3.13 or newer.
+- A supported environment for the DuckDB wheel distributed by PyPI.
+
+## Install
+
+```bash
+python -m pip install "data-to-decision-copilot==0.0.1"
+```
+
+## First local query
+
+```bash
+d2d demo --output ./analytics.duckdb
+d2d query --catalog ./analytics.duckdb --question "count rows in sales"
+```
+
+The demo creates a synthetic catalog and refuses to overwrite an existing path.
+The query interface emits JSON. This local CLI workflow requires no Docker,
+hosted model, API key, or network access after dependencies are installed.
+
+## Optional integrations
+
+- Ollama is optional and is used only when explicitly selected with
+  `--provider ollama`.
+- REST and MCP are optional interfaces exposed by the same installed command.
+- Docker Compose remains the reference application and integration harness;
+  it is not required to embed or run the package.
+
+## Alpha boundaries
+
+- Internal Python imports are not yet a stable public API.
+- Multi-tenant deployment is not supported.
+- Remote REST is restricted to trusted single-tenant deployments with TLS.
+- Autonomous decision generation remains disabled pending its independent
+  verification gate.
+- Read [SECURITY.md](../../SECURITY.md) and the project README before exposing
+  any service beyond loopback.
+
+Report defects and compatibility issues at
+https://github.com/mojtaba-arvin/data-to-decision-copilot/issues.
