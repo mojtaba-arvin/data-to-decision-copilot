@@ -16,7 +16,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from d2d.application import CopilotService
 
 TENANT_RESOURCE_SCHEMA_VERSION = 1
 _TENANT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -286,14 +289,14 @@ class TenantServicePool:
             "sandbox_image": sandbox_image,
         }
         self._lock = RLock()
-        self._services: dict[str, object] = {}
+        self._services: dict[str, CopilotService] = {}
         self._closed = False
 
     @property
     def tenant_ids(self) -> tuple[str, ...]:
         return self._registry.tenant_ids
 
-    def resolve(self, tenant_id: str) -> object:
+    def resolve(self, tenant_id: str) -> CopilotService:
         """Return the service whose catalog and journals all belong to tenant_id."""
         with self._lock:
             if self._closed:
