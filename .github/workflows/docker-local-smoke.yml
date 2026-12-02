@@ -1,0 +1,67 @@
+name: Docker local install smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d2d-docker-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-compose-image:
+    name: Build and exercise the local Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the end-user image
+        run: docker build --pull --tag d2d-local-smoke:${{ github.sha }} .
+      - name: Start with the same loopback-only boundary as Compose
+        run: |
+          set -euo pipefail
+          docker volume create d2d-local-smoke-data
+          docker run -d --name d2d-local-smoke \
+            --publish 127.0.0.1:18765:8765 \
+            --mount type=volume,source=d2d-local-smoke-data,target=/data \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --pids-limit=64 --memory=2g --cpus=2 \
+            d2d-local-smoke:${{ github.sha }}
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18765/health >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:18765/health
+          curl --fail --silent http://127.0.0.1:18765/ | grep -q 'Data-to-Decision Copilot'
+      - name: Verify the demo query and persistent history
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent \
+            -H 'Content-Type: application/json' \
+            --data '{"question":"count rows in sales"}' \
+            http://127.0.0.1:18765/v1/query)"
+          printf '%s' "$response" | python -c 'import json,sys; p=json.load(sys.stdin); assert p["rows"] == [[4]], p; assert p["evidence_id"]'
+          docker restart d2d-local-smoke
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18765/health >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          history="$(curl --fail --silent http://127.0.0.1:18765/v1/history)"
+          printf '%s' "$history" | python -c 'import json,sys; p=json.load(sys.stdin); assert p["items"] and p["items"][0]["question"] == "count rows in sales", p'
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm --force d2d-local-smoke || true
+          docker volume rm d2d-local-smoke-data || true
