@@ -59,7 +59,7 @@ def check_sdist(path: Path) -> None:
     with tarfile.open(path, "r:gz") as archive:
         names = [item.name for item in archive.getmembers() if item.isfile()]
     reject_repository_files(names, path)
-    required = ("README.md", "LICENSE", "pyproject.toml", "CHANGELOG.md")
+    required = ("README.md", "LICENSE", "SECURITY.md", "pyproject.toml", "CHANGELOG.md")
     missing = [
         filename for filename in required
         if not any(name.endswith("/" + filename) for name in names)
