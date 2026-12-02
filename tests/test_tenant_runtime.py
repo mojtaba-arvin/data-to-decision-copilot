@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -83,8 +84,7 @@ def test_registry_rejects_unsupported_schema(tmp_path: Path, field: str, value: 
 
 def test_registry_rejects_path_traversal(tmp_path: Path) -> None:
     root = _root(tmp_path)
-    tenants = _document(root)["tenants"]
-    assert isinstance(tenants, list)
+    tenants = cast(list[dict[str, str]], _document(root)["tenants"])
     tenants[0]["catalog"] = "../outside.duckdb"
 
     with pytest.raises(ValueError, match="safe relative path"):
