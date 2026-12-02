@@ -22,6 +22,7 @@ class BranchAudit:
     patch_equivalent_commits: tuple[str, ...]
     unique_commits: tuple[str, ...]
     merge_commits: tuple[str, ...]
+    unclassified_commits: int
     disposition: str
     deletion_command: str | None
 
@@ -63,6 +64,7 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
             patch_equivalent_commits=(),
             unique_commits=(),
             merge_commits=(),
+            unclassified_commits=0,
             disposition="protected-base",
             deletion_command=None,
         )
@@ -82,6 +84,7 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
             patch_equivalent_commits=(),
             unique_commits=(),
             merge_commits=(),
+            unclassified_commits=0,
             disposition="unresolved-no-common-ancestor",
             deletion_command=None,
         )
@@ -91,9 +94,15 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
     merge_commits_text = _git("rev-list", "--merges", f"{base_ref}..{branch_ref}")
     merge_commits = tuple(merge_commits_text.splitlines()) if merge_commits_text else ()
     equivalent, unique = _cherry_status(base_ref, branch_ref)
+    non_merge_count = int(
+        _git("rev-list", "--no-merges", "--count", f"{base_ref}..{branch_ref}")
+    )
+    unclassified_commits = non_merge_count - len(equivalent) - len(unique)
 
     if merge_commits:
         disposition = "preserve-unresolved-merge-history"
+    elif unclassified_commits:
+        disposition = "preserve-unresolved-unclassified-commits"
     elif unique:
         disposition = "preserve-unique-patches"
     else:
@@ -115,6 +124,7 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
         patch_equivalent_commits=equivalent,
         unique_commits=unique,
         merge_commits=merge_commits,
+        unclassified_commits=unclassified_commits,
         disposition=disposition,
         deletion_command=command,
     )
