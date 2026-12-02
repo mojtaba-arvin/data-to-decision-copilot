@@ -45,7 +45,7 @@ class IdentityConfigurationError(ValueError):
 
 
 class IdentityRegistry:
-    """Immutable single-tenant registry of hashed bearer credentials."""
+    """Immutable registry of hashed bearer credentials and explicit tenant bindings."""
 
     def __init__(self, entries: tuple[tuple[str, Principal, bool], ...]) -> None:
         self._entries = entries
