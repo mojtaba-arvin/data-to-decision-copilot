@@ -274,6 +274,11 @@ def build_parser() -> argparse.ArgumentParser:
             )
             command.add_argument("--tls-certfile", help="PEM server certificate (required for remote binds)")
             command.add_argument("--tls-keyfile", help="PEM private key (required for remote binds)")
+            command.add_argument(
+                "--allow-insecure-container-bind",
+                action="store_true",
+                help="Allow unauthenticated HTTP on 0.0.0.0; operator must enforce loopback-only host port publishing",
+            )
     return parser
 
 
@@ -540,6 +545,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             tls_certfile=args.tls_certfile,
             tls_keyfile=args.tls_keyfile,
             identity_registry_configured=identity_registry is not None,
+            allow_insecure_container_bind=args.allow_insecure_container_bind,
         )
         if sys.platform == "linux" and not args._supervised_child:
             child_args = list(sys.argv[1:] if argv is None else argv)
@@ -660,6 +666,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 bearer_token=os.environ.get(args.bearer_token_env),
                 tls_certfile=args.tls_certfile, tls_keyfile=args.tls_keyfile,
                 identity_registry=identity_registry,
+                allow_insecure_container_bind=args.allow_insecure_container_bind,
             )
             logging.basicConfig(level=logging.INFO, format="%(message)s")
             serve_thread = Thread(

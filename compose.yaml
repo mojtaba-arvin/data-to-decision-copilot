@@ -1,0 +1,36 @@
+services:
+  copilot:
+    image: ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest
+    pull_policy: always
+    container_name: data-to-decision-copilot
+    restart: unless-stopped
+    init: true
+    ports:
+      # Deliberately publish only on this computer, never on the LAN.
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - d2d-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 2g
+    cpus: 2.0
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; s=socket.create_connection(('127.0.0.1',8765),2); s.close()"
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
+
+volumes:
+  d2d-data:
