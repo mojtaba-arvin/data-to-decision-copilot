@@ -90,6 +90,7 @@ def validate_server_config(
     tls_certfile: str | None = None,
     tls_keyfile: str | None = None,
     identity_registry_configured: bool = False,
+    allow_insecure_container_bind: bool = False,
 ) -> None:
     """Validate REST bind and transport settings without opening service resources."""
     if not 0 <= port <= 65_535:
@@ -104,7 +105,19 @@ def validate_server_config(
         raise ValueError("REST API host must be localhost or a valid IP address") from exc
     if bearer_token is not None and len(bearer_token) < 32:
         raise ValueError("REST bearer token must contain at least 32 characters")
-    if not is_loopback and (
+    local_container_bind = (
+        allow_insecure_container_bind
+        and host == "0.0.0.0"
+        and bearer_token is None
+        and tls_certfile is None
+        and tls_keyfile is None
+        and not identity_registry_configured
+    )
+    if allow_insecure_container_bind and not local_container_bind:
+        raise ValueError(
+            "insecure container bind is allowed only for an unauthenticated 0.0.0.0 listener"
+        )
+    if not is_loopback and not local_container_bind and (
         (not bearer_token and not identity_registry_configured)
         or not tls_certfile
         or not tls_keyfile
@@ -131,6 +144,7 @@ def create_server(
     tls_certfile: str | None = None,
     tls_keyfile: str | None = None,
     identity_registry: IdentityRegistry | None = None,
+    allow_insecure_container_bind: bool = False,
 ) -> _DrainableThreadingHTTPServer:
     """Create a loopback or TLS-protected remote server.
 
@@ -146,6 +160,7 @@ def create_server(
         tls_certfile=tls_certfile,
         tls_keyfile=tls_keyfile,
         identity_registry_configured=identity_registry is not None,
+        allow_insecure_container_bind=allow_insecure_container_bind,
     )
     if identity_registry is not None and bearer_token is not None:
         raise ValueError("identity registry and shared bearer token are mutually exclusive")
