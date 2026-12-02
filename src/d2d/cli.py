@@ -534,9 +534,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     identity_registry: IdentityRegistry | None = None
     tenant_resource_registry: TenantResourceRegistry | None = None
-    if args.command in {"query", "serve", "mcp", "schema"} and not args.catalog:
-        if not (args.command == "serve" and args.tenant_resources is not None):
-            raise ValueError("--catalog is required unless --serve uses --tenant-resources")
+    if (
+        args.command in {"query", "serve", "mcp", "schema"}
+        and not args.catalog
+        and not (args.command == "serve" and args.tenant_resources is not None)
+    ):
+        raise ValueError("--catalog is required unless --serve uses --tenant-resources")
     if args.command == "serve":
         if not 0.0 <= args.shutdown_drain_warning_seconds <= 300.0:
             raise ValueError("shutdown drain warning must be between 0 and 300 seconds")
