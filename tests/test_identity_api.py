@@ -131,6 +131,7 @@ def test_remote_bind_rejects_missing_identity_or_shared_token() -> None:
         )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="tenant resource mode is POSIX-only")
 def test_rest_routes_each_authenticated_tenant_to_its_own_service(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
