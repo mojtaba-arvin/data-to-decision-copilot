@@ -64,7 +64,7 @@ def main() -> None:
     guard = DynamoDBRetentionAnchorHeadGuard(client=client, table_name=table)
     if guard.read_head() is not None:
         raise SystemExit(
-            "refusing to mutate a non-empty table; provision a fresh disposable qualification table"
+            "retention-anchor head already exists; provision a fresh dedicated disposable qualification table"
         )
 
     first = _head(1, "a")
