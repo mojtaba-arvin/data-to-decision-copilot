@@ -197,3 +197,42 @@ def test_candidate_rejects_naive_now_timestamp() -> None:
             _candidate(datetime(2026, 12, 2, 12, 0, tzinfo=UTC)),
             now_utc=datetime(2026, 12, 2, 12, 0),
         )
+
+def test_policy_json_rejects_duplicate_keys() -> None:
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        RetentionPolicy.from_json(
+            '{"schema_version":1,"policy_id":"policy-a","policy_id":"policy-b"}'
+        )
+
+
+def test_policy_json_rejects_oversized_input() -> None:
+    with pytest.raises(ValueError, match="64 KiB"):
+        RetentionPolicy.from_json(" " * 65_537)
+
+
+def test_deletion_is_never_permitted_even_when_policy_requests_it() -> None:
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+    result = assess_retention_candidate(
+        _policy(automatic_deletion_enabled=True),
+        _candidate(now),
+        now_utc=now,
+    )
+
+    assert result.eligible_for_review is True
+    assert result.deletion_permitted is False
+    assert "destructive_execution_not_implemented" in result.execution_blockers
+    assert "independent_guard_qualification_required" in result.execution_blockers
+
+
+def test_policy_constructor_rejects_unsafe_direct_values() -> None:
+    with pytest.raises(ValueError, match="minimum_verified_copies"):
+        RetentionPolicy(
+            policy_id="policy-v1",
+            revision=1,
+            minimum_age_seconds=0,
+            minimum_verified_copies=1,
+            verification_max_age_seconds=60,
+            require_distinct_failure_domains=True,
+            automatic_deletion_enabled=False,
+            legal_hold_pair_ids=frozenset(),
+        )
