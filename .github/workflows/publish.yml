@@ -1,0 +1,168 @@
+name: Publish to PyPI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing annotated release tag to build and validate (does not publish)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-release-ref:
+    name: Verify release tag and source version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate annotated tag, main ancestry, and package version
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "Expected vX.Y.Z tag" >&2; exit 1 ;; esac
+          test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = "tag" || {
+            echo "Release tags must be annotated." >&2
+            exit 1
+          }
+          tagged_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          git fetch origin main --no-tags
+          git merge-base --is-ancestor "$tagged_commit" FETCH_HEAD
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+          tag = os.environ["RELEASE_TAG"].removeprefix("v")
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          if tag != version:
+              raise SystemExit(f"Tag {tag!r} does not match package version {version!r}")
+          print(f"Verified release version {version}")
+          PY
+
+  build:
+    name: Build and verify distributions
+    needs: [verify-release-ref]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install build tools
+        run: python -m pip install --disable-pip-version-check build twine
+      - name: Build wheel and source distribution
+        run: python -m build --sdist --wheel --outdir dist/
+      - name: Check distribution metadata
+        run: python -m twine check --strict dist/*
+      - name: Verify distribution contents
+        run: python scripts/verify_distribution_contents.py dist/
+      - name: Install and smoke-test the built wheel in an isolated environment
+        run: |
+          python -m venv "$RUNNER_TEMP/d2d-wheel-smoke"
+          "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" -m pip install --disable-pip-version-check dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" "$GITHUB_WORKSPACE/scripts/smoke_installed_wheel.py"
+      - name: Record artifact hashes
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          files = sorted(Path("dist").iterdir())
+          manifest = {
+              path.name: {
+                  "size_bytes": path.stat().st_size,
+                  "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+              }
+              for path in files if path.is_file()
+          }
+          Path("dist/SHA256SUMS.json").write_text(
+              json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          print(json.dumps(manifest, indent=2, sort_keys=True))
+          PY
+      - name: Upload verified distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-package-distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish verified artifacts to PyPI
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [build]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/data-to-decision-copilot
+    permissions:
+      actions: read
+      id-token: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-package-distributions
+          path: dist/
+      - name: Publish to PyPI with Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+
+  github-release:
+    name: Create GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Create release from changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+          version = os.environ["RELEASE_TAG"].removeprefix("v")
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          pattern = re.compile(rf"^## \\[{re.escape(version)}\\](?: - .*)?$")
+          start = next((i for i, line in enumerate(lines) if pattern.match(line)), None)
+          if start is None:
+              raise SystemExit(f"No CHANGELOG.md section found for {version}")
+          end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\\n".join(lines[start + 1:end]).strip()
+          if not notes:
+              raise SystemExit(f"CHANGELOG.md section for {version} is empty")
+          Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes + "\\n", encoding="utf-8")
+          PY
+          gh release create "$RELEASE_TAG" --verify-tag --title "data-to-decision-copilot ${RELEASE_TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md"
