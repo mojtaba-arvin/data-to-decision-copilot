@@ -11,6 +11,7 @@ import json
 import os
 import re
 import stat
+import sys
 from threading import RLock
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -69,8 +70,8 @@ def _absolute_storage_root(value: object) -> Path:
             raise ValueError("storage_root must not contain symlink components")
     if not supplied.exists() or not supplied.is_dir():
         raise ValueError("storage_root must be an existing directory")
-    if os.name == "nt":
-        raise PermissionError("tenant storage roots require verified POSIX ownership and mode; Windows ACL support is not implemented")
+    if sys.platform != "linux":
+        raise PermissionError("tenant resource mode currently requires Linux ownership and permission guarantees")
     resolved = supplied.resolve(strict=True)
     metadata = resolved.stat()
     if metadata.st_uid != os.getuid() or (metadata.st_mode & 0o777) != 0o700:
