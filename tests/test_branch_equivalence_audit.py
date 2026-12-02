@@ -141,3 +141,40 @@ def test_whitespace_sensitive_patch_difference_is_preserved(
     assert report["disposition"] == "preserve-unique-patches"
     assert len(report["unique_commits"]) == 1
     assert report["deletion_command"] is None
+
+
+
+def test_reverted_main_patch_does_not_make_divergent_branch_safe(
+    tmp_path: pathlib.Path,
+) -> None:
+    _repository(tmp_path)
+    _git(tmp_path, "switch", "-c", "historical")
+    _commit(tmp_path, "same.txt", "same change\n", "historical implementation")
+    _git(tmp_path, "switch", "main")
+    _commit(tmp_path, "same.txt", "same change\n", "equivalent implementation")
+    _git(tmp_path, "rm", "same.txt")
+    _git(tmp_path, "commit", "-m", "revert equivalent implementation")
+    _git(tmp_path, "switch", "historical")
+
+    report = _audit(tmp_path, "main", "historical")
+
+    assert report["patch_equivalent_commits"]
+    assert report["unique_commits"] == []
+    assert report["tree_matches_base"] is False
+    assert report["disposition"] == "preserve-tree-divergence"
+    assert report["deletion_command"] is None
+
+
+def test_branch_behind_base_is_redundant(tmp_path: pathlib.Path) -> None:
+    _repository(tmp_path)
+    _git(tmp_path, "switch", "-c", "historical")
+    _git(tmp_path, "switch", "main")
+    _commit(tmp_path, "main.txt", "main\n", "advance main")
+    _git(tmp_path, "switch", "historical")
+
+    report = _audit(tmp_path, "main", "historical")
+
+    assert report["commits_ahead"] == 0
+    assert report["tree_matches_base"] is False
+    assert report["disposition"] == "safe-to-delete"
+    assert report["deletion_command"] is not None
