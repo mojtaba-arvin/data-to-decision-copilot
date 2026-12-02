@@ -217,3 +217,27 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
         server.server_close()
         pool.close()
         assert not thread.is_alive()
+
+
+def test_multi_tenant_identity_registry_cannot_use_shared_service() -> None:
+    document = {
+        "version": 1,
+        "principals": [
+            {
+                "principal_id": f"analyst-{suffix}",
+                "tenant_id": f"tenant-{suffix}",
+                "token_sha256": token_sha256(token),
+                "roles": ["query:execute"],
+                "active": True,
+            }
+            for suffix, token in (("a", "a" * 40), ("b", "b" * 40))
+        ],
+    }
+    registry = IdentityRegistry.from_json(json.dumps(document))
+    with pytest.raises(ValueError, match="isolated TenantServicePool"):
+        create_server(
+            cast(CopilotService, _Service()),
+            host="127.0.0.1",
+            port=0,
+            identity_registry=registry,
+        )
