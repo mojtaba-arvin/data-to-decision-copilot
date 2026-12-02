@@ -88,8 +88,8 @@ def _resource_path(root: Path, value: object, field: str, *, directory: bool) ->
     if resolved.exists():
         if directory and not resolved.is_dir():
             raise ValueError(f"{field} must resolve to a directory")
-        if not directory and resolved.is_dir():
-            raise ValueError(f"{field} must resolve to a file path")
+        if not directory and not resolved.is_file():
+            raise ValueError(f"{field} must resolve to a regular file")
     return resolved
 
 
