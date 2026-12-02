@@ -530,6 +530,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.identity_file is not None
             else None
         )
+        if identity_registry is not None and os.environ.get(args.bearer_token_env) is not None:
+            raise ValueError("identity registry and shared bearer token are mutually exclusive")
         validate_server_config(
             host=args.host,
             port=args.port,
