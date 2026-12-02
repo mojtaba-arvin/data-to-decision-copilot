@@ -26,7 +26,7 @@ def _commit(root: Path, name: str, content: str, message: str) -> str:
 
 
 def _repository(root: Path) -> None:
-    root.mkdir()
+    root.mkdir(exist_ok=True)
     _git(root, "init", "-b", "main")
     _git(root, "config", "user.name", "Audit Test")
     _git(root, "config", "user.email", "audit@example.invalid")
@@ -81,6 +81,7 @@ def test_merge_history_is_preserved(
     _git(tmp_path, "switch", "-c", "historical")
     _commit(tmp_path, "branch.txt", "branch\n", "branch work")
     _git(tmp_path, "switch", "main")
+    _commit(tmp_path, "branch.txt", "branch\n", "equivalent branch work")
     _commit(tmp_path, "main.txt", "main\n", "main work")
     _git(tmp_path, "switch", "historical")
     _git(tmp_path, "merge", "--no-ff", "main", "-m", "merge main")
