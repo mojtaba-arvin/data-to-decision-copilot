@@ -90,3 +90,15 @@ def test_object_lock_must_match_operator_declaration() -> None:
         },
     }
     assert _check_object_lock(config, mode="GOVERNANCE", days=30)["enabled"] is True
+
+
+def test_public_principal_lists_are_rejected() -> None:
+    policy = {
+        "Statement": [{
+            "Effect": "Allow",
+            "Principal": {"AWS": ["*", "arn:aws:iam::111122223333:role/other"]},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::archive-bucket/*",
+        }],
+    }
+    assert not _has_no_public_allow(policy)
