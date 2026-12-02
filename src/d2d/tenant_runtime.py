@@ -256,23 +256,35 @@ class TenantResourceRegistry:
         except KeyError as exc:
             raise ValueError("tenant has no explicit resource mapping") from exc
         root = _absolute_storage_root(str(self.storage_root))
-        for field in ("catalog", "evidence", "decision_trace", "query_history",
-                      "recovery_root", "journal_archive_root"):
-            path = getattr(paths, field)
-            for component in reversed((*path.parents, path)):
-                if component.is_symlink():
-                    raise ValueError(f"{field} path became a symlink after registry validation")
-            resolved = path.resolve(strict=False)
-            if not resolved.is_relative_to(root):
-                raise ValueError(f"{field} path escapes storage_root")
-            if field in {"recovery_root", "journal_archive_root"}:
-                if not resolved.is_dir():
-                    raise ValueError(f"{field} must remain an existing directory")
-            elif field == "catalog":
-                if not resolved.is_file():
-                    raise ValueError("catalog must remain an existing regular file")
-            elif resolved.exists() and not resolved.is_file():
-                raise ValueError(f"{field} must resolve to a regular file")
+        inode_owners: dict[tuple[int, int], str] = {}
+        for owner_tenant, owner_paths in self._tenants.items():
+            for field in ("catalog", "evidence", "decision_trace", "query_history",
+                          "recovery_root", "journal_archive_root"):
+                path = getattr(owner_paths, field)
+                for component in reversed((*path.parents, path)):
+                    if component.is_symlink():
+                        raise ValueError(f"{owner_tenant}.{field} path became a symlink")
+                resolved = path.resolve(strict=False)
+                if not resolved.is_relative_to(root):
+                    raise ValueError(f"{owner_tenant}.{field} path escapes storage_root")
+                if field in {"recovery_root", "journal_archive_root"}:
+                    if not resolved.is_dir():
+                        raise ValueError(f"{owner_tenant}.{field} must remain an existing directory")
+                elif field == "catalog":
+                    if not resolved.is_file():
+                        raise ValueError(f"{owner_tenant}.catalog must remain an existing regular file")
+                elif resolved.exists() and not resolved.is_file():
+                    raise ValueError(f"{owner_tenant}.{field} must resolve to a regular file")
+                if field not in {"recovery_root", "journal_archive_root"} and resolved.exists():
+                    metadata = resolved.stat()
+                    inode = (metadata.st_dev, metadata.st_ino)
+                    previous_owner = inode_owners.get(inode)
+                    current_owner = f"{owner_tenant}.{field}"
+                    if previous_owner is not None and previous_owner != current_owner:
+                        raise ValueError(
+                            f"hard-linked resource collision between {previous_owner} and {current_owner}"
+                        )
+                    inode_owners[inode] = current_owner
         return paths
 
 
