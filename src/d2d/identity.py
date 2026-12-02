@@ -1,9 +1,7 @@
-"""Single-tenant principal authentication and route authorization.
+"""Principal authentication and route authorization for explicit tenant IDs.
 
-The registry stores token digests, never bearer credentials. Tenant partitioning
-is deliberately not implemented here: configuration with more than one tenant
-is rejected so this increment cannot accidentally expose shared stores across
-tenant boundaries.
+The registry stores token digests, never bearer credentials. Multi-tenant use
+is safe only when the caller also supplies a fully tenant-scoped runtime router.
 """
 from __future__ import annotations
 
@@ -51,11 +49,6 @@ class IdentityRegistry:
 
     def __init__(self, entries: tuple[tuple[str, Principal, bool], ...]) -> None:
         self._entries = entries
-        tenants = {principal.tenant_id for _, principal, _ in entries}
-        if len(tenants) > 1:
-            raise IdentityConfigurationError(
-                "identity registry must contain exactly one tenant until tenant isolation is implemented"
-            )
 
     @classmethod
     def from_json(cls, raw: str) -> IdentityRegistry:
@@ -116,6 +109,11 @@ class IdentityRegistry:
                 active,
             ))
         return cls(tuple(entries))
+
+    @property
+    def tenant_ids(self) -> tuple[str, ...]:
+        """Return the immutable set of tenant IDs represented by active or inactive entries."""
+        return tuple(sorted({principal.tenant_id for _, principal, _ in self._entries}))
 
     def authenticate(self, bearer_token: str | None) -> Principal | None:
         """Authenticate without revealing which configured digest matched."""
