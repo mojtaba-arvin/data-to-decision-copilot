@@ -1,12 +1,13 @@
-"""Conservative patch-equivalence audit for historical Git branches.
+"""Conservative exact-patch audit for historical Git branches.
 
 This tool never mutates refs. A branch is only classified safe-to-delete when
-all non-merge commits are patch-equivalent to the base and there are no merge
-commits in its unique history. Ambiguous history is preserved.
+every non-merge commit has a non-empty, byte-identical patch on the base and
+there are no merge commits in its unique history. Ambiguous history is kept.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 from collections.abc import Sequence
@@ -41,16 +42,25 @@ def _normalize_ref(ref: str) -> str:
     return ref.removeprefix("origin/").removeprefix("refs/heads/")
 
 
-def _cherry_status(base_ref: str, branch_ref: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    output = _git("cherry", base_ref, branch_ref)
-    equivalent: list[str] = []
-    unique: list[str] = []
-    for line in output.splitlines():
-        status, separator, commit = line.partition(" ")
-        if not separator or status not in {"-", "+"} or not commit:
-            raise RuntimeError(f"unexpected git cherry output: {line!r}")
-        (equivalent if status == "-" else unique).append(commit)
-    return tuple(equivalent), tuple(unique)
+def _patch_digest(commit: str) -> str | None:
+    parent = _git("rev-parse", f"{commit}^")
+    patch = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--binary",
+            "--full-index",
+            "--no-ext-diff",
+            "--no-renames",
+            parent,
+            commit,
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    if not patch:
+        return None
+    return hashlib.sha256(patch).hexdigest()
 
 
 def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
@@ -93,15 +103,32 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
     ahead = int(_git("rev-list", "--count", f"{base_ref}..{branch_ref}"))
     merge_commits_text = _git("rev-list", "--merges", f"{base_ref}..{branch_ref}")
     merge_commits = tuple(merge_commits_text.splitlines()) if merge_commits_text else ()
-    equivalent, unique = _cherry_status(base_ref, branch_ref)
-    non_merge_count = int(
-        _git("rev-list", "--no-merges", "--count", f"{base_ref}..{branch_ref}")
-    )
-    unclassified_commits = non_merge_count - len(equivalent) - len(unique)
+
+    base_text = _git("rev-list", "--no-merges", f"{merge_base}..{base_ref}")
+    base_commits = base_text.splitlines() if base_text else ()
+    branch_text = _git("rev-list", "--no-merges", f"{merge_base}..{branch_ref}")
+    branch_commits = branch_text.splitlines() if branch_text else ()
+
+    base_patch_digests = {
+        digest
+        for commit in base_commits
+        if (digest := _patch_digest(commit)) is not None
+    }
+    equivalent: list[str] = []
+    unique: list[str] = []
+    unclassified = 0
+    for commit in branch_commits:
+        digest = _patch_digest(commit)
+        if digest is None:
+            unclassified += 1
+        elif digest in base_patch_digests:
+            equivalent.append(commit)
+        else:
+            unique.append(commit)
 
     if merge_commits:
         disposition = "preserve-unresolved-merge-history"
-    elif unclassified_commits:
+    elif unclassified:
         disposition = "preserve-unresolved-unclassified-commits"
     elif unique:
         disposition = "preserve-unique-patches"
@@ -121,10 +148,10 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
         head_sha=head_sha,
         merge_base=merge_base,
         commits_ahead=ahead,
-        patch_equivalent_commits=equivalent,
-        unique_commits=unique,
+        patch_equivalent_commits=tuple(equivalent),
+        unique_commits=tuple(unique),
         merge_commits=merge_commits,
-        unclassified_commits=unclassified_commits,
+        unclassified_commits=unclassified,
         disposition=disposition,
         deletion_command=command,
     )
