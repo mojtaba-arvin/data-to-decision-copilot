@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,7 +36,7 @@ def _repository(root: Path) -> None:
     _commit(root, "base.txt", "base\n", "base")
 
 
-def _audit(root: Path, base: str, branch: str) -> dict[str, object]:
+def _audit(root: Path, base: str, branch: str) -> dict[str, Any]:
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), "--base", base, "--branch", branch],
         cwd=root,
