@@ -36,7 +36,7 @@ def _document(root: Path, tenants: list[dict[str, str]] | None = None) -> dict[s
 
 
 def _root(tmp_path: Path) -> Path:
-    root = tmp_path / "tenant-data"
+    root = tmp_path.resolve() / "tenant-data"
     root.mkdir(mode=0o700)
     if os.name != "nt":
         root.chmod(0o700)
