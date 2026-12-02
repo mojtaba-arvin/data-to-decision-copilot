@@ -7,9 +7,10 @@ data, or production artifacts belong in this repository or CI.
 
 ## Identity and account separation
 
-Use two AWS IAM Identity Center/assume-role profiles:
+Use three AWS IAM Identity Center/assume-role profiles:
 - archive administrator profile in the archive account;
-- workload profile in a separate workload account.
+- workload-account administrator profile used only for IAM policy simulation;
+- workload profile in a separate workload account used for the real upload/restore.
 
 Run aws sso login for both profiles before qualification. The script verifies
 the caller identities, account separation, and workload role ARN. It does not
@@ -48,6 +49,7 @@ journals. This forces the existing transport through multipart upload.
 
     uv pip install boto3
     aws sso login --profile archive-admin
+    aws sso login --profile workload-admin
     aws sso login --profile d2d-workload
 
     python scripts/aws_s3_archive_qualification.py \
@@ -57,6 +59,7 @@ journals. This forces the existing transport through multipart upload.
       --guard-account-id 111122223333 \
       --admin-profile archive-admin \
       --workload-profile d2d-workload \
+      --workload-admin-profile workload-admin \
       --workload-role-arn arn:aws:iam::444455556666:role/d2d-archive-writer \
       --cloudtrail-trail-arn arn:aws:cloudtrail:us-east-1:111122223333:trail/archive-data-events \
       --object-lock-mode GOVERNANCE \
