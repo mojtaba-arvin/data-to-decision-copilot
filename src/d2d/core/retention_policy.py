@@ -2,7 +2,10 @@
 
 This module does not delete archive data. It only determines whether a complete
 paired archive candidate satisfies the policy inputs for operator review.
-Destructive execution remains a separate, disabled gate.
+Destructive execution remains a separate, disabled gate. The caller must pass
+anchor and copy-verification facts only after the upstream #194/#199 verifiers
+have independently validated their source evidence; this module does not read
+or cryptographically verify archive files, manifests, anchors, or copy proofs.
 """
 from __future__ import annotations
 
@@ -29,6 +32,15 @@ _POLICY_FIELDS = frozenset(
         "legal_hold_pair_ids",
     }
 )
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("retention policy contains a duplicate JSON key")
+        result[key] = value
+    return result
 
 
 def _mapping(value: object, field: str) -> dict[str, Any]:
@@ -80,6 +92,21 @@ class RetentionPolicy:
     automatic_deletion_enabled: bool
     legal_hold_pair_ids: frozenset[str]
 
+    def __post_init__(self) -> None:
+        _identifier(self.policy_id, "policy_id")
+        _positive_int(self.revision, "revision")
+        _positive_int(self.minimum_age_seconds, "minimum_age_seconds", minimum=0)
+        _positive_int(self.minimum_verified_copies, "minimum_verified_copies", minimum=2)
+        _positive_int(self.verification_max_age_seconds, "verification_max_age_seconds")
+        if not isinstance(self.require_distinct_failure_domains, bool) or not isinstance(
+            self.automatic_deletion_enabled, bool
+        ):
+            raise ValueError("retention policy flags must be boolean")
+        if not isinstance(self.legal_hold_pair_ids, frozenset):
+            raise ValueError("legal_hold_pair_ids must be a frozenset")
+        for pair_id in self.legal_hold_pair_ids:
+            _identifier(pair_id, "legal_hold_pair_ids entry")
+
     @classmethod
     def from_document(cls, document: object) -> RetentionPolicy:
         value = _mapping(document, "retention policy")
@@ -122,8 +149,10 @@ class RetentionPolicy:
 
     @classmethod
     def from_json(cls, raw: str) -> RetentionPolicy:
+        if len(raw.encode("utf-8")) > 65_536:
+            raise ValueError("retention policy exceeds the 64 KiB size limit")
         try:
-            document: object = json.loads(raw)
+            document: object = json.loads(raw, object_pairs_hook=_unique_object)
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ValueError("retention policy must be valid JSON") from exc
         return cls.from_document(document)
@@ -151,7 +180,11 @@ class RetentionPolicy:
 
 @dataclass(frozen=True, slots=True)
 class RetentionCopyEvidence:
-    """Immutable reference to one independently verified surviving archive copy."""
+    """Reference to one copy proven by the upstream independent-copy verifier.
+
+    This value object validates metadata shape only. Its caller must first
+    validate the referenced #194 evidence file and failure-domain attestation.
+    """
 
     copy_id: str
     failure_domain: str
@@ -188,8 +221,8 @@ class RetentionCandidate:
             ("evidence_segment_ids", self.evidence_segment_ids),
             ("decision_trace_segment_ids", self.decision_trace_segment_ids),
         ):
-            if not values:
-                raise ValueError(f"{field} must contain at least one segment")
+            if not isinstance(values, tuple) or not values:
+                raise ValueError(f"{field} must be a non-empty tuple of segment IDs")
             if any(not isinstance(item, str) or not _ID.fullmatch(item) for item in values):
                 raise ValueError(f"{field} contains an invalid segment ID")
             if len(set(values)) != len(values):
@@ -199,13 +232,20 @@ class RetentionCandidate:
             for flag in (self.anchor_verified, self.dependencies_verified, self.legal_hold)
         ):
             raise ValueError("retention candidate verification and hold flags must be boolean")
-        if any(not isinstance(copy, RetentionCopyEvidence) for copy in self.surviving_copies):
-            raise ValueError("surviving_copies contains invalid evidence")
+        if not isinstance(self.surviving_copies, tuple) or any(
+            not isinstance(copy, RetentionCopyEvidence) for copy in self.surviving_copies
+        ):
+            raise ValueError("surviving_copies must be a tuple of copy-evidence references")
 
 
 @dataclass(frozen=True, slots=True)
 class RetentionAssessment:
-    """Read-only assessment; it never authorizes or performs deletion."""
+    """Read-only assessment; it never verifies source artifacts or performs deletion.
+
+    eligible_for_review means the caller-supplied evidence metadata meets the
+    policy predicates. It is not a cryptographic verification result or delete
+    authorization. deletion_permitted is always false in this implementation.
+    """
 
     pair_id: str
     policy_id: str
