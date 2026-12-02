@@ -1,9 +1,8 @@
-"""Validated operator-managed tenant resource mappings.
+"""Linux tenant resource mapping and isolated REST runtime ownership.
 
-This module validates resource ownership metadata only. It does not construct
-services, open catalogs, or claim runtime isolation; callers must keep the
-single-tenant identity guard enabled until every interface and store uses these
-mappings end to end.
+The registry validates owner-protected paths; TenantServicePool constructs
+one independent service/store set per tenant. Browser, MCP, Windows, and
+multi-replica tenant routing remain outside this module's supported boundary.
 """
 from __future__ import annotations
 
