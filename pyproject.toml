@@ -65,6 +65,7 @@ only-include = [
   "src/d2d",
   "README.md",
   "LICENSE",
+  "SECURITY.md",
   "pyproject.toml",
   "CHANGELOG.md",
 ]
