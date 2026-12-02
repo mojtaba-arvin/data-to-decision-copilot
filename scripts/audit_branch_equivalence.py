@@ -24,6 +24,7 @@ class BranchAudit:
     unique_commits: tuple[str, ...]
     merge_commits: tuple[str, ...]
     unclassified_commits: int
+    tree_matches_base: bool | None
     disposition: str
     deletion_command: str | None
 
@@ -51,6 +52,7 @@ def _patch_digest(commit: str) -> str | None:
             "--binary",
             "--full-index",
             "--no-ext-diff",
+            "--no-textconv",
             "--no-renames",
             parent,
             commit,
@@ -75,6 +77,7 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
             unique_commits=(),
             merge_commits=(),
             unclassified_commits=0,
+            tree_matches_base=True,
             disposition="protected-base",
             deletion_command=None,
         )
@@ -95,12 +98,16 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
             unique_commits=(),
             merge_commits=(),
             unclassified_commits=0,
+            tree_matches_base=None,
             disposition="unresolved-no-common-ancestor",
             deletion_command=None,
         )
 
     merge_base = merge_base_result.stdout.strip()
     ahead = int(_git("rev-list", "--count", f"{base_ref}..{branch_ref}"))
+    base_tree = _git("rev-parse", f"{base_ref}^{{tree}}")
+    branch_tree = _git("rev-parse", f"{branch_ref}^{{tree}}")
+    tree_matches_base = branch_tree == base_tree
     merge_commits_text = _git("rev-list", "--merges", f"{base_ref}..{branch_ref}")
     merge_commits = tuple(merge_commits_text.splitlines()) if merge_commits_text else ()
 
@@ -132,6 +139,8 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
         disposition = "preserve-unresolved-unclassified-commits"
     elif unique:
         disposition = "preserve-unique-patches"
+    elif ahead > 0 and not tree_matches_base:
+        disposition = "preserve-tree-divergence"
     else:
         disposition = "safe-to-delete"
 
@@ -152,6 +161,7 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
         unique_commits=tuple(unique),
         merge_commits=merge_commits,
         unclassified_commits=unclassified,
+        tree_matches_base=tree_matches_base,
         disposition=disposition,
         deletion_command=command,
     )
