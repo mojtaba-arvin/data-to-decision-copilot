@@ -19,6 +19,7 @@ from threading import Thread
 
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
+from d2d.identity import IdentityRegistry
 from d2d.application import build_service
 from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.journal_quiescence import validate_journal_quiescence
@@ -265,7 +266,11 @@ def build_parser() -> argparse.ArgumentParser:
             )
             command.add_argument(
                 "--bearer-token-env", default="D2D_REST_BEARER_TOKEN",
-                help="Environment variable containing a 32+ character bearer token for authenticated access",
+                help="Environment variable containing a 32+ character legacy shared bearer token",
+            )
+            command.add_argument(
+                "--identity-file", type=Path,
+                help="Owner-only JSON registry of SHA-256 token digests, principals, tenants, and route roles",
             )
             command.add_argument("--tls-certfile", help="PEM server certificate (required for remote binds)")
             command.add_argument("--tls-keyfile", help="PEM private key (required for remote binds)")
@@ -520,12 +525,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ValueError("shutdown drain warning must be between 0 and 300 seconds")
         if not math.isfinite(args.shutdown_timeout_seconds) or not 0.1 <= args.shutdown_timeout_seconds <= 300.0:
             raise ValueError("shutdown timeout must be a finite value between 0.1 and 300 seconds")
+        identity_registry = (
+            IdentityRegistry.from_file(args.identity_file)
+            if args.identity_file is not None
+            else None
+        )
         validate_server_config(
             host=args.host,
             port=args.port,
             bearer_token=os.environ.get(args.bearer_token_env),
             tls_certfile=args.tls_certfile,
             tls_keyfile=args.tls_keyfile,
+            identity_registry_configured=identity_registry is not None,
         )
         if sys.platform == "linux" and not args._supervised_child:
             child_args = list(sys.argv[1:] if argv is None else argv)
@@ -645,6 +656,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 service, host=args.host, port=args.port,
                 bearer_token=os.environ.get(args.bearer_token_env),
                 tls_certfile=args.tls_certfile, tls_keyfile=args.tls_keyfile,
+                identity_registry=identity_registry,
             )
             logging.basicConfig(level=logging.INFO, format="%(message)s")
             serve_thread = Thread(
