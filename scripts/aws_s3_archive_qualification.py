@@ -315,7 +315,7 @@ def main() -> int:
     try:
         lock_configuration = admin_s3.get_object_lock_configuration(Bucket=args.bucket)
     except Exception as error:
-        if _error_code(error) == "NoSuchObjectLockConfiguration":
+        if _error_code(error) in {"NoSuchObjectLockConfiguration", "ObjectLockConfigurationNotFoundError"}:
             lock_configuration = None
         else:
             raise
