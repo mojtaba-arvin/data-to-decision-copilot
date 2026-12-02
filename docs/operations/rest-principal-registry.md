@@ -1,10 +1,11 @@
 # REST principal registry (single-tenant RBAC foundation)
 
 The REST service can use an owner-managed principal registry instead of the
-legacy shared bearer token. This is a staged identity/RBAC foundation for
-**one tenant only**. It does not provide tenant partitioning, per-principal
-quotas, federation/OIDC, or a production multi-tenant boundary. Do not put
-multiple tenant IDs in one registry: startup rejects that configuration.
+legacy shared bearer token. Single-tenant mode remains supported. An opt-in
+multi-tenant REST mode additionally requires the tenant resource map and
+independent per-tenant runtime described in [the tenant-scoped REST runtime
+runbook](tenant-runtime.md). Never enable multiple tenant IDs without that
+resource map.
 
 ## Registry format
 
@@ -37,6 +38,8 @@ On POSIX, the registry must be a regular, non-symlink file, no larger than
 Windows identity-file mode currently fails closed because native ACL ownership
 and write-access verification has not yet been implemented. Use the legacy
 shared-token compatibility mode on Windows until that gate is completed. The
+multi-tenant resource-map mode is POSIX-only and requires an owner-only storage
+root; it fails closed on Windows. The
 parser rejects unknown fields,
 duplicate IDs/digests, unknown roles, malformed digests, and multiple tenants.
 
@@ -89,18 +92,34 @@ and is still shared-token authentication without principal roles. The identity
 file and legacy shared token are mutually exclusive.
 
 The principal registry protects REST JSON routes only. The browser UI is
-disabled (HTTP 403) in identity-registry mode because the current UI has no
-secure token/session flow. MCP stdio remains a local process interface and is
-not covered by this REST principal registry. Do not expose those interfaces as
-multi-user authenticated surfaces.
+disabled (HTTP 403) in identity-registry mode until #237 completes. MCP stdio
+remains a local trusted-operator interface and is not covered by this REST
+principal registry. Do not expose those interfaces as multi-user authenticated
+surfaces.
 
 ## Explicit non-goals and remaining #33 gates
 
-This increment deliberately rejects multiple tenant IDs because the current
-catalog, Evidence journal, query history, DecisionTrace journal, backup, and
-cache paths are not tenant-partitioned. A single tenant may have multiple
-principals with distinct route roles, but those principals share the same
-tenant data. There are no per-principal request/query quotas in this increment.
-Do not expose the service to multiple tenants or describe it as production
-multi-tenant security. Cross-tenant isolation, quotas, richer credential
-lifecycle, and full adversarial interface/backup/restore tests remain required.
+In single-tenant mode, all principals in the registry share the one configured
+tenant data set. In multi-tenant REST mode, every tenant must have independent
+catalog, Evidence, DecisionTrace, query-history, journal-archive, and recovery
+paths, and every authenticated request is routed by the tenant ID in its
+principal. The service opens all tenant runtimes before accepting traffic.
+Tenant-bound recovery manifests require an exact tenant ID on restore. This is
+not yet a complete organizational production certification: browser sessions
+(#237), MCP identity (#238), credential lifecycle and Windows ACLs (#239),
+customer-specific RPO/RTO (#160), network perimeter (#166), and actual AWS
+qualification (#215) remain separate gates.
+
+
+## Tenant-scoped REST runtime
+
+For multiple tenants, use the `--tenant-resources` option together with
+`--identity-file`. The resource registry maps each tenant to independent
+catalog, Evidence, DecisionTrace, query-history, journal-archive, and recovery
+paths. The service account must own the storage root with mode 0700, and the
+tenant registry file must be owner-only. The service fails closed when tenant
+IDs do not match, a path escapes the root, a symlink is detected, or any
+configured runtime cannot be opened.
+
+See [Tenant-scoped REST runtime](tenant-runtime.md) for the complete schema,
+host preparation, launch command, and tenant-bound recovery procedure.
