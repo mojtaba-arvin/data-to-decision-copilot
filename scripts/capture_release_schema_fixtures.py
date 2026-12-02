@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
+import tempfile
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -72,17 +74,20 @@ def capture_fixtures(
         raise ValueError(
             f"release tag {release_tag!r} does not match installed package {package_version!r}"
         )
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise FileExistsError(f"fixture output directory is not empty: {output_dir}")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    working_dir = output_dir / ".capture-work"
+    if output_dir.exists():
+        raise FileExistsError(f"fixture output directory already exists: {output_dir}")
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging_dir = Path(tempfile.mkdtemp(
+        prefix=f".{output_dir.name}.capture-", dir=output_dir.parent
+    ))
+    working_dir = staging_dir / ".capture-work"
     working_dir.mkdir()
     evidence_source = working_dir / "evidence.sqlite"
     trace_source = working_dir / "trace.sqlite"
     history_source = working_dir / "history.sqlite"
-    evidence_fixture = output_dir / "evidence.sqlite"
-    trace_fixture = output_dir / "decision-trace.sqlite"
-    history_fixture = output_dir / "query-history.sqlite"
+    evidence_fixture = staging_dir / "evidence.sqlite"
+    trace_fixture = staging_dir / "decision-trace.sqlite"
+    history_fixture = staging_dir / "query-history.sqlite"
 
     try:
         sql = "SELECT 42 AS answer"
@@ -218,7 +223,7 @@ def capture_fixtures(
             "format_version": 1,
             "release_tag": release_tag,
             "package_version": package_version,
-            "source_commit": __import__("os").environ.get("GITHUB_SHA"),
+            "source_commit": os.environ.get("GITHUB_SHA"),
             "captured_at": datetime.now(timezone.utc).isoformat(),
             "wheel_sha256": wheel_digest,
             "fixture_kind": "synthetic release-owned schema and migration baseline",
@@ -232,13 +237,16 @@ def capture_fixtures(
                 "history_reopen": history_copy_report.valid,
             },
         }
-        (output_dir / "manifest.json").write_text(
+        (staging_dir / "manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
+        staging_dir.replace(output_dir)
         return manifest
     finally:
         shutil.rmtree(working_dir, ignore_errors=True)
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def main() -> int:
