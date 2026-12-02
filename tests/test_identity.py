@@ -52,8 +52,10 @@ def test_registry_preserves_explicit_multiple_tenant_membership() -> None:
     first["principals"].extend(second["principals"])
     registry = IdentityRegistry.from_json(json.dumps(first))
     assert registry.tenant_ids == ("tenant-a", "tenant-b")
-    assert registry.authenticate("a" * 40).tenant_id == "tenant-a"  # type: ignore[union-attr]
-    assert registry.authenticate("b" * 40).tenant_id == "tenant-b"  # type: ignore[union-attr]
+    tenant_a = registry.authenticate("a" * 40)
+    tenant_b = registry.authenticate("b" * 40)
+    assert tenant_a is not None and tenant_a.tenant_id == "tenant-a"
+    assert tenant_b is not None and tenant_b.tenant_id == "tenant-b"
 
 
 def _bad_version(data: Any) -> None:
