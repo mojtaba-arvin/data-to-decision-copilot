@@ -92,10 +92,10 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
     merge_commits = tuple(merge_commits_text.splitlines()) if merge_commits_text else ()
     equivalent, unique = _cherry_status(base_ref, branch_ref)
 
-    if unique:
-        disposition = "preserve-unique-patches"
-    elif merge_commits:
+    if merge_commits:
         disposition = "preserve-unresolved-merge-history"
+    elif unique:
+        disposition = "preserve-unique-patches"
     else:
         disposition = "safe-to-delete"
 
