@@ -133,6 +133,10 @@ class IdentityRegistry:
     def from_file(cls, path: str | Path) -> IdentityRegistry:
         """Load a bounded, regular, non-symlink registry file."""
         registry_path = Path(path)
+        if os.name == "nt":
+            raise IdentityConfigurationError(
+                "Windows identity-file ACL verification is not implemented; registry-file mode fails closed"
+            )
         descriptor: int | None = None
         try:
             path_stat = registry_path.lstat()
