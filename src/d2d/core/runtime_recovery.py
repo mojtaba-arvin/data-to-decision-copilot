@@ -314,7 +314,7 @@ def backup_runtime(
         fsync_directory(target.parent)
 
     return RuntimeRecoveryReport(
-        destination=str(target), format_version=FORMAT_VERSION,
+        destination=str(target), format_version=(FORMAT_VERSION if tenant_id is not None else _LEGACY_FORMAT_VERSION),
         package_version=_package_version(), artifacts_verified=4,
         catalog_schema_fingerprint=catalog_fingerprint,
         evidence_records=counts[0], evidence_head_sha256=counts[1],
@@ -503,7 +503,7 @@ def restore_runtime(
 
     runtime = cast(dict[str, object], manifest["runtime"])
     return RuntimeRecoveryReport(
-        destination=str(target), format_version=FORMAT_VERSION,
+        destination=str(target), format_version=cast(int, manifest["format_version"]),
         package_version=cast(str, manifest["package_version"]), artifacts_verified=4,
         catalog_schema_fingerprint=fingerprint,
         evidence_records=counts[0], evidence_head_sha256=counts[1],
