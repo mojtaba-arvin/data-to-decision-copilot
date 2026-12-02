@@ -62,7 +62,7 @@ def test_rest_registry_enforces_authentication_and_route_roles() -> None:
         assert response.status == 401
         response.read()
 
-        connection.request("/", headers={"Authorization": "Bearer " + "x" * 40})
+        connection.request("GET", "/", headers={"Authorization": "Bearer " + "x" * 40})
         response = connection.getresponse()
         assert response.status == 403
         assert json.loads(response.read())["error"] == "browser_ui_not_supported_with_identity_registry"
