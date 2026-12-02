@@ -567,45 +567,41 @@ def main(argv: Sequence[str] | None = None) -> int:
             tls_keyfile=args.tls_keyfile,
             identity_registry_configured=identity_registry is not None,
         )
-        protected_paths: list[str | Path] = []
+    protected_paths: list[str | Path] = []
     if args.command in {"query", "serve", "mcp"}:
         protected_paths = [
-            path for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
+            path
+            for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
             if path is not None
         ]
 
     if sys.platform == "linux" and not args._supervised_child:
-            child_args = list(sys.argv[1:] if argv is None else argv)
-            if "--_supervised-child" not in child_args:
-                child_args.append("--_supervised-child")
-            child_env = os.environ.copy()
-            child_env["D2D_SUPERVISED_CHILD"] = "1"
-            if args.worker_event_log is not None:
-                if not args.isolated_worker:
-                    raise ValueError("--worker-event-log requires --isolated-worker")
-                validate_worker_event_log_path(
-                    args.worker_event_log,
-                    protected_paths=[
-                        args.catalog,
-                        args.evidence_db,
-                        args.history_db,
-                        args.trace_db,
-                    ],
-                )
-                child_env["D2D_SUPERVISOR_EVENT_LOG"] = str(args.worker_event_log)
-            return supervise_process(
-                [sys.executable, "-m", "d2d.cli", *child_args],
-                shutdown_timeout_seconds=args.shutdown_timeout_seconds,
-                env=child_env,
+        child_args = list(sys.argv[1:] if argv is None else argv)
+        if "--_supervised-child" not in child_args:
+            child_args.append("--_supervised-child")
+        child_env = os.environ.copy()
+        child_env["D2D_SUPERVISED_CHILD"] = "1"
+        if args.worker_event_log is not None:
+            if not args.isolated_worker:
+                raise ValueError("--worker-event-log requires --isolated-worker")
+            validate_worker_event_log_path(
+                args.worker_event_log,
+                protected_paths=protected_paths,
             )
-        if args._supervised_child:
-            os.environ["D2D_SUPERVISED_CHILD"] = "1"
-        elif sys.platform != "linux":
-            logging.getLogger("d2d.shutdown").warning(json.dumps({
-                "event": "bounded_shutdown_unsupported",
-                "platform": sys.platform,
-                "guarantee": "graceful_only",
-            }, separators=(",", ":")))
+            child_env["D2D_SUPERVISOR_EVENT_LOG"] = str(args.worker_event_log)
+        return supervise_process(
+            [sys.executable, "-m", "d2d.cli", *child_args],
+            shutdown_timeout_seconds=args.shutdown_timeout_seconds,
+            env=child_env,
+        )
+    if args._supervised_child:
+        os.environ["D2D_SUPERVISED_CHILD"] = "1"
+    elif sys.platform != "linux":
+        logging.getLogger("d2d.shutdown").warning(json.dumps({
+            "event": "bounded_shutdown_unsupported",
+            "platform": sys.platform,
+            "guarantee": "graceful_only",
+        }, separators=(",", ":")))
 
     service = None
     worker_event_log_configured = False
