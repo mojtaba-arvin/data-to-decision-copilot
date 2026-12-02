@@ -92,7 +92,7 @@ environment, then run:
     export D2D_AWS_GUARD_TABLE=d2d-retention-anchor-qualification
     uv run python scripts/dynamodb_anchor_aws_qualification.py
 
-The script refuses a non-empty table. It records the caller account/role and
+The script refuses a table whose fixed retention-anchor head already exists. It does not scan for unrelated table items; use a newly provisioned, dedicated disposable table. It records the caller account/role and
 tests strongly consistent reads, initial compare-and-swap, two concurrent
 writers (exactly one winner), stale/fork rejection, lost-success-response
 retry, and denial of DeleteItem. Preserve stdout, CloudTrail event IDs,
