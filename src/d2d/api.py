@@ -24,6 +24,7 @@ from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutE
 from d2d.core.query_planning import QueryInputError
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
 from d2d.identity import IdentityRegistry
+from d2d.identity_quota import PrincipalQueryLimiter
 
 _MAX_BODY_BYTES = 8_192
 _logger = logging.getLogger(__name__)
@@ -150,6 +151,9 @@ def create_server(
         raise ValueError("identity registry and shared bearer token are mutually exclusive")
 
     query_slots = BoundedSemaphore(max_concurrent_queries)
+    principal_query_slots = (
+        PrincipalQueryLimiter(max_concurrent=2) if identity_registry is not None else None
+    )
 
     class Handler(BaseHTTPRequestHandler):
         _principal_id: str | None = None
@@ -378,7 +382,20 @@ def create_server(
             if not question.strip() or len(question.encode("utf-8")) > _MAX_BODY_BYTES:
                 self._send(400, {"error": "invalid_input"})
                 return
+            principal_id = self._principal_id
+            principal_slot_acquired = False
+            if principal_query_slots is not None:
+                if principal_id is None or not principal_query_slots.acquire(principal_id):
+                    self._send(503, {"error": "principal_busy"})
+                    return
+                principal_slot_acquired = True
             if not query_slots.acquire(blocking=False):
+                if (
+                    principal_slot_acquired
+                    and principal_id is not None
+                    and principal_query_slots is not None
+                ):
+                    principal_query_slots.release(principal_id)
                 self._send(503, {"error": "server_busy"})
                 return
             try:
@@ -413,6 +430,12 @@ def create_server(
                     self._send_request_failure(exc)
             finally:
                 query_slots.release()
+                if (
+                    principal_slot_acquired
+                    and principal_id is not None
+                    and principal_query_slots is not None
+                ):
+                    principal_query_slots.release(principal_id)
 
         def _method_not_allowed(self) -> None:
             self._begin_request()
