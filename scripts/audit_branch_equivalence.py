@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -20,6 +21,8 @@ class BranchAudit:
     head_sha: str
     merge_base: str | None
     commits_ahead: int | None
+    commits_behind: int | None
+    associated_issue: int | None
     patch_equivalent_commits: tuple[str, ...]
     unique_commits: tuple[str, ...]
     merge_commits: tuple[str, ...]
@@ -77,6 +80,8 @@ def audit_branch(
             head_sha=head_sha,
             merge_base=head_sha,
             commits_ahead=0,
+            commits_behind=0,
+            associated_issue=None,
             patch_equivalent_commits=(),
             unique_commits=(),
             merge_commits=(),
@@ -98,6 +103,8 @@ def audit_branch(
             head_sha=head_sha,
             merge_base=None,
             commits_ahead=None,
+            commits_behind=None,
+            associated_issue=None,
             patch_equivalent_commits=(),
             unique_commits=(),
             merge_commits=(),
@@ -109,6 +116,9 @@ def audit_branch(
 
     merge_base = merge_base_result.stdout.strip()
     ahead = int(_git("rev-list", "--count", f"{base_ref}..{branch_ref}"))
+    behind = int(_git("rev-list", "--count", f"{branch_ref}..{base_ref}"))
+    issue_match = re.search(r"issue-(\d+)", branch_ref)
+    associated_issue = int(issue_match.group(1)) if issue_match else None
     base_tree = _git("rev-parse", f"{base_ref}^{{tree}}")
     branch_tree = _git("rev-parse", f"{branch_ref}^{{tree}}")
     tree_matches_base = branch_tree == base_tree
@@ -166,6 +176,8 @@ def audit_branch(
         head_sha=head_sha,
         merge_base=merge_base,
         commits_ahead=ahead,
+        commits_behind=behind,
+        associated_issue=associated_issue,
         patch_equivalent_commits=tuple(equivalent),
         unique_commits=tuple(unique),
         merge_commits=merge_commits,
