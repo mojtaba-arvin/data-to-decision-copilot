@@ -520,6 +520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
 
+    identity_registry: IdentityRegistry | None = None
     if args.command == "serve":
         if not 0.0 <= args.shutdown_drain_warning_seconds <= 300.0:
             raise ValueError("shutdown drain warning must be between 0 and 300 seconds")
