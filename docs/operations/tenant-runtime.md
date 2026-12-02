@@ -10,7 +10,7 @@ alone.
 
 Run the service as a dedicated, unprivileged OS account. Create an owner-only
 storage root and one directory per tenant. The root must be owned by the service
-UID and have mode `0700` (or stricter). Every configured resource and
+UID and have mode exactly `0700`. Every configured resource and
 archive/recovery directory must remain below that root and must not contain
 symlink components.
 
@@ -25,6 +25,7 @@ install -d -m 0700 /var/lib/d2d/tenants/tenant-b
 install -d -m 0700 /var/lib/d2d/tenants/tenant-b/recovery
 install -d -m 0700 /var/lib/d2d/tenants/tenant-b/journal-archives
 chmod 0700 /var/lib/d2d/tenants
+chown -R d2d:d2d /var/lib/d2d/tenants
 ```
 
 Create one read-only DuckDB catalog per tenant before starting the service.
