@@ -1,0 +1,136 @@
+# ADR 0021: governed retention and immutable-segment deletion
+
+- Status: Proposed
+- Date: 2026-12-02
+- Related: Issues #149, #194, #199, #207; ADR 0015, ADR 0019
+
+## Context
+
+The repository has immutable paired Evidence and DecisionTrace archive rotation,
+verified restore, signed retained-prefix anchors, and independent redundant-copy
+verification. The archive chain can now be verified from a trusted retained-prefix
+anchor, but these capabilities do not by themselves authorize deletion.
+
+Deletion is safety-critical: an incomplete or misordered operation can destroy
+the only verifiable copy of evidence, break a retained chain, or leave the
+external monotonic head and local archive in inconsistent states. Issue #207
+also remains open for production qualification of the independently
+administered retention-anchor head guard. The in-memory test guard and LocalStack
+integration are not production anti-rollback evidence.
+
+## Decision proposal
+
+### Default-deny policy
+
+- Retention policy is versioned, explicit, and operator-managed.
+- Automatic deletion is disabled by default and remains disabled until #207's
+  independent guard qualification and every #149 acceptance gate pass.
+- A policy may specify minimum age, minimum independently verified surviving
+  copies, required failure-domain diversity, legal hold, and approval rules.
+- Missing, malformed, contradictory, or unsupported policy fields fail closed.
+- Disk pressure may emit alerts or block new operations; it must never trigger
+  implicit pruning or weaken copy/chain requirements.
+
+### Candidate unit and eligibility
+
+- The deletion unit is a complete immutable paired archive generation, never
+  an individual SQLite row, a partial segment, or one side of the Evidence /
+  DecisionTrace pair.
+- Candidate discovery is read-only and produces a deterministic plan bound to
+  exact segment IDs, sequence ranges, manifest digests, content digests, and
+  policy revision.
+- Every candidate must be verified as part of the current trusted chain and
+  must be covered by the signed paired-anchor/retained-prefix contract.
+- The required surviving copies must be independently located and verified
+  using the evidence produced by #194. Copy identity and failure-domain claims
+  must come from operator configuration and verification evidence, not
+  directory count or path naming.
+- Any legal hold, unresolved dependency, ambiguous chain, missing copy,
+  expired verification, or mismatch blocks the entire paired deletion unit.
+
+### Independent monotonic guard
+
+- Before deletion intent is committed, read the independently administered
+  guard and verify the exact expected anchor generation and digest.
+- The deletion plan must identify the next retained-prefix anchor and exact
+  post-deletion chain head. The guard must support a monotonic compare-and-swap
+  transition; local files and in-memory state are not substitutes.
+- If the guard is unavailable, stale, ambiguous, or returns an unexpected
+  generation/digest, retain every source segment and stop.
+- Production deletion remains disabled until #207 proves the concrete guard's
+  independent administration, credential boundaries, concurrency, outage,
+  recovery, and crash behavior.
+
+### Approval and durable audit protocol
+
+- A plan is immutable and includes the candidate pair, policy version/digest,
+  current and next anchor identities, surviving-copy verification references,
+  legal-hold result, dependency analysis, and expiration.
+- Execution requires a separate explicit operator approval bound to the exact
+  plan digest and actor identity. Approval of a policy or a prior plan does not
+  approve a changed candidate set.
+- Persist a durable deletion-intent record before any destructive filesystem
+  operation. It records actor, UTC time, policy revision, pair/segment IDs,
+  sequence ranges, manifest/content digests, surviving-copy evidence, and
+  expected guard generation/digest.
+- After every destructive step, fsync the relevant directory and record
+  progress in a crash-recoverable state machine. Publish a completion record
+  only after the resulting retained chain and surviving copies are reverified.
+- Audit records are append-only and tamper-evident. If audit publication fails,
+  deletion must not start; if completion publication fails, preserve enough
+  durable intent/progress to recover without repeating or guessing.
+- A repeated execution request with the same plan is idempotent. A different
+  plan cannot reuse an old approval or intent.
+
+### Crash recovery
+
+- Model explicit states such as planned, approved, intent_committed,
+  guard_advanced, deletion_in_progress, verified, and completed. Transitions
+  must be monotonic and validate exact prior state.
+- On restart, reconcile the local durable intent with the independently
+  protected guard and surviving archive state.
+- If the observed state cannot prove whether a destructive operation completed,
+  do not retry deletion automatically. Retain all remaining material and
+  require operator reconciliation.
+- Never roll back an anchor generation, rewrite a journal, or remove a segment
+  needed to verify the retained prefix.
+
+### Operational behavior
+
+- Provide dry-run planning and a human-readable explanation for every blocked
+  candidate, without exposing sensitive data.
+- Report disk pressure separately from deletion eligibility. No deletion occurs
+  merely because a threshold is crossed.
+- Emit bounded, redacted operational events for blocked plans, approval,
+  intent publication, recovery-required states, and verified completion.
+  External alert delivery remains the responsibility of #138.
+- Document restore, incident response, key custody, legal hold, and operator
+  responsibilities before enabling any deletion mode.
+
+## Required validation
+
+Issue #149 must add deterministic unit and fault-injection tests for:
+
+1. Legal holds, insufficient copies, same-failure-domain copies, expired or
+   mismatched verification, and missing trusted anchors.
+2. Policy changes, approval bound to stale plan digests, actor/approval absence,
+   and idempotent repeated requests.
+3. Audit-intent publication failure, partial deletion, fsync failure, permission
+   denial, disk-full, and completion-audit failure.
+4. Process crash at every state transition, including guard advancement and
+   each filesystem deletion boundary.
+5. Restart reconciliation with stale, advanced, unavailable, or ambiguous
+   external guard state; ambiguous outcomes must retain data.
+6. Reverification of the retained prefix and every required surviving copy
+   before completion is reported.
+
+## Rollout boundary
+
+The first implementation may ship policy parsing, read-only planning, blocked
+eligibility reports, and fault-injection coverage while deletion remains
+unavailable. The destructive execution path must remain feature-disabled until
+#207 is independently qualified and all #149 gates pass. No CI fixture, LocalStack
+test, or repository automation may fabricate customer approval or production
+guard evidence.
+
+No deletion is authorized by this proposed ADR.
