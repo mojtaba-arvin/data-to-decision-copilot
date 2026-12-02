@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import sys
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
@@ -131,7 +132,7 @@ def test_remote_bind_rejects_missing_identity_or_shared_token() -> None:
         )
 
 
-@pytest.mark.skipif(os.name == "nt", reason="tenant resource mode is POSIX-only")
+@pytest.mark.skipif(sys.platform != "linux", reason="tenant resource mode currently supports Linux only")
 def test_rest_routes_each_authenticated_tenant_to_its_own_service(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
