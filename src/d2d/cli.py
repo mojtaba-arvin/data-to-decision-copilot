@@ -277,7 +277,7 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument(
                 "--allow-insecure-container-bind",
                 action="store_true",
-                help="Allow unauthenticated HTTP on 0.0.0.0 only inside a container whose host port is loopback-bound",
+                help="Allow unauthenticated HTTP on 0.0.0.0; operator must enforce loopback-only host port publishing",
             )
     return parser
 
