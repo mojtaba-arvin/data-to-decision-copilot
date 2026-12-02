@@ -135,9 +135,14 @@ Issue #149 must add deterministic unit and fault-injection tests for:
 
 ## Rollout boundary
 
-The first implementation may ship policy parsing, read-only planning, blocked
-eligibility reports, and fault-injection coverage while deletion remains
-unavailable. The destructive execution path must remain feature-disabled until
+The first implementation may ship strict policy parsing, read-only candidate
+assessment, blocked eligibility reports, and fault-injection coverage while
+deletion remains unavailable. The policy assessor is metadata-only: callers
+must provide anchor and copy facts only after the #199/#194 verifiers have
+validated their source artifacts. It does not independently verify archives,
+anchors, or copy evidence. Its `deletion_permitted` result is permanently false
+until a separately reviewed executor, approval protocol, and qualified external
+guard are implemented. The destructive execution path must remain feature-disabled until
 #207 is independently qualified and all #149 gates pass. No CI fixture, LocalStack
 test, or repository automation may fabricate customer approval or production
 guard evidence.
