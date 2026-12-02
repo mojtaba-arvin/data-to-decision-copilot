@@ -129,7 +129,7 @@ class TenantResourceRegistry:
     @classmethod
     def from_document(cls, document: object) -> TenantResourceRegistry:
         value = _mapping(document, "tenant resource configuration")
-        if frozenset(value) != {"schema_version", "storage_root", "tenants"}:
+        if frozenset(value) != frozenset({"schema_version", "storage_root", "tenants"}):
             raise ValueError("tenant resource configuration fields are incomplete or unexpected")
         version = value["schema_version"]
         if isinstance(version, bool) or not isinstance(version, int):
