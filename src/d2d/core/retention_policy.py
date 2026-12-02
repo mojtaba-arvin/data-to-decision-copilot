@@ -98,12 +98,6 @@ class RetentionPolicy:
         _positive_int(self.minimum_age_seconds, "minimum_age_seconds", minimum=0)
         _positive_int(self.minimum_verified_copies, "minimum_verified_copies", minimum=2)
         _positive_int(self.verification_max_age_seconds, "verification_max_age_seconds")
-        if not isinstance(self.require_distinct_failure_domains, bool) or not isinstance(
-            self.automatic_deletion_enabled, bool
-        ):
-            raise ValueError("retention policy flags must be boolean")
-        if not isinstance(self.legal_hold_pair_ids, frozenset):
-            raise ValueError("legal_hold_pair_ids must be a frozenset")
         for pair_id in self.legal_hold_pair_ids:
             _identifier(pair_id, "legal_hold_pair_ids entry")
 
@@ -194,9 +188,7 @@ class RetentionCopyEvidence:
     def __post_init__(self) -> None:
         _identifier(self.copy_id, "copy_id")
         _identifier(self.failure_domain, "failure_domain")
-        if not isinstance(self.verification_evidence_sha256, str) or not _SHA256.fullmatch(
-            self.verification_evidence_sha256
-        ):
+        if not _SHA256.fullmatch(self.verification_evidence_sha256):
             raise ValueError("verification_evidence_sha256 must be a lowercase SHA-256 digest")
         _utc_datetime(self.verified_at_utc, "verified_at_utc")
 
@@ -221,21 +213,12 @@ class RetentionCandidate:
             ("evidence_segment_ids", self.evidence_segment_ids),
             ("decision_trace_segment_ids", self.decision_trace_segment_ids),
         ):
-            if not isinstance(values, tuple) or not values:
-                raise ValueError(f"{field} must be a non-empty tuple of segment IDs")
-            if any(not isinstance(item, str) or not _ID.fullmatch(item) for item in values):
+            if not values:
+                raise ValueError(f"{field} must contain at least one segment")
+            if any(not _ID.fullmatch(item) for item in values):
                 raise ValueError(f"{field} contains an invalid segment ID")
             if len(set(values)) != len(values):
                 raise ValueError(f"{field} entries must be unique")
-        if any(
-            not isinstance(flag, bool)
-            for flag in (self.anchor_verified, self.dependencies_verified, self.legal_hold)
-        ):
-            raise ValueError("retention candidate verification and hold flags must be boolean")
-        if not isinstance(self.surviving_copies, tuple) or any(
-            not isinstance(copy, RetentionCopyEvidence) for copy in self.surviving_copies
-        ):
-            raise ValueError("surviving_copies must be a tuple of copy-evidence references")
 
 
 @dataclass(frozen=True, slots=True)
