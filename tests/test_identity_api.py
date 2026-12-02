@@ -147,6 +147,7 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
         tenant_dir.mkdir(mode=0o700)
         (tenant_dir / "recovery").mkdir()
         (tenant_dir / "journal-archives").mkdir()
+        (tenant_dir / "catalog.duckdb").write_bytes(b"catalog-fixture")
         tenant_rows.append({
             "tenant_id": tenant_id,
             "catalog": f"{tenant_id}/catalog.duckdb",
