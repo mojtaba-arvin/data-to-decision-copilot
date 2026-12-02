@@ -94,10 +94,16 @@ d2d query --catalog ./analytics.duckdb --provider ollama --model qwen3:8b --ques
 ```
 
 Keep the REST API bound to loopback unless a trusted single-tenant deployment
-has a TLS certificate/key and a high-entropy bearer token of at least 32
-characters. Remote mode currently uses one shared token: it has no per-user
-identity, RBAC, tenant isolation, or credential revocation. Do not expose it to
-untrusted users or networks.
+has a TLS certificate/key and a high-entropy credential of at least 32
+characters. Remote REST supports an optional owner-managed principal registry
+with per-principal SHA-256 token digests and route roles; the legacy shared-token
+mode remains available for compatibility. The registry still rejects multiple
+tenants because catalogs, Evidence, DecisionTrace, query history, backups, and
+caches are not tenant-partitioned. It provides no per-principal quotas or
+browser sessions; browser UI requests are rejected in registry mode, and MCP
+stdio is not covered by REST identity. Windows registry-file mode fails closed
+until native ACL verification exists. Do not expose the service to untrusted
+users or networks.
 
 ## 5. Verify offline behavior
 
