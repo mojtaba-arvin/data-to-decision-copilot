@@ -265,11 +265,14 @@ class TenantResourceRegistry:
             resolved = path.resolve(strict=False)
             if not resolved.is_relative_to(root):
                 raise ValueError(f"{field} path escapes storage_root")
-            if resolved.exists():
-                if field in {"recovery_root", "journal_archive_root"} and not resolved.is_dir():
-                    raise ValueError(f"{field} must remain a directory")
-                if field not in {"recovery_root", "journal_archive_root"} and not resolved.is_file():
-                    raise ValueError(f"{field} must remain a regular file")
+            if field in {"recovery_root", "journal_archive_root"}:
+                if not resolved.is_dir():
+                    raise ValueError(f"{field} must remain an existing directory")
+            elif field == "catalog":
+                if not resolved.is_file():
+                    raise ValueError("catalog must remain an existing regular file")
+            elif resolved.exists() and not resolved.is_file():
+                raise ValueError(f"{field} must resolve to a regular file")
         return paths
 
 
@@ -343,5 +346,11 @@ class TenantServicePool:
             self._closed = True
             services = tuple(self._services.values())
             self._services.clear()
+        errors: list[Exception] = []
         for service in services:
-            service.close()
+            try:
+                service.close()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise RuntimeError("one or more tenant services failed to close") from errors[0]
