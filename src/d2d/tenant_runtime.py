@@ -58,7 +58,7 @@ def _absolute_storage_root(value: object) -> Path:
     supplied = Path(value)
     if not supplied.is_absolute():
         raise ValueError("storage_root must be an absolute directory path")
-    for component in reversed(( *supplied.parents, supplied )):
+    for component in reversed((*supplied.parents, supplied)):
         if component.is_symlink():
             raise ValueError("storage_root must not contain symlink components")
     if not supplied.exists() or not supplied.is_dir():
@@ -113,6 +113,9 @@ class TenantResourceRegistry:
     isolate runtime objects. It is a validated configuration primitive for the
     later service-factory and request-routing integration.
     """
+
+    storage_root: Path
+    _tenants: Mapping[str, TenantStorePaths]
 
     def __init__(
         self,
