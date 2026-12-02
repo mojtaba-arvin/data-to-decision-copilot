@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from importlib import metadata
 from pathlib import Path
@@ -41,7 +40,8 @@ def main() -> None:
     import d2d
 
     package_path = Path(d2d.__file__).resolve()
-    if Path.cwd().resolve() in package_path.parents:
+    repository_root = Path(__file__).resolve().parents[1]
+    if repository_root in package_path.parents:
         raise SystemExit("Smoke test imported d2d from the repository checkout")
     if d2d.__version__ != expected_version:
         raise SystemExit(f"d2d.__version__ is {d2d.__version__!r}")
