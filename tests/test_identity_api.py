@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import ssl
 from http.client import HTTPConnection
 from threading import Thread
 from typing import Any, cast
@@ -94,7 +95,17 @@ def test_rest_registry_enforces_authentication_and_route_roles() -> None:
         assert not thread.is_alive()
 
 
-def test_remote_bind_accepts_identity_registry_only_with_tls() -> None:
+def test_remote_bind_accepts_identity_registry_only_with_tls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def accept_test_certificate(
+        context: ssl.SSLContext,
+        certfile: str | bytes,
+        keyfile: str | bytes | None = None,
+    ) -> None:
+        del context, certfile, keyfile
+
+    monkeypatch.setattr(ssl.SSLContext, "load_cert_chain", accept_test_certificate)
     validate_server_config(
         host="0.0.0.0",
         port=8443,
