@@ -23,6 +23,7 @@ def _document(root: Path, tenants: list[dict[str, str]] | None = None) -> dict[s
                 "decision_trace": "tenant-a/decision-trace.sqlite",
                 "query_history": "tenant-a/query-history.sqlite",
                 "recovery_root": "tenant-a/recovery",
+                "journal_archive_root": "tenant-a/journal-archives",
             },
             {
                 "tenant_id": "tenant-b",
@@ -31,6 +32,7 @@ def _document(root: Path, tenants: list[dict[str, str]] | None = None) -> dict[s
                 "decision_trace": "tenant-b/decision-trace.sqlite",
                 "query_history": "tenant-b/query-history.sqlite",
                 "recovery_root": "tenant-b/recovery",
+                "journal_archive_root": "tenant-b/journal-archives",
             },
         ],
     }
@@ -54,6 +56,7 @@ def test_registry_resolves_explicit_immutable_tenant_paths(tmp_path: Path) -> No
     assert tenant_a.catalog == root / "tenant-a/catalog.duckdb"
     assert tenant_a.evidence != tenant_b.evidence
     assert tenant_a.recovery_root != tenant_b.recovery_root
+    assert tenant_a.journal_archive_root != tenant_b.journal_archive_root
     with pytest.raises((AttributeError, TypeError)):
         registry.tenant_ids = ("tenant-c",)  # type: ignore[misc]
     with pytest.raises(AttributeError):
@@ -131,3 +134,85 @@ def test_registry_rejects_duplicate_json_keys(tmp_path: Path) -> None:
 def test_registry_rejects_oversized_json(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="64 KiB"):
         TenantResourceRegistry.from_json(" " * 65_537)
+
+
+
+def test_registry_file_requires_owner_only_regular_file(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    config = tmp_path / "tenants.json"
+    config.write_text(json.dumps(_document(root)), encoding="utf-8")
+    if os.name == "posix":
+        config.chmod(0o600)
+    registry = TenantResourceRegistry.from_file(config)
+    assert registry.tenant_ids == ("tenant-a", "tenant-b")
+
+
+def test_registry_rechecks_symlink_replacement_on_resolve(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    registry = TenantResourceRegistry.from_document(_document(root))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "tenant-a").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="symlink"):
+        registry.resolve("tenant-a")
+
+
+def test_registry_rejects_more_than_32_tenants(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    tenants = cast(list[dict[str, str]], _document(root)["tenants"])
+    tenants.extend(
+        {
+            "tenant_id": f"tenant-{index}",
+            "catalog": f"tenant-{index}/catalog.duckdb",
+            "evidence": f"tenant-{index}/evidence.sqlite",
+            "decision_trace": f"tenant-{index}/decision-trace.sqlite",
+            "query_history": f"tenant-{index}/query-history.sqlite",
+            "recovery_root": f"tenant-{index}/recovery",
+            "journal_archive_root": f"tenant-{index}/journal-archives",
+        }
+        for index in range(3, 34)
+    )
+    with pytest.raises(ValueError, match="32"):
+        TenantResourceRegistry.from_document(_document(root, tenants))
+
+
+def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from d2d import application
+    from d2d.tenant_runtime import TenantServicePool
+
+    root = _root(tmp_path)
+    registry = TenantResourceRegistry.from_document(_document(root))
+    created: list[dict[str, object]] = []
+
+    class FakeService:
+        def __init__(self, options: dict[str, object]) -> None:
+            self.options = options
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    def fake_build_service(**kwargs: object) -> FakeService:
+        created.append(dict(kwargs))
+        return FakeService(dict(kwargs))
+
+    monkeypatch.setattr(application, "build_service", fake_build_service)
+    pool = TenantServicePool(registry)
+    pool.validate_all()
+    assert len(created) == 2
+    assert created[0]["catalog_path"] != created[1]["catalog_path"]
+    assert created[0]["evidence_path"] != created[1]["evidence_path"]
+    assert created[0]["trace_path"] != created[1]["trace_path"]
+    assert created[0]["history_path"] != created[1]["history_path"]
+    assert created[0]["journal_archive_dir"] != created[1]["journal_archive_dir"]
+    assert pool.resolve("tenant-a") is pool.resolve("tenant-a")
+    with pytest.raises(ValueError, match="no explicit resource mapping"):
+        pool.resolve("tenant-unknown")
+    services = [pool.resolve(tenant_id) for tenant_id in pool.tenant_ids]
+    pool.close()
+    assert all(service.closed for service in services)
+    with pytest.raises(RuntimeError, match="closed"):
+        pool.resolve("tenant-a")
