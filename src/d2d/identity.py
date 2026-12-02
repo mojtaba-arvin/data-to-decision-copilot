@@ -74,15 +74,16 @@ class IdentityRegistry:
         values = document["principals"]
         if not isinstance(values, list) or not values:
             raise IdentityConfigurationError("identity registry must contain principals")
+        principal_values = cast(list[object], values)
 
         entries: list[tuple[str, Principal, bool]] = []
         principal_ids: set[str] = set()
         token_digests: set[str] = set()
-        for item in values:
+        for item in principal_values:
             if not isinstance(item, dict):
                 raise IdentityConfigurationError("principal entry has an invalid shape")
             value = cast(dict[str, object], item)
-            if set(value) != _REQUIRED_FIELDS:
+            if frozenset(value) != _REQUIRED_FIELDS:
                 raise IdentityConfigurationError("principal entry has an invalid shape")
             principal_id = value["principal_id"]
             tenant_id = value["tenant_id"]
