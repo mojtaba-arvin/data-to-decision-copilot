@@ -17,7 +17,7 @@ release yet; entries remain under Unreleased until a tagged release is created.
 - SQL and prompt-injection regression suites, dependency audit, benchmark harness, offline installation guide, and synthetic end-to-end example.
 
 ### Security and operational limitations
-- Remote REST binding supports only trusted single-tenant deployments protected by TLS and a shared bearer token; per-user identity, RBAC, quotas, and tenant isolation are not implemented.
+- Remote REST is restricted to trusted single-tenant TLS deployments. An optional principal registry provides per-principal digest-only credentials and route roles, but tenant storage partitioning and per-principal quotas are not implemented; legacy shared-token compatibility remains. Browser sessions and MCP identity are unavailable, and multi-tenant deployment is unsupported.
 - DuckDB resource limits are not OS-level sandboxing.
 - Real Ollama inference is an opt-in check, separate from mocked CI.
 - Evidence and DecisionTrace journals are append-only and do not yet provide automatic retention or compaction.
