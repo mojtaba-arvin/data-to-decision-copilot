@@ -125,7 +125,6 @@ def test_remote_bind_rejects_missing_identity_or_shared_token() -> None:
         )
 
 
-
 def test_insecure_container_bind_requires_explicit_opt_in() -> None:
     with pytest.raises(ValueError, match="principal registry"):
         validate_server_config(host="0.0.0.0", port=8765)
