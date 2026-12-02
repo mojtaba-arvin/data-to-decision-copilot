@@ -35,7 +35,7 @@ def _error_code(error: Exception) -> str | None:
     return code if isinstance(code, str) else None
 
 
-def _public_access_blocked(value: dict[str, Any]) -> bool:
+def public_access_blocked(value: dict[str, Any]) -> bool:
     return all(
         value.get(key) is True
         for key in (
@@ -59,7 +59,7 @@ def _is_public_principal(principal: object) -> bool:
     return False
 
 
-def _has_tls_deny(policy: dict[str, Any], bucket_arn: str) -> bool:
+def has_tls_deny(policy: dict[str, Any], bucket_arn: str) -> bool:
     statements = policy.get("Statement", [])
     if isinstance(statements, dict):
         statements = [statements]
@@ -94,7 +94,7 @@ def _has_tls_deny(policy: dict[str, Any], bucket_arn: str) -> bool:
     return False
 
 
-def _has_no_public_allow(policy: dict[str, Any]) -> bool:
+def has_no_public_allow(policy: dict[str, Any]) -> bool:
     statements = policy.get("Statement", [])
     if isinstance(statements, dict):
         statements = [statements]
@@ -109,7 +109,7 @@ def _has_no_public_allow(policy: dict[str, Any]) -> bool:
     return True
 
 
-def _has_abort_incomplete_multipart(lifecycle: dict[str, Any]) -> bool:
+def has_abort_incomplete_multipart(lifecycle: dict[str, Any]) -> bool:
     rules = lifecycle.get("Rules", [])
     if not isinstance(rules, list):
         return False
@@ -122,7 +122,7 @@ def _has_abort_incomplete_multipart(lifecycle: dict[str, Any]) -> bool:
     )
 
 
-def _has_s3_data_event(selectors: dict[str, Any], bucket_arn: str, prefix: str) -> bool:
+def has_s3_data_event(selectors: dict[str, Any], bucket_arn: str, prefix: str) -> bool:
     expected = f"{bucket_arn}/{prefix.strip('/')}/"
     for selector in selectors.get("EventSelectors", []):
         if not isinstance(selector, dict):
@@ -159,7 +159,7 @@ def _has_s3_data_event(selectors: dict[str, Any], bucket_arn: str, prefix: str) 
     return False
 
 
-def _check_object_lock(
+def check_object_lock(
     configuration: dict[str, Any] | None, *, mode: str, days: int
 ) -> dict[str, object]:
     if mode == "none":
@@ -297,18 +297,18 @@ def main() -> int:
     ):
         raise RuntimeError("bucket default server-side encryption must use SSE-KMS")
     public_block = admin_s3.get_public_access_block(Bucket=args.bucket).get("PublicAccessBlockConfiguration", {})
-    if not _public_access_blocked(public_block):
+    if not public_access_blocked(public_block):
         raise RuntimeError("all four S3 public-access-block settings must be enabled")
 
     policy_response = admin_s3.get_bucket_policy(Bucket=args.bucket)
     bucket_policy = json.loads(policy_response["Policy"])
-    if not _has_tls_deny(bucket_policy, bucket_arn):
+    if not has_tls_deny(bucket_policy, bucket_arn):
         raise RuntimeError("bucket policy must deny requests without aws:SecureTransport")
-    if not _has_no_public_allow(bucket_policy):
+    if not has_no_public_allow(bucket_policy):
         raise RuntimeError("bucket policy contains a public Allow principal")
 
     lifecycle = admin_s3.get_bucket_lifecycle_configuration(Bucket=args.bucket)
-    if not _has_abort_incomplete_multipart(lifecycle):
+    if not has_abort_incomplete_multipart(lifecycle):
         raise RuntimeError("bucket lifecycle must abort incomplete multipart uploads")
 
     lock_configuration: dict[str, Any] | None
@@ -319,7 +319,7 @@ def main() -> int:
             lock_configuration = None
         else:
             raise
-    lock_evidence = _check_object_lock(
+    lock_evidence = check_object_lock(
         lock_configuration,
         mode=args.object_lock_mode,
         days=args.object_lock_days,
@@ -327,7 +327,7 @@ def main() -> int:
 
     cloudtrail = admin_session.client("cloudtrail")
     selectors = cloudtrail.get_event_selectors(TrailName=args.cloudtrail_trail_arn)
-    if not _has_s3_data_event(selectors, bucket_arn, args.prefix):
+    if not has_s3_data_event(selectors, bucket_arn, args.prefix):
         raise RuntimeError("CloudTrail must capture S3 object data events for the exact archive prefix")
 
     iam = workload_admin_session.client("iam")
