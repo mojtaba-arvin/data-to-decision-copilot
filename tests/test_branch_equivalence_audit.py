@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit_branch_equivalence.py"
 
