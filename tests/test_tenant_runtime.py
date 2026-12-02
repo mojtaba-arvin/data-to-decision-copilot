@@ -165,7 +165,6 @@ def test_registry_rechecks_symlink_replacement_on_resolve(tmp_path: Path) -> Non
     registry = TenantResourceRegistry.from_document(_document(root))
     outside = tmp_path / "outside"
     outside.mkdir()
-    import shutil
     shutil.rmtree(root / "tenant-a")
     (root / "tenant-a").symlink_to(outside, target_is_directory=True)
 
@@ -201,6 +200,7 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
     root = _root(tmp_path)
     registry = TenantResourceRegistry.from_document(_document(root))
     created: list[dict[str, object]] = []
+    created_services: list[FakeService] = []
 
     class FakeService:
         def __init__(self, options: dict[str, object]) -> None:
@@ -212,7 +212,9 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
 
     def fake_build_service(**kwargs: object) -> FakeService:
         created.append(dict(kwargs))
-        return FakeService(dict(kwargs))
+        service = FakeService(dict(kwargs))
+        created_services.append(service)
+        return service
 
     monkeypatch.setattr(application, "build_service", fake_build_service)
     pool = TenantServicePool(registry)
@@ -226,9 +228,8 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
     assert pool.resolve("tenant-a") is pool.resolve("tenant-a")
     with pytest.raises(ValueError, match="no explicit resource mapping"):
         pool.resolve("tenant-unknown")
-    services = [pool.resolve(tenant_id) for tenant_id in pool.tenant_ids]
     pool.close()
-    assert all(service.closed for service in services)
+    assert all(service.closed for service in created_services)
     with pytest.raises(RuntimeError, match="closed"):
         pool.resolve("tenant-a")
 
