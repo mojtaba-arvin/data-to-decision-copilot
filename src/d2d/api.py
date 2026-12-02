@@ -25,6 +25,7 @@ from d2d.core.query_planning import QueryInputError
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
 from d2d.identity import IdentityRegistry
 from d2d.identity_quota import PrincipalQueryLimiter
+from d2d.tenant_runtime import TenantServicePool
 
 _MAX_BODY_BYTES = 8_192
 _logger = logging.getLogger(__name__)
@@ -124,7 +125,7 @@ def validate_server_config(
 
 
 def create_server(
-    service: CopilotService, *, host: str = "127.0.0.1", port: int = 8765,
+    service: CopilotService | TenantServicePool, *, host: str = "127.0.0.1", port: int = 8765,
     max_concurrent_queries: int = 4,
     request_socket_timeout_seconds: float = 10.0,
     bearer_token: str | None = None,
@@ -242,6 +243,13 @@ def create_server(
             }, separators=(",", ":")))
             self._send(status, {"error": code})
 
+        def _request_service(self) -> CopilotService:
+            if isinstance(service, TenantServicePool):
+                if self._tenant_id is None:
+                    raise RuntimeError("tenant runtime requires an authenticated principal")
+                return cast(CopilotService, service.resolve(self._tenant_id))
+            return service
+
         def _authorized(self, required_role: str) -> bool:
             if identity_registry is not None:
                 supplied = self.headers.get("Authorization", "")
@@ -310,19 +318,24 @@ def create_server(
                 required_role = "service:read"
             if not self._authorized(required_role):
                 return
+            try:
+                request_service = self._request_service()
+            except Exception:
+                self._send(503, {"error": "tenant_runtime_unavailable"})
+                return
             if self.path == "/health":
                 self._send(200, {"status": "ok"})
             elif self.path == "/ready":
-                report = service.readiness()
+                report = request_service.readiness()
                 status = 200 if report["status"] == "ready" else 503
                 self._send(status, report)
             elif self.path == "/v1/schema":
-                self._send(200, service.schema())
+                self._send(200, request_service.schema())
             elif self.path == "/v1/history":
-                self._send(200, {"items": service.history()})
+                self._send(200, {"items": request_service.history()})
             elif self.path == "/v1/traces":
                 try:
-                    self._send(200, {"items": service.traces()})
+                    self._send(200, {"items": request_service.traces()})
                 except ValueError:
                     self._send(503, {"error": "trace_verification_failed"})
             elif self.path.startswith("/v1/traces/"):
@@ -331,7 +344,7 @@ def create_server(
                     self._send(400, {"error": "invalid_trace_id"})
                     return
                 try:
-                    trace = service.trace(trace_id)
+                    trace = request_service.trace(trace_id)
                 except ValueError:
                     self._send(503, {"error": "trace_verification_failed"})
                     return
@@ -382,6 +395,11 @@ def create_server(
             if not question.strip() or len(question.encode("utf-8")) > _MAX_BODY_BYTES:
                 self._send(400, {"error": "invalid_input"})
                 return
+            try:
+                request_service = self._request_service()
+            except Exception:
+                self._send(503, {"error": "tenant_runtime_unavailable"})
+                return
             principal_id = self._principal_id
             principal_slot_acquired = False
             if principal_query_slots is not None:
@@ -401,7 +419,7 @@ def create_server(
             try:
                 try:
                     if self.path == "/v1/query":
-                        self._send(200, asyncio.run(service.query(question)))
+                        self._send(200, asyncio.run(request_service.query(question)))
                     else:
                         evidence_id = payload.get("evidence_id")
                         decision = payload.get("decision")
@@ -414,7 +432,7 @@ def create_server(
                         ):
                             self._send(400, {"error": "invalid_input"})
                             return
-                        self._send(201, service.decide(
+                        self._send(201, request_service.decide(
                             question=question,
                             evidence_id=evidence_id,
                             decision=cast(dict[str, object], decision),
