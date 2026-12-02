@@ -249,7 +249,8 @@ def main() -> int:
 
     try:
         boto3 = cast(Any, import_module("boto3"))
-        config_type = cast(Any, getattr(import_module("botocore.config"), "Config"))
+        botocore_config = cast(Any, import_module("botocore.config"))
+        config_type = botocore_config.Config
     except ImportError as error:
         raise SystemExit("install optional boto3/botocore before running this qualification") from error
 
@@ -358,7 +359,7 @@ def main() -> int:
     }
 
     workload_s3 = workload_session.client(
-        "s3", config=Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1})
+        "s3", config=config_type(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1})
     )
     if not workload_s3.meta.endpoint_url.startswith("https://"):
         raise RuntimeError("workload S3 endpoint must use HTTPS")
