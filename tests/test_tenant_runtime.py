@@ -55,6 +55,8 @@ def test_registry_resolves_explicit_immutable_tenant_paths(tmp_path: Path) -> No
     assert tenant_a.recovery_root != tenant_b.recovery_root
     with pytest.raises((AttributeError, TypeError)):
         registry.tenant_ids = ("tenant-c",)  # type: ignore[misc]
+    with pytest.raises(AttributeError):
+        registry.storage_root = tmp_path  # type: ignore[misc]
 
 
 def test_registry_has_no_default_tenant_fallback(tmp_path: Path) -> None:
