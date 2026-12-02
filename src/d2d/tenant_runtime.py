@@ -219,9 +219,12 @@ class TenantResourceRegistry:
                 raise ValueError("tenant resource configuration changed while it was opened")
             if opened.st_size > _MAX_CONFIG_BYTES:
                 raise ValueError("tenant resource configuration exceeds the 64 KiB size limit")
-            if os.name == "posix":
-                if opened.st_uid != os.getuid() or opened.st_mode & 0o077:
-                    raise PermissionError("tenant resource configuration must be service-owned and mode 0600 or stricter")
+            if os.name == "posix" and (
+                opened.st_uid != os.getuid() or opened.st_mode & 0o077
+            ):
+                raise PermissionError(
+                    "tenant resource configuration must be service-owned and mode 0600 or stricter"
+                )
             with os.fdopen(descriptor, "rb") as stream:
                 descriptor = None
                 content = stream.read(_MAX_CONFIG_BYTES + 1)
