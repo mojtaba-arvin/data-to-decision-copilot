@@ -1,0 +1,304 @@
+"""Fail-closed retention policy validation and read-only candidate assessment.
+
+This module does not delete archive data. It only determines whether a complete
+paired archive candidate satisfies the policy inputs for operator review.
+Destructive execution remains a separate, disabled gate. The caller must pass
+anchor and copy-verification facts only after the upstream #194/#199 verifiers
+have independently validated their source evidence; this module does not read
+or cryptographically verify archive files, manifests, anchors, or copy proofs.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
+
+RETENTION_POLICY_SCHEMA_VERSION = 1
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_POLICY_FIELDS = frozenset(
+    {
+        "schema_version",
+        "policy_id",
+        "revision",
+        "minimum_age_seconds",
+        "minimum_verified_copies",
+        "verification_max_age_seconds",
+        "require_distinct_failure_domains",
+        "automatic_deletion_enabled",
+        "legal_hold_pair_ids",
+    }
+)
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("retention policy contains a duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _mapping(value: object, field: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{field} must be an object")
+    return cast(dict[str, Any], value)
+
+
+def _identifier(value: object, field: str) -> str:
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise ValueError(f"{field} is invalid")
+    return value
+
+
+def _positive_int(value: object, field: str, *, minimum: int = 1) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(f"{field} must be an integer of at least {minimum}")
+    return value
+
+
+def _utc_datetime(value: object, field: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be a UTC timestamp")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{field} is invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        raise ValueError(f"{field} must use UTC")
+    return parsed.astimezone(UTC)
+
+
+def _require_utc_now(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() != timedelta(0):
+        raise ValueError("now_utc must be timezone-aware UTC")
+    return value.astimezone(UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionPolicy:
+    """Versioned, explicit policy for reviewing immutable paired archives."""
+
+    policy_id: str
+    revision: int
+    minimum_age_seconds: int
+    minimum_verified_copies: int
+    verification_max_age_seconds: int
+    require_distinct_failure_domains: bool
+    automatic_deletion_enabled: bool
+    legal_hold_pair_ids: frozenset[str]
+
+    def __post_init__(self) -> None:
+        _identifier(self.policy_id, "policy_id")
+        _positive_int(self.revision, "revision")
+        _positive_int(self.minimum_age_seconds, "minimum_age_seconds", minimum=0)
+        _positive_int(self.minimum_verified_copies, "minimum_verified_copies", minimum=2)
+        _positive_int(self.verification_max_age_seconds, "verification_max_age_seconds")
+        for pair_id in self.legal_hold_pair_ids:
+            _identifier(pair_id, "legal_hold_pair_ids entry")
+
+    @classmethod
+    def from_document(cls, document: object) -> RetentionPolicy:
+        value = _mapping(document, "retention policy")
+        if frozenset(value) != _POLICY_FIELDS:
+            raise ValueError("retention policy fields are incomplete or unexpected")
+        version = value["schema_version"]
+        if isinstance(version, bool) or not isinstance(version, int):
+            raise ValueError("retention policy schema_version is invalid")
+        if version != RETENTION_POLICY_SCHEMA_VERSION:
+            raise ValueError("unsupported retention policy schema_version")
+        distinct = value["require_distinct_failure_domains"]
+        deletion = value["automatic_deletion_enabled"]
+        if not isinstance(distinct, bool) or not isinstance(deletion, bool):
+            raise ValueError("retention policy flags must be boolean")
+        raw_holds = value["legal_hold_pair_ids"]
+        if not isinstance(raw_holds, list):
+            raise ValueError("legal_hold_pair_ids must be an array")
+        holds = tuple(
+            _identifier(item, "legal_hold_pair_ids entry")
+            for item in cast(list[object], raw_holds)
+        )
+        if len(set(holds)) != len(holds):
+            raise ValueError("legal_hold_pair_ids entries must be unique")
+        return cls(
+            policy_id=_identifier(value["policy_id"], "policy_id"),
+            revision=_positive_int(value["revision"], "revision"),
+            minimum_age_seconds=_positive_int(
+                value["minimum_age_seconds"], "minimum_age_seconds", minimum=0
+            ),
+            minimum_verified_copies=_positive_int(
+                value["minimum_verified_copies"], "minimum_verified_copies", minimum=2
+            ),
+            verification_max_age_seconds=_positive_int(
+                value["verification_max_age_seconds"], "verification_max_age_seconds"
+            ),
+            require_distinct_failure_domains=distinct,
+            automatic_deletion_enabled=deletion,
+            legal_hold_pair_ids=frozenset(holds),
+        )
+
+    @classmethod
+    def from_json(cls, raw: str) -> RetentionPolicy:
+        if len(raw.encode("utf-8")) > 65_536:
+            raise ValueError("retention policy exceeds the 64 KiB size limit")
+        try:
+            document: object = json.loads(raw, object_pairs_hook=_unique_object)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError("retention policy must be valid JSON") from exc
+        return cls.from_document(document)
+
+    def to_document(self) -> dict[str, object]:
+        return {
+            "schema_version": RETENTION_POLICY_SCHEMA_VERSION,
+            "policy_id": self.policy_id,
+            "revision": self.revision,
+            "minimum_age_seconds": self.minimum_age_seconds,
+            "minimum_verified_copies": self.minimum_verified_copies,
+            "verification_max_age_seconds": self.verification_max_age_seconds,
+            "require_distinct_failure_domains": self.require_distinct_failure_domains,
+            "automatic_deletion_enabled": self.automatic_deletion_enabled,
+            "legal_hold_pair_ids": sorted(self.legal_hold_pair_ids),
+        }
+
+    @property
+    def sha256(self) -> str:
+        canonical = json.dumps(
+            self.to_document(), sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionCopyEvidence:
+    """Reference to one copy proven by the upstream independent-copy verifier.
+
+    This value object validates metadata shape only. Its caller must first
+    validate the referenced #194 evidence file and failure-domain attestation.
+    """
+
+    copy_id: str
+    failure_domain: str
+    verification_evidence_sha256: str
+    verified_at_utc: str
+
+    def __post_init__(self) -> None:
+        _identifier(self.copy_id, "copy_id")
+        _identifier(self.failure_domain, "failure_domain")
+        if not _SHA256.fullmatch(self.verification_evidence_sha256):
+            raise ValueError("verification_evidence_sha256 must be a lowercase SHA-256 digest")
+        _utc_datetime(self.verified_at_utc, "verified_at_utc")
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionCandidate:
+    """One complete paired archive generation considered for retention review."""
+
+    pair_id: str
+    created_at_utc: str
+    evidence_segment_ids: tuple[str, ...]
+    decision_trace_segment_ids: tuple[str, ...]
+    anchor_verified: bool
+    dependencies_verified: bool
+    legal_hold: bool
+    surviving_copies: tuple[RetentionCopyEvidence, ...]
+
+    def __post_init__(self) -> None:
+        _identifier(self.pair_id, "pair_id")
+        _utc_datetime(self.created_at_utc, "created_at_utc")
+        for field, values in (
+            ("evidence_segment_ids", self.evidence_segment_ids),
+            ("decision_trace_segment_ids", self.decision_trace_segment_ids),
+        ):
+            if not values:
+                raise ValueError(f"{field} must contain at least one segment")
+            if any(not _ID.fullmatch(item) for item in values):
+                raise ValueError(f"{field} contains an invalid segment ID")
+            if len(set(values)) != len(values):
+                raise ValueError(f"{field} entries must be unique")
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionAssessment:
+    """Read-only assessment; it never verifies source artifacts or performs deletion.
+
+    eligible_for_review means the caller-supplied evidence metadata meets the
+    policy predicates. It is not a cryptographic verification result or delete
+    authorization. deletion_permitted is always false in this implementation.
+    """
+
+    pair_id: str
+    policy_id: str
+    policy_revision: int
+    policy_sha256: str
+    eligible_for_review: bool
+    deletion_permitted: bool
+    blockers: tuple[str, ...]
+    execution_blockers: tuple[str, ...]
+
+
+def assess_retention_candidate(
+    policy: RetentionPolicy,
+    candidate: RetentionCandidate,
+    *,
+    now_utc: datetime,
+) -> RetentionAssessment:
+    """Assess one paired candidate without mutating archives or external state."""
+    now = _require_utc_now(now_utc)
+    created = _utc_datetime(candidate.created_at_utc, "created_at_utc")
+    blockers: list[str] = []
+
+    if candidate.anchor_verified is not True:
+        blockers.append("trusted_anchor_unverified")
+    if candidate.dependencies_verified is not True:
+        blockers.append("archive_dependencies_unverified")
+    if candidate.legal_hold or candidate.pair_id in policy.legal_hold_pair_ids:
+        blockers.append("legal_hold")
+    if now - created < timedelta(seconds=policy.minimum_age_seconds):
+        blockers.append("minimum_retention_age_not_met")
+
+    copy_ids = [copy.copy_id for copy in candidate.surviving_copies]
+    if len(set(copy_ids)) != len(copy_ids):
+        blockers.append("duplicate_surviving_copy_id")
+
+    fresh_copies: list[RetentionCopyEvidence] = []
+    stale_copy_found = False
+    for copy in candidate.surviving_copies:
+        verified_at = _utc_datetime(copy.verified_at_utc, "verified_at_utc")
+        age = now - verified_at
+        if age < timedelta(0):
+            stale_copy_found = True
+            continue
+        if age > timedelta(seconds=policy.verification_max_age_seconds):
+            stale_copy_found = True
+            continue
+        fresh_copies.append(copy)
+
+    if stale_copy_found:
+        blockers.append("stale_or_future_copy_verification")
+    if len(fresh_copies) < policy.minimum_verified_copies:
+        blockers.append("insufficient_verified_copies")
+    if policy.require_distinct_failure_domains:
+        domains = {copy.failure_domain for copy in fresh_copies}
+        if len(domains) < policy.minimum_verified_copies:
+            blockers.append("insufficient_failure_domains")
+
+    execution_blockers = ["destructive_execution_not_implemented"]
+    if not policy.automatic_deletion_enabled:
+        execution_blockers.append("automatic_deletion_disabled")
+    execution_blockers.append("operator_approval_required")
+    execution_blockers.append("independent_guard_qualification_required")
+
+    return RetentionAssessment(
+        pair_id=candidate.pair_id,
+        policy_id=policy.policy_id,
+        policy_revision=policy.revision,
+        policy_sha256=policy.sha256,
+        eligible_for_review=not blockers,
+        deletion_permitted=False,
+        blockers=tuple(blockers),
+        execution_blockers=tuple(execution_blockers),
+    )
