@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -247,8 +248,10 @@ def main() -> int:
         raise SystemExit("age identity must be a regular, non-symlink file")
 
     try:
-        import boto3
-        from botocore.config import Config
+        from typing import cast
+
+        boto3 = cast(Any, import_module("boto3"))
+        config_type = cast(Any, getattr(import_module("botocore.config"), "Config"))
     except ImportError as error:
         raise SystemExit("install optional boto3/botocore before running this qualification") from error
 
@@ -272,7 +275,7 @@ def main() -> int:
         raise RuntimeError("workload role ARN does not match the workload caller account")
 
     admin_s3 = admin_session.client(
-        "s3", config=Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1})
+        "s3", config=config_type(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1})
     )
     bucket_arn = f"arn:aws:s3:::{args.bucket}"
     bucket_location = admin_s3.get_bucket_location(Bucket=args.bucket).get("LocationConstraint")
