@@ -152,6 +152,7 @@ class TenantResourceRegistry:
 
         tenants: dict[str, TenantStorePaths] = {}
         all_paths: dict[Path, str] = {}
+        all_file_inodes: dict[tuple[int, int], str] = {}
         for index, raw in enumerate(cast(list[object], raw_tenants)):
             item = _mapping(raw, f"tenants[{index}]")
             if frozenset(item) != _TENANT_FIELDS:
@@ -188,6 +189,15 @@ class TenantResourceRegistry:
                             f"overlapping resource paths between {owner} and {tenant_id}.{field}"
                         )
                 all_paths[path] = f"{tenant_id}.{field}"
+                if field not in {"recovery_root", "journal_archive_root"} and path.exists():
+                    metadata = path.stat()
+                    inode = (metadata.st_dev, metadata.st_ino)
+                    owner = all_file_inodes.get(inode)
+                    if owner is not None:
+                        raise ValueError(
+                            f"hard-linked resource collision between {owner} and {tenant_id}.{field}"
+                        )
+                    all_file_inodes[inode] = f"{tenant_id}.{field}"
             tenants[tenant_id] = paths
 
         return cls(storage_root=root, tenants=tenants)
