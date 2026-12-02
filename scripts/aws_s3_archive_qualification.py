@@ -224,6 +224,7 @@ def main() -> int:
     parser.add_argument("--guard-account-id", required=True)
     parser.add_argument("--admin-profile", required=True)
     parser.add_argument("--workload-profile", required=True)
+    parser.add_argument("--workload-admin-profile", required=True)
     parser.add_argument("--workload-role-arn", required=True)
     parser.add_argument("--cloudtrail-trail-arn", required=True)
     parser.add_argument("--object-lock-mode", choices=("governance", "compliance", "none"), required=True)
@@ -253,12 +254,18 @@ def main() -> int:
 
     admin_session = boto3.Session(profile_name=args.admin_profile, region_name=args.region)
     workload_session = boto3.Session(profile_name=args.workload_profile, region_name=args.region)
+    workload_admin_session = boto3.Session(profile_name=args.workload_admin_profile, region_name=args.region)
     admin_identity = admin_session.client("sts").get_caller_identity()
     workload_identity = workload_session.client("sts").get_caller_identity()
+    workload_admin_identity = workload_admin_session.client("sts").get_caller_identity()
     if admin_identity["Account"] != args.guard_account_id:
         raise RuntimeError("admin profile is not in the declared archive/guard account")
     if workload_identity["Account"] == args.guard_account_id:
         raise RuntimeError("workload and archive administration must use separate AWS accounts")
+    if workload_admin_identity["Account"] != workload_identity["Account"]:
+        raise RuntimeError("workload IAM administrator must be in the workload account")
+    if workload_admin_identity["Arn"] == workload_identity["Arn"]:
+        raise RuntimeError("workload IAM simulation must use a separate administrator principal")
     if "assumed-role/" not in workload_identity["Arn"]:
         raise RuntimeError("workload credentials must resolve to an assumed IAM role")
     if not args.workload_role_arn.startswith(f"arn:aws:iam::{workload_identity['Account']}:role/"):
@@ -323,7 +330,7 @@ def main() -> int:
     if not _has_s3_data_event(selectors, bucket_arn, args.prefix):
         raise RuntimeError("CloudTrail must capture S3 object data events for the exact archive prefix")
 
-    iam = admin_session.client("iam")
+    iam = workload_admin_session.client("iam")
     object_resource = f"{bucket_arn}/{args.prefix.strip('/')}/qualification/*"
     iam_decisions = {
         "s3:GetBucketVersioning": _require_allowed(
@@ -399,6 +406,10 @@ def main() -> int:
                 "workload_identity": {
                     "account": workload_identity["Account"],
                     "arn": workload_identity["Arn"],
+                },
+                "workload_admin_identity": {
+                    "account": workload_admin_identity["Account"],
+                    "arn": workload_admin_identity["Arn"],
                 },
                 "bucket": args.bucket,
                 "bucket_arn": bucket_arn,
