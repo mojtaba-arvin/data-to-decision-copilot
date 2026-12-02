@@ -91,7 +91,8 @@ def test_rejects_duplicate_principal_and_digest() -> None:
         IdentityRegistry.from_json(json.dumps(data))
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows ACL verification is not implemented")\ndef test_loads_owner_only_registry_file(tmp_path: Path) -> None:
+@pytest.mark.skipif(os.name == "nt", reason="Windows ACL verification is not implemented")
+def test_loads_owner_only_registry_file(tmp_path: Path) -> None:
     path = tmp_path / "identities.json"
     path.write_text(_document(), encoding="utf-8")
     if os.name == "posix":
