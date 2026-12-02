@@ -142,7 +142,7 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
     root.mkdir(mode=0o700)
     if os.name == "posix":
         root.chmod(0o700)
-    tenant_rows = []
+    tenant_rows: list[dict[str, str]] = []
     for tenant_id in ("tenant-a", "tenant-b"):
         tenant_dir = root / tenant_id
         tenant_dir.mkdir(mode=0o700)
@@ -158,9 +158,10 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
             "recovery_root": f"{tenant_id}/recovery",
             "journal_archive_root": f"{tenant_id}/journal-archives",
         })
-    resources = TenantResourceRegistry.from_document({
+    document: dict[str, object] = {
         "schema_version": 1, "storage_root": str(root), "tenants": tenant_rows,
-    })
+    }
+    resources = TenantResourceRegistry.from_document(document)
 
     class TenantFakeService(_Service):
         def __init__(self, tenant_id: str) -> None:
