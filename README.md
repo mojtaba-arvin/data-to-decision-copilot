@@ -4,6 +4,33 @@ An open-source, read-only analytics copilot that turns natural-language question
 
 > Status: functional local alpha. Query planning/execution, evidence journaling, explicit human-authored decision submission, DecisionTrace persistence/browsing, CLI, REST, MCP query tools, and browser UI are implemented. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. Linux deployments can explicitly select the additional Docker worker backend with `--sandbox-image` and an immutable local image ID; see [the Docker sandbox operations guide](docs/operations/docker-sandbox.md). That boundary requires a trusted local Docker Engine, whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. Remote REST is limited to trusted single-tenant deployments over TLS. An optional owner-managed principal registry provides per-principal digest-only credentials and route roles, but it does not partition tenant data or provide per-principal quotas; the legacy shared-token path remains for compatibility. Browser authentication is unavailable in registry mode, and MCP stdio remains a local process interface. Multi-tenant and untrusted-network deployments are unsupported. Do not treat this as an autonomous decision system.
 
+## Try it locally with Docker (no Git or Python required)
+
+Install Docker Desktop (Windows/macOS) or Docker Engine with the Compose plugin
+(Linux), download [compose.yaml](compose.yaml) into an empty folder, then run:
+
+```sh
+docker compose up -d
+```
+
+Open [http://localhost:8765](http://localhost:8765). On first start the
+container creates a synthetic sales catalog; try `count rows in sales`.
+Application data persists in a named Docker volume across restarts.
+
+```sh
+docker compose logs -f   # view logs
+docker compose down      # stop, keep data
+docker compose pull && docker compose up -d  # update
+docker compose down --volumes  # permanently delete app data
+```
+
+The image is published to
+`ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest`. The maintainer must
+make the GHCR package public once after its first publication. See the
+[no-Git Docker installation guide](docs/operations/local-docker-install.md)
+for the security boundary, update/persistence behavior, and custom-catalog
+instructions.
+
 ## Design principles
 - **Evidence before explanation:** every reported metric must trace to an executed query or a recorded deterministic calculation.
 - **Read-only by construction:** generated SQL is parsed and constrained to a single read-only query; database credentials must independently enforce read-only access.
