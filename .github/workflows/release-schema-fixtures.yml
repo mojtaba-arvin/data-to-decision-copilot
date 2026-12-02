@@ -1,0 +1,73 @@
+name: Release schema fixtures
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-schema-fixtures-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: ${{ github.event.release.prerelease == false }}
+    name: Capture immutable schema fixtures from published release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the exact published tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+
+      - name: Build exact release wheel
+        run: uv build --wheel --out-dir dist
+
+      - name: Install only the release wheel
+        shell: bash
+        run: |
+          wheel="$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
+          test -n "$wheel"
+          python -m pip install "$wheel"
+          echo "RELEASE_WHEEL=$wheel" >> "$GITHUB_ENV"
+
+      - name: Capture and verify release-owned fixtures
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python scripts/capture_release_schema_fixtures.py \
+            --release-tag "$RELEASE_TAG" \
+            --wheel "$RELEASE_WHEEL" \
+            --output release-schema-fixtures
+
+      - name: Package fixture set and checksums
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          archive="release-schema-fixtures-$RELEASE_TAG.tar.gz"
+          tar -czf "$archive" -C release-schema-fixtures .
+          sha256sum "$archive" > "$archive.sha256"
+          echo "FIXTURE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+
+      - name: Attach fixture archive without overwriting existing release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" "$FIXTURE_ARCHIVE" "$FIXTURE_ARCHIVE.sha256" \
+            --repo "$GITHUB_REPOSITORY"
