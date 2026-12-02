@@ -9,7 +9,7 @@ import argparse
 import json
 import os
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -386,6 +386,29 @@ def main() -> int:
             )
             if uploaded.version_id in {"", "null"} or uploaded.size_bytes < _MULTIPART_THRESHOLD:
                 raise RuntimeError("qualification upload did not produce a versioned multipart object")
+            retention_evidence: dict[str, object] | None = None
+            if args.object_lock_mode != "none":
+                object_retention = admin_s3.get_object_retention(
+                    Bucket=args.bucket,
+                    Key=object_key,
+                    VersionId=uploaded.version_id,
+                ).get("Retention", {})
+                retain_until = object_retention.get("RetainUntilDate")
+                if object_retention.get("Mode") != args.object_lock_mode:
+                    raise RuntimeError("uploaded object retention mode does not match the data-owner declaration")
+                if not isinstance(retain_until, datetime) or retain_until < (
+                    datetime.now(UTC) + timedelta(days=args.object_lock_days - 1)
+                ):
+                    raise RuntimeError("uploaded object retention expiry is shorter than declared")
+                retention_evidence = {
+                    "mode": object_retention["Mode"],
+                    "retain_until": retain_until.isoformat(),
+                }
+            legal_hold = admin_s3.get_object_legal_hold(
+                Bucket=args.bucket,
+                Key=object_key,
+                VersionId=uploaded.version_id,
+            ).get("LegalHold", {}).get("Status", "UNKNOWN")
             restored = restore_offhost_archive(
                 bucket=args.bucket,
                 object_key=object_key,
@@ -422,6 +445,8 @@ def main() -> int:
                 "no_public_allow_verified": True,
                 "abort_incomplete_multipart_verified": True,
                 "object_lock": lock_evidence,
+                "uploaded_object_retention": retention_evidence,
+                "uploaded_object_legal_hold": legal_hold,
                 "cloudtrail_data_events_verified": True,
                 "iam_simulation": iam_decisions,
                 "upload": {
