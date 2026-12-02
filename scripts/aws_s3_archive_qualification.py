@@ -404,11 +404,13 @@ def main() -> int:
                     "mode": object_retention["Mode"],
                     "retain_until": retain_until.isoformat(),
                 }
-            legal_hold = admin_s3.get_object_legal_hold(
-                Bucket=args.bucket,
-                Key=object_key,
-                VersionId=uploaded.version_id,
-            ).get("LegalHold", {}).get("Status", "UNKNOWN")
+            legal_hold = "NOT_CONFIGURED"
+            if lock_evidence.get("enabled") is True:
+                legal_hold = admin_s3.get_object_legal_hold(
+                    Bucket=args.bucket,
+                    Key=object_key,
+                    VersionId=uploaded.version_id,
+                ).get("LegalHold", {}).get("Status", "UNKNOWN")
             restored = restore_offhost_archive(
                 bucket=args.bucket,
                 object_key=object_key,
