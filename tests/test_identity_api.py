@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import ssl
 from http.client import HTTPConnection
+from pathlib import Path
 from threading import Thread
 from typing import Any, cast
 
@@ -15,6 +17,9 @@ from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 
 
 class _Service:
+    def close(self) -> None:
+        return None
+
     async def query(self, question: str) -> dict[str, object]:
         return {"question": question, "status": "ok"}
 
