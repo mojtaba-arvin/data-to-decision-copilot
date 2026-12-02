@@ -123,3 +123,24 @@ def test_remote_bind_rejects_missing_identity_or_shared_token() -> None:
             tls_certfile="/tmp/server.crt",
             tls_keyfile="/tmp/server.key",
         )
+
+
+
+def test_insecure_container_bind_requires_explicit_opt_in() -> None:
+    with pytest.raises(ValueError, match="principal registry"):
+        validate_server_config(host="0.0.0.0", port=8765)
+
+    validate_server_config(
+        host="0.0.0.0",
+        port=8765,
+        allow_insecure_container_bind=True,
+    )
+
+
+def test_insecure_container_bind_cannot_be_used_for_other_hosts() -> None:
+    with pytest.raises(ValueError, match="only for an unauthenticated 0.0.0.0 listener"):
+        validate_server_config(
+            host="192.0.2.10",
+            port=8765,
+            allow_insecure_container_bind=True,
+        )
