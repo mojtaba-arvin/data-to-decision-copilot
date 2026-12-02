@@ -15,7 +15,7 @@ import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 _MAX_REGISTRY_BYTES: Final = 65_536
 _DIGEST_RE: Final = re.compile(r"^[0-9a-f]{64}$")
@@ -60,12 +60,16 @@ class IdentityRegistry:
     @classmethod
     def from_json(cls, raw: str) -> IdentityRegistry:
         try:
-            document = json.loads(raw)
+            document: object = json.loads(raw)
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise IdentityConfigurationError("identity registry must be valid JSON") from exc
-        if not isinstance(document, dict) or set(document) != {"version", "principals"}:
+        if not isinstance(document, dict):
             raise IdentityConfigurationError("identity registry has an invalid top-level shape")
-        if document["version"] != 1 or isinstance(document["version"], bool):
+        document = cast(dict[str, object], document)
+        if set(document) != {"version", "principals"}:
+            raise IdentityConfigurationError("identity registry has an invalid top-level shape")
+        version = document["version"]
+        if isinstance(version, bool) or not isinstance(version, int) or version != 1:
             raise IdentityConfigurationError("unsupported identity registry version")
         values = document["principals"]
         if not isinstance(values, list) or not values:
@@ -74,8 +78,11 @@ class IdentityRegistry:
         entries: list[tuple[str, Principal, bool]] = []
         principal_ids: set[str] = set()
         token_digests: set[str] = set()
-        for value in values:
-            if not isinstance(value, dict) or set(value) != _REQUIRED_FIELDS:
+        for item in values:
+            if not isinstance(item, dict):
+                raise IdentityConfigurationError("principal entry has an invalid shape")
+            value = cast(dict[str, object], item)
+            if set(value) != _REQUIRED_FIELDS:
                 raise IdentityConfigurationError("principal entry has an invalid shape")
             principal_id = value["principal_id"]
             tenant_id = value["tenant_id"]
@@ -88,11 +95,13 @@ class IdentityRegistry:
                 raise IdentityConfigurationError("tenant_id is invalid")
             if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
                 raise IdentityConfigurationError("token_sha256 must be a lowercase SHA-256 digest")
-            if not isinstance(roles, list) or not roles or any(
-                not isinstance(role, str) or role not in _ALLOWED_ROLES for role in roles
-            ):
+            if not isinstance(roles, list) or not roles:
                 raise IdentityConfigurationError("principal roles are invalid")
-            if len(set(roles)) != len(roles):
+            role_values = cast(list[object], roles)
+            if any(not isinstance(role, str) or role not in _ALLOWED_ROLES for role in role_values):
+                raise IdentityConfigurationError("principal roles are invalid")
+            typed_roles = cast(list[str], role_values)
+            if len(set(typed_roles)) != len(typed_roles):
                 raise IdentityConfigurationError("principal roles must be unique")
             if not isinstance(active, bool):
                 raise IdentityConfigurationError("principal active flag must be boolean")
@@ -102,7 +111,7 @@ class IdentityRegistry:
             token_digests.add(digest)
             entries.append((
                 digest,
-                Principal(principal_id, tenant_id, frozenset(roles)),
+                Principal(principal_id, tenant_id, frozenset(typed_roles)),
                 active,
             ))
         return cls(tuple(entries))
@@ -159,6 +168,6 @@ class IdentityRegistry:
 
 def token_sha256(token: str) -> str:
     """Return the digest to place in the registry; never log the token."""
-    if not isinstance(token, str) or len(token) < 32:
+    if len(token) < 32:
         raise ValueError("identity bearer token must contain at least 32 characters")
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
