@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import json
+from http.client import HTTPConnection
+from threading import Thread
+from typing import Any
+
+from d2d.api import create_server
+from d2d.identity import IdentityRegistry, token_sha256
+
+
+class _Service:
+    async def query(self, question: str) -> dict[str, object]:
+        return {"question": question, "status": "ok"}
+
+    def schema(self) -> dict[str, object]:
+        return {"tables": []}
+
+    def history(self) -> list[dict[str, object]]:
+        return []
+
+    def traces(self) -> list[dict[str, object]]:
+        return []
+
+    def trace(self, trace_id: str) -> dict[str, object] | None:
+        return None
+
+    def readiness(self) -> dict[str, object]:
+        return {"status": "ready"}
+
+    def decide(self, **kwargs: Any) -> dict[str, object]:
+        return {}
+
+
+def _registry(roles: list[str]) -> IdentityRegistry:
+    return IdentityRegistry.from_json(json.dumps({
+        "version": 1,
+        "principals": [{
+            "principal_id": "analyst-1",
+            "tenant_id": "single-tenant",
+            "token_sha256": token_sha256("x" * 40),
+            "roles": roles,
+            "active": True,
+        }],
+    }))
+
+
+def test_rest_registry_enforces_authentication_and_route_roles() -> None:
+    server = create_server(
+        _Service(), host="127.0.0.1", port=0,
+        identity_registry=_registry(["query:execute"]),
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=3)
+    try:
+        connection.request("GET", "/v1/schema")
+        response = connection.getresponse()
+        assert response.status == 401
+        response.read()
+
+        connection.request(
+            "GET", "/v1/schema",
+            headers={"Authorization": "Bearer " + "x" * 40},
+        )
+        response = connection.getresponse()
+        assert response.status == 403
+        response.read()
+
+        body = json.dumps({"question": "count rows"})
+        connection.request(
+            "POST", "/v1/query", body=body,
+            headers={
+                "Authorization": "Bearer " + "x" * 40,
+                "Content-Type": "application/json",
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["status"] == "ok"
+    finally:
+        connection.close()
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+        assert not thread.is_alive()
