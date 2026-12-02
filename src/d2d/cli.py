@@ -136,11 +136,13 @@ def build_parser() -> argparse.ArgumentParser:
     recovery_backup.add_argument("--provider", choices=("rules", "ollama"), default="rules")
     recovery_backup.add_argument("--model", default="qwen3:8b")
     recovery_backup.add_argument("--history-max-records", type=int)
+    recovery_backup.add_argument("--tenant-id", help="Bind this recovery bundle to one explicit tenant ID")
     recovery_restore = recovery_subparsers.add_parser(
         "restore", help="Verify and restore a full runtime bundle to a new directory"
     )
     recovery_restore.add_argument("--bundle", type=Path, required=True)
     recovery_restore.add_argument("--output", type=Path, required=True)
+    recovery_restore.add_argument("--tenant-id", help="Required to restore a tenant-bound bundle into the matching tenant")
 
     offhost = subparsers.add_parser(
         "offhost", help="Encrypt, transfer, and restore full runtime recovery bundles"
@@ -157,6 +159,7 @@ def build_parser() -> argparse.ArgumentParser:
     offhost_upload.add_argument("--provider", choices=("rules", "ollama"), default="rules")
     offhost_upload.add_argument("--model", default="qwen3:8b")
     offhost_upload.add_argument("--history-max-records", type=int)
+    offhost_upload.add_argument("--tenant-id", help="Bind this encrypted archive to one explicit tenant ID")
     offhost_upload.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
     offhost_upload.add_argument("--timeout-seconds", type=float, default=300.0)
 
@@ -168,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     offhost_restore.add_argument("--version-id", required=True)
     offhost_restore.add_argument("--identity-file", type=Path, required=True, help="Path to owner-protected age identity file")
     offhost_restore.add_argument("--output", type=Path, required=True)
+    offhost_restore.add_argument("--tenant-id", help="Required to restore a tenant-bound archive into the matching tenant")
     offhost_restore.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
     offhost_restore.add_argument("--timeout-seconds", type=float, default=300.0)
 
@@ -295,9 +299,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 provider=args.provider,
                 model=args.model,
                 history_max_records=args.history_max_records,
+                tenant_id=args.tenant_id,
             )
         else:
-            report = restore_runtime(args.bundle, args.output)
+            report = restore_runtime(args.bundle, args.output, tenant_id=args.tenant_id)
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
     if args.command == "offhost":
@@ -315,6 +320,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 history_max_records=args.history_max_records,
                 endpoint_url=args.endpoint_url,
                 timeout_seconds=args.timeout_seconds,
+                tenant_id=args.tenant_id,
             )
         else:
             report = restore_offhost_archive(
@@ -325,6 +331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 output=args.output,
                 endpoint_url=args.endpoint_url,
                 timeout_seconds=args.timeout_seconds,
+                tenant_id=args.tenant_id,
             )
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
