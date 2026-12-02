@@ -42,8 +42,9 @@ def _audit(root: pathlib.Path, base: str, branch: str) -> dict[str, typing.Any]:
         capture_output=True,
         text=True,
     )
-    result = json.loads(completed.stdout)
-    assert isinstance(result, list) and len(result) == 1
+    result = typing.cast(list[dict[str, typing.Any]], json.loads(completed.stdout))
+    if len(result) != 1:
+        raise AssertionError(f"expected one audit result, got {len(result)}")
     return result[0]
 
 
