@@ -9,6 +9,10 @@ import pytest
 
 from d2d.tenant_runtime import TenantResourceRegistry
 
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="tenant resource mode requires verified POSIX ownership and mode"
+)
+
 
 def _document(root: Path, tenants: list[dict[str, str]] | None = None) -> dict[str, object]:
     return {
