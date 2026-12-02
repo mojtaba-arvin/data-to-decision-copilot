@@ -164,6 +164,9 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
         def __init__(self, tenant_id: str) -> None:
             self.tenant_id = tenant_id
 
+        def schema(self) -> dict[str, object]:
+            return {"tenant_id": self.tenant_id}
+
         async def query(self, question: str) -> dict[str, object]:
             return {"question": question, "tenant_id": self.tenant_id}
 
@@ -209,6 +212,13 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 response = connection.getresponse()
                 assert response.status == 200
                 assert json.loads(response.read())["tenant_id"] == tenant_id
+                connection.request(
+                    "GET", "/v1/schema",
+                    headers={"Authorization": "Bearer " + token},
+                )
+                schema_response = connection.getresponse()
+                assert schema_response.status == 200
+                assert json.loads(schema_response.read())["tenant_id"] == tenant_id
             finally:
                 connection.close()
     finally:
