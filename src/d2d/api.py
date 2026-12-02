@@ -109,7 +109,7 @@ def validate_server_config(
         or not tls_keyfile
     ):
         raise ValueError(
-            "remote REST binds require a bearer token (32+ characters) and TLS certificate/key"
+            "remote REST binds require a principal registry or shared bearer token and TLS certificate/key"
         )
     if (tls_certfile is None) != (tls_keyfile is None):
         raise ValueError("TLS certificate and key must be configured together")
