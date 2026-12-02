@@ -150,6 +150,13 @@ def create_server(
     )
     if identity_registry is not None and bearer_token is not None:
         raise ValueError("identity registry and shared bearer token are mutually exclusive")
+    if isinstance(service, TenantServicePool):
+        if identity_registry is None:
+            raise ValueError("tenant service pool requires an authenticated identity registry")
+        if set(identity_registry.tenant_ids) != set(service.tenant_ids):
+            raise ValueError("identity registry tenant IDs must exactly match tenant runtime mappings")
+    elif identity_registry is not None and len(identity_registry.tenant_ids) > 1:
+        raise ValueError("multiple identity tenants require an isolated TenantServicePool")
 
     query_slots = BoundedSemaphore(max_concurrent_queries)
     principal_query_slots = (
