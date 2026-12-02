@@ -5,6 +5,8 @@ from http.client import HTTPConnection
 from threading import Thread
 from typing import Any, cast
 
+import pytest
+
 from d2d.api import create_server, validate_server_config
 from d2d.application import CopilotService
 from d2d.identity import IdentityRegistry, token_sha256
@@ -98,8 +100,6 @@ def test_remote_bind_accepts_identity_registry_only_with_tls() -> None:
 
 
 def test_remote_bind_rejects_missing_identity_or_shared_token() -> None:
-    import pytest
-
     with pytest.raises(ValueError, match="principal registry"):
         validate_server_config(
             host="0.0.0.0",
