@@ -5,7 +5,7 @@ from http.client import HTTPConnection
 from threading import Thread
 from typing import Any, cast
 
-from d2d.api import create_server
+from d2d.api import create_server, validate_server_config
 from d2d.application import CopilotService
 from d2d.identity import IdentityRegistry, token_sha256
 
@@ -85,3 +85,25 @@ def test_rest_registry_enforces_authentication_and_route_roles() -> None:
         thread.join(timeout=3)
         server.server_close()
         assert not thread.is_alive()
+
+
+def test_remote_bind_accepts_identity_registry_only_with_tls() -> None:
+    validate_server_config(
+        host="0.0.0.0",
+        port=8443,
+        tls_certfile="/tmp/server.crt",
+        tls_keyfile="/tmp/server.key",
+        identity_registry_configured=True,
+    )
+
+
+def test_remote_bind_rejects_missing_identity_or_shared_token() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="principal registry"):
+        validate_server_config(
+            host="0.0.0.0",
+            port=8443,
+            tls_certfile="/tmp/server.crt",
+            tls_keyfile="/tmp/server.key",
+        )
