@@ -62,12 +62,15 @@ def has_tls_deny(policy: Mapping[str, object], bucket_arn: str) -> bool:
         transport = secure.get("aws:SecureTransport")
         raw_resources = statement.get("Resource", [])
         resources = [raw_resources] if isinstance(raw_resources, str) else raw_resources
-        if transport in (False, "false", "False") and isinstance(resources, list):
-            if any(
+        if (
+            transport in (False, "false", "False")
+            and isinstance(resources, list)
+            and any(
                 isinstance(resource, str) and resource.startswith(bucket_arn)
                 for resource in cast(list[object], resources)
-            ):
-                return True
+            )
+        ):
+            return True
     return False
 
 
