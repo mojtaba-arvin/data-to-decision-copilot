@@ -1,6 +1,6 @@
 # Tenant-scoped REST runtime
 
-This is an opt-in Linux/POSIX REST deployment mode. It routes an authenticated
+This is an opt-in Linux-only REST deployment mode. It routes an authenticated
 principal to a separate `CopilotService` instance and separate
 DuckDB/Evidence/DecisionTrace/query-history stores for the principal's
 configured tenant. It is not enabled by adding tenant IDs to the identity file
@@ -123,8 +123,8 @@ reuse an archive root between tenants.
 - MCP stdio remains a local trusted-operator interface, not a multi-user or
   remote tenant-authenticated transport. Do not expose one MCP process to
   multiple tenants.
-- Native Windows ACL verification is not implemented. This tenant storage mode
-  fails closed on Windows; use the supported POSIX deployment boundary.
+- Native Windows ACL verification and macOS tenant-storage qualification are
+  not implemented. This tenant storage mode fails closed outside Linux.
 - Tenant-bound runtime recovery is implemented, but customer RPO/RTO, off-host
   archive durability, external firewall approval, and AWS IAM/Object Lock
   qualification remain separate customer/deployment evidence (#160, #166,
