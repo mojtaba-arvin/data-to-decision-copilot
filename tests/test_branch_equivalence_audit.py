@@ -123,3 +123,21 @@ def test_empty_commit_is_preserved_as_unclassified(tmp_path: pathlib.Path) -> No
     assert report["unclassified_commits"] == 1
     assert report["disposition"] == "preserve-unresolved-unclassified-commits"
     assert report["deletion_command"] is None
+
+
+
+def test_whitespace_sensitive_patch_difference_is_preserved(
+    tmp_path: pathlib.Path,
+) -> None:
+    _repository(tmp_path)
+    _git(tmp_path, "switch", "-c", "historical")
+    _commit(tmp_path, "query.sql", "select 'a b';\n", "historical query")
+    _git(tmp_path, "switch", "main")
+    _commit(tmp_path, "query.sql", "select 'ab';\n", "different query")
+    _git(tmp_path, "switch", "historical")
+
+    report = _audit(tmp_path, "main", "historical")
+
+    assert report["disposition"] == "preserve-unique-patches"
+    assert len(report["unique_commits"]) == 1
+    assert report["deletion_command"] is None
