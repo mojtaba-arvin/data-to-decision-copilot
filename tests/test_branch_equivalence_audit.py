@@ -6,7 +6,6 @@ import subprocess
 import sys
 import typing
 
-
 _SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "audit_branch_equivalence.py"
 
 
