@@ -80,7 +80,7 @@ Its set of tenant IDs must exactly match the resource mapping.
 Launch the REST service with the registry and resource map:
 
 ```bash
-d2d serve   --tenant-resources /etc/d2d/tenants.json   --identity-file /etc/d2d/identities.json   --host 127.0.0.1   --port 8765
+d2d serve \\\n  --tenant-resources /etc/d2d/tenants.json \\\n  --identity-file /etc/d2d/identities.json \\\n  --host 127.0.0.1 \\\n  --port 8765
 ```
 
 For remote access, use the existing TLS 1.2+ certificate/key options and a
@@ -97,9 +97,9 @@ Create a separate runtime bundle for each tenant. Pass the same explicit
 tenant ID to backup and restore:
 
 ```bash
-d2d recovery backup   --catalog /var/lib/d2d/tenants/tenant-a/catalog.duckdb   --evidence-db /var/lib/d2d/tenants/tenant-a/evidence.sqlite   --trace-db /var/lib/d2d/tenants/tenant-a/decision-traces.sqlite   --history-db /var/lib/d2d/tenants/tenant-a/query-history.sqlite   --output /var/lib/d2d/tenants/tenant-a/recovery/backup-2026-12-03   --tenant-id tenant-a
+d2d recovery backup \\\n  --catalog /var/lib/d2d/tenants/tenant-a/catalog.duckdb \\\n  --evidence-db /var/lib/d2d/tenants/tenant-a/evidence.sqlite \\\n  --trace-db /var/lib/d2d/tenants/tenant-a/decision-traces.sqlite \\\n  --history-db /var/lib/d2d/tenants/tenant-a/query-history.sqlite \\\n  --output /var/lib/d2d/tenants/tenant-a/recovery/backup-2026-12-03 \\\n  --tenant-id tenant-a
 
-d2d recovery restore   --bundle /var/lib/d2d/tenants/tenant-a/recovery/backup-2026-12-03   --output /var/lib/d2d/tenants/tenant-a/recovery/restore-drill   --tenant-id tenant-a
+d2d recovery restore \\\n  --bundle /var/lib/d2d/tenants/tenant-a/recovery/backup-2026-12-03 \\\n  --output /var/lib/d2d/tenants/tenant-a/recovery/restore-drill \\\n  --tenant-id tenant-a
 ```
 
 Tenant-bound recovery manifests use format version 2 and include the tenant
