@@ -28,7 +28,7 @@ hosted model, API key, or network access after dependencies are installed.
 
 ## Optional integrations
 
-- FastAPI hosting dependencies are available with `python -m pip install "data-to-decision-copilot[fastapi]==0.0.1"` after publication. The executable example is in [examples/fastapi](../../examples/fastapi/); CI runs it against the built wheel.
+- FastAPI is an optional host dependency; install it separately with `python -m pip install "fastapi>=0.115,<1" "uvicorn>=0.30,<1"`. The executable example is in [examples/fastapi](../../examples/fastapi/); CI runs it against the built wheel.
 - The FastAPI example uses the current internal `build_service` integration and is not a stable public Engine API.
 - FastAPI does not add PostgreSQL support to D2D. The 0.0.1 query planner and executor are DuckDB-backed; PostgreSQL connections made separately by a host application are outside D2D's evidence and execution path.
 - Ollama is optional and is used only when explicitly selected with
