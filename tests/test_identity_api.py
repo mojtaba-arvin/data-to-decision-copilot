@@ -186,7 +186,7 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 "principal_id": f"analyst-{tenant_id[-1]}",
                 "tenant_id": tenant_id,
                 "token_sha256": token_sha256(token),
-                "roles": ["query:execute"],
+                "roles": ["query:execute", "schema:read"],
                 "active": True,
             }
             for tenant_id, token in tokens.items()
