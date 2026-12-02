@@ -93,8 +93,7 @@ def test_registry_rejects_path_traversal(tmp_path: Path) -> None:
 
 def test_registry_rejects_shared_store_paths_between_tenants(tmp_path: Path) -> None:
     root = _root(tmp_path)
-    tenants = _document(root)["tenants"]
-    assert isinstance(tenants, list)
+    tenants = cast(list[dict[str, str]], _document(root)["tenants"])
     tenants[1]["evidence"] = tenants[0]["evidence"]
 
     with pytest.raises(ValueError, match="resource path collision"):
@@ -103,8 +102,7 @@ def test_registry_rejects_shared_store_paths_between_tenants(tmp_path: Path) -> 
 
 def test_registry_rejects_overlapping_resource_paths(tmp_path: Path) -> None:
     root = _root(tmp_path)
-    tenants = _document(root)["tenants"]
-    assert isinstance(tenants, list)
+    tenants = cast(list[dict[str, str]], _document(root)["tenants"])
     tenants[0]["recovery_root"] = "tenant-a"
 
     with pytest.raises(ValueError, match="overlapping resource paths"):
