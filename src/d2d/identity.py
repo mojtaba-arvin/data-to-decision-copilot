@@ -118,7 +118,7 @@ class IdentityRegistry:
 
     def authenticate(self, bearer_token: str | None) -> Principal | None:
         """Authenticate without revealing which configured digest matched."""
-        if not isinstance(bearer_token, str) or not bearer_token:
+        if bearer_token is None or not bearer_token:
             return None
         candidate = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
         matched: Principal | None = None
@@ -134,9 +134,14 @@ class IdentityRegistry:
         registry_path = Path(path)
         descriptor: int | None = None
         try:
+            path_stat = registry_path.lstat()
+            if stat.S_ISLNK(path_stat.st_mode):
+                raise IdentityConfigurationError("identity registry must not be a symlink")
             flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
             descriptor = os.open(registry_path, flags)
             file_stat = os.fstat(descriptor)
+            if (file_stat.st_dev, file_stat.st_ino) != (path_stat.st_dev, path_stat.st_ino):
+                raise IdentityConfigurationError("identity registry changed while it was opened")
             if not stat.S_ISREG(file_stat.st_mode):
                 raise IdentityConfigurationError("identity registry must be a regular non-symlink file")
             if file_stat.st_size > _MAX_REGISTRY_BYTES:
