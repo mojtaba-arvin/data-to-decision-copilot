@@ -57,7 +57,7 @@ A complete, executable example lives in
 alpha service in a FastAPI host; it is not a stable public Engine API:
 
 ```bash
-python -m pip install ".[fastapi]"
+python -m pip install "fastapi>=0.115,<1" "uvicorn>=0.30,<1"
 d2d demo --output ./analytics.duckdb
 export D2D_CATALOG=./analytics.duckdb
 uvicorn examples.fastapi.app:app --host 127.0.0.1 --port 8000
