@@ -42,6 +42,15 @@ argument, or client-selected filesystem path.
 
 ### Runtime construction and isolation
 
+The first implementation slice adds a strict operator-managed resource-map
+parser (`TenantResourceRegistry`) with immutable mappings, explicit per-tenant
+catalog/Evidence/DecisionTrace/history/recovery paths, collision and overlap
+checks, path-traversal and symlink rejection, and no default-tenant fallback.
+This parser is not yet wired into request routing or service construction and
+does not itself provide runtime isolation. The existing identity registry must
+continue rejecting multiple tenants until the complete integration and
+adversarial runtime suite pass.
+
 - Replace the process-wide single-store assumption with an explicit tenant
   runtime resolver/factory. It must return a context whose catalog and stores
   are all bound to the same tenant.
