@@ -3,6 +3,11 @@
 A release is blocked until every applicable item below is verified against the
 exact candidate commit. A green check on an earlier head SHA is not sufficient.
 
+The proposed first-release scope and explicit exclusions are recorded in the
+[First supported release scope](support/first-release-scope.md). Issue #234 owns
+maintainer authorization and publication; this document does not itself approve
+a tag or imply that a release has been published.
+
 ## Source and integration
 
 - [ ] Confirm the candidate is based on the intended integration branch and includes the reviewed dependency chain.
