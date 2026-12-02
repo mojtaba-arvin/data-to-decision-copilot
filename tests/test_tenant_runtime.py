@@ -47,6 +47,12 @@ def _root(tmp_path: Path) -> Path:
     root.mkdir(mode=0o700)
     if os.name != "nt":
         root.chmod(0o700)
+    for tenant_id in ("tenant-a", "tenant-b"):
+        tenant_root = root / tenant_id
+        tenant_root.mkdir(mode=0o700)
+        (tenant_root / "recovery").mkdir(mode=0o700)
+        (tenant_root / "journal-archives").mkdir(mode=0o700)
+        (tenant_root / "catalog.duckdb").write_bytes(b"catalog-fixture")
     return root
 
 
@@ -120,6 +126,8 @@ def test_registry_rejects_symlink_components(tmp_path: Path) -> None:
     root = _root(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
+    import shutil
+    shutil.rmtree(root / "tenant-a")
     (root / "tenant-a").symlink_to(outside, target_is_directory=True)
 
     with pytest.raises(ValueError, match="symlink"):
@@ -156,6 +164,8 @@ def test_registry_rechecks_symlink_replacement_on_resolve(tmp_path: Path) -> Non
     registry = TenantResourceRegistry.from_document(_document(root))
     outside = tmp_path / "outside"
     outside.mkdir()
+    import shutil
+    shutil.rmtree(root / "tenant-a")
     (root / "tenant-a").symlink_to(outside, target_is_directory=True)
 
     with pytest.raises(ValueError, match="symlink"):
@@ -224,8 +234,6 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
 
 def test_registry_rejects_hard_linked_store_files(tmp_path: Path) -> None:
     root = _root(tmp_path)
-    (root / "tenant-a").mkdir()
-    (root / "tenant-b").mkdir()
     source = root / "tenant-a/evidence.sqlite"
     source.write_bytes(b"tenant-a")
     os.link(source, root / "tenant-b/evidence.sqlite")
