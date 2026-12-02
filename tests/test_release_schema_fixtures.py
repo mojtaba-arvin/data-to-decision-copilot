@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from scripts.capture_release_schema_fixtures import capture_fixtures
+from d2d.release_fixtures import capture_fixtures
 
 
 def test_captures_versioned_fixtures_from_installed_release(tmp_path: Path) -> None:
