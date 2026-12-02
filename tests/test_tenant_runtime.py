@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import cast
 
@@ -126,7 +127,6 @@ def test_registry_rejects_symlink_components(tmp_path: Path) -> None:
     root = _root(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
-    import shutil
     shutil.rmtree(root / "tenant-a")
     (root / "tenant-a").symlink_to(outside, target_is_directory=True)
 
