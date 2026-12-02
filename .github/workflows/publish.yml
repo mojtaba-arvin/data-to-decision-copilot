@@ -32,7 +32,13 @@ jobs:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          case "$RELEASE_TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "Expected vX.Y.Z tag" >&2; exit 1 ;; esac
+          python - <<'PY'
+          import os
+          import re
+          tag = os.environ["RELEASE_TAG"]
+          if re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+", tag) is None:
+              raise SystemExit(f"Invalid release tag: {tag!r}; expected vX.Y.Z")
+          PY
           test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = "tag" || {
             echo "Release tags must be annotated." >&2
             exit 1
@@ -160,9 +166,9 @@ jobs:
           if start is None:
               raise SystemExit(f"No CHANGELOG.md section found for {version}")
           end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-          notes = "\\n".join(lines[start + 1:end]).strip()
+          notes = "\n".join(lines[start + 1:end]).strip()
           if not notes:
               raise SystemExit(f"CHANGELOG.md section for {version} is empty")
-          Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes + "\\n", encoding="utf-8")
+          Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes + "\n", encoding="utf-8")
           PY
           gh release create "$RELEASE_TAG" --verify-tag --title "data-to-decision-copilot ${RELEASE_TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md"
