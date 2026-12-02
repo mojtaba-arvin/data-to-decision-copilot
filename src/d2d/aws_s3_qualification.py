@@ -12,7 +12,7 @@ import tempfile
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import duckdb
@@ -248,8 +248,6 @@ def main() -> int:
         raise SystemExit("age identity must be a regular, non-symlink file")
 
     try:
-        from typing import cast
-
         boto3 = cast(Any, import_module("boto3"))
         config_type = cast(Any, getattr(import_module("botocore.config"), "Config"))
     except ImportError as error:
