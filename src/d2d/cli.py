@@ -46,6 +46,7 @@ from d2d.diagnostics import (
     inspect_storage,
 )
 from d2d.identity import IdentityRegistry
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 from d2d.mcp import run_stdio
 from d2d.operational_events import (
     WorkerEventMonitor,
@@ -214,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
                 help="New catalog path (must not already exist)",
             )
             continue
-        command.add_argument("--catalog", required=True, help="DuckDB catalog path")
+        command.add_argument("--catalog", help="DuckDB catalog path")
         command.add_argument("--evidence-db", default="d2d-evidence.sqlite")
         command.add_argument("--history-db", default="d2d-history.sqlite")
         command.add_argument("--trace-db", default="d2d-traces.sqlite")
@@ -271,6 +272,10 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument(
                 "--identity-file", type=Path,
                 help="Owner-only JSON registry of SHA-256 token digests, principals, tenants, and route roles",
+            )
+            command.add_argument(
+                "--tenant-resources", type=Path,
+                help="Owner-only tenant-to-catalog/journal/recovery mapping; requires --identity-file",
             )
             command.add_argument("--tls-certfile", help="PEM server certificate (required for remote binds)")
             command.add_argument("--tls-keyfile", help="PEM private key (required for remote binds)")
@@ -521,6 +526,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     identity_registry: IdentityRegistry | None = None
+    tenant_resource_registry: TenantResourceRegistry | None = None
+    if args.command in {"query", "serve", "mcp", "schema"} and not args.catalog:
+        if not (args.command == "serve" and args.tenant_resources is not None):
+            raise ValueError("--catalog is required unless --serve uses --tenant-resources")
     if args.command == "serve":
         if not 0.0 <= args.shutdown_drain_warning_seconds <= 300.0:
             raise ValueError("shutdown drain warning must be between 0 and 300 seconds")
@@ -533,6 +542,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if identity_registry is not None and os.environ.get(args.bearer_token_env) is not None:
             raise ValueError("identity registry and shared bearer token are mutually exclusive")
+        if args.tenant_resources is not None:
+            if identity_registry is None:
+                raise ValueError("--tenant-resources requires --identity-file")
+            if args.catalog is not None:
+                raise ValueError("--catalog cannot be combined with --tenant-resources")
+            tenant_resource_registry = TenantResourceRegistry.from_file(args.tenant_resources)
+            if set(identity_registry.tenant_ids) != set(tenant_resource_registry.tenant_ids):
+                raise ValueError("identity registry tenant IDs must exactly match tenant resource mappings")
+        elif identity_registry is not None and len(identity_registry.tenant_ids) > 1:
+            raise ValueError("multiple identity tenants require --tenant-resources")
+        if args.tenant_resources is not None and args.worker_event_log is not None:
+            raise ValueError("tenant runtime mode does not support a shared worker-event log; configure per-tenant monitoring")
         validate_server_config(
             host=args.host,
             port=args.port,
@@ -591,19 +612,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             configure_worker_event_log(args.worker_event_log)
             worker_event_log_configured = True
-        service = build_service(
-            catalog_path=args.catalog,
-            evidence_path=args.evidence_db,
-            history_path=args.history_db,
-            history_max_records=args.history_max_records,
-            trace_path=args.trace_db,
-            journal_archive_dir=args.journal_archive_dir,
-            provider=args.provider,
-            model=args.model,
-            ollama_timeout_seconds=args.ollama_timeout_seconds,
-            isolated_worker=args.isolated_worker,
-            sandbox_image=args.sandbox_image,
-        )
+        if args.command == "serve" and tenant_resource_registry is not None:
+            service = TenantServicePool(
+                tenant_resource_registry,
+                provider=args.provider,
+                model=args.model,
+                history_max_records=args.history_max_records,
+                ollama_timeout_seconds=args.ollama_timeout_seconds,
+                isolated_worker=args.isolated_worker,
+                sandbox_image=args.sandbox_image,
+            )
+            service.validate_all()
+        else:
+            service = build_service(
+                catalog_path=args.catalog,
+                evidence_path=args.evidence_db,
+                history_path=args.history_db,
+                history_max_records=args.history_max_records,
+                trace_path=args.trace_db,
+                journal_archive_dir=args.journal_archive_dir,
+                provider=args.provider,
+                model=args.model,
+                ollama_timeout_seconds=args.ollama_timeout_seconds,
+                isolated_worker=args.isolated_worker,
+                sandbox_image=args.sandbox_image,
+            )
         if args.command == "query":
             try:
                 result = asyncio.run(service.query(args.question))
