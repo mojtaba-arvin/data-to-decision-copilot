@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any, Callable
 
 import pytest
 
@@ -52,14 +53,30 @@ def test_rejects_multiple_tenants_until_storage_isolation_exists() -> None:
         IdentityRegistry.from_json(json.dumps(first))
 
 
+def _bad_version(data: Any) -> None:
+    data.update(version=2)
+
+
+def _unknown_top_level(data: Any) -> None:
+    data.update(extra=True)
+
+
+def _unknown_principal_field(data: Any) -> None:
+    data["principals"][0].update(unknown=True)
+
+
+def _unknown_role(data: Any) -> None:
+    data["principals"][0].update(roles=["admin"])
+
+
+def _bad_digest(data: Any) -> None:
+    data["principals"][0].update(token_sha256="not-a-digest")
+
+
 @pytest.mark.parametrize("mutate", [
-    lambda data: data.update(version=2),
-    lambda data: data.update(extra=True),
-    lambda data: data["principals"][0].update(unknown=True),
-    lambda data: data["principals"][0].update(roles=["admin"]),
-    lambda data: data["principals"][0].update(token_sha256="not-a-digest"),
+    _bad_version, _unknown_top_level, _unknown_principal_field, _unknown_role, _bad_digest,
 ])
-def test_rejects_malformed_registry(mutate) -> None:
+def test_rejects_malformed_registry(mutate: Callable[[Any], None]) -> None:
     data = json.loads(_document())
     mutate(data)
     with pytest.raises(IdentityConfigurationError):
