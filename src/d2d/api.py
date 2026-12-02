@@ -255,7 +255,7 @@ def create_server(
             if isinstance(service, TenantServicePool):
                 if self._tenant_id is None:
                     raise RuntimeError("tenant runtime requires an authenticated principal")
-                return cast(CopilotService, service.resolve(self._tenant_id))
+                return service.resolve(self._tenant_id)
             return service
 
         def _authorized(self, required_role: str) -> bool:
