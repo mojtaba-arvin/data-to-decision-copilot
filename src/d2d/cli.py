@@ -415,12 +415,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.worker_event_log is not None:
                 validate_worker_event_log_path(
                     args.worker_event_log,
-                    protected_paths=[
-                        args.catalog,
-                        args.evidence_db,
-                        args.history_db,
-                        args.trace_db,
-                    ],
+                    protected_paths=protected_paths,
                 )
                 worker_monitor = WorkerEventMonitor(args.worker_event_log)
         except Exception:
@@ -607,18 +602,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     service = None
     worker_event_log_configured = False
+    protected_paths = [
+        path for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
+        if path is not None
+    ]
     try:
         if args.command in {"query", "serve", "mcp"} and args.worker_event_log is not None:
             if not args.isolated_worker:
                 raise ValueError("--worker-event-log requires --isolated-worker")
             validate_worker_event_log_path(
                 args.worker_event_log,
-                protected_paths=[
-                    args.catalog,
-                    args.evidence_db,
-                    args.history_db,
-                    args.trace_db,
-                ],
+                protected_paths=protected_paths,
             )
             configure_worker_event_log(args.worker_event_log)
             worker_event_log_configured = True
@@ -635,7 +629,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             service.validate_all()
         else:
             service = build_service(
-                catalog_path=args.catalog,
+                catalog_path=str(args.catalog),
                 evidence_path=args.evidence_db,
                 history_path=args.history_db,
                 history_max_records=args.history_max_records,
@@ -648,6 +642,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sandbox_image=args.sandbox_image,
             )
         if args.command == "query":
+            assert isinstance(service, CopilotService)
             try:
                 result = asyncio.run(service.query(args.question))
             except QueryAbstainedError:
@@ -692,9 +687,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0
         if args.command == "schema":
+            assert isinstance(service, CopilotService)
             print(json.dumps(service.schema(), ensure_ascii=False, indent=2))
             return 0
         if args.command == "mcp":
+            assert isinstance(service, CopilotService)
             run_stdio(service)
             return 0
         if args.command == "serve":
