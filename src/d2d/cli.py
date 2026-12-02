@@ -46,7 +46,6 @@ from d2d.diagnostics import (
     inspect_storage,
 )
 from d2d.identity import IdentityRegistry
-from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 from d2d.mcp import run_stdio
 from d2d.operational_events import (
     WorkerEventMonitor,
@@ -55,6 +54,7 @@ from d2d.operational_events import (
     validate_worker_event_log_path,
 )
 from d2d.runtime_supervisor import supervise_process
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 
 
 def build_parser() -> argparse.ArgumentParser:
