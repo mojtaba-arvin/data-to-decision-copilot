@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -12,15 +13,13 @@ def test_captures_versioned_fixtures_from_installed_release(tmp_path: Path) -> N
     output = tmp_path / "fixtures"
     manifest = capture_fixtures(output, release_tag="v0.1.0")
     assert manifest["package_version"] == "0.1.0"
-    fixtures = manifest["fixtures"]
-    assert isinstance(fixtures, dict)
+    fixtures = cast(dict[str, dict[str, object]], manifest["fixtures"])
     assert set(fixtures) == {
         "evidence.sqlite", "decision-trace.sqlite", "query-history.sqlite",
     }
     for name, metadata in fixtures.items():
         assert (output / name).is_file()
-        assert isinstance(metadata, dict)
-        assert len(metadata["sha256"]) == 64
+        assert len(str(metadata["sha256"])) == 64
         assert metadata["records"] == 1
         assert metadata["schema_version"] == 1
     stored = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
