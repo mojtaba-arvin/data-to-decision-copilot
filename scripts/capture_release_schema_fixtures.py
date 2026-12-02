@@ -224,7 +224,7 @@ def capture_fixtures(
             "release_tag": release_tag,
             "package_version": package_version,
             "source_commit": os.environ.get("GITHUB_SHA"),
-            "captured_at": datetime.now(timezone.utc).isoformat(),
+            "captured_at": datetime.now(UTC).isoformat(),
             "wheel_sha256": wheel_digest,
             "fixture_kind": "synthetic release-owned schema and migration baseline",
             "fixtures": fixtures,
