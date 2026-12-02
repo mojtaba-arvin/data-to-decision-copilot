@@ -8,8 +8,8 @@ import os
 import shutil
 import subprocess
 import tempfile
-from importlib import metadata
 import tomllib
+from importlib import metadata
 from pathlib import Path
 
 
