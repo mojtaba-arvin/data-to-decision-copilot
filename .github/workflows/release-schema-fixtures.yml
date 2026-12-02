@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   capture:
+    if: ${{ github.event.release.prerelease == false }}
     name: Capture immutable schema fixtures from published release
     runs-on: ubuntu-24.04
     steps:
