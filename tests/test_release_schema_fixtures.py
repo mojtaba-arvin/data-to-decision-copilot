@@ -13,7 +13,7 @@ from d2d.release_fixtures import capture_fixtures
 def test_captures_versioned_fixtures_from_installed_release(tmp_path: Path) -> None:
     output = tmp_path / "fixtures"
     manifest = capture_fixtures(output, release_tag=f"v{version('data-to-decision-copilot')}")
-    assert manifest["package_version"] == "0.1.0"
+    assert manifest["package_version"] == version("data-to-decision-copilot")
     fixtures = cast(dict[str, dict[str, object]], manifest["fixtures"])
     assert set(fixtures) == {
         "evidence.sqlite", "decision-trace.sqlite", "query-history.sqlite",
@@ -31,7 +31,7 @@ def test_refuses_to_overwrite_existing_fixture_directory(tmp_path: Path) -> None
     output = tmp_path / "fixtures"
     output.mkdir()
     (output / "keep.txt").write_text("preserve", encoding="utf-8")
-    with pytest.raises(FileExistsError, match="not empty"):
+    with pytest.raises(FileExistsError, match="already exists"):
         capture_fixtures(output, release_tag=f"v{version('data-to-decision-copilot')}")
     assert (output / "keep.txt").read_text(encoding="utf-8") == "preserve"
 
