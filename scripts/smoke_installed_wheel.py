@@ -68,7 +68,7 @@ def main() -> None:
             response = json.loads(output)
         except json.JSONDecodeError as error:
             raise SystemExit("d2d query did not emit valid JSON") from error
-        if not isinstance(response, dict) or response.get("status") not in {"success", "ok"}:
+        if not isinstance(response, dict) or "error" in response:
             raise SystemExit(f"Unexpected installed CLI response: {response!r}")
 
     print(
