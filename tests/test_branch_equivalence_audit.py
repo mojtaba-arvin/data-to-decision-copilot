@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from scripts.audit_branch_equivalence import audit_branch
+_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit_branch_equivalence.py"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -33,9 +35,20 @@ def _repository(root: Path) -> None:
     _commit(root, "base.txt", "base\n", "base")
 
 
-def test_patch_equivalent_branch_is_safe_but_never_deleted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _audit(root: Path, base: str, branch: str) -> dict[str, object]:
+    completed = subprocess.run(
+        [sys.executable, str(_SCRIPT), "--base", base, "--branch", branch],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = json.loads(completed.stdout)
+    assert isinstance(result, list) and len(result) == 1
+    return result[0]
+
+
+def test_patch_equivalent_branch_is_safe_but_never_deleted(tmp_path: Path) -> None:
     _repository(tmp_path)
     base = _git(tmp_path, "rev-parse", "HEAD")
     _git(tmp_path, "switch", "-c", "historical")
@@ -44,21 +57,18 @@ def test_patch_equivalent_branch_is_safe_but_never_deleted(
     _commit(tmp_path, "same.txt", "same change\n", "squashed equivalent implementation")
     _git(tmp_path, "switch", "historical")
 
-    monkeypatch.chdir(tmp_path)
-    report = audit_branch("main", "historical")
+    report = _audit(tmp_path, "main", "historical")
 
-    assert report.merge_base == base
-    assert report.commits_ahead == 1
-    assert len(report.patch_equivalent_commits) == 1
-    assert report.unique_commits == ()
-    assert report.disposition == "safe-to-delete"
-    assert report.deletion_command is not None
-    assert _git(tmp_path, "rev-parse", "historical") == report.head_sha
+    assert report["merge_base"] == base
+    assert report["commits_ahead"] == 1
+    assert len(report["patch_equivalent_commits"]) == 1
+    assert report["unique_commits"] == []
+    assert report["disposition"] == "safe-to-delete"
+    assert report["deletion_command"] is not None
+    assert _git(tmp_path, "rev-parse", "historical") == report["head_sha"]
 
 
-def test_unique_patch_is_preserved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_unique_patch_is_preserved(tmp_path: Path) -> None:
     _repository(tmp_path)
     _git(tmp_path, "switch", "-c", "historical")
     _commit(tmp_path, "unique.txt", "not on main\n", "unique historical work")
@@ -66,17 +76,14 @@ def test_unique_patch_is_preserved(
     _commit(tmp_path, "main.txt", "main only\n", "advance main")
     _git(tmp_path, "switch", "historical")
 
-    monkeypatch.chdir(tmp_path)
-    report = audit_branch("main", "historical")
+    report = _audit(tmp_path, "main", "historical")
 
-    assert report.disposition == "preserve-unique-patches"
-    assert len(report.unique_commits) == 1
-    assert report.deletion_command is None
+    assert report["disposition"] == "preserve-unique-patches"
+    assert len(report["unique_commits"]) == 1
+    assert report["deletion_command"] is None
 
 
-def test_merge_history_is_preserved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_merge_history_is_preserved(tmp_path: Path) -> None:
     _repository(tmp_path)
     _git(tmp_path, "switch", "-c", "historical")
     _commit(tmp_path, "branch.txt", "branch\n", "branch work")
@@ -86,22 +93,18 @@ def test_merge_history_is_preserved(
     _git(tmp_path, "switch", "historical")
     _git(tmp_path, "merge", "--no-ff", "main", "-m", "merge main")
 
-    monkeypatch.chdir(tmp_path)
-    report = audit_branch("main", "historical")
+    report = _audit(tmp_path, "main", "historical")
 
-    assert report.merge_commits
-    assert report.disposition == "preserve-unresolved-merge-history"
-    assert report.deletion_command is None
+    assert report["merge_commits"]
+    assert report["disposition"] == "preserve-unresolved-merge-history"
+    assert report["deletion_command"] is None
 
 
-def test_default_branch_is_never_marked_for_deletion(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_default_branch_is_never_marked_for_deletion(tmp_path: Path) -> None:
     _repository(tmp_path)
-    monkeypatch.chdir(tmp_path)
 
-    report = audit_branch("main", "main")
+    report = _audit(tmp_path, "main", "main")
 
-    assert report.commits_ahead == 0
-    assert report.disposition == "protected-base"
-    assert report.deletion_command is None
+    assert report["commits_ahead"] == 0
+    assert report["disposition"] == "protected-base"
+    assert report["deletion_command"] is None
