@@ -3,10 +3,13 @@
 A release is blocked until every applicable item below is verified against the
 exact candidate commit. A green check on an earlier head SHA is not sufficient.
 
-The proposed first-release scope and explicit exclusions are recorded in the
-[First supported release scope](support/first-release-scope.md). Issue #234 owns
-maintainer authorization and publication; this document does not itself approve
-a tag or imply that a release has been published.
+The current first publication is the intentionally lightweight `0.0.1` PyPI
+alpha described in [the 0.0.1 alpha release scope](releases/0.0.1-alpha.md).
+Issue #234 tracks this alpha and the later supported production release. The
+legacy first-supported-release checklist below is retained as a future
+production-readiness reference; it is not the gate for publishing 0.0.1.
+The alpha tag and publication still require exact-head CI evidence and explicit
+maintainer setup; this document does not imply that a release has been published.
 
 ## Source and integration
 
@@ -31,7 +34,7 @@ a tag or imply that a release has been published.
 - [ ] Prompt-injection regression tests fail closed at the model-to-QueryPlan boundary.
 - [ ] CSV/Parquet path, symlink, file-size, and malformed-input tests pass.
 - [ ] Evidence and DecisionTrace tamper-detection tests pass.
-- [x] Application-level remote REST binding is permitted only for a trusted single-tenant deployment using TLS and the shared bearer token; the installed drill rejects an unsafe wildcard bind before store creation and verifies the loopback-only listener (PR #164). Per-user identity, RBAC, quotas, and tenant isolation remain unavailable. Do not expose the service to untrusted users or networks. Multi-user or multi-tenant deployment remains blocked on Issue #33.
+- [x] Application-level remote REST binding is permitted only for a trusted single-tenant deployment using TLS and the shared bearer token; the installed drill rejects an unsafe wildcard bind before store creation and verifies the loopback-only listener (PR #164). Per-user identity, RBAC, quotas, and tenant isolation remain unavailable. Do not expose the service to untrusted users or networks. Multi-user or multi-tenant deployment remains blocked on Issues #236 and #252.
   - [ ] Customer firewall/routing policy and external trusted-source probes require real environment evidence (Issue #166); CI does not simulate customer approval. Use the [customer network-perimeter acceptance record](operations/customer-network-perimeter-acceptance.md) for each deployment.
 - [ ] Query-history retention and sensitive-question storage are documented for the deployment.
 - [ ] Dependency vulnerability audit has no unreviewed findings.
