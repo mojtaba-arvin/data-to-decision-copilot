@@ -73,7 +73,7 @@ def _absolute_storage_root(value: object) -> Path:
         raise PermissionError("tenant storage roots require verified POSIX ownership and mode; Windows ACL support is not implemented")
     resolved = supplied.resolve(strict=True)
     metadata = resolved.stat()
-    if metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+    if metadata.st_uid != os.getuid() or (metadata.st_mode & 0o777) != 0o700:
         raise PermissionError("storage_root must be owned by the service user and inaccessible to group/other users")
     return resolved
 
