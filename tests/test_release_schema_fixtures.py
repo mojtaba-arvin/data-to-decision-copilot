@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+import json
+from importlib.metadata import version
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from d2d.release_fixtures import capture_fixtures
+
+
+def test_captures_versioned_fixtures_from_installed_release(tmp_path: Path) -> None:
+    output = tmp_path / "fixtures"
+    manifest = capture_fixtures(output, release_tag=f"v{version('data-to-decision-copilot')}")
+    assert manifest["package_version"] == version("data-to-decision-copilot")
+    fixtures = cast(dict[str, dict[str, object]], manifest["fixtures"])
+    assert set(fixtures) == {
+        "evidence.sqlite", "decision-trace.sqlite", "query-history.sqlite",
+    }
+    for name, metadata in fixtures.items():
+        assert (output / name).is_file()
+        assert len(str(metadata["sha256"])) == 64
+        assert metadata["records"] == 1
+        assert metadata["schema_version"] == 1
+    stored = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    assert stored == manifest
+
+
+def test_refuses_to_overwrite_existing_fixture_directory(tmp_path: Path) -> None:
+    output = tmp_path / "fixtures"
+    output.mkdir()
+    (output / "keep.txt").write_text("preserve", encoding="utf-8")
+    with pytest.raises(FileExistsError, match="already exists"):
+        capture_fixtures(output, release_tag=f"v{version('data-to-decision-copilot')}")
+    assert (output / "keep.txt").read_text(encoding="utf-8") == "preserve"
+
+
+def test_rejects_tag_that_does_not_match_installed_package(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="does not match"):
+        capture_fixtures(
+            tmp_path / "fixtures",
+            release_tag=f"v{version('data-to-decision-copilot')}-mismatch",
+        )
