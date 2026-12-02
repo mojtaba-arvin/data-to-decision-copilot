@@ -341,7 +341,8 @@ def _load_manifest(bundle: Path) -> dict[str, object]:
     format_version = manifest.get("format_version")
     if type(format_version) is not int or format_version not in {_LEGACY_FORMAT_VERSION, FORMAT_VERSION}:
         raise ValueError("unsupported recovery bundle format version")
-    expected_keys = base_keys | ({"tenant_id"} if format_version == FORMAT_VERSION else set())
+    tenant_keys: set[str] = {"tenant_id"} if format_version == FORMAT_VERSION else set()
+    expected_keys: set[str] = base_keys | tenant_keys
     if set(manifest) != expected_keys:
         raise ValueError("recovery manifest fields do not match the supported format")
     if format_version == FORMAT_VERSION:
