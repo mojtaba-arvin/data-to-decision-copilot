@@ -1,4 +1,4 @@
-# REST principal registry (single-tenant RBAC foundation)
+# REST principal registry and tenant-scoped runtime
 
 The REST service can use an owner-managed principal registry instead of the
 legacy shared bearer token. Single-tenant mode remains supported. An opt-in
