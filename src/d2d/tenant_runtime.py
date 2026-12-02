@@ -69,10 +69,12 @@ def _absolute_storage_root(value: object) -> Path:
             raise ValueError("storage_root must not contain symlink components")
     if not supplied.exists() or not supplied.is_dir():
         raise ValueError("storage_root must be an existing directory")
+    if os.name == "nt":
+        raise PermissionError("tenant storage roots require verified POSIX ownership and mode; Windows ACL support is not implemented")
     resolved = supplied.resolve(strict=True)
     metadata = resolved.stat()
-    if os.name != "nt" and metadata.st_mode & 0o022:
-        raise PermissionError("storage_root must not be group/other writable")
+    if metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+        raise PermissionError("storage_root must be owned by the service user and inaccessible to group/other users")
     return resolved
 
 
