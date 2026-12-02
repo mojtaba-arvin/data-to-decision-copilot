@@ -123,21 +123,37 @@ class IdentityRegistry:
     def from_file(cls, path: str | Path) -> IdentityRegistry:
         """Load a bounded, regular, non-symlink registry file."""
         registry_path = Path(path)
+        descriptor: int | None = None
         try:
-            file_stat = registry_path.lstat()
-            if not stat.S_ISREG(file_stat.st_mode) or stat.S_ISLNK(file_stat.st_mode):
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(registry_path, flags)
+            file_stat = os.fstat(descriptor)
+            if not stat.S_ISREG(file_stat.st_mode):
                 raise IdentityConfigurationError("identity registry must be a regular non-symlink file")
             if file_stat.st_size > _MAX_REGISTRY_BYTES:
                 raise IdentityConfigurationError("identity registry exceeds the size limit")
-            if os.name == "posix" and file_stat.st_mode & 0o077:
-                raise IdentityConfigurationError(
-                    "identity registry permissions must not grant group or other access"
-                )
-            raw = registry_path.read_text(encoding="utf-8")
+            if os.name == "posix":
+                if file_stat.st_mode & 0o077:
+                    raise IdentityConfigurationError(
+                        "identity registry permissions must not grant group or other access"
+                    )
+                if file_stat.st_uid != os.getuid():
+                    raise IdentityConfigurationError(
+                        "identity registry must be owned by the service user"
+                    )
+            with os.fdopen(descriptor, "rb") as stream:
+                descriptor = None
+                content = stream.read(_MAX_REGISTRY_BYTES + 1)
+            if len(content) > _MAX_REGISTRY_BYTES:
+                raise IdentityConfigurationError("identity registry exceeds the size limit")
+            raw = content.decode("utf-8")
         except IdentityConfigurationError:
             raise
         except (OSError, UnicodeDecodeError) as exc:
             raise IdentityConfigurationError("identity registry could not be read") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
         return cls.from_json(raw)
 
 
