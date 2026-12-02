@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from d2d.aws_s3_qualification import (
+from d2d.aws_s3_qualification_checks import (
     check_object_lock,
     has_abort_incomplete_multipart,
     has_no_public_allow,
