@@ -1,0 +1,148 @@
+"""Single-tenant principal authentication and route authorization.
+
+The registry stores token digests, never bearer credentials. Tenant partitioning
+is deliberately not implemented here: configuration with more than one tenant
+is rejected so this increment cannot accidentally expose shared stores across
+tenant boundaries.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+_MAX_REGISTRY_BYTES: Final = 65_536
+_DIGEST_RE: Final = re.compile(r"^[0-9a-f]{64}$")
+_ID_RE: Final = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$")
+_ALLOWED_ROLES: Final = frozenset({
+    "service:read",
+    "schema:read",
+    "query:execute",
+    "history:read",
+    "trace:read",
+    "decision:submit",
+})
+_REQUIRED_FIELDS: Final = frozenset({
+    "principal_id", "tenant_id", "token_sha256", "roles", "active",
+})
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """Authenticated caller identity and its explicit route permissions."""
+
+    principal_id: str
+    tenant_id: str
+    roles: frozenset[str]
+
+
+class IdentityConfigurationError(ValueError):
+    """Raised when an identity registry is malformed or unsafe."""
+
+
+class IdentityRegistry:
+    """Immutable single-tenant registry of hashed bearer credentials."""
+
+    def __init__(self, entries: tuple[tuple[str, Principal, bool], ...]) -> None:
+        self._entries = entries
+        tenants = {principal.tenant_id for _, principal, _ in entries}
+        if len(tenants) > 1:
+            raise IdentityConfigurationError(
+                "identity registry must contain exactly one tenant until tenant isolation is implemented"
+            )
+
+    @classmethod
+    def from_json(cls, raw: str) -> IdentityRegistry:
+        try:
+            document = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise IdentityConfigurationError("identity registry must be valid JSON") from exc
+        if not isinstance(document, dict) or set(document) != {"version", "principals"}:
+            raise IdentityConfigurationError("identity registry has an invalid top-level shape")
+        if document["version"] != 1 or isinstance(document["version"], bool):
+            raise IdentityConfigurationError("unsupported identity registry version")
+        values = document["principals"]
+        if not isinstance(values, list) or not values:
+            raise IdentityConfigurationError("identity registry must contain principals")
+
+        entries: list[tuple[str, Principal, bool]] = []
+        principal_ids: set[str] = set()
+        token_digests: set[str] = set()
+        for value in values:
+            if not isinstance(value, dict) or set(value) != _REQUIRED_FIELDS:
+                raise IdentityConfigurationError("principal entry has an invalid shape")
+            principal_id = value["principal_id"]
+            tenant_id = value["tenant_id"]
+            digest = value["token_sha256"]
+            roles = value["roles"]
+            active = value["active"]
+            if not isinstance(principal_id, str) or not _ID_RE.fullmatch(principal_id):
+                raise IdentityConfigurationError("principal_id is invalid")
+            if not isinstance(tenant_id, str) or not _ID_RE.fullmatch(tenant_id):
+                raise IdentityConfigurationError("tenant_id is invalid")
+            if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
+                raise IdentityConfigurationError("token_sha256 must be a lowercase SHA-256 digest")
+            if not isinstance(roles, list) or not roles or any(
+                not isinstance(role, str) or role not in _ALLOWED_ROLES for role in roles
+            ):
+                raise IdentityConfigurationError("principal roles are invalid")
+            if len(set(roles)) != len(roles):
+                raise IdentityConfigurationError("principal roles must be unique")
+            if not isinstance(active, bool):
+                raise IdentityConfigurationError("principal active flag must be boolean")
+            if principal_id in principal_ids or digest in token_digests:
+                raise IdentityConfigurationError("principal IDs and token digests must be unique")
+            principal_ids.add(principal_id)
+            token_digests.add(digest)
+            entries.append((
+                digest,
+                Principal(principal_id, tenant_id, frozenset(roles)),
+                active,
+            ))
+        return cls(tuple(entries))
+
+    def authenticate(self, bearer_token: str | None) -> Principal | None:
+        """Authenticate without revealing which configured digest matched."""
+        if not isinstance(bearer_token, str) or not bearer_token:
+            return None
+        candidate = hashlib.sha256(bearer_token.encode("utf-8")).hexdigest()
+        matched: Principal | None = None
+        for digest, principal, active in self._entries:
+            equal = hmac.compare_digest(candidate, digest)
+            if equal and active:
+                matched = principal
+        return matched
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> IdentityRegistry:
+        """Load a bounded, regular, non-symlink registry file."""
+        registry_path = Path(path)
+        try:
+            file_stat = registry_path.lstat()
+            if not stat.S_ISREG(file_stat.st_mode) or stat.S_ISLNK(file_stat.st_mode):
+                raise IdentityConfigurationError("identity registry must be a regular non-symlink file")
+            if file_stat.st_size > _MAX_REGISTRY_BYTES:
+                raise IdentityConfigurationError("identity registry exceeds the size limit")
+            if os.name == "posix" and file_stat.st_mode & 0o077:
+                raise IdentityConfigurationError(
+                    "identity registry permissions must not grant group or other access"
+                )
+            raw = registry_path.read_text(encoding="utf-8")
+        except IdentityConfigurationError:
+            raise
+        except (OSError, UnicodeDecodeError) as exc:
+            raise IdentityConfigurationError("identity registry could not be read") from exc
+        return cls.from_json(raw)
+
+
+def token_sha256(token: str) -> str:
+    """Return the digest to place in the registry; never log the token."""
+    if not isinstance(token, str) or len(token) < 32:
+        raise ValueError("identity bearer token must contain at least 32 characters")
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
