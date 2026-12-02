@@ -289,6 +289,9 @@ def create_server(
             self._begin_request()
             request_path = self.path.partition("?")[0]
             if request_path in ("/", "/index.html"):
+                if identity_registry is not None:
+                    self._send(403, {"error": "browser_ui_not_supported_with_identity_registry"})
+                    return
                 self._serve_browser_shell()
                 return
             if request_path in {"/health", "/ready"}:
