@@ -108,3 +108,19 @@ def test_default_branch_is_never_marked_for_deletion(tmp_path: pathlib.Path) -> 
     assert report["commits_ahead"] == 0
     assert report["disposition"] == "protected-base"
     assert report["deletion_command"] is None
+
+
+
+def test_empty_commit_is_preserved_as_unclassified(tmp_path: pathlib.Path) -> None:
+    _repository(tmp_path)
+    _git(tmp_path, "switch", "-c", "historical")
+    _git(tmp_path, "commit", "--allow-empty", "-m", "historical marker")
+    _git(tmp_path, "switch", "main")
+    _commit(tmp_path, "main.txt", "main\n", "advance main")
+    _git(tmp_path, "switch", "historical")
+
+    report = _audit(tmp_path, "main", "historical")
+
+    assert report["unclassified_commits"] == 1
+    assert report["disposition"] == "preserve-unresolved-unclassified-commits"
+    assert report["deletion_command"] is None
