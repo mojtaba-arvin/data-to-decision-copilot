@@ -200,7 +200,6 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
     root = _root(tmp_path)
     registry = TenantResourceRegistry.from_document(_document(root))
     created: list[dict[str, object]] = []
-    created_services: list[FakeService] = []
 
     class FakeService:
         def __init__(self, options: dict[str, object]) -> None:
@@ -209,6 +208,8 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
 
         def close(self) -> None:
             self.closed = True
+
+    created_services: list[FakeService] = []
 
     def fake_build_service(**kwargs: object) -> FakeService:
         created.append(dict(kwargs))
