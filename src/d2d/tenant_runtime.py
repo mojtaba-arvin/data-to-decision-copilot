@@ -112,15 +112,15 @@ class TenantStorePaths:
     decision_trace: Path
     query_history: Path
     recovery_root: Path
+    journal_archive_root: Path
 
 
 @dataclass(frozen=True, slots=True, init=False)
 class TenantResourceRegistry:
     """Immutable, collision-free map of tenant IDs to explicit resource paths.
 
-    This registry is not an authentication mechanism and does not by itself
-    isolate runtime objects. It is a validated configuration primitive for the
-    later service-factory and request-routing integration.
+    This registry is not an authentication mechanism. It maps explicit tenant
+    IDs to distinct store paths; TenantServicePool owns the runtime objects.
     """
 
     storage_root: Path
@@ -147,8 +147,11 @@ class TenantResourceRegistry:
             raise ValueError("unsupported tenant resource schema_version")
 
         root = _absolute_storage_root(value["storage_root"])
-        raw_tenants = value["tenants"]
-        if not isinstance(raw_tenants, list) or not raw_tenants or len(raw_tenants) > 32:
+        raw_tenants_value = value["tenants"]
+        if not isinstance(raw_tenants_value, list):
+            raise ValueError("tenants must be a non-empty array with at most 32 entries")
+        raw_tenants = cast(list[object], raw_tenants_value)
+        if not raw_tenants or len(raw_tenants) > 32:
             raise ValueError("tenants must be a non-empty array with at most 32 entries")
 
         tenants: dict[str, TenantStorePaths] = {}
@@ -311,14 +314,12 @@ class TenantServicePool:
         sandbox_image: str | None = None,
     ) -> None:
         self._registry = registry
-        self._options = {
-            "provider": provider,
-            "model": model,
-            "history_max_records": history_max_records,
-            "ollama_timeout_seconds": ollama_timeout_seconds,
-            "isolated_worker": isolated_worker,
-            "sandbox_image": sandbox_image,
-        }
+        self._provider = provider
+        self._model = model
+        self._history_max_records = history_max_records
+        self._ollama_timeout_seconds = ollama_timeout_seconds
+        self._isolated_worker = isolated_worker
+        self._sandbox_image = sandbox_image
         self._lock = RLock()
         self._services: dict[str, CopilotService] = {}
         self._closed = False
@@ -344,7 +345,12 @@ class TenantServicePool:
                 trace_path=str(paths.decision_trace),
                 history_path=str(paths.query_history),
                 journal_archive_dir=paths.journal_archive_root,
-                **self._options,
+                provider=self._provider,
+                model=self._model,
+                history_max_records=self._history_max_records,
+                ollama_timeout_seconds=self._ollama_timeout_seconds,
+                isolated_worker=self._isolated_worker,
+                sandbox_image=self._sandbox_image,
             )
             self._services[key] = service
             return service
