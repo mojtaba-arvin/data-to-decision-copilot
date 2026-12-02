@@ -65,7 +65,11 @@ def _patch_digest(commit: str) -> str | None:
     return hashlib.sha256(patch).hexdigest()
 
 
-def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
+def audit_branch(
+    base_ref: str,
+    branch_ref: str,
+    patch_cache: dict[str, str | None] | None = None,
+) -> BranchAudit:
     head_sha = _git("rev-parse", branch_ref)
     if _normalize_ref(base_ref) == _normalize_ref(branch_ref):
         return BranchAudit(
@@ -116,16 +120,21 @@ def audit_branch(base_ref: str, branch_ref: str) -> BranchAudit:
     branch_text = _git("rev-list", "--no-merges", f"{merge_base}..{branch_ref}")
     branch_commits = branch_text.splitlines() if branch_text else ()
 
-    base_patch_digests = {
-        digest
-        for commit in base_commits
-        if (digest := _patch_digest(commit)) is not None
-    }
+    cache = patch_cache if patch_cache is not None else {}
+    base_patch_digests: set[str] = set()
+    for commit in base_commits:
+        if commit not in cache:
+            cache[commit] = _patch_digest(commit)
+        digest = cache[commit]
+        if digest is not None:
+            base_patch_digests.add(digest)
     equivalent: list[str] = []
     unique: list[str] = []
     unclassified = 0
     for commit in branch_commits:
-        digest = _patch_digest(commit)
+        if commit not in cache:
+            cache[commit] = _patch_digest(commit)
+        digest = cache[commit]
         if digest is None:
             unclassified += 1
         elif digest in base_patch_digests:
@@ -184,7 +193,10 @@ def discover_remote_branches(base_ref: str) -> tuple[str, ...]:
 
 
 def audit_branches(base_ref: str, branch_refs: Sequence[str]) -> tuple[BranchAudit, ...]:
-    return tuple(audit_branch(base_ref, branch) for branch in sorted(set(branch_refs)))
+    patch_cache: dict[str, str | None] = {}
+    return tuple(
+        audit_branch(base_ref, branch, patch_cache) for branch in sorted(set(branch_refs))
+    )
 
 
 def main() -> int:
