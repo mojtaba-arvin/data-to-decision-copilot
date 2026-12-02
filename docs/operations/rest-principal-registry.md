@@ -69,6 +69,12 @@ The legacy `D2D_REST_BEARER_TOKEN` path remains available for compatibility
 and is still shared-token authentication without principal roles. The identity
 file and legacy shared token are mutually exclusive.
 
+The principal registry protects REST JSON routes only. The browser UI is
+disabled (HTTP 403) in identity-registry mode because the current UI has no
+secure token/session flow. MCP stdio remains a local process interface and is
+not covered by this REST principal registry. Do not expose those interfaces as
+multi-user authenticated surfaces.
+
 ## Explicit non-goals and remaining #33 gates
 
 This increment deliberately rejects multiple tenant IDs because the current
