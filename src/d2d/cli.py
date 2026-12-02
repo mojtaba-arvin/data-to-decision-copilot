@@ -19,7 +19,6 @@ from threading import Thread
 
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
-from d2d.identity import IdentityRegistry
 from d2d.application import build_service
 from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.journal_quiescence import validate_journal_quiescence
@@ -46,6 +45,7 @@ from d2d.diagnostics import (
     inspect_journal_integrity,
     inspect_storage,
 )
+from d2d.identity import IdentityRegistry
 from d2d.mcp import run_stdio
 from d2d.operational_events import (
     WorkerEventMonitor,
