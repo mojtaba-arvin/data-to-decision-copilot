@@ -48,6 +48,18 @@ def _public_access_blocked(value: dict[str, Any]) -> bool:
     )
 
 
+def _is_public_principal(principal: object) -> bool:
+    if principal == "*":
+        return True
+    if isinstance(principal, dict):
+        aws_principal = principal.get("AWS")
+        if aws_principal == "*":
+            return True
+        if isinstance(aws_principal, list) and "*" in aws_principal:
+            return True
+    return False
+
+
 def _has_tls_deny(policy: dict[str, Any], bucket_arn: str) -> bool:
     statements = policy.get("Statement", [])
     if isinstance(statements, dict):
@@ -56,6 +68,8 @@ def _has_tls_deny(policy: dict[str, Any], bucket_arn: str) -> bool:
         return False
     for statement in statements:
         if not isinstance(statement, dict) or statement.get("Effect") != "Deny":
+            continue
+        if not _is_public_principal(statement.get("Principal")):
             continue
         condition = statement.get("Condition", {})
         if not isinstance(condition, dict):
@@ -85,9 +99,7 @@ def _has_no_public_allow(policy: dict[str, Any]) -> bool:
         if not isinstance(statement, dict) or statement.get("Effect") != "Allow":
             continue
         principal = statement.get("Principal")
-        if principal == "*":
-            return False
-        if isinstance(principal, dict) and principal.get("AWS") == "*":
+        if _is_public_principal(principal):
             return False
     return True
 
@@ -130,7 +142,8 @@ def _has_s3_data_event(selectors: dict[str, Any], bucket_arn: str, prefix: str) 
             if not isinstance(field, dict):
                 continue
             if field.get("Field") == "resources.type":
-                resource_type = "AWS::S3::Object" in field.get("Equals", [])
+                equals = field.get("Equals", [])
+                resource_type = isinstance(equals, list) and "AWS::S3::Object" in equals
             if field.get("Field") == "resources.ARN":
                 resource_prefix = any(
                     isinstance(value, str) and value.startswith(expected)
@@ -251,7 +264,11 @@ def main() -> int:
     )
     bucket_arn = f"arn:aws:s3:::{args.bucket}"
     bucket_location = admin_s3.get_bucket_location(Bucket=args.bucket).get("LocationConstraint")
-    actual_region = "us-east-1" if bucket_location in (None, "US") else bucket_location
+    actual_region = (
+        "us-east-1" if bucket_location in (None, "US")
+        else "eu-west-1" if bucket_location == "EU"
+        else bucket_location
+    )
     if actual_region != args.region:
         raise RuntimeError(f"bucket region mismatch: expected {args.region}, got {actual_region}")
     if not admin_s3.meta.endpoint_url.startswith("https://"):
@@ -333,7 +350,10 @@ def main() -> int:
     if not workload_s3.meta.endpoint_url.startswith("https://"):
         raise RuntimeError("workload S3 endpoint must use HTTPS")
 
-    previous_profile = os.environ.get("AWS_PROFILE")
+    previous_environment = {
+        key: os.environ.get(key)
+        for key in ("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION")
+    }
     os.environ["AWS_PROFILE"] = args.workload_profile
     os.environ["AWS_REGION"] = args.region
     os.environ["AWS_DEFAULT_REGION"] = args.region
@@ -411,10 +431,11 @@ def main() -> int:
                 ],
             }
     finally:
-        if previous_profile is None:
-            os.environ.pop("AWS_PROFILE", None)
-        else:
-            os.environ["AWS_PROFILE"] = previous_profile
+        for key, previous_value in previous_environment.items():
+            if previous_value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous_value
 
     args.report_output.parent.mkdir(parents=True, exist_ok=True)
     args.report_output.write_text(
