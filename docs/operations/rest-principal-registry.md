@@ -32,8 +32,12 @@ python -c 'import getpass,hashlib; t=getpass.getpass("Bearer token (32+ chars): 
 chmod 600 ./identities.json
 ```
 
-The registry must be a regular, non-symlink file, no larger than 64 KiB, and
-must not grant group/other access on POSIX. The parser rejects unknown fields,
+On POSIX, the registry must be a regular, non-symlink file, no larger than
+64 KiB, owned by the service user, and must not grant group/other access.
+Windows identity-file mode currently fails closed because native ACL ownership
+and write-access verification has not yet been implemented. Use the legacy
+shared-token compatibility mode on Windows until that gate is completed. The
+parser rejects unknown fields,
 duplicate IDs/digests, unknown roles, malformed digests, and multiple tenants.
 
 ## Route roles
