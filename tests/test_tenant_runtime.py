@@ -216,3 +216,15 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
     assert all(service.closed for service in services)
     with pytest.raises(RuntimeError, match="closed"):
         pool.resolve("tenant-a")
+
+
+def test_registry_rejects_hard_linked_store_files(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "tenant-a").mkdir()
+    (root / "tenant-b").mkdir()
+    source = root / "tenant-a/evidence.sqlite"
+    source.write_bytes(b"tenant-a")
+    os.link(source, root / "tenant-b/evidence.sqlite")
+    tenants = cast(list[dict[str, str]], _document(root)["tenants"])
+    with pytest.raises(ValueError, match="hard-linked resource collision"):
+        TenantResourceRegistry.from_document(_document(root, tenants))
