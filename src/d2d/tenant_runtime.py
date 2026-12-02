@@ -105,6 +105,7 @@ class TenantStorePaths:
     recovery_root: Path
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class TenantResourceRegistry:
     """Immutable, collision-free map of tenant IDs to explicit resource paths.
 
@@ -119,8 +120,8 @@ class TenantResourceRegistry:
         storage_root: Path,
         tenants: Mapping[str, TenantStorePaths],
     ) -> None:
-        self.storage_root = storage_root
-        self._tenants = MappingProxyType(dict(tenants))
+        object.__setattr__(self, "storage_root", storage_root)
+        object.__setattr__(self, "_tenants", MappingProxyType(dict(tenants)))
 
     @classmethod
     def from_document(cls, document: object) -> TenantResourceRegistry:
