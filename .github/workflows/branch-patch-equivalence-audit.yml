@@ -1,6 +1,12 @@
 name: Branch patch-equivalence audit
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/branch-patch-equivalence-audit.yml"
+      - "scripts/audit_branch_equivalence.py"
   workflow_dispatch:
 
 permissions:
