@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from http.client import HTTPConnection
 from threading import Thread
-from typing import Any
+from typing import Any, cast
 
 from d2d.api import create_server
+from d2d.application import CopilotService
 from d2d.identity import IdentityRegistry, token_sha256
 
 
@@ -47,7 +48,7 @@ def _registry(roles: list[str]) -> IdentityRegistry:
 
 def test_rest_registry_enforces_authentication_and_route_roles() -> None:
     server = create_server(
-        _Service(), host="127.0.0.1", port=0,
+        cast(CopilotService, _Service()), host="127.0.0.1", port=0,
         identity_registry=_registry(["query:execute"]),
     )
     thread = Thread(target=server.serve_forever, daemon=True)
