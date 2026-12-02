@@ -4,18 +4,44 @@ build-backend = "hatchling.build"
 
 [project]
 name = "data-to-decision-copilot"
-version = "0.1.0"
+version = "0.0.1"
 description = "Evidence-backed, read-only natural-language analytics and decision support"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
-authors = [{ name = "Data-to-Decision Copilot contributors" }]
+license-files = ["LICENSE"]
+authors = [{ name = "Mojtaba Arvin", email = "ArvinDevDay@gmail.com" }]
+keywords = [
+  "analytics",
+  "decision-support",
+  "evidence",
+  "natural-language-query",
+  "duckdb",
+  "data-engineering",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Database",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
 
 dependencies = [
   "pydantic>=2.10,<3",
   "sqlglot>=26,<29",
   "duckdb>=1.2,<2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/mojtaba-arvin/data-to-decision-copilot"
+Documentation = "https://github.com/mojtaba-arvin/data-to-decision-copilot#readme"
+Source = "https://github.com/mojtaba-arvin/data-to-decision-copilot"
+Issues = "https://github.com/mojtaba-arvin/data-to-decision-copilot/issues"
+Changelog = "https://github.com/mojtaba-arvin/data-to-decision-copilot/blob/main/CHANGELOG.md"
 
 [project.scripts]
 d2d = "d2d.cli:main"
@@ -33,6 +59,15 @@ packages = ["src/d2d"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "src/d2d/web/index.html" = "d2d/web/index.html"
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "src/d2d",
+  "README.md",
+  "LICENSE",
+  "pyproject.toml",
+  "CHANGELOG.md",
+]
 
 [tool.hatch.build.targets.sdist.force-include]
 "src/d2d/web/index.html" = "src/d2d/web/index.html"
