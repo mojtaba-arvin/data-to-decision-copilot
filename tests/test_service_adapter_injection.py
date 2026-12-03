@@ -28,7 +28,6 @@ from d2d.core.semantic_planning import RuleBasedSemanticPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor, QueryResult
 from d2d.protocols import (
     EvidenceReader,
-    EvidenceStore,
     QueryExecutionResult,
 )
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
