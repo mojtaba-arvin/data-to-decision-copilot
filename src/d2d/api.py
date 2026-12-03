@@ -496,7 +496,7 @@ def create_server(
                         self._send(
                             200,
                             asyncio.run(
-                                engine.aquery_payload(QueryRequest(question), context=context)
+                                engine.query_payload(QueryRequest(question), context=context)
                             ),
                         )
                     else:
