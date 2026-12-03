@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from d2d.protocols import EvidenceReader
 from d2d.core.contracts import (
     Decision,
     DecisionClaim,
     DecisionTrace,
     EvidenceBinding,
 )
-from d2d.protocols import EvidenceReader
 
 
 # Backwards-compatible internal alias; new adapters should import d2d.protocols.EvidenceReader.
