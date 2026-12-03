@@ -14,7 +14,7 @@ This document consolidates the decisions and rationale from the architecture pla
 2. Keep one repository and one primary PyPI distribution initially. Modularize inside the package and use optional extras; do not split into microservices or multiple packages before boundaries are proven.
 3. Keep the public facade and versioned contracts stable; internal implementation modules remain private.
 4. The default install must not require FastAPI, Ollama SDKs, MCP transport, browser UI, Docker or hosted services.
-5. The 0.0.1 alpha remains DuckDB-backed. PostgreSQL is deferred until protocols and conformance are implemented and tested.
+5. The 0.0.2 alpha is DuckDB-backed. Structural adapter protocols and conformance tests are published; PostgreSQL and third-party adapters in the public Engine remain unsupported.
 6. Docker Compose remains a reference host/deployment and end-to-end integration fixture, not a requirement for library use.
 
 ## Package responsibilities
@@ -71,28 +71,28 @@ This document consolidates the decisions and rationale from the architecture pla
 
 Dependencies: #248 precedes #249's public contract publication; #249 informs PostgreSQL and adapter certification; #250 and #31 gate #35; #252 defines the context boundary required by #236; #251 consumes the public API and supported adapter contracts. Security work may proceed in parallel where it does not invent an unstable public API.
 
-## Current implementation status (2026-12-03)
+## Current implementation status (2026-12-04)
 
 - **Architecture ratification:** PR #262 merged the ADR/decision-log/Makefile foundation; PR #264 merged the post-merge status correction. PR #247 is closed as a superseded proposal; its shared branch history was not rewritten.
-- **Public Engine API:** #248 completed by PR #263. Exact head passed CI/strict Pyright, Docker local install smoke and Docker sandbox integration. Version 0.0.2 is on main but not yet published; the tag-triggered OIDC PyPI/GitHub Release workflow remains the publication gate.
-- **Adapter contracts:** #249 remains open. PR #265 is the first partial foundation: source/planner/executor/evidence/trace protocols and the dependency-light conformance kit. Follow-up acceptance slices are #266 PlannerProvider/Policy, #267 EventSink/Clock, #268 isolation capabilities/discovery semantics, and #269 explicit DI, QueryHistoryStore and adapter-swap tests.
-- **Tenant/runtime isolation:** #236/#252 remain open. The 0.0.2 ExecutionContext enforces capabilities only; it does not persist subject identity, tenant scope or resource budgets. No production multi-tenant claim is allowed.
+- **Public Engine API:** #248 completed by PR #263. The 0.0.2 wheel is published; the tagged workflow built and checked wheel/sdist, installed the wheel in isolation, and published to PyPI and GitHub Releases.
+- **Adapter contracts:** #249 is closed. Structural protocols and the dependency-light conformance testkit are published. The public Engine facade remains DuckDB-only; automatic plugin discovery and general third-party Engine injection are not claimed.
+- **Tenant/runtime isolation:** #252 is complete. PR #277 added opt-in Linux-only tenant REST routing with separate Engine/store sets and tenant-bound recovery. #236 remains open for complete adversarial acceptance; #276 covers multi-replica coordination/fencing. No general production multi-tenant claim is allowed.
 - **Legacy tenant PR:** PR #245 remains unmerged and failing; salvage only its useful resource-pool/backup/restore work after aligning it with #252/#236. Do not merge it unchanged.
 
 ## Existing work and unresolved items at ratification
 
 - PR #247 contains the original architecture RFC on a legacy nonconforming branch name. Do not rewrite or force-push its shared history. This ratification PR carries the canonical ADRs and decision log to main; reconcile/close the old RFC only after links and history are preserved.
-- PR #245 contains partial tenant runtime routing and storage isolation work. Its current head is not mergeable and must not be merged as-is. Salvage useful code only through a compliant follow-up branch and exact-head CI.
-- PR #263 merged the 0.0.2 public Engine API after exact-head CI, strict Pyright, Docker sandbox and Docker local install smoke all passed. It delivers typed query/evidence/trace operations, capability checks, caller-authored proposal submission, and an external-consumer quickstart. The code is on main; PyPI publication and GitHub Release still require the annotated v0.0.2 tag workflow.
-- The 0.0.2 facade is intentionally DuckDB-only and single-tenant. It does not complete #249 adapter replacement or #252 resource budgets / #236 tenant isolation.
-- #248–#252 are implementation issues, not proof that those capabilities exist.
-- #236 remains open; tenant IDs alone do not constitute tenant isolation.
+- PR #245 was superseded by PR #277. Do not revive the stale branch; PR #277 is the current tenant runtime implementation.
+- PR #263 merged the 0.0.2 public Engine API after exact-head CI, strict Pyright, Docker sandbox and Docker local install smoke passed. The tagged 0.0.2 workflow has since published the wheel/sdist to PyPI and created the GitHub pre-release.
+- The public Engine facade is DuckDB-only. The optional REST tenant runtime is a separate host composition and remains Linux-only/single-process; #236 adversarial acceptance and #276 multi-replica fencing are not complete.
+- #248–#252 are closed implementation issues; tenant isolation is provided only by the explicit tenant-resource runtime, not by tenant IDs alone.
+- #236 remains open for adversarial acceptance; #276 remains open for multi-replica fencing.
 - #31/#35 remain gates for autonomous decisions.
 - PostgreSQL remains deferred; do not add a fake/no-op adapter or document support prematurely.
 
 ## Release discipline
 
-- The 0.0.1 package baseline and future Engine API releases are separate tracks.
+- The 0.0.2 alpha baseline and future supported production releases are separate tracks.
 - Every release must originate from a merged main commit with a matching package version and annotated SemVer tag.
 - Verify full CI, wheel/sdist, distribution boundaries, isolated installed-wheel smoke, SHA-256 manifest, PyPI publication and GitHub Release independently.
 - Trusted Publishing uses GitHub OIDC; do not add a long-lived PyPI token.
