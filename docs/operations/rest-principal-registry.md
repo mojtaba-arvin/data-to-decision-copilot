@@ -1,10 +1,13 @@
-# REST principal registry (single-tenant RBAC foundation)
+# REST principal registry and tenant runtime
 
 The REST service can use an owner-managed principal registry instead of the
-legacy shared bearer token. This is a staged identity/RBAC foundation for
-**one tenant only**. It does not provide tenant partitioning, per-principal
-quotas, federation/OIDC, or a production multi-tenant boundary. Do not put
-multiple tenant IDs in one registry: startup rejects that configuration.
+legacy shared bearer token. The registry authenticates principals and assigns
+route roles; it does not, by itself, partition tenant data. For opt-in tenant
+routing, pair it with the separate administrator-managed `--tenant-resources`
+map described in [the tenant runtime guide](tenant-runtime.md). That mode is
+Linux-only and single-process; it is not a production multi-tenant guarantee.
+Per-principal concurrency is process-local, not a distributed quota. Federation/OIDC,
+browser sessions, and MCP caller authentication remain host responsibilities.
 
 ## Registry format
 
@@ -108,13 +111,15 @@ secure token/session flow. MCP stdio remains a local process interface and is
 not covered by this REST principal registry. Do not expose those interfaces as
 multi-user authenticated surfaces.
 
-## Explicit non-goals and remaining #33 gates
+## Explicit non-goals and remaining acceptance
 
-This increment deliberately rejects multiple tenant IDs because the current
-catalog, Evidence journal, query history, DecisionTrace journal, backup, and
-cache paths are not tenant-partitioned. A single tenant may have multiple
-principals with distinct route roles, but those principals share the same
-tenant data. There are no per-principal request/query quotas in this increment.
-Do not expose the service to multiple tenants or describe it as production
-multi-tenant security. Cross-tenant isolation, quotas, richer credential
-lifecycle, and full adversarial interface/backup/restore tests remain required.
+The principal registry is an authentication/route-authorization input, not a
+storage boundary. Tenant-scoped mode additionally requires `--tenant-resources`
+and gives each configured tenant a separate Engine and persistent resource
+set on supported Linux hosts. See [the tenant runtime guide](tenant-runtime.md)
+and [ADR 0020](../adr/0020-tenant-scoped-runtime.md). The full adversarial
+cross-tenant backup/restore/archive/concurrency acceptance remains open in #236.
+Multi-process and multi-replica ownership/fencing remain open in #276. The
+registry does not provide browser sessions, MCP caller authentication,
+federation/OIDC, billing, or distributed rate limits. Do not describe the
+current opt-in mode as generally production-ready multi-tenant security.
