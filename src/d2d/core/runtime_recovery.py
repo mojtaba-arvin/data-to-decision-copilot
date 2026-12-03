@@ -33,7 +33,7 @@ from d2d.core.journal_restore import (
 )
 from d2d.query_history import SQLiteQueryHistoryStore, verify_history_database
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 1
 HISTORY_SCHEMA_VERSION = 1
 ARTIFACTS = {
     "catalog": "catalog.duckdb",
@@ -357,10 +357,7 @@ def _load_manifest(bundle: Path) -> dict[str, object]:
     }
     if set(manifest) != expected_keys:
         raise ValueError("recovery manifest fields do not match the supported format")
-    if (
-        type(manifest["format_version"]) is not int
-        or manifest["format_version"] not in {1, FORMAT_VERSION}
-    ):
+    if type(manifest["format_version"]) is not int or manifest["format_version"] != FORMAT_VERSION:
         raise ValueError("unsupported recovery bundle format version")
     manifest_digest = manifest["manifest_sha256"]
     if not isinstance(manifest_digest, str) or manifest_digest != _manifest_digest(manifest):
@@ -488,13 +485,12 @@ def restore_runtime(
         for name in ARTIFACTS.values():
             _copy_durable(bundle / name, staged / name)
         restored_catalog = staged / ARTIFACTS["catalog"]
-        fingerprint = (
-            _legacy_schema_fingerprint(restored_catalog)
-            if manifest["format_version"] == 1
-            else _schema_fingerprint(restored_catalog)
-        )
+        fingerprint = _schema_fingerprint(restored_catalog)
         if fingerprint != manifest["catalog_schema_fingerprint"]:
-            raise ValueError("restored catalog schema fingerprint mismatch")
+            legacy_fingerprint = _legacy_schema_fingerprint(restored_catalog)
+            if legacy_fingerprint != manifest["catalog_schema_fingerprint"]:
+                raise ValueError("restored catalog schema fingerprint mismatch")
+            fingerprint = legacy_fingerprint
         counts = _verify_sqlite_stores(staged)
         for role in ("evidence", "decision_trace", "query_history"):
             _finalize_sqlite_snapshot(staged / ARTIFACTS[role])
