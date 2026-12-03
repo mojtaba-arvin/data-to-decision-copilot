@@ -11,7 +11,6 @@ from typing import Protocol, runtime_checkable
 from d2d.connectors.base import DataSource, SchemaSnapshot, TableInfo, TableSchema
 from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
 from d2d.core.evidence_store import VerificationReport
-from d2d.core.sql_executor import QueryResult
 
 
 
@@ -46,8 +45,19 @@ class QueryPlanner(Protocol):
 
 
 @runtime_checkable
+class QueryExecutionResult(Protocol):
+    """Backend-neutral result shape returned by a bounded query executor."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[object, ...], ...]
+    captured_rows: int
+    output_bytes: int
+    truncated: bool
+
+
+@runtime_checkable
 class QueryExecutor(Protocol):
-    """Execute a compiled query and return bounded, typed results."""
+    """Execute a compiled, read-only query and return bounded typed results."""
 
     async def execute(
         self,
@@ -55,7 +65,7 @@ class QueryExecutor(Protocol):
         parameters: list[object] | tuple[object, ...] | None = None,
         *,
         dialect: str = "duckdb",
-    ) -> QueryResult: ...
+    ) -> QueryExecutionResult: ...
 
 
 @runtime_checkable
@@ -113,6 +123,7 @@ __all__ = [
     "DataSource",
     "EvidenceReader",
     "EvidenceStore",
+    "QueryExecutionResult",
     "QueryExecutor",
     "QueryPlanner",
     "QueryPlannerIdentity",
