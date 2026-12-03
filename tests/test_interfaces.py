@@ -333,7 +333,9 @@ def test_rest_request_logs_are_structured_and_exclude_question_payload(
         evidence_path=str(tmp_path / "redacted-log-evidence.sqlite"),
     )
 
-    async def fake_query(question: str) -> dict[str, object]:
+    async def fake_query(
+        question: str, *, max_rows: int, max_output_bytes: int, max_execution_seconds: float
+    ) -> dict[str, object]:
         return {"question": question, "rows": [[2]]}
 
     monkeypatch.setattr(service, "query", fake_query)
@@ -397,7 +399,9 @@ def test_rest_server_tracks_active_requests_before_close(
     started = threading.Event()
     release = threading.Event()
 
-    async def blocked_query(question: str) -> dict[str, object]:
+    async def blocked_query(
+        question: str, *, max_rows: int, max_output_bytes: int, max_execution_seconds: float
+    ) -> dict[str, object]:
         started.set()
         await asyncio.to_thread(release.wait, 5)
         return {"question": question, "rows": [[2]]}
@@ -485,7 +489,9 @@ def test_rest_query_failures_have_safe_actionable_statuses(
         evidence_path=str(tmp_path / "failure-signals-evidence.sqlite"),
     )
 
-    async def failed_query(question: str) -> dict[str, object]:
+    async def failed_query(
+        question: str, *, max_rows: int, max_output_bytes: int, max_execution_seconds: float
+    ) -> dict[str, object]:
         raise failure
 
     monkeypatch.setattr(service, "query", failed_query)

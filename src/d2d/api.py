@@ -19,15 +19,33 @@ from typing import Any, cast
 from urllib.parse import unquote
 
 from d2d.application import CopilotService
+from d2d.core.contracts import Decision, DecisionClaim
 from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
+from d2d.engine import (
+    Engine,
+    EngineCapability,
+    ExecutionBudget,
+    ExecutionContext,
+    HumanProposalRequest,
+    QueryRequest,
+    ResourceLimitError,
+)
 from d2d.identity import IdentityRegistry
 from d2d.identity_quota import PrincipalQueryLimiter
 
 _MAX_BODY_BYTES = 8_192
 _logger = logging.getLogger(__name__)
+_ROLE_CAPABILITIES = {
+    "service:read": EngineCapability.SERVICE_READ,
+    "schema:read": EngineCapability.SCHEMA_READ,
+    "query:execute": EngineCapability.QUERY_EXECUTE,
+    "history:read": EngineCapability.HISTORY_READ,
+    "trace:read": EngineCapability.TRACE_READ,
+    "decision:submit": EngineCapability.DECISION_SUBMIT,
+}
 
 
 class _DrainableThreadingHTTPServer(ThreadingHTTPServer):
@@ -165,6 +183,12 @@ def create_server(
     if identity_registry is not None and bearer_token is not None:
         raise ValueError("identity registry and shared bearer token are mutually exclusive")
 
+    engine_tenant_id = identity_registry.tenant_id if identity_registry is not None else "local"
+    engine = Engine(
+        service,
+        tenant_id=engine_tenant_id,
+        max_budget=ExecutionBudget(max_concurrent_requests=max_concurrent_queries),
+    )
     query_slots = BoundedSemaphore(max_concurrent_queries)
     principal_query_slots = (
         PrincipalQueryLimiter(max_concurrent=2) if identity_registry is not None else None
@@ -173,6 +197,7 @@ def create_server(
     class Handler(BaseHTTPRequestHandler):
         _principal_id: str | None = None
         _tenant_id: str | None = None
+        _execution_context: ExecutionContext | None = None
 
         def setup(self) -> None:
             super().setup()
@@ -271,12 +296,37 @@ def create_server(
                 if required_role not in principal.roles:
                     self._send(403, {"error": "forbidden"})
                     return False
+                capabilities = frozenset(
+                    _ROLE_CAPABILITIES[role]
+                    for role in principal.roles
+                    if role in _ROLE_CAPABILITIES
+                )
+                self._execution_context = ExecutionContext(
+                    subject_id=principal.principal_id,
+                    tenant_id=principal.tenant_id,
+                    capabilities=capabilities,
+                    budget=ExecutionBudget(
+                        max_concurrent_requests=min(2, max_concurrent_queries)
+                    ),
+                )
                 return True
             if bearer_token is None:
+                self._execution_context = ExecutionContext(
+                    subject_id="local-loopback-service",
+                    tenant_id=engine_tenant_id,
+                    capabilities=frozenset({_ROLE_CAPABILITIES[required_role]}),
+                    budget=ExecutionBudget(max_concurrent_requests=max_concurrent_queries),
+                )
                 return True
             supplied = self.headers.get("Authorization", "")
             expected = f"Bearer {bearer_token}"
             if secrets.compare_digest(supplied, expected):
+                self._execution_context = ExecutionContext(
+                    subject_id="shared-bearer-service",
+                    tenant_id=engine_tenant_id,
+                    capabilities=frozenset({_ROLE_CAPABILITIES[required_role]}),
+                    budget=ExecutionBudget(max_concurrent_requests=max_concurrent_queries),
+                )
                 return True
             self._send(401, {"error": "unauthorized"})
             return False
@@ -328,16 +378,32 @@ def create_server(
             if self.path == "/health":
                 self._send(200, {"status": "ok"})
             elif self.path == "/ready":
-                report = service.readiness()
+                context = self._execution_context
+                if context is None:
+                    self._send(401, {"error": "unauthorized"})
+                    return
+                report = engine.readiness(context=context)
                 status = 200 if report["status"] == "ready" else 503
                 self._send(status, report)
             elif self.path == "/v1/schema":
-                self._send(200, service.schema())
+                context = self._execution_context
+                if context is None:
+                    self._send(401, {"error": "unauthorized"})
+                    return
+                self._send(200, engine.schema(context=context))
             elif self.path == "/v1/history":
-                self._send(200, {"items": service.history()})
+                context = self._execution_context
+                if context is None:
+                    self._send(401, {"error": "unauthorized"})
+                    return
+                self._send(200, {"items": engine.history(context=context)})
             elif self.path == "/v1/traces":
                 try:
-                    self._send(200, {"items": service.traces()})
+                    context = self._execution_context
+                    if context is None:
+                        self._send(401, {"error": "unauthorized"})
+                        return
+                    self._send(200, {"items": engine.list_traces(context=context)})
                 except ValueError:
                     self._send(503, {"error": "trace_verification_failed"})
             elif self.path.startswith("/v1/traces/"):
@@ -346,14 +412,18 @@ def create_server(
                     self._send(400, {"error": "invalid_trace_id"})
                     return
                 try:
-                    trace = service.trace(trace_id)
+                    context = self._execution_context
+                    if context is None:
+                        self._send(401, {"error": "unauthorized"})
+                        return
+                    trace = engine.get_trace(trace_id, context=context)
                 except ValueError:
                     self._send(503, {"error": "trace_verification_failed"})
                     return
                 if trace is None:
                     self._send(404, {"error": "trace_not_found"})
                 else:
-                    self._send(200, trace)
+                    self._send(200, trace.model_dump(mode="json"))
             else:
                 self._send(404, {"error": "not_found"})
 
@@ -389,6 +459,9 @@ def create_server(
                 self._send(400, {"error": "invalid_input"})
                 return
             payload = cast(dict[str, object], decoded)
+            if {"subject_id", "tenant_id", "principal_id", "roles", "capabilities", "budget"} & payload.keys():
+                self._send(400, {"error": "invalid_input"})
+                return
             question_value = payload.get("question")
             if not isinstance(question_value, str):
                 self._send(400, {"error": "invalid_input"})
@@ -415,8 +488,17 @@ def create_server(
                 return
             try:
                 try:
+                    context = self._execution_context
+                    if context is None:
+                        self._send(401, {"error": "unauthorized"})
+                        return
                     if self.path == "/v1/query":
-                        self._send(200, asyncio.run(service.query(question)))
+                        self._send(
+                            200,
+                            asyncio.run(
+                                engine._aquery_payload(QueryRequest(question), context=context)
+                            ),
+                        )
                     else:
                         evidence_id = payload.get("evidence_id")
                         decision = payload.get("decision")
@@ -429,16 +511,25 @@ def create_server(
                         ):
                             self._send(400, {"error": "invalid_input"})
                             return
-                        self._send(201, service.decide(
+                        proposal = HumanProposalRequest(
                             question=question,
                             evidence_id=evidence_id,
-                            decision=cast(dict[str, object], decision),
-                            claims=cast(list[dict[str, object]], claims),
-                        ))
+                            decision=Decision.model_validate(cast(dict[str, object], decision)),
+                            claims=tuple(
+                                DecisionClaim.model_validate(item)
+                                for item in cast(list[dict[str, object]], claims)
+                            ),
+                        )
+                        self._send(
+                            201,
+                            engine._submit_human_proposal_payload(proposal, context=context),
+                        )
                 except QueryAbstainedError:
                     self._send(422, {"error": "query_abstained"})
                 except QueryInputError:
                     self._send(400, {"error": "invalid_input"})
+                except ResourceLimitError:
+                    self._send(429, {"error": "resource_limit_exceeded"})
                 except ValueError:
                     self._send(422, {"error": "request_rejected_by_validation_or_policy"})
                 except Exception as exc:
