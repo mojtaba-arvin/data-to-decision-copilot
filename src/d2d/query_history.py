@@ -105,6 +105,7 @@ class SQLiteQueryHistoryStore:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.execute("PRAGMA synchronous = FULL")
         metadata_table_exists = self._connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'query_history_meta'"
         ).fetchone() is not None
