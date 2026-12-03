@@ -14,7 +14,8 @@ from d2d.core.contracts import (
     DecisionTrace,
     EvidenceBinding,
 )
-from d2d.protocols import Clock, EvidenceReader as EvidenceStore
+from d2d.protocols import Clock
+from d2d.protocols import EvidenceReader as EvidenceStore
 from d2d.runtime_services import SystemClock
 
 
