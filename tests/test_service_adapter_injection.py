@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 import duckdb
+
 from d2d.application import build_service_with_adapters
 from d2d.connectors.base import SchemaSnapshot, TableInfo, TableSchema
 from d2d.connectors.duckdb import DuckDBConnector
