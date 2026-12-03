@@ -2,13 +2,14 @@
 
 Status: **multi-replica mode is not qualified and must remain disabled**.
 
-This contract deliberately separates the existing single-process tenant runtime from a future multi-replica deployment. A process-local service pool and an advisory journal lock are not a distributed lease, do not issue fencing tokens, and do not establish safe ownership across hosts or network partitions.
+This contract deliberately separates the existing single-process tenant runtime from a future multi-replica deployment. A process-local service pool, the local `flock` process-exclusion guard, and advisory journal locks are not a distributed lease, do not issue fencing tokens, and do not establish safe ownership across hosts or network partitions.
 
 ## Supported deployment profile today
 
 - One active application process owns a tenant's runtime and its catalog, Evidence, DecisionTrace, query history, archive, backup, restore, and recovery operations.
 - A tenant's local SQLite journals and DuckDB catalog must be on storage supported by the single-host deployment guide.
-- A second application process must not be started against the same tenant data directory.
+- A second application process must not be started against the same tenant data directory. The runtime pool acquires a service-owned `.d2d-process-owner.lock` with non-blocking Linux `flock`; a competing local process fails startup.
+- This lock is only a same-host process-exclusion guard. It does not issue a lease or fencing token and does not qualify network filesystem semantics.
 - Shared network filesystems, multi-host mounts, and active/active replicas are unsupported.
 - A process restart is supported only after the previous process has exited and its local journals pass integrity verification.
 
