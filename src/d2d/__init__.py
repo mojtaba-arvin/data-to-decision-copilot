@@ -17,15 +17,6 @@ from d2d.core.decision_contracts import (
     PolicyReport,
 )
 from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
-from d2d.core.semantic_model import (
-    NullBehavior,
-    RelationshipCardinality,
-    SemanticDimension,
-    SemanticMetric,
-    SemanticModel,
-    SemanticName,
-    SemanticRelationship,
-)
 from d2d.core.query_contracts import (
     AggregateFunction,
     AggregateSpec,
@@ -35,6 +26,16 @@ from d2d.core.query_contracts import (
     QueryScalar,
     QuerySort,
     SortDirection,
+)
+
+from d2d.core.semantic_model import (
+    NullBehavior,
+    RelationshipCardinality,
+    SemanticDimension,
+    SemanticMetric,
+    SemanticModel,
+    SemanticName,
+    SemanticRelationship,
 )
 from d2d.engine import (
     AuthorizationError,
