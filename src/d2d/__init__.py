@@ -27,7 +27,6 @@ from d2d.core.query_contracts import (
     QuerySort,
     SortDirection,
 )
-
 from d2d.core.semantic_model import (
     NullBehavior,
     RelationshipCardinality,
