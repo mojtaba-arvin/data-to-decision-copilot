@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import tempfile
 import tomllib
+
+import duckdb
 from importlib import metadata
 from pathlib import Path
 
@@ -41,6 +43,7 @@ def main() -> None:
         )
 
     import d2d
+    from d2d import Engine, EngineCapability, EngineConfig, ExecutionContext, QueryRequest
 
     package_path = Path(d2d.__file__).resolve()
     if repository_root in package_path.parents:
@@ -54,6 +57,33 @@ def main() -> None:
     run([executable, "--help"])
 
     with tempfile.TemporaryDirectory(prefix="d2d-wheel-smoke-") as directory:
+        public_catalog = Path(directory) / "public-api.duckdb"
+        with duckdb.connect(str(public_catalog)) as connection:
+            connection.execute("CREATE TABLE sales (amount DOUBLE)")
+            connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
+        context = ExecutionContext(
+            subject_id="installed-wheel-smoke",
+            capabilities=frozenset(EngineCapability),
+        )
+        with Engine.open(
+            EngineConfig(
+                catalog_path=str(public_catalog),
+                evidence_path=str(Path(directory) / "public-evidence.sqlite"),
+                history_path=str(Path(directory) / "public-history.sqlite"),
+                trace_path=str(Path(directory) / "public-traces.sqlite"),
+            )
+        ) as engine:
+            result = engine.query(QueryRequest("count rows in sales"), context=context)
+            if result.rows != ((2,),) or not result.evidence_id:
+                raise SystemExit("public Engine API query did not return the expected evidence")
+            evidence = engine.get_evidence(result.evidence_id, context=context)
+            if evidence is None or evidence.evidence_id != result.evidence_id:
+                raise SystemExit("public Engine API could not retrieve persisted evidence")
+            if not engine.verify_evidence(context=context).valid:
+                raise SystemExit("public Engine API evidence verification failed")
+            if not engine.verify_traces(context=context).valid:
+                raise SystemExit("public Engine API trace verification failed")
+
         catalog = Path(directory) / "smoke.duckdb"
         run([executable, "demo", "--output", str(catalog)])
         if not catalog.is_file():
@@ -75,7 +105,7 @@ def main() -> None:
 
     print(
         f"PASS installed wheel {installed_version}: package={package_path}; "
-        "console script, demo catalog creation, and read-only query succeeded."
+        "public Engine query/evidence/trace verification and CLI demo/query succeeded."
     )
 
 
