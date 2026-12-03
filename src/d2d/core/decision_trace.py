@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any
 
 from d2d.core.contracts import (
     Decision,
@@ -16,16 +16,11 @@ from d2d.core.contracts import (
     Evidence,
     EvidenceBinding,
 )
-from d2d.core.evidence_store import VerificationReport
+from d2d.protocols import EvidenceReader
 
 
-class EvidenceStore(Protocol):
-    """Minimal read-only surface required to build or verify a decision trace."""
-
-    def get(self, evidence_id: str) -> Evidence | None: ...
-
-    def verify(self) -> VerificationReport: ...
-
+# Backwards-compatible internal alias; new adapters should import d2d.protocols.EvidenceReader.
+EvidenceStore = EvidenceReader
 
 @dataclass(frozen=True, slots=True)
 class TraceVerificationReport:
@@ -60,7 +55,7 @@ def create_decision_trace(
     claims: tuple[DecisionClaim, ...],
     planner_version: str,
     policy_version: str,
-    evidence_store: EvidenceStore,
+    evidence_store: EvidenceReader,
 ) -> DecisionTrace:
     """Create a trace only from evidence present in a valid evidence journal."""
     journal_report = evidence_store.verify()
