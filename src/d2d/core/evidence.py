@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from d2d.core.contracts import Evidence, EvidenceStatus
-from d2d.protocols import QueryExecutionResult
 from d2d.core.sql_guard import validate_read_only_sql
+from d2d.protocols import QueryExecutionResult
 
 
 def _canonical_json(value: Any) -> bytes:
