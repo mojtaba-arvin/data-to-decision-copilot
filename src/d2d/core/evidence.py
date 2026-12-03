@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from d2d.core.contracts import Evidence, EvidenceStatus
-from d2d.core.sql_executor import QueryResult
+from d2d.protocols import QueryExecutionResult
 from d2d.core.sql_guard import validate_read_only_sql
 
 
@@ -27,7 +27,7 @@ def create_execution_evidence(
     *,
     sql: str,
     dialect: str,
-    result: QueryResult,
+    result: QueryExecutionResult,
     source_id: str,
     schema_fingerprint: str,
     execution_ms: float,
