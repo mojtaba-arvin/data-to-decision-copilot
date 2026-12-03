@@ -11,10 +11,12 @@ baseline; it is not a production-readiness claim.
 - Typed evidence retrieval and evidence/trace journal verification from a clean Python consumer.
 - Capability-gated submission of caller-authored decision proposals after evidence and policy verification; no automatic recommendation generation.
 - Runnable Python quickstart exercised by the source test suite and installed-wheel smoke.
+- Experimental structural adapter contracts for data sources, query planners/executors, evidence and trace journals, plus a dependency-light conformance kit exercised against the built-in DuckDB/SQLite adapters. This is the first slice of #249, not a completed third-party plugin contract.
 
 ### Changed
 - Importing d2d exposes the public API without importing FastAPI, REST, MCP, browser UI, or application orchestration.
 - Current public Engine backend is explicitly local DuckDB; PostgreSQL and third-party adapter replacement remain deferred to #249.
+- Policy/PlannerProvider, EventSink/Clock, isolation-capability, opt-in discovery and full adapter-swap contracts remain open in #266–#269.
 
 ### Known limitations
 - Engine is single-tenant and not guaranteed thread-safe; host authentication remains external and subject identity is not yet propagated into audit records.
