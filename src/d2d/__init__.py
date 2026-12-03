@@ -23,7 +23,6 @@ from d2d.engine import (
     QueryResult,
     UnsupportedBackendError,
 )
-
 from d2d.protocols import (
     DataSource,
     EvidenceReader,
