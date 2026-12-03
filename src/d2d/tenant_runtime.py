@@ -18,6 +18,8 @@ from threading import RLock
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
+from d2d.protocols import AdapterCapabilities
+
 if TYPE_CHECKING:
     from d2d.application import CopilotService
 
@@ -326,6 +328,22 @@ class TenantServicePool:
     @property
     def tenant_ids(self) -> tuple[str, ...]:
         return self._registry.tenant_ids
+
+    @property
+    def capabilities(self) -> AdapterCapabilities:
+        """Declare the process-local tenant boundary provided by this pool."""
+        return AdapterCapabilities(
+            adapter_id="d2d.tenant-service-pool",
+            version="1",
+            tenant_scoping=True,
+            bounded_execution=True,
+            isolation_scope="process",
+            limitations=(
+                "Tenant routing is enforced by authenticated Engine contexts within one process.",
+                "Cross-process and cross-host fencing is not provided; see issue #276.",
+                "Underlying DuckDB and SQLite adapters are not independently tenant-scoped.",
+            ),
+        )
 
     def resolve(self, tenant_id: str) -> CopilotService:
         """Return the service whose catalog and journals all belong to tenant_id."""
