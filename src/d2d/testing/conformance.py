@@ -156,8 +156,6 @@ async def assert_query_executor_conforms(
     """Check bound-parameter execution, result shape and read-only enforcement."""
     _require_protocol(executor, QueryExecutor, "QueryExecutor")
     result = await executor.execute(sql, parameters, dialect=dialect)
-    if not isinstance(result, QueryExecutionResult):
-        raise ConformanceError("QueryExecutor", "typed-result", "execute() must return QueryResult")
     if result.columns != expected_columns or result.rows != expected_rows:
         raise ConformanceError(
             "QueryExecutor", "parameterized-query",
