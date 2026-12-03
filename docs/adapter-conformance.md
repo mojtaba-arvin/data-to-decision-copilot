@@ -3,6 +3,7 @@
 The public structural contracts are exported from both `d2d.protocols` and the top-level `d2d` package:
 
 - `DataSource`
+- `QueryPlan` and its filter/aggregate/sort value contracts
 - `QueryPlanner` and `QueryPlannerIdentity`
 - `QueryExecutor` and `QueryExecutionResult`
 - `EvidenceReader` and append-capable `EvidenceStore`
