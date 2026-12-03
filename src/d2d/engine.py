@@ -16,9 +16,9 @@ from threading import Lock
 from typing import TYPE_CHECKING, Literal, cast
 
 from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
+from d2d.core.query_planning import QueryBudgetExceededError
 from d2d.protocols import EventSink
 from d2d.runtime_services import LoggingEventSink, SystemClock
-from d2d.core.query_planning import QueryBudgetExceededError
 
 if TYPE_CHECKING:
     from d2d.application import CopilotService
@@ -85,11 +85,13 @@ class ExecutionBudget:
 class ExecutionContext:
     """Trusted host-supplied capability context.
 
-    The host authenticates the principal and derives this capability set.
-    Subject identity is not yet propagated into evidence/history/trace records;
-    that audit binding remains #252. This value is not proof of identity and
-    cannot isolate malicious code in the same Python process. This release is
-    single-tenant; tenant routing is intentionally not represented yet.
+    The host authenticates the principal and constructs this value from its
+    trusted principal record, never from request-body identity fields. The
+    context binds a subject, one tenant, least-privilege capabilities and a
+    bounded resource budget. It is not a cryptographic identity token and
+    cannot isolate malicious code in the same Python process. Each Engine
+    instance is bound to one tenant; shared multi-tenant storage isolation is
+    a separate acceptance gate.
     """
 
     subject_id: str
@@ -206,9 +208,10 @@ class IntegrityReport:
 class Engine:
     """Embeddable, local analytics Engine with explicit lifecycle.
 
-    Engine instances are not guaranteed to be thread-safe or safe for
-    concurrent calls. Use one instance per worker/task until the execution
-    governance contract is implemented. Use aquery() from async applications;
+    Engine instances enforce per-subject request concurrency and resource
+    budgets, but the underlying application runtime is not guaranteed to be
+    safe for arbitrary concurrent use across threads or event loops. Use one
+    instance per worker/task. Use aquery() from async applications;
     query() is a synchronous convenience for callers without a running event
     loop. Cancellation propagates through the async boundary, but this release
     does not guarantee interruption of an already-running native DB operation.
