@@ -22,7 +22,6 @@ from d2d.core.query_contracts import (
     QueryScalar,
     QuerySort,
     SortDirection,
-    TableRef,
 )
 from d2d.core.semantic_model import RelationshipCardinality, SemanticModel
 from d2d.core.sql_guard import validate_read_only_sql
@@ -96,13 +95,13 @@ def compile_query_plan(
             raise QueryPlanningError(str(exc)) from exc
         if plan.semantic_fingerprint != semantic_model.fingerprint:
             raise QueryPlanningError("query plan semantic fingerprint is missing or stale")
-        tables: dict[TableRef, TableSchema] = {}
+        tables: dict[tuple[str, str], TableSchema] = {}
         for item in snapshot.tables:
-            ref = TableRef(schema_name=item.table.schema, table_name=item.table.name)
+            ref = (item.table.schema, item.table.name)
             if ref in tables:
                 raise QueryPlanningError("schema contains ambiguous relation references")
             tables[ref] = item
-        root_ref = TableRef(schema_name=plan.schema_name, table_name=plan.table_name)
+        root_ref = (plan.schema_name, plan.table_name)
         aliases: dict[TableRef, str] = {root_ref: "t0"}
         join_sql: list[str] = []
         used_relationships: set[str] = set()
@@ -118,16 +117,17 @@ def compile_query_plan(
             right_parts = relationship.right_relation.split(".", 1)
             if len(left_parts) != 2 or len(right_parts) != 2:
                 raise QueryPlanningError("semantic relationship relation names must be schema-qualified")
-            left_ref = TableRef(schema_name=left_parts[0], table_name=left_parts[1])
-            right_ref = TableRef(schema_name=right_parts[0], table_name=right_parts[1])
-            if join.target not in {left_ref, right_ref}:
+            left_ref = (left_parts[0], left_parts[1])
+            right_ref = (right_parts[0], right_parts[1])
+            target_ref = (join.target.schema_name, join.target.table_name)
+            if target_ref not in {left_ref, right_ref}:
                 raise QueryPlanningError("join target is not an endpoint of its semantic relationship")
-            if join.target in aliases:
+            if target_ref in aliases:
                 raise QueryPlanningError("join target is already present; duplicate or cyclic edge")
-            source_ref = right_ref if join.target == left_ref else left_ref
+            source_ref = right_ref if target_ref == left_ref else left_ref
             if source_ref not in aliases:
                 raise QueryPlanningError("join graph is disconnected from the root relation")
-            if join.target not in tables:
+            if target_ref not in tables:
                 raise QueryPlanningError("join target is absent from the current schema")
             if relationship.cardinality is RelationshipCardinality.MANY_TO_MANY:
                 raise QueryPlanningError("many-to-many joins are unsupported")
@@ -141,10 +141,10 @@ def compile_query_plan(
             if fans_out and not plan.allow_fanout:
                 raise QueryPlanningError("join fan-out requires explicit allow_fanout policy")
             source_alias, target_alias = aliases[source_ref], f"t{index}"
-            aliases[join.target] = target_alias
+            aliases[target_ref] = target_alias
             source_key = relationship.right_key if source_ref == right_ref else relationship.left_key
-            target_key = relationship.left_key if join.target == left_ref else relationship.right_key
-            target_table = tables[join.target]
+            target_key = relationship.left_key if target_ref == left_ref else relationship.right_key
+            target_table = tables[target_ref]
             join_sql.append(
                 f"{join.join_type.value.upper()} JOIN "
                 f"{_quote_identifier(target_table.table.catalog)}."
@@ -157,7 +157,7 @@ def compile_query_plan(
         def resolve_column(value: str | ColumnRef) -> tuple[str, str]:
             if not isinstance(value, ColumnRef):
                 raise QueryPlanningError("joined queries require fully qualified ColumnRef values")
-            relation = value.relation
+            relation = (value.relation.schema_name, value.relation.table_name)
             if relation not in aliases:
                 raise QueryPlanningError("column references a relation outside the join graph")
             table = tables[relation]
