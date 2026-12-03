@@ -7,6 +7,8 @@ import pytest
 
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.connectors.duckdb import DuckDBConnector
+from d2d.core import runtime_recovery
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.demo import create_demo_catalog
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
@@ -74,6 +76,55 @@ def test_full_runtime_backup_restore_verifies_all_four_databases(tmp_path: Path)
     finally:
         history.close()
 
+
+
+def test_backup_restore_uses_logical_schema_when_source_catalog_is_renamed(
+    tmp_path: Path,
+) -> None:
+    sources = _runtime(tmp_path)
+    renamed_catalog = tmp_path / "analytics.duckdb"
+    sources["catalog"].rename(renamed_catalog)
+    sources["catalog"] = renamed_catalog
+    bundle = tmp_path / "backup"
+    restored = tmp_path / "restored"
+
+    backup = backup_runtime(
+        catalog=sources["catalog"],
+        evidence_db=sources["evidence"],
+        trace_db=sources["trace"],
+        history_db=sources["history"],
+        output=bundle,
+        provider="rules",
+    )
+    result = restore_runtime(bundle, restored)
+
+    assert backup.format_version == 2
+    assert result.catalog_schema_fingerprint == backup.catalog_schema_fingerprint
+
+
+def test_restore_accepts_legacy_v1_catalog_fingerprint(tmp_path: Path) -> None:
+    sources = _runtime(tmp_path)
+    bundle = tmp_path / "backup"
+    restored = tmp_path / "restored"
+    backup_runtime(
+        catalog=sources["catalog"],
+        evidence_db=sources["evidence"],
+        trace_db=sources["trace"],
+        history_db=sources["history"],
+        output=bundle,
+        provider="rules",
+    )
+
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    with DuckDBConnector(bundle / "catalog.duckdb") as connector:
+        manifest["catalog_schema_fingerprint"] = connector.snapshot().fingerprint
+    manifest["format_version"] = 1
+    manifest["manifest_sha256"] = runtime_recovery._manifest_digest(manifest)
+    manifest_path.write_bytes(runtime_recovery._canonical(manifest) + b"\\n")
+
+    result = restore_runtime(bundle, restored)
+    assert result.artifacts_verified == 4
 
 def test_runtime_bundle_manifest_excludes_secrets_and_is_canonical(tmp_path: Path) -> None:
     sources = _runtime(tmp_path)
