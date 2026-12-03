@@ -55,7 +55,7 @@ jobs:
             d2d-local-smoke:${GITHUB_SHA}
           ready=0
           for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:18765/health >/dev/null; then
+            if curl --fail-with-body --show-error --silent http://127.0.0.1:18765/health >/dev/null; then
               ready=1
               break
             fi
@@ -69,8 +69,8 @@ jobs:
           startup_ms="$(python3 -c 'import sys; print(round((int(sys.argv[2])-int(sys.argv[1]))/1_000_000, 2))' "$start_ns" "$ready_ns")"
           printf 'startup_to_health_ready_ms=%s\n' "$startup_ms" >> artifacts/docker-acceptance.txt
           printf 'idle_container_stats=%s\n' "$(docker stats --no-stream --format 'cpu={{.CPUPerc}},memory={{.MemUsage}}' d2d-local-smoke)" >> artifacts/docker-acceptance.txt
-          curl --fail --silent http://127.0.0.1:18765/health
-          curl --fail --silent http://127.0.0.1:18765/ | grep -q 'Data-to-Decision Copilot'
+          curl --fail-with-body --show-error --silent http://127.0.0.1:18765/health
+          curl --fail-with-body --show-error --silent http://127.0.0.1:18765/ | grep -q 'Data-to-Decision Copilot'
       - name: Verify query, decision trace, restart persistence, and load metrics
         run: |
           set -euo pipefail
@@ -78,21 +78,21 @@ jobs:
             docker exec d2d-local-smoke python -c 'import os; p="/data"; print(sum(os.path.getsize(os.path.join(root,name)) for root,_,files in os.walk(p) for name in files))'
           }
           volume_before="$(volume_bytes)"
-          response="$(curl --fail --silent \
+          response="$(curl --fail-with-body --show-error --silent \
             -H 'Content-Type: application/json' \
             --data '{"question":"count rows in sales"}' \
             http://127.0.0.1:18765/v1/query)"
           evidence_id="$(printf '%s' "$response" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["rows"] == [[4]], p; print(p["evidence_id"])')"
-          decision_payload="$(python3 -c 'import json,sys; e=sys.argv[1]; print(json.dumps({"question":"count rows in sales","evidence_id":e,"decision":{"action":"Review current sales","rationale":"Use the verified sales count as a baseline for manual review.","evidence_ids":[e],"confidence":"medium","alternatives":[],"reversal_conditions":[],"caveats":[]},"claims":[{"claim_id":"sales-count","statement":"The sales query returned four rows.","evidence_ids":[e],"kind":"fact"}]}))' "$evidence_id")"
-          decision_response="$(curl --fail --silent \
+          decision_payload="$(python3 -c 'import json,sys; e=sys.argv[1]; print(json.dumps({"question":"count rows in sales","evidence_id":e,"decision":{"action":"Review current sales","rationale":"Use the verified sales count as a baseline for manual review.","evidence_ids":[e],"confidence":"medium","alternatives":[{"action":"Keep the current approach","trade_off":"Could miss a material change in sales."}],"reversal_conditions":["Reconsider when the next verified sales count changes."],"caveats":[]},"claims":[{"claim_id":"sales-count","statement":"The sales count is 4.","evidence_ids":[e],"kind":"fact"}]}))' "$evidence_id")"
+          decision_response="$(curl --fail-with-body --show-error --silent \
             -H 'Content-Type: application/json' \
             --data "$decision_payload" \
             http://127.0.0.1:18765/v1/decision)"
           trace_id="$(printf '%s' "$decision_response" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["trace"]["trace_id"])')"
-          trace_response="$(curl --fail --silent "http://127.0.0.1:18765/v1/traces/$trace_id")"
+          trace_response="$(curl --fail-with-body --show-error --silent "http://127.0.0.1:18765/v1/traces/$trace_id")"
           printf '%s' "$trace_response" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["trace_id"]'
           for attempt in $(seq 1 10); do
-            curl --fail --silent -H 'Content-Type: application/json' \
+            curl --fail-with-body --show-error --silent -H 'Content-Type: application/json' \
               --data '{"question":"count rows in sales"}' \
               http://127.0.0.1:18765/v1/query >/dev/null
           done
@@ -102,16 +102,16 @@ jobs:
           docker restart d2d-local-smoke
           ready=0
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:18765/health >/dev/null; then
+            if curl --fail-with-body --show-error --silent http://127.0.0.1:18765/health >/dev/null; then
               ready=1
               break
             fi
             sleep 2
           done
           test "$ready" -eq 1
-          history="$(curl --fail --silent http://127.0.0.1:18765/v1/history)"
+          history="$(curl --fail-with-body --show-error --silent http://127.0.0.1:18765/v1/history)"
           printf '%s' "$history" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["items"] and p["items"][0]["question"] == "count rows in sales", p'
-          traces="$(curl --fail --silent http://127.0.0.1:18765/v1/traces)"
+          traces="$(curl --fail-with-body --show-error --silent http://127.0.0.1:18765/v1/traces)"
           printf '%s' "$traces" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["items"], p'
           printf 'evidence_id=%s\ntrace_id=%s\nrestart_history_and_trace=persisted\n' "$evidence_id" "$trace_id" >> artifacts/docker-acceptance.txt
       - name: Verify public Engine consumer and full runtime backup/restore
