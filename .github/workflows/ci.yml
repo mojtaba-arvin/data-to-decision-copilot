@@ -36,26 +36,5 @@ jobs:
             uv.lock
       - name: Install project and development dependencies
         run: uv sync --locked --all-groups
-      - name: Ruff
-        run: uv run --locked ruff check .
-      - name: Unit and integration tests
-        run: timeout 480s uv run --locked pytest -q
-      - name: Build wheel and source distribution
-        run: uv build
-      - name: Verify package boundaries
-        run: python scripts/verify_distribution_contents.py dist/
-      - name: Install and smoke-test wheel outside the checkout
-        run: |
-          python -m venv "$RUNNER_TEMP/d2d-wheel-smoke"
-          "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" -m pip install --disable-pip-version-check dist/*.whl
-          export PATH="$RUNNER_TEMP/d2d-wheel-smoke/bin:$PATH"
-          cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" "$GITHUB_WORKSPACE/scripts/smoke_installed_wheel.py"
-      - name: Install FastAPI example test dependencies
-        run: |
-          "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" -m pip install \
-            "fastapi>=0.115,<1" "httpx>=0.27,<1" "pytest>=8.3"
-      - name: Test documented FastAPI example against installed wheel
-        working-directory: ${{ github.workspace }}
-        run: |
-          "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" -m pytest -q examples/fastapi/test_app.py
+      - name: Run repository gates through Makefile
+        run: make check
