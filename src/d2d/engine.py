@@ -48,6 +48,9 @@ class EngineCapability(StrEnum):
     """Capabilities checked by the public Engine boundary."""
 
     QUERY_EXECUTE = "query:execute"
+    SERVICE_READ = "service:read"
+    SCHEMA_READ = "schema:read"
+    HISTORY_READ = "history:read"
     EVIDENCE_READ = "evidence:read"
     EVIDENCE_VERIFY = "evidence:verify"
     TRACE_READ = "trace:read"
@@ -285,10 +288,10 @@ class Engine:
             event_sink=resolved_event_sink,
         )
 
-    async def aquery(
+    async def _aquery_payload(
         self, request: QueryRequest, *, context: ExecutionContext
-    ) -> QueryResult:
-        """Execute a query asynchronously and persist its evidence."""
+    ) -> dict[str, object]:
+        """Internal transport adapter retaining the complete service response."""
         self._ensure_open()
         self._require(context, EngineCapability.QUERY_EXECUTE)
         self._acquire_subject_slot(context)
@@ -304,6 +307,13 @@ class Engine:
                 raise ResourceLimitError("execution budget exceeded") from None
         finally:
             self._release_subject_slot(context)
+        return payload
+
+    async def aquery(
+        self, request: QueryRequest, *, context: ExecutionContext
+    ) -> QueryResult:
+        """Execute a query asynchronously and persist its evidence."""
+        payload = await self._aquery_payload(request, context=context)
         try:
             rows = cast(list[list[object]], payload["rows"])
             columns = cast(list[str], payload["columns"])
@@ -353,15 +363,10 @@ class Engine:
             error=report.error,
         )
 
-    def submit_human_proposal(
+    def _submit_human_proposal_payload(
         self, request: HumanProposalRequest, *, context: ExecutionContext
-    ) -> DecisionTrace:
-        """Persist a caller-authored proposal after evidence and policy verification.
-
-        This method does not synthesize recommendations. The caller supplies
-        the decision and claims; the existing policy evaluates them against the
-        exact query evidence before a trace can be persisted.
-        """
+    ) -> dict[str, object]:
+        """Internal transport adapter retaining policy metadata and trace payload."""
         self._ensure_open()
         self._require(context, EngineCapability.DECISION_SUBMIT)
         payload = self._service.decide(
@@ -372,6 +377,18 @@ class Engine:
         )
         if payload.get("proposal_origin") != "caller_supplied":
             raise EngineError("decision runtime did not confirm caller-supplied proposal origin")
+        return payload
+
+    def submit_human_proposal(
+        self, request: HumanProposalRequest, *, context: ExecutionContext
+    ) -> DecisionTrace:
+        """Persist a caller-authored proposal after evidence and policy verification.
+
+        This method does not synthesize recommendations. The caller supplies
+        the decision and claims; the existing policy evaluates them against the
+        exact query evidence before a trace can be persisted.
+        """
+        payload = self._submit_human_proposal_payload(request, context=context)
         try:
             return DecisionTrace.model_validate(payload["trace"])
         except (KeyError, TypeError, ValueError) as exc:
@@ -396,6 +413,26 @@ class Engine:
             evidence_checked=report.evidence_checked,
             error=report.error,
         )
+
+    def readiness(self, *, context: ExecutionContext) -> dict[str, object]:
+        self._ensure_open()
+        self._require(context, EngineCapability.SERVICE_READ)
+        return self._service.readiness()
+
+    def schema(self, *, context: ExecutionContext) -> dict[str, object]:
+        self._ensure_open()
+        self._require(context, EngineCapability.SCHEMA_READ)
+        return self._service.schema()
+
+    def history(self, *, context: ExecutionContext) -> list[dict[str, object]]:
+        self._ensure_open()
+        self._require(context, EngineCapability.HISTORY_READ)
+        return self._service.history()
+
+    def list_traces(self, *, context: ExecutionContext) -> list[dict[str, object]]:
+        self._ensure_open()
+        self._require(context, EngineCapability.TRACE_READ)
+        return self._service.traces()
 
     def close(self) -> None:
         """Close the Engine's owned runtime resources; safe to call repeatedly."""
