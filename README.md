@@ -2,7 +2,7 @@
 
 An embeddable, evidence-first Python analytics and decision engine. Turn natural-language questions over governed data into bounded, read-only queries with verifiable evidence and explicit decision traces.
 
-> Status: functional local alpha. Version `0.0.1` has been uploaded to PyPI by the successful Trusted Publishing job; the GitHub Release record is still pending recovery. This is an alpha snapshot, not a production-ready decision platform.
+> Status: functional local alpha. Version `0.0.1` is published to PyPI; the GitHub Release record is pending recovery. The public Python Engine facade is prepared as the `0.0.2` release candidate on main and is not yet available from the published PyPI package. This remains an alpha snapshot, not a production-ready decision platform.
 
 > **PyPI alpha:** Install the published `0.0.1` distribution using the [installation guide](docs/installation/pypi-alpha.md). The release pipeline's PyPI publish job succeeded; the separate GitHub Release creation failed and is being recovered through the manual workflow-dispatch path. The current alpha remains DuckDB-backed and does not provide PostgreSQL connectivity. Query planning/execution, evidence journaling, explicit human-authored decision submission, DecisionTrace persistence/browsing, CLI, REST, MCP query tools, and browser UI are implemented. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. Linux deployments can explicitly select the additional Docker worker backend with `--sandbox-image` and an immutable local image ID; see [the Docker sandbox operations guide](docs/operations/docker-sandbox.md). That boundary requires a trusted local Docker Engine, whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. Remote REST is limited to trusted single-tenant deployments over TLS. An optional owner-managed principal registry provides per-principal digest-only credentials and route roles, but it does not partition tenant data or provide per-principal quotas; the legacy shared-token path remains for compatibility. Browser authentication is unavailable in registry mode, and MCP stdio remains a local process interface. Multi-tenant and untrusted-network deployments are unsupported. Do not treat this as an autonomous decision system.
 
@@ -51,6 +51,24 @@ PyPI index has not propagated in your region yet, use `python -m pip install .`
 from a checkout of the tagged source as a temporary fallback. See the
 [0.0.1 installation guide](docs/installation/pypi-alpha.md) and
 [alpha release scope](docs/releases/0.0.1-alpha.md).
+
+### Embed the Python Engine (0.0.2 release candidate)
+
+The public facade is on main but is not yet present in the published 0.0.1 wheel.
+Until 0.0.2 is published, install the current checkout directly:
+
+```bash
+python -m pip install .
+python examples/python/quickstart.py --catalog ./demo.duckdb
+```
+
+The runnable [Python quickstart](examples/python/quickstart.py) uses only public
+d2d imports, persists query evidence, retrieves it, and verifies the evidence
+and trace journals. The same script is executed against the installed wheel in
+CI. See the [public Engine API guide](docs/python-engine-api.md) for sync/async
+semantics, capabilities, lifecycle, and current limitations. The 0.0.2 API is
+DuckDB-only and single-tenant; PostgreSQL and third-party adapter contracts
+remain deferred.
 
 ### FastAPI integration example
 
