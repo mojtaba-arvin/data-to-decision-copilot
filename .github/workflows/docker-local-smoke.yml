@@ -111,10 +111,10 @@ jobs:
           test "$ready" -eq 1
           history="$(curl --fail-with-body --show-error --silent http://127.0.0.1:18765/v1/history)"
           printf '%s' "$history" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["items"] and p["items"][0]["question"] == "count rows in sales", p'
-          traces="$(curl --fail-with-body --show-error --silent http://127.0.0.1:18765/v1/traces)"
-          printf '%s' "$traces" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["items"], p'
+          persisted_trace="$(curl --fail-with-body --show-error --silent "http://127.0.0.1:18765/v1/traces/$trace_id")"
+          printf '%s' "$persisted_trace" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["trace_id"], p'
           printf 'evidence_id=%s\ntrace_id=%s\nrestart_history_and_trace=persisted\n' "$evidence_id" "$trace_id" >> artifacts/docker-acceptance.txt
-      - name: Verify public Engine consumer and full runtime backup/restore
+      - name: Verify full runtime backup/restore and public Engine consumer
         run: |
           set -euo pipefail
           docker stop d2d-local-smoke
@@ -122,22 +122,19 @@ jobs:
           docker run --rm --read-only \
             --mount type=volume,source=d2d-local-smoke-data,target=/data \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
-            --entrypoint python "$image" -c 'from d2d import Engine,EngineCapability,EngineConfig,ExecutionContext,QueryRequest; c=ExecutionContext(subject_id="ci-custom-consumer",tenant_id="local",capabilities=frozenset(EngineCapability)); cfg=EngineConfig(catalog_path="/data/analytics.duckdb",evidence_path="/data/evidence.sqlite",history_path="/data/history.sqlite",trace_path="/data/traces.sqlite"); e=Engine.open(cfg); r=e.query(QueryRequest("count rows in sales"),context=c); assert r.rows==((4,),),r; assert e.verify_evidence(context=c).valid; assert e.verify_traces(context=c).valid; e.close()'
-          backup="$(docker run --rm --read-only \
-            --mount type=volume,source=d2d-local-smoke-data,target=/data \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
-            --entrypoint d2d "$image" recovery backup \
-            --catalog /data/analytics.duckdb --evidence-db /data/evidence.sqlite \
-            --trace-db /data/traces.sqlite --history-db /data/history.sqlite \
-            --output /tmp/d2d-recovery)"
-          restore="$(docker run --rm --read-only \
-            --mount type=volume,source=d2d-local-smoke-data,target=/data \
-            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
-            --entrypoint d2d "$image" recovery restore \
-            --bundle /tmp/d2d-recovery --output /tmp/d2d-restored)"
-          printf '%s' "$restore" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["artifacts_verified"] == 4, p; assert p["evidence_records"] > 0, p; assert p["decision_trace_records"] > 0, p; assert p["traces_evidence_checked"] > 0, p'
-          printf '%s\n' 'custom_public_engine_consumer=passed' 'full_runtime_backup_restore=passed' >> artifacts/docker-acceptance.txt
-          printf '%s\n' "$backup" "$restore" > artifacts/recovery-reports.jsonl
+            --entrypoint sh "$image" -c '
+              set -eu
+              d2d recovery backup --catalog /data/analytics.duckdb \
+                --evidence-db /data/evidence.sqlite --trace-db /data/traces.sqlite \
+                --history-db /data/history.sqlite --output /tmp/d2d-recovery > /tmp/backup.json
+              d2d recovery restore --bundle /tmp/d2d-recovery \
+                --output /tmp/d2d-restored > /tmp/restore.json
+              python -c "import json; p=json.load(open(\"/tmp/restore.json\")); assert p[\"artifacts_verified\"] == 4, p; assert p[\"evidence_records\"] > 0, p; assert p[\"decision_trace_records\"] > 0, p; assert p[\"traces_evidence_checked\"] > 0, p"
+              python -c "from d2d import Engine,EngineCapability,EngineConfig,ExecutionContext,QueryRequest; c=ExecutionContext(subject_id=\"ci-custom-consumer\",tenant_id=\"local\",capabilities=frozenset(EngineCapability)); cfg=EngineConfig(catalog_path=\"/tmp/d2d-restored/catalog.duckdb\",evidence_path=\"/tmp/d2d-restored/evidence.sqlite\",history_path=\"/tmp/d2d-restored/query-history.sqlite\",trace_path=\"/tmp/d2d-restored/decision-traces.sqlite\"); e=Engine.open(cfg); r=e.query(QueryRequest(\"count rows in sales\"),context=c); assert r.rows==((4,),),r; assert e.verify_evidence(context=c).valid; assert e.verify_traces(context=c).valid; e.close()"
+              cat /tmp/backup.json /tmp/restore.json
+            '
+          printf '%s\n' 'custom_public_engine_consumer=passed_on_restored_bundle' 'full_runtime_backup_restore=passed' >> artifacts/docker-acceptance.txt
+          printf '%s\n' 'backup and restore reports are included in the Docker run logs' >> artifacts/docker-acceptance.txt
       - name: Clean up
         if: always()
         run: |
