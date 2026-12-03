@@ -243,3 +243,36 @@ def test_registry_rejects_hard_linked_store_files(tmp_path: Path) -> None:
     tenants = cast(list[dict[str, str]], _document(root)["tenants"])
     with pytest.raises(ValueError, match="hard-linked resource collision"):
         TenantResourceRegistry.from_document(_document(root, tenants))
+
+
+def test_tenant_service_pool_excludes_a_second_local_process_owner(tmp_path: Path) -> None:
+    from d2d.tenant_runtime import TenantServicePool
+
+    root = _root(tmp_path)
+    registry = TenantResourceRegistry.from_document(_document(root))
+    first = TenantServicePool(registry)
+    lock_path = root / ".d2d-process-owner.lock"
+    assert lock_path.is_file()
+    assert lock_path.stat().st_mode & 0o777 == 0o600
+
+    try:
+        with pytest.raises(RuntimeError, match="another D2D process already owns"):
+            TenantServicePool(registry)
+    finally:
+        first.close()
+
+    second = TenantServicePool(registry)
+    second.close()
+
+
+def test_tenant_service_pool_rejects_symlinked_process_lock(tmp_path: Path) -> None:
+    from d2d.tenant_runtime import TenantServicePool
+
+    root = _root(tmp_path)
+    outside = tmp_path / "outside-lock"
+    outside.write_text("", encoding="utf-8")
+    (root / ".d2d-process-owner.lock").symlink_to(outside)
+
+    registry = TenantResourceRegistry.from_document(_document(root))
+    with pytest.raises(PermissionError, match="could not be opened safely"):
+        TenantServicePool(registry)
