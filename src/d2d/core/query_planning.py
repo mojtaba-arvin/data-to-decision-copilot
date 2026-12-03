@@ -256,18 +256,16 @@ class QueryPlanningRuntime:
         identity = planner.identity
         plan = planner.plan(question, snapshot)
         if max_rows is not None:
-            if isinstance(max_rows, bool) or not isinstance(max_rows, int) or max_rows < 1:
+            if isinstance(max_rows, bool) or max_rows < 1:
                 raise ValueError("max_rows must be a positive integer")
             plan = plan.model_copy(update={"limit": min(plan.limit or max_rows, max_rows)})
         if max_output_bytes is not None and (
             isinstance(max_output_bytes, bool)
-            or not isinstance(max_output_bytes, int)
             or max_output_bytes < 1
         ):
             raise ValueError("max_output_bytes must be a positive integer")
         if max_execution_seconds is not None and (
             isinstance(max_execution_seconds, bool)
-            or not isinstance(max_execution_seconds, (int, float))
             or not math.isfinite(max_execution_seconds)
             or max_execution_seconds <= 0
         ):
