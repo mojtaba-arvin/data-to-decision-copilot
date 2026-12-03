@@ -35,8 +35,8 @@ from d2d.engine import (
 )
 from d2d.identity import IdentityRegistry
 from d2d.identity_quota import PrincipalQueryLimiter
-from d2d.tenant_runtime import TenantServicePool
 from d2d.protocols import AdapterCapabilities
+from d2d.tenant_runtime import TenantServicePool
 
 _MAX_BODY_BYTES = 8_192
 _logger = logging.getLogger(__name__)
