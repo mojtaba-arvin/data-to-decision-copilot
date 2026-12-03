@@ -48,7 +48,7 @@ class EngineCapability(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ExecutionContext:
-    """Trusted host-supplied principal and capability context.
+    """Trusted host-supplied capability context.
 
     The host authenticates the principal and derives this capability set.
     Subject identity is not yet propagated into evidence/history/trace records;
