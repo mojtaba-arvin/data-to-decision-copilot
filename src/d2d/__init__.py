@@ -42,8 +42,10 @@ from d2d.engine import (
     UnsupportedBackendError,
 )
 from d2d.protocols import (
+    Clock,
     DataSource,
     DecisionPlanner,
+    EventSink,
     EvidenceReader,
     EvidenceStore,
     EvidenceVerification,
@@ -71,6 +73,7 @@ __all__ = [
     "Confidence",
     "Decision",
     "DecisionClaim",
+    "Clock",
     "DataSource",
     "DecisionPlan",
     "DecisionPolicy",
@@ -82,6 +85,7 @@ __all__ = [
     "EngineConfig",
     "EngineError",
     "Evidence",
+    "EventSink",
     "EvidenceReader",
     "EvidenceStore",
     "EvidenceVerification",

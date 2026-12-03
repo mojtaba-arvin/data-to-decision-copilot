@@ -23,8 +23,16 @@ from d2d.core.decision_contracts import (
     PolicyReport,
 )
 from d2d.core.decision_trace import create_decision_trace
-from d2d.operational_events import emit_subsystem_event
-from d2d.protocols import EvidenceReader, PlannerProvider, PolicyEngine, PolicyIdentity, TraceStore
+from d2d.protocols import (
+    Clock,
+    EventSink,
+    EvidenceReader,
+    PlannerProvider,
+    PolicyEngine,
+    PolicyIdentity,
+    TraceStore,
+)
+from d2d.runtime_services import LoggingEventSink, SystemClock
 
 _NUMBER = re.compile(
     r"(?<![A-Za-z0-9_.])[-+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?%?(?![A-Za-z0-9_]|[.][0-9])"
@@ -308,6 +316,8 @@ class DecisionRuntime:
         trace_store: TraceStore,
         policy: DecisionPolicy | None = None,
         policy_engine: PolicyEngine | None = None,
+        clock: Clock | None = None,
+        event_sink: EventSink | None = None,
     ) -> None:
         self._evidence_store = evidence_store
         self._trace_store = trace_store
@@ -318,6 +328,8 @@ class DecisionRuntime:
                 raise ValueError("a policy or policy_engine is required")
             policy_engine = DeterministicPolicyEngine(policy)
         self._policy_engine = policy_engine
+        self._clock = clock or SystemClock()
+        self._event_sink = event_sink or LoggingEventSink(self._clock)
 
     def run(
         self,
@@ -392,11 +404,12 @@ class DecisionRuntime:
             planner_version=planner_identity.reference,
             policy_version=policy_identity.reference,
             evidence_store=self._evidence_store,
+            clock=self._clock,
         )
         try:
             sequence = self._trace_store.append(trace)
         except Exception as exc:
-            emit_subsystem_event(
+            self._event_sink.emit(
                 "decision_trace_persistence_failed", component="decision_trace_store", error=exc
             )
             raise

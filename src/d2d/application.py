@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 import os
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -25,8 +24,9 @@ from d2d.core.runtime import (
 )
 from d2d.core.semantic_planning import RuleBasedSemanticPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor
-from d2d.operational_events import emit_subsystem_event
+from d2d.protocols import Clock, EventSink
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
+from d2d.runtime_services import LoggingEventSink, SystemClock
 
 
 class CopilotService:
@@ -42,6 +42,8 @@ class CopilotService:
         source_id: str,
         history_store: SQLiteQueryHistoryStore,
         trace_store: SQLiteDecisionTraceStore,
+        clock: Clock | None = None,
+        event_sink: EventSink | None = None,
     ) -> None:
         self._source = source
         self._source_id = source_id
@@ -49,11 +51,15 @@ class CopilotService:
         self._evidence_store = evidence_store
         self._trace_store = trace_store
         self._planner = planner
+        self._clock = clock or SystemClock()
+        self._event_sink = event_sink or LoggingEventSink(self._clock)
         self._runtime = QueryPlanningRuntime(
             source_id=source_id,
             data_source=source,
             executor=executor,
             evidence_store=evidence_store,
+            clock=self._clock,
+            event_sink=self._event_sink,
         )
 
     async def query(self, question: str) -> dict[str, object]:
@@ -71,7 +77,7 @@ class CopilotService:
             "schema_fingerprint": result.query.schema_fingerprint,
             "planner_reference": result.planner_reference,
             "prompt_sha256": result.prompt_sha256,
-            "created_at": datetime.now(UTC).isoformat(),
+            "created_at": self._clock.now().isoformat(),
         }
         try:
             self._history_store.append(
@@ -85,7 +91,7 @@ class CopilotService:
                 )
             )
         except Exception as exc:
-            emit_subsystem_event(
+            self._event_sink.emit(
                 "query_history_persistence_failed",
                 component="query_history_store",
                 error=exc,
@@ -137,6 +143,8 @@ class CopilotService:
             evidence_store=self._evidence_store,
             trace_store=self._trace_store,
             policy=policy,
+            clock=self._clock,
+            event_sink=self._event_sink,
         )
         result = runtime.run(
             question=question,
@@ -351,6 +359,8 @@ def build_service(
     ollama_timeout_seconds: float = 30.0,
     isolated_worker: bool = False,
     sandbox_image: str | None = None,
+    clock: Clock | None = None,
+    event_sink: EventSink | None = None,
 ) -> CopilotService:
     """Build the same read-only query pipeline for every product interface."""
     if history_max_records is not None and history_max_records < 1:
@@ -430,6 +440,8 @@ def build_service(
             source_id="analytics-catalog",
             history_store=history_store,
             trace_store=trace_store,
+            clock=clock,
+            event_sink=event_sink,
         )
     except BaseException:
         if history_store is not None:

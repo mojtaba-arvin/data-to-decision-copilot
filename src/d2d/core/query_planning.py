@@ -21,14 +21,16 @@ from d2d.core.query_contracts import (
     SortDirection,
 )
 from d2d.core.sql_guard import validate_read_only_sql
-from d2d.operational_events import emit_subsystem_event
 from d2d.protocols import (
+    Clock,
     DataSource,
+    EventSink,
     EvidenceStore,
     QueryExecutionResult,
     QueryExecutor,
     QueryPlanner,
 )
+from d2d.runtime_services import LoggingEventSink, SystemClock
 
 
 class QueryPlanningError(ValueError):
@@ -221,6 +223,8 @@ class QueryPlanningRuntime:
         data_source: DataSource,
         executor: QueryExecutor,
         evidence_store: EvidenceStore,
+        clock: Clock | None = None,
+        event_sink: EventSink | None = None,
     ) -> None:
         if not source_id.strip():
             raise ValueError("source_id must not be empty")
@@ -228,6 +232,8 @@ class QueryPlanningRuntime:
         self._data_source = data_source
         self._executor = executor
         self._evidence_store = evidence_store
+        self._clock = clock or SystemClock()
+        self._event_sink = event_sink or LoggingEventSink(self._clock)
 
     async def run(self, question: str, planner: QueryPlanner) -> QueryPlanningResult:
         if not question.strip():
@@ -255,11 +261,12 @@ class QueryPlanningRuntime:
             source_id=query.source_id,
             schema_fingerprint=query.schema_fingerprint,
             execution_ms=execution_ms,
+            clock=self._clock,
         )
         try:
             sequence = self._evidence_store.append(evidence)
         except Exception as exc:
-            emit_subsystem_event(
+            self._event_sink.emit(
                 "evidence_persistence_failed", component="evidence_store", error=exc
             )
             raise

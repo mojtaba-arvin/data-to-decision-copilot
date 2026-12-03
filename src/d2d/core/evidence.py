@@ -4,12 +4,12 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.sql_guard import validate_read_only_sql
-from d2d.protocols import QueryExecutionResult
+from d2d.protocols import Clock, QueryExecutionResult
+from d2d.runtime_services import SystemClock
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -32,6 +32,7 @@ def create_execution_evidence(
     schema_fingerprint: str,
     execution_ms: float,
     data_version: str | None = None,
+    clock: Clock | None = None,
 ) -> Evidence:
     """Build evidence from executor output; never accept model-authored evidence.
 
@@ -75,7 +76,7 @@ def create_execution_evidence(
         schema_fingerprint=schema_fingerprint,
         query_sha256=hashlib.sha256(query_bytes).hexdigest(),
         result_sha256=hashlib.sha256(_canonical_json(result_payload)).hexdigest(),
-        executed_at=datetime.now(UTC),
+        executed_at=(clock or SystemClock()).now(),
         output_bytes=result.output_bytes,
         truncated=result.truncated,
     )
