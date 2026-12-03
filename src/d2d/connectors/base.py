@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from d2d.protocols import DataSource
+from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,3 +57,19 @@ class DiscoveryLimits:
             raise ValueError("max_columns_per_table must be at least 1")
 
 
+
+
+class DataSource(Protocol):
+    """Structural contract implemented by bounded, read-only metadata adapters."""
+
+    def list_tables(self, *, include_views: bool = False) -> tuple[TableInfo, ...]:
+        """Return discovered relations, subject to configured limits."""
+        ...
+
+    def describe_table(self, schema: str, table: str) -> TableSchema:
+        """Return ordered metadata for one relation."""
+        ...
+
+    def snapshot(self, *, include_views: bool = False) -> SchemaSnapshot:
+        """Return a deterministic schema snapshot."""
+        ...
