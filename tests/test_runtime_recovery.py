@@ -130,7 +130,7 @@ def test_legacy_unscoped_bundle_accepts_filename_bound_v1_fingerprint(
     ).encode("utf-8")
     manifest["manifest_sha256"] = hashlib.sha256(canonical).hexdigest()
     manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
 
