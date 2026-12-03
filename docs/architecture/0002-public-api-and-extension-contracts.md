@@ -33,7 +33,7 @@ This is a deliberately bounded first cut: local DuckDB only, single-tenant, no g
 
 ## Core contracts
 
-- **ExecutionContext (current):** trusted subject reference, capabilities and purpose. Created/mapped by the host after authentication. This 0.0.2 candidate has no tenant selector or resource-budget object yet; #252/#236 add and enforce those boundaries. No password, bearer token or session cookie is passed to the Engine.
+- **ExecutionContext (current):** a capability set derived by the host after authenticating the principal. This 0.0.2 candidate does not yet propagate subject identity into evidence/history/trace, and has no tenant selector or resource-budget object; #252 adds identity/audit binding and budgets, while #236 adds tenant isolation. No password, bearer token or session cookie is passed to the Engine.
 - **Limits:** max wall time, rows, bytes, columns, concurrency, planning context, provider tokens/cost and cancellation. Adapters declare which limits they enforce.
 - **DataSource:** deterministic schema snapshots, source identity and supported operations; no raw connection leakage.
 - **PlannerProvider:** bounded question, semantic snapshot and versioned QueryPlan schema; returns typed plan plus provider identity, model/prompt artifact digests and usage metadata. No SQL output.
