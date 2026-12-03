@@ -130,6 +130,14 @@ reuse an archive root between tenants.
   qualification remain separate customer/deployment evidence (#160, #166,
   #215).
 - This process-local runtime pool is not a distributed cache or quota manager.
+
+The pool publishes a typed `AdapterCapabilities` declaration with
+`tenant_scoping=true` and `isolation_scope=process`. The REST runtime refuses
+to enable multi-tenant routing when the supplied pool does not explicitly
+declare that guarantee. The underlying DuckDB and SQLite adapters are not
+independently tenant-scoped; the guarantee comes from the composed pool,
+authenticated principal-to-Engine binding, and validated disjoint resource
+map. Cross-process fencing remains #276.
   Each service replica must use the same validated mapping and independent
   storage ownership; shared filesystem deployment and multi-replica writer
   coordination require separate qualification.
