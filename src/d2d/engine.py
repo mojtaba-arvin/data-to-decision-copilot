@@ -334,8 +334,6 @@ class Engine:
     def _require(
         context: ExecutionContext, capability: EngineCapability
     ) -> None:
-        if not isinstance(context, ExecutionContext):
-            raise TypeError("context must be an ExecutionContext")
         if capability.value not in context.capabilities:
             raise AuthorizationError(
                 f"execution context lacks required capability: {capability.value}"
