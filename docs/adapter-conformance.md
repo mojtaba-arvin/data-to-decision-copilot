@@ -13,15 +13,7 @@ Adapters do not inherit from a base class. They implement the documented methods
 
 ## Run conformance checks
 
-The testkit uses ordinary Python and can be called from pytest, unittest or another runner:
-
-~~~python
-from d2d.testing.conformance import assert_data_source_conforms
-
-def test_my_source(my_source):
-    report = assert_data_source_conforms(my_source)
-    assert "snapshot-stability" in report.checks
-~~~
+The testkit uses ordinary Python and can be called from pytest, unittest or another runner. The tested reference usage for every helper is in `tests/test_adapter_conformance.py`; adapter authors can copy that test structure and replace the built-in adapter fixtures with their implementation.
 
 For an async query executor, await `assert_query_executor_conforms(executor, ...)`. Supply dialect-specific SQL, parameters and expected output when the adapter does not use DuckDB's `?` placeholder syntax.
 
