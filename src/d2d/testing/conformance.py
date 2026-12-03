@@ -7,6 +7,7 @@ public protocol contract; this module does not import pytest.
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -157,7 +158,7 @@ async def assert_query_executor_conforms(
     dialect: str = "duckdb",
     expected_columns: tuple[str, ...] = ("d2d_conformance_probe",),
     expected_rows: tuple[tuple[object, ...], ...] = ((1,),),
-    mutation_sql: str = "CREATE TABLE d2d_conformance_mutation_probe (value INTEGER)",
+    mutation_sql: str | None = None,
 ) -> ConformanceReport:
     """Check bound-parameter execution, result shape and read-only enforcement."""
     _require_protocol(executor, QueryExecutor, "QueryExecutor")
@@ -175,12 +176,19 @@ async def assert_query_executor_conforms(
         )
     if not isinstance(result.truncated, bool):
         raise ConformanceError("QueryExecutor", "truncation-flag", "truncated must be boolean")
+    generated_table = f"d2d_conformance_mutation_probe_{uuid.uuid4().hex}"
+    statement = mutation_sql or f"CREATE TABLE {generated_table} (value INTEGER)"
     try:
-        await executor.execute(mutation_sql, dialect=dialect)
+        await executor.execute(statement, dialect=dialect)
     except Exception:
         mutation_rejected = True
     else:
         mutation_rejected = False
+        if mutation_sql is None:
+            try:
+                await executor.execute(f"DROP TABLE {generated_table}", dialect=dialect)
+            except Exception:
+                pass
     if not mutation_rejected:
         raise ConformanceError(
             "QueryExecutor", "read-only-enforcement", "mutating SQL was not rejected"
