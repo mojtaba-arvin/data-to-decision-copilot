@@ -19,7 +19,7 @@ from threading import Thread
 
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
-from d2d.application import build_service
+from d2d.application import CopilotService, build_service
 from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.journal_quiescence import validate_journal_quiescence
 from d2d.core.journal_restore import (
@@ -411,6 +411,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 queue_size=args.alert_queue_size,
             )
         worker_monitor = None
+        protected_paths = [
+            path
+            for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
+            if path is not None
+        ]
         try:
             if args.worker_event_log is not None:
                 validate_worker_event_log_path(
@@ -575,7 +580,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             if path is not None
         ]
 
-    if sys.platform == "linux" and not args._supervised_child:
+    if (
+        sys.platform == "linux"
+        and args.command in {"query", "serve", "mcp"}
+        and not getattr(args, "_supervised_child", False)
+    ):
         child_args = list(sys.argv[1:] if argv is None else argv)
         if "--_supervised-child" not in child_args:
             child_args.append("--_supervised-child")
@@ -594,7 +603,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             shutdown_timeout_seconds=args.shutdown_timeout_seconds,
             env=child_env,
         )
-    if args._supervised_child:
+    if getattr(args, "_supervised_child", False):
         os.environ["D2D_SUPERVISED_CHILD"] = "1"
     elif sys.platform != "linux":
         logging.getLogger("d2d.shutdown").warning(json.dumps({
