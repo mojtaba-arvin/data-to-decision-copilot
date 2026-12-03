@@ -223,14 +223,18 @@ def test_completion_audit_publication_failure_rolls_back_and_keeps_intent_pendin
     )
     try:
         journal.record_intent(_intent())
-        journal._connection.execute(
-            """
-            CREATE TRIGGER reject_completion_insert
-            BEFORE INSERT ON retention_audit
-            WHEN NEW.event_type = 'completion'
-            BEGIN SELECT RAISE(ABORT, 'simulated audit publication failure'); END
-            """
-        )
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute(
+                """
+                CREATE TRIGGER reject_completion_insert
+                BEFORE INSERT ON retention_audit
+                WHEN NEW.event_type = 'completion'
+                BEGIN SELECT RAISE(ABORT, 'simulated audit publication failure'); END
+                """
+            )
+        finally:
+            connection.close()
         with pytest.raises(sqlite3.IntegrityError, match="simulated audit publication failure"):
             journal.record_completion(completion)
         assert journal.pending_deletion_ids() == ("delete-pair-001",)
@@ -245,14 +249,18 @@ def test_intent_audit_publication_failure_leaves_no_partial_record(tmp_path: Pat
     path = tmp_path / "retention.sqlite"
     journal = RetentionDeletionJournal(path)
     try:
-        journal._connection.execute(
-            """
-            CREATE TRIGGER reject_intent_insert
-            BEFORE INSERT ON retention_audit
-            WHEN NEW.event_type = 'intent'
-            BEGIN SELECT RAISE(ABORT, 'simulated audit publication failure'); END
-            """
-        )
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute(
+                """
+                CREATE TRIGGER reject_intent_insert
+                BEFORE INSERT ON retention_audit
+                WHEN NEW.event_type = 'intent'
+                BEGIN SELECT RAISE(ABORT, 'simulated audit publication failure'); END
+                """
+            )
+        finally:
+            connection.close()
         with pytest.raises(sqlite3.IntegrityError, match="simulated audit publication failure"):
             journal.record_intent(_intent())
         assert journal.pending_deletion_ids() == ()
