@@ -33,10 +33,6 @@ class DataSource(Protocol):
         """Return a deterministic schema snapshot with a content fingerprint."""
         ...
 
-    def close(self) -> None:
-        """Release adapter-owned resources; resource-free adapters use a no-op."""
-        ...
-
 
 @runtime_checkable
 class QueryPlannerIdentity(Protocol):
