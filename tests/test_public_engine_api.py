@@ -34,11 +34,7 @@ def create_catalog(path: Path) -> None:
 
 
 def full_context() -> ExecutionContext:
-    return ExecutionContext(
-        subject_id="test-consumer",
-        purpose="public-api-contract-test",
-        capabilities=frozenset(EngineCapability),
-    )
+    return ExecutionContext(capabilities=frozenset(EngineCapability))
 
 
 def open_engine(tmp_path: Path) -> Engine:
@@ -164,8 +160,7 @@ def test_sync_query_rejects_an_existing_event_loop(tmp_path: Path) -> None:
 def test_public_engine_enforces_capabilities_and_closed_state(tmp_path: Path) -> None:
     engine = open_engine(tmp_path)
     no_query = ExecutionContext(
-        subject_id="read-only",
-        capabilities=frozenset({EngineCapability.EVIDENCE_READ}),
+        capabilities=frozenset({EngineCapability.EVIDENCE_READ})
     )
     try:
         with pytest.raises(AuthorizationError, match="query:execute"):
