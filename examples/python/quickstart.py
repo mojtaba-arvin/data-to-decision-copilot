@@ -23,7 +23,11 @@ def main() -> None:
         connection.execute("CREATE TABLE sales (amount DOUBLE)")
         connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
 
-    context = ExecutionContext(capabilities=frozenset(EngineCapability))
+    context = ExecutionContext(
+        subject_id="quickstart-user",
+        tenant_id="local",
+        capabilities=frozenset(EngineCapability),
+    )
     with Engine.open(
         EngineConfig(
             catalog_path=str(catalog),
