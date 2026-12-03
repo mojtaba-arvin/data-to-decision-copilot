@@ -237,3 +237,149 @@ def test_runtime_executes_join_and_persists_semantic_provenance(tmp_path: Path) 
             source.close()
 
     asyncio.run(scenario())
+
+
+def test_join_compiler_covers_cardinality_and_fanout_policy() -> None:
+    snapshot = _snapshot()
+    for cardinality in (
+        RelationshipCardinality.ONE_TO_ONE,
+        RelationshipCardinality.MANY_TO_ONE,
+    ):
+        model = _model(snapshot).model_copy(update={
+            "relationships": (
+                _model(snapshot).relationships[0].model_copy(update={"cardinality": cardinality}),
+            )
+        })
+        plan = _plan(snapshot, model).model_copy(update={"semantic_fingerprint": model.fingerprint})
+        compiled = compile_query_plan(
+            plan, snapshot=snapshot, source_id="sales", semantic_model=model
+        )
+        assert "INNER JOIN" in compiled.sql
+
+    model = _model(snapshot).model_copy(update={
+        "relationships": (
+            _model(snapshot).relationships[0].model_copy(update={
+                "cardinality": RelationshipCardinality.ONE_TO_MANY
+            }),
+        )
+    })
+    plan = _plan(snapshot, model).model_copy(update={
+        "semantic_fingerprint": model.fingerprint,
+        "allow_fanout": True,
+    })
+    compiled = compile_query_plan(
+        plan, snapshot=snapshot, source_id="sales", semantic_model=model
+    )
+    assert "INNER JOIN" in compiled.sql
+
+    many_to_many = model.model_copy(update={
+        "relationships": (
+            model.relationships[0].model_copy(update={
+                "cardinality": RelationshipCardinality.MANY_TO_MANY
+            }),
+        )
+    })
+    rejected = plan.model_copy(update={"semantic_fingerprint": many_to_many.fingerprint})
+    with pytest.raises(QueryPlanningError, match="many-to-many"):
+        compile_query_plan(
+            rejected, snapshot=snapshot, source_id="sales", semantic_model=many_to_many
+        )
+
+
+def test_join_compiler_supports_multi_hop_and_qualified_time_filters() -> None:
+    snapshot = SchemaSnapshot(
+        tables=(
+            _snapshot().tables[0],
+            TableSchema(
+                table=TableInfo("db", "main", "customers", "BASE TABLE"),
+                columns=(
+                    ColumnInfo("id", "INTEGER", False, 1),
+                    ColumnInfo("name", "VARCHAR", False, 2),
+                    ColumnInfo("country", "VARCHAR", True, 3),
+                    ColumnInfo("region_id", "INTEGER", False, 4),
+                ),
+            ),
+            TableSchema(
+                table=TableInfo("db", "main", "regions", "BASE TABLE"),
+                columns=(
+                    ColumnInfo("id", "INTEGER", False, 1),
+                    ColumnInfo("name", "VARCHAR", False, 2),
+                ),
+            ),
+        ),
+        fingerprint="b" * 64,
+    )
+    model = SemanticModel(
+        model_id="sales.multi-hop",
+        version="1.0.0",
+        schema_fingerprint=snapshot.fingerprint,
+        relationships=(
+            SemanticRelationship(
+                relationship_id="orders.customer",
+                left_relation="main.orders",
+                left_key="customer_id",
+                right_relation="main.customers",
+                right_key="id",
+                cardinality=RelationshipCardinality.MANY_TO_ONE,
+                approved=True,
+            ),
+            SemanticRelationship(
+                relationship_id="customers.region",
+                left_relation="main.customers",
+                left_key="region_id",
+                right_relation="main.regions",
+                right_key="id",
+                cardinality=RelationshipCardinality.MANY_TO_ONE,
+                approved=True,
+            ),
+        ),
+    )
+    region_name = ColumnRef(
+        relation=TableRef(schema_name="main", table_name="regions"),
+        column_name="name",
+    )
+    order_amount = ColumnRef(
+        relation=TableRef(schema_name="main", table_name="orders"),
+        column_name="amount",
+    )
+    customer_country = ColumnRef(
+        relation=TableRef(schema_name="main", table_name="customers"),
+        column_name="country",
+    )
+    plan = QueryPlan(
+        schema_name="main",
+        table_name="orders",
+        schema_fingerprint=snapshot.fingerprint,
+        semantic_fingerprint=model.fingerprint,
+        columns=(region_name,),
+        aggregates=(AggregateSpec(
+            function=AggregateFunction.SUM, column=order_amount, alias="revenue"
+        ),),
+        group_by=(region_name,),
+        filters=(
+            QueryFilter(
+                column=order_amount, operator=FilterOperator.GTE, value=100
+            ),
+            QueryFilter(
+                column=customer_country, operator=FilterOperator.IS_NOT_NULL
+            ),
+        ),
+        joins=(
+            JoinSpec(
+                relationship_id="orders.customer",
+                target=TableRef(schema_name="main", table_name="customers"),
+            ),
+            JoinSpec(
+                relationship_id="customers.region",
+                target=TableRef(schema_name="main", table_name="regions"),
+            ),
+        ),
+        limit=20,
+    )
+    compiled = compile_query_plan(
+        plan, snapshot=snapshot, source_id="sales", semantic_model=model
+    )
+    assert compiled.sql.count("INNER JOIN") == 2
+    assert '"t1"."region_id" = "t2"."id"' in compiled.sql
+    assert "IS NOT NULL" in compiled.sql
+    assert compiled.parameters == (100, 20)
