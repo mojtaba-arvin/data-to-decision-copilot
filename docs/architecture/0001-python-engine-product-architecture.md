@@ -24,7 +24,7 @@ It is not intrinsically a web application, chatbot, BI dashboard, identity provi
 
 ### Public facade
 
-The 0.0.2 candidate in PR #263 implements the first public facade: Engine/EngineConfig, host-derived capability ExecutionContext, typed QueryRequest/QueryResult, sync query and async aquery, typed Evidence retrieval, evidence/trace journal verification, and caller-authored human proposal submission after policy checks. Top-level d2d exports are the supported public imports; application orchestration is loaded lazily.
+PR #263 merged the 0.0.2 candidate and implements the first public facade: Engine/EngineConfig, host-derived capability ExecutionContext, typed QueryRequest/QueryResult, sync query and async aquery, typed Evidence retrieval, evidence/trace journal verification, and caller-authored human proposal submission after policy checks. Top-level d2d exports are the supported public imports; application orchestration is loaded lazily.
 
 This is a bounded first cut, not the completed target: local DuckDB only, single-tenant, no generic adapter injection, and no resource-budget enforcement yet. The host authenticates the principal; #252/#236 add context budgets and tenant isolation; #249 adds replaceable adapter contracts. See #248 and docs/python-engine-api.md.
 
