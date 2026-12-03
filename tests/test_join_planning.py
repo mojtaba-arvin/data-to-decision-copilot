@@ -20,9 +20,9 @@ from d2d.core.query_contracts import (
     TableRef,
 )
 from d2d.core.query_planning import (
+    QueryPlannerIdentity,
     QueryPlanningError,
     QueryPlanningRuntime,
-    QueryPlannerIdentity,
     compile_query_plan,
 )
 from d2d.core.semantic_model import (
