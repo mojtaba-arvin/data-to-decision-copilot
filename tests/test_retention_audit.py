@@ -170,3 +170,102 @@ def test_intent_rejects_invalid_sequence_ranges_and_timestamps() -> None:
             completed_at_utc="2026-12-03T10:05:00+02:00",
             deleted_segment_ids=("evidence-001",),
         )
+
+
+def test_pending_intent_survives_close_and_reopen(tmp_path: Path) -> None:
+    path = tmp_path / "retention.sqlite"
+    first = RetentionDeletionJournal(path)
+    first.record_intent(_intent())
+    first.close()
+
+    recovered = RetentionDeletionJournal(path)
+    try:
+        assert recovered.pending_deletion_ids() == ("delete-pair-001",)
+        report = recovered.verify()
+        assert report.valid is True
+        assert report.records_checked == 1
+        assert report.pending_deletion_ids == ("delete-pair-001",)
+    finally:
+        recovered.close()
+
+
+def test_verify_detects_payload_tampering_after_trigger_removal(tmp_path: Path) -> None:
+    path = tmp_path / "retention.sqlite"
+    journal = RetentionDeletionJournal(path)
+    try:
+        journal.record_intent(_intent())
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute("DROP TRIGGER retention_audit_no_update")
+            connection.execute(
+                "UPDATE retention_audit SET payload_json = '{}' WHERE sequence = 1"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        report = journal.verify()
+        assert report.valid is False
+        assert report.error == "retention audit hash chain mismatch"
+    finally:
+        journal.close()
+
+
+def test_completion_audit_publication_failure_rolls_back_and_keeps_intent_pending(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "retention.sqlite"
+    journal = RetentionDeletionJournal(path)
+    completion = RetentionDeletionCompletion(
+        deletion_id="delete-pair-001",
+        completed_at_utc="2026-12-03T10:05:00Z",
+        deleted_segment_ids=("evidence-001", "trace-001"),
+    )
+    try:
+        journal.record_intent(_intent())
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute(
+                """
+                CREATE TRIGGER reject_completion_insert
+                BEFORE INSERT ON retention_audit
+                WHEN NEW.event_type = 'completion'
+                BEGIN SELECT RAISE(ABORT, 'simulated audit publication failure'); END
+                """
+            )
+        finally:
+            connection.close()
+        with pytest.raises(sqlite3.IntegrityError, match="simulated audit publication failure"):
+            journal.record_completion(completion)
+        assert journal.pending_deletion_ids() == ("delete-pair-001",)
+        report = journal.verify()
+        assert report.valid is True
+        assert report.records_checked == 1
+    finally:
+        journal.close()
+
+
+def test_intent_audit_publication_failure_leaves_no_partial_record(tmp_path: Path) -> None:
+    path = tmp_path / "retention.sqlite"
+    journal = RetentionDeletionJournal(path)
+    try:
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute(
+                """
+                CREATE TRIGGER reject_intent_insert
+                BEFORE INSERT ON retention_audit
+                WHEN NEW.event_type = 'intent'
+                BEGIN SELECT RAISE(ABORT, 'simulated audit publication failure'); END
+                """
+            )
+        finally:
+            connection.close()
+        with pytest.raises(sqlite3.IntegrityError, match="simulated audit publication failure"):
+            journal.record_intent(_intent())
+        assert journal.pending_deletion_ids() == ()
+        report = journal.verify()
+        assert report.valid is True
+        assert report.records_checked == 0
+    finally:
+        journal.close()
