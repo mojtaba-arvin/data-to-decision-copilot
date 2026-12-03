@@ -355,15 +355,36 @@ class DecisionRuntime:
                     raise ValueError(f"stale or unknown schema: {item.source_id}")
 
         planner_identity = planner.identity
+        if (
+            not planner_identity.planner_id.strip()
+            or not planner_identity.version.strip()
+            or not re.fullmatch(r"[0-9a-f]{64}", planner_identity.artifact_sha256)
+        ):
+            raise ValueError("planner identity is incomplete or invalid")
         plan = planner.plan(PlannerRequest(question=question, evidence=evidence))
-        if not set(plan.decision.evidence_ids).issubset(set(evidence_ids)):
-            raise ValueError("planner returned evidence outside the runtime request")
+        requested_ids = set(evidence_ids)
+        decision_refs = set(plan.decision.evidence_ids)
+        claim_refs = {item for claim in plan.claims for item in claim.evidence_ids}
+        if not decision_refs or not decision_refs.issubset(requested_ids):
+            raise ValueError("planner returned decision evidence outside the runtime request")
+        if claim_refs != decision_refs or any(not claim.evidence_ids for claim in plan.claims):
+            raise ValueError("planner claims must reference exactly the decision-linked evidence")
 
-        report = self._policy_engine.evaluate(plan, evidence=evidence)
         policy_identity = self._policy_engine.identity
+        if (
+            not policy_identity.policy_id.strip()
+            or not policy_identity.version.strip()
+            or not re.fullmatch(r"[0-9a-f]{64}", policy_identity.definition_sha256)
+        ):
+            raise ValueError("policy engine identity is incomplete or invalid")
+        report = self._policy_engine.evaluate(plan, evidence=evidence)
         if report.policy_reference != policy_identity.reference:
             raise ValueError("policy report identity does not match the configured policy engine")
+        if report.allowed and report.violations:
+            raise ValueError("policy engine returned an inconsistent allow report")
         if not report.allowed:
+            if not report.violations:
+                raise ValueError("policy engine denied without reporting a violation")
             raise PolicyViolation(report)
 
         trace = create_decision_trace(
