@@ -43,8 +43,9 @@ verify-dist: build
 wheel-smoke: build
 	@set -eu; tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
 	  $(PYTHON) -m venv "$$tmpdir/venv"; \
-	  "$$tmpdir/venv/bin/python" -m pip install --disable-pip-version-check dist/*.whl; \
-	  (cd "$$tmpdir" && "$$tmpdir/venv/bin/python" "$(CURDIR)/scripts/smoke_installed_wheel.py")
+	  "$tmpdir/venv/bin/python" -m pip install --disable-pip-version-check dist/*.whl; \
+	  export PATH="$tmpdir/venv/bin:$PATH"; \
+	  (cd "$tmpdir" && "$tmpdir/venv/bin/python" "$(CURDIR)/scripts/smoke_installed_wheel.py")
 
 check: lint test-all verify-dist wheel-smoke
 
