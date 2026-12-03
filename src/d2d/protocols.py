@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
-from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
+from d2d.core.contracts import DecisionTrace, Evidence
+from d2d.core.query_contracts import QueryPlan
 
 
 @runtime_checkable
