@@ -31,6 +31,7 @@ from d2d.engine import (
     ExecutionContext,
     HumanProposalRequest,
     QueryRequest,
+    ResourceLimitError,
 )
 from d2d.identity import IdentityRegistry
 from d2d.identity_quota import PrincipalQueryLimiter
@@ -527,6 +528,8 @@ def create_server(
                     self._send(422, {"error": "query_abstained"})
                 except QueryInputError:
                     self._send(400, {"error": "invalid_input"})
+                except ResourceLimitError:
+                    self._send(429, {"error": "resource_limit_exceeded"})
                 except ValueError:
                     self._send(422, {"error": "request_rejected_by_validation_or_policy"})
                 except Exception as exc:
