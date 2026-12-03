@@ -10,6 +10,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
@@ -74,8 +75,8 @@ class EngineConfig:
 
     catalog_path: str
     backend: Literal["duckdb"] = "duckdb"
-    evidence_path: str = "d2d-evidence.sqlite"
-    history_path: str = "d2d-history.sqlite"
+    evidence_path: str | None = None
+    history_path: str | None = None
     history_max_records: int | None = None
     trace_path: str | None = None
     journal_archive_dir: str | None = None
@@ -92,6 +93,9 @@ class EngineConfig:
             )
         if not self.catalog_path or not self.catalog_path.strip():
             raise ValueError("catalog_path must not be empty")
+        for name, value in (("evidence_path", self.evidence_path), ("history_path", self.history_path), ("trace_path", self.trace_path)):
+            if value is not None and not value.strip():
+                raise ValueError(f"{name} must not be empty when configured")
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,12 +181,32 @@ class Engine:
         # import path for consumers that only import public API types.
         from d2d.application import build_service
 
+        if config.catalog_path == ":memory:":
+            if config.evidence_path is None or config.history_path is None:
+                raise ValueError(
+                    "an in-memory catalog requires explicit evidence_path and history_path"
+                )
+            catalog_path = config.catalog_path
+            evidence_path = config.evidence_path
+            history_path = config.history_path
+        else:
+            catalog = Path(config.catalog_path).expanduser().resolve()
+            catalog_path = str(catalog)
+            evidence_path = config.evidence_path or str(
+                catalog.with_name(f"{catalog.stem}.evidence.sqlite")
+            )
+            history_path = config.history_path or str(
+                catalog.with_name(f"{catalog.stem}.history.sqlite")
+            )
+        trace_path = config.trace_path or str(
+            Path(evidence_path).with_name(f"{Path(evidence_path).stem}.traces.sqlite")
+        )
         service = build_service(
-            catalog_path=config.catalog_path,
-            evidence_path=config.evidence_path,
-            history_path=config.history_path,
+            catalog_path=catalog_path,
+            evidence_path=evidence_path,
+            history_path=history_path,
             history_max_records=config.history_max_records,
-            trace_path=config.trace_path,
+            trace_path=trace_path,
             journal_archive_dir=config.journal_archive_dir,
             provider=config.provider,
             model=config.model,
