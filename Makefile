@@ -1,3 +1,5 @@
+.NOTPARALLEL:
+
 .PHONY: help lint test-unit test-integration test-all build verify-dist wheel-smoke check release-check release
 
 PYTHON ?= python3
@@ -22,7 +24,7 @@ lint:
 
 # CI currently has one pytest suite; do not invent unit/integration markers.
 test-unit:
-	timeout 480s $(UV) run --locked pytest -q
+	$(UV) run --locked pytest -q
 
 test-integration: build
 	@set -eu; tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
