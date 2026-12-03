@@ -10,7 +10,6 @@ import hashlib
 import json
 from dataclasses import dataclass
 
-
 from d2d.connectors.base import SchemaSnapshot
 from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
 from d2d.core.query_planning import QueryInputError, QueryPlan, QueryPlannerIdentity
