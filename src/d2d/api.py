@@ -35,6 +35,7 @@ from d2d.engine import (
 )
 from d2d.identity import IdentityRegistry
 from d2d.identity_quota import PrincipalQueryLimiter
+from d2d.tenant_runtime import TenantServicePool
 
 _MAX_BODY_BYTES = 8_192
 _logger = logging.getLogger(__name__)
@@ -155,7 +156,7 @@ def validate_server_config(
 
 
 def create_server(
-    service: CopilotService, *, host: str = "127.0.0.1", port: int = 8765,
+    service: CopilotService | TenantServicePool, *, host: str = "127.0.0.1", port: int = 8765,
     max_concurrent_queries: int = 4,
     request_socket_timeout_seconds: float = 10.0,
     bearer_token: str | None = None,
@@ -183,12 +184,30 @@ def create_server(
     if identity_registry is not None and bearer_token is not None:
         raise ValueError("identity registry and shared bearer token are mutually exclusive")
 
-    engine_tenant_id = identity_registry.tenant_id if identity_registry is not None else "local"
-    engine = Engine(
-        service,
-        tenant_id=engine_tenant_id,
-        max_budget=ExecutionBudget(max_concurrent_requests=max_concurrent_queries),
-    )
+    tenant_engines: dict[str, Engine] = {}
+    engine: Engine | None = None
+    if isinstance(service, TenantServicePool):
+        if identity_registry is None:
+            raise ValueError("tenant service pool requires an authenticated identity registry")
+        if set(identity_registry.tenant_ids) != set(service.tenant_ids):
+            raise ValueError("identity registry tenant IDs must exactly match tenant runtime mappings")
+        service.validate_all()
+        tenant_engines = {
+            tenant_id: Engine(
+                service.resolve(tenant_id),
+                tenant_id=tenant_id,
+                max_budget=ExecutionBudget(max_concurrent_requests=min(2, max_concurrent_queries)),
+            )
+            for tenant_id in service.tenant_ids
+        }
+        engine_tenant_id = "local"
+    else:
+        engine_tenant_id = identity_registry.tenant_id if identity_registry is not None else "local"
+        engine = Engine(
+            service,
+            tenant_id=engine_tenant_id,
+            max_budget=ExecutionBudget(max_concurrent_requests=max_concurrent_queries),
+        )
     query_slots = BoundedSemaphore(max_concurrent_queries)
     principal_query_slots = (
         PrincipalQueryLimiter(max_concurrent=2) if identity_registry is not None else None
@@ -281,6 +300,18 @@ def create_server(
                 "error_code": code,
             }, separators=(",", ":")))
             self._send(status, {"error": code})
+
+        def _request_engine(self) -> Engine:
+            if isinstance(service, TenantServicePool):
+                if self._tenant_id is None:
+                    raise RuntimeError("tenant runtime requires an authenticated principal")
+                try:
+                    return tenant_engines[self._tenant_id]
+                except KeyError:
+                    raise RuntimeError("authenticated tenant has no isolated Engine") from None
+            if engine is None:
+                raise RuntimeError("Engine is unavailable")
+            return engine
 
         def _authorized(self, required_role: str) -> bool:
             if identity_registry is not None:
