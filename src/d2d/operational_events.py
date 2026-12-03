@@ -59,6 +59,8 @@ _SUBSYSTEM_SEVERITY = {
     "decision_trace_persistence_failed": "critical",
     "query_history_persistence_failed": "warning",
     "background_task_failed": "critical",
+    "authorization_denied": "warning",
+    "execution_budget_exceeded": "warning",
 }
 _ALLOWED_SUBSYSTEM_COMPONENTS = {
     "ollama_provider",
@@ -68,6 +70,8 @@ _ALLOWED_SUBSYSTEM_COMPONENTS = {
     "query_history_store",
     "background_task",
     "runtime_supervisor",
+    "engine",
+    "query_runtime",
 }
 _ALLOWED_FAILURES = {
     "response_limit_exceeded",
@@ -98,6 +102,9 @@ _ALLOWED_ERROR_TYPES = {
     "DatabaseError",
     "OperationalError",
     "IntegrityError",
+    "AuthorizationError",
+    "ResourceLimitError",
+    "QueryBudgetExceededError",
 }
 
 
