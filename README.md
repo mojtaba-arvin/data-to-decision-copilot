@@ -317,3 +317,7 @@ commit before publishing artifacts.
 
 ## License
 MIT. See [LICENSE](LICENSE).
+
+## Experimental adapter contracts
+
+The 0.0.2 candidate exposes the first structural contracts in `d2d.protocols` and a dependency-light conformance kit in `d2d.testing.conformance`. They remain an experimental foundation; full adapter swapping and the remaining host/security contracts are tracked by #249. See [adapter contract documentation](docs/adapter-conformance.md) and [ADR 0003](docs/architecture/0003-adapter-contracts-and-conformance.md).
