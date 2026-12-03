@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -185,10 +186,8 @@ async def assert_query_executor_conforms(
     else:
         mutation_rejected = False
         if mutation_sql is None:
-            try:
+            with suppress(Exception):
                 await executor.execute(f"DROP TABLE {generated_table}", dialect=dialect)
-            except Exception:
-                pass
     if not mutation_rejected:
         raise ConformanceError(
             "QueryExecutor", "read-only-enforcement", "mutating SQL was not rejected"
