@@ -56,6 +56,18 @@ Each successful query persists execution evidence and returns evidence_id and ev
 
 verify_traces() verifies the decision-trace journal and all evidence references. A query does not create a decision trace. submit_human_proposal() accepts a caller-authored Decision and DecisionClaim set, checks the exact query evidence and existing policy, and persists a trace only when policy allows it. It does not synthesize recommendations. Automatic decision generation remains outside this facade and gated by #31 and #35.
 
+## Public API and compatibility policy
+
+Only symbols exported from the top-level d2d package are supported public imports.
+Internal modules such as d2d.application, d2d.core and transport modules remain
+implementation details. During the 0.x line, additive public changes may ship in
+patch releases; breaking public Python API changes require a minor-version bump
+and a changelog entry. Deprecate a public symbol for at least one minor release
+when practical. Serialized evidence and trace envelopes retain their own schema
+versioning and migration policy. The project will not claim a 1.0 stability
+contract until adapter conformance and host ExecutionContext enforcement are
+accepted.
+
 ## Current backend and non-goals
 
 - Supported backend: local DuckDB only.
