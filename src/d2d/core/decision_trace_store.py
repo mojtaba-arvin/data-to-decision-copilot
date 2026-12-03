@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from d2d.core.contracts import DecisionTrace
-from d2d.core.decision_trace import EvidenceStore, verify_decision_trace
+from d2d.core.decision_trace import verify_decision_trace
+from d2d.protocols import EvidenceReader
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
 
@@ -318,7 +319,7 @@ class SQLiteDecisionTraceStore:
         return int(row["total"])
 
     def list(
-        self, *, limit: int = 100, evidence_store: EvidenceStore | None = None,
+        self, *, limit: int = 100, evidence_store: EvidenceReader | None = None,
     ) -> list[DecisionTrace]:
         """List newest traces only after verifying the complete journal chain."""
         if not 1 <= limit <= 1_000:
