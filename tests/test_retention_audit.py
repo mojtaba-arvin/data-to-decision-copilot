@@ -123,12 +123,16 @@ def test_audit_rows_are_append_only(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
     try:
         journal.record_intent(_intent())
-        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-            journal._connection.execute(
-                "UPDATE retention_audit SET payload_json = '{}' WHERE sequence = 1"
-            )
-        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-            journal._connection.execute("DELETE FROM retention_audit WHERE sequence = 1")
+        connection = sqlite3.connect(tmp_path / "retention.sqlite")
+        try:
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                connection.execute(
+                    "UPDATE retention_audit SET payload_json = '{}' WHERE sequence = 1"
+                )
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                connection.execute("DELETE FROM retention_audit WHERE sequence = 1")
+        finally:
+            connection.close()
     finally:
         journal.close()
 
