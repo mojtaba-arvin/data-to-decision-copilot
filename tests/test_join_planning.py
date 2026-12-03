@@ -289,7 +289,15 @@ def test_join_compiler_covers_cardinality_and_fanout_policy() -> None:
 def test_join_compiler_supports_multi_hop_and_qualified_time_filters() -> None:
     snapshot = SchemaSnapshot(
         tables=(
-            _snapshot().tables[0],
+            TableSchema(
+                table=TableInfo("db", "main", "orders", "BASE TABLE"),
+                columns=(
+                    ColumnInfo("id", "INTEGER", False, 1),
+                    ColumnInfo("customer_id", "INTEGER", False, 2),
+                    ColumnInfo("amount", "INTEGER", False, 3),
+                    ColumnInfo("created_at", "TIMESTAMP", False, 4),
+                ),
+            ),
             TableSchema(
                 table=TableInfo("db", "main", "customers", "BASE TABLE"),
                 columns=(
@@ -346,6 +354,10 @@ def test_join_compiler_supports_multi_hop_and_qualified_time_filters() -> None:
         relation=TableRef(schema_name="main", table_name="customers"),
         column_name="country",
     )
+    order_created_at = ColumnRef(
+        relation=TableRef(schema_name="main", table_name="orders"),
+        column_name="created_at",
+    )
     plan = QueryPlan(
         schema_name="main",
         table_name="orders",
@@ -358,7 +370,7 @@ def test_join_compiler_supports_multi_hop_and_qualified_time_filters() -> None:
         group_by=(region_name,),
         filters=(
             QueryFilter(
-                column=order_amount, operator=FilterOperator.GTE, value=100
+                column=order_created_at, operator=FilterOperator.GTE, value="2026-01-01"
             ),
             QueryFilter(
                 column=customer_country, operator=FilterOperator.IS_NOT_NULL
@@ -382,4 +394,4 @@ def test_join_compiler_supports_multi_hop_and_qualified_time_filters() -> None:
     assert compiled.sql.count("INNER JOIN") == 2
     assert '"t1"."region_id" = "t2"."id"' in compiled.sql
     assert "IS NOT NULL" in compiled.sql
-    assert compiled.parameters == (100, 20)
+    assert compiled.parameters == ("2026-01-01", 20)
