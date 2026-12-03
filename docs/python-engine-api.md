@@ -39,7 +39,7 @@ from d2d import (
 
 The host authenticates the principal and creates ExecutionContext. The Engine checks the capability required by each public operation. The context object is not proof of identity; do not construct it from caller-controlled request fields. This is an in-process library and cannot isolate malicious Python code in the same process.
 
-This release is explicitly single-tenant. ExecutionContext has no tenant selector. Do not infer production multi-tenant support from host-side principal routing; #236 remains the isolation acceptance gate.
+This release is explicitly single-tenant. ExecutionContext has no tenant selector or resource-budget object yet; capability checks are implemented, while budget propagation and tenant enforcement remain in #252/#236. Do not infer production multi-tenant support from host-side principal routing; #236 remains the isolation acceptance gate.
 
 Grant only the capabilities needed by the operation:
 
