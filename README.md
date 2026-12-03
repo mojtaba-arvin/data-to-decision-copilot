@@ -2,9 +2,9 @@
 
 An embeddable, evidence-first Python analytics and decision engine. Turn natural-language questions over governed data into bounded, read-only queries with verifiable evidence and explicit decision traces.
 
-> Status: functional local alpha. Version `0.0.1` is the release candidate on `main`; the package is not published on PyPI yet.
+> Status: functional local alpha. Version `0.0.1` has been uploaded to PyPI by the successful Trusted Publishing job; the GitHub Release record is still pending recovery. This is an alpha snapshot, not a production-ready decision platform.
 
-> **PyPI alpha:** Version `0.0.1` is not published yet. Use the source-install instructions below until the release is available; then follow the [0.0.1 installation guide](docs/installation/pypi-alpha.md) and [alpha release scope](docs/releases/0.0.1-alpha.md). Query planning/execution, evidence journaling, explicit human-authored decision submission, DecisionTrace persistence/browsing, CLI, REST, MCP query tools, and browser UI are implemented. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. Linux deployments can explicitly select the additional Docker worker backend with `--sandbox-image` and an immutable local image ID; see [the Docker sandbox operations guide](docs/operations/docker-sandbox.md). That boundary requires a trusted local Docker Engine, whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. Remote REST is limited to trusted single-tenant deployments over TLS. An optional owner-managed principal registry provides per-principal digest-only credentials and route roles, but it does not partition tenant data or provide per-principal quotas; the legacy shared-token path remains for compatibility. Browser authentication is unavailable in registry mode, and MCP stdio remains a local process interface. Multi-tenant and untrusted-network deployments are unsupported. Do not treat this as an autonomous decision system.
+> **PyPI alpha:** Install the published `0.0.1` distribution using the [installation guide](docs/installation/pypi-alpha.md). The release pipeline's PyPI publish job succeeded; the separate GitHub Release creation failed and is being recovered through the manual workflow-dispatch path. The current alpha remains DuckDB-backed and does not provide PostgreSQL connectivity. Query planning/execution, evidence journaling, explicit human-authored decision submission, DecisionTrace persistence/browsing, CLI, REST, MCP query tools, and browser UI are implemented. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. Linux deployments can explicitly select the additional Docker worker backend with `--sandbox-image` and an immutable local image ID; see [the Docker sandbox operations guide](docs/operations/docker-sandbox.md). That boundary requires a trusted local Docker Engine, whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. Remote REST is limited to trusted single-tenant deployments over TLS. An optional owner-managed principal registry provides per-principal digest-only credentials and route roles, but it does not partition tenant data or provide per-principal quotas; the legacy shared-token path remains for compatibility. Browser authentication is unavailable in registry mode, and MCP stdio remains a local process interface. Multi-tenant and untrusted-network deployments are unsupported. Do not treat this as an autonomous decision system.
 
 ## Try it locally with Docker (no Git or Python required)
 
@@ -35,18 +35,8 @@ instructions.
 
 ## Use the Python package
 
-The package exposes the `d2d` command (Python 3.13+). Until the first PyPI
-publication, install directly from a checkout of this repository:
-
-```bash
-python -m pip install .
-d2d demo --output ./analytics.duckdb
-d2d schema --catalog ./analytics.duckdb
-d2d query --catalog ./analytics.duckdb --question "count rows in sales"
-```
-
-After version 0.0.1 is published, a clean environment can install the pinned
-distribution instead:
+The package exposes the `d2d` command (Python 3.13+). Install the published
+alpha distribution in a clean environment:
 
 ```bash
 python -m pip install "data-to-decision-copilot==0.0.1"
@@ -56,7 +46,9 @@ d2d query --catalog ./analytics.duckdb --question "count rows in sales"
 ```
 
 The demo creates synthetic data and refuses to overwrite an existing catalog.
-No model or API key is required for the deterministic rules provider. See the
+No model or API key is required for the deterministic rules provider. If the
+PyPI index has not propagated in your region yet, use `python -m pip install .`
+from a checkout of the tagged source as a temporary fallback. See the
 [0.0.1 installation guide](docs/installation/pypi-alpha.md) and
 [alpha release scope](docs/releases/0.0.1-alpha.md).
 
