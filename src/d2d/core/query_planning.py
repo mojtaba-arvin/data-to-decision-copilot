@@ -268,7 +268,11 @@ def compile_query_plan(
         raise QueryPlanningError("sort keys must reference selected output names")
     projections = [_quote_identifier(item) for item in columns]
     for aggregate in plan.aggregates:
-        target = "*" if aggregate.column is None else _quote_identifier(aggregate.column)
+        target = "*"
+        if aggregate.column is not None:
+            if not isinstance(aggregate.column, str):
+                raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
+            target = _quote_identifier(aggregate.column)
         projections.append(
             f"{aggregate.function.value.upper()}({target}) AS {_quote_identifier(aggregate.alias)}"
         )
@@ -285,6 +289,8 @@ def compile_query_plan(
             FilterOperator.GTE: ">=", FilterOperator.LT: "<", FilterOperator.LTE: "<=",
         }
         for item in plan.filters:
+            if not isinstance(item.column, str):
+                raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
             column = _quote_identifier(item.column)
             if item.operator in operators:
                 clauses.append(f"{column} {operators[item.operator]} ?")
