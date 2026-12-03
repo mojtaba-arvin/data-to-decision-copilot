@@ -15,11 +15,7 @@ from d2d.core.contracts import (
     DecisionTrace,
     EvidenceBinding,
 )
-from d2d.protocols import EvidenceReader
-
-
-# Backwards-compatible internal alias; new adapters should import d2d.protocols.EvidenceReader.
-EvidenceStore = EvidenceReader
+from d2d.protocols import EvidenceReader as EvidenceStore
 
 
 @dataclass(frozen=True, slots=True)
