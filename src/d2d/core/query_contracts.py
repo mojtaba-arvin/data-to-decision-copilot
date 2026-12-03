@@ -91,6 +91,7 @@ class QueryPlan(BaseModel):
     schema_name: str = Field(min_length=1)
     table_name: str = Field(min_length=1)
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    semantic_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     columns: tuple[str, ...] = ()
     aggregates: tuple[AggregateSpec, ...] = ()
     filters: tuple[QueryFilter, ...] = ()
