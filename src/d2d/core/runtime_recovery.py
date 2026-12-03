@@ -113,9 +113,35 @@ def _journal_head(path: Path, table: str) -> tuple[int, str]:
     return count, GENESIS if row is None else str(row[1])
 
 
-def _schema_fingerprint(path: Path) -> str:
+def _legacy_schema_fingerprint(path: Path) -> str:
+    """Read the pre-normalization fingerprint that included the catalog filename."""
     with DuckDBConnector(path) as connector:
         return connector.snapshot().fingerprint
+
+
+def _schema_fingerprint(path: Path) -> str:
+    """Fingerprint logical schema independent of the catalog file's physical name."""
+    with DuckDBConnector(path) as connector:
+        snapshot = connector.snapshot()
+    canonical = [
+        {
+            "schema": item.table.schema,
+            "name": item.table.name,
+            "type": item.table.table_type,
+            "columns": [
+                {
+                    "name": column.name,
+                    "type": column.data_type,
+                    "nullable": column.nullable,
+                    "ordinal": column.ordinal_position,
+                    "default": column.default,
+                }
+                for column in item.columns
+            ],
+        }
+        for item in snapshot.tables
+    ]
+    return hashlib.sha256(_canonical(canonical)).hexdigest()
 
 
 def _copy_durable(source: Path, destination: Path) -> None:
@@ -480,9 +506,13 @@ def restore_runtime(
         staged.mkdir()
         for name in ARTIFACTS.values():
             _copy_durable(bundle / name, staged / name)
-        fingerprint = _schema_fingerprint(staged / ARTIFACTS["catalog"])
+        restored_catalog = staged / ARTIFACTS["catalog"]
+        fingerprint = _schema_fingerprint(restored_catalog)
         if fingerprint != manifest["catalog_schema_fingerprint"]:
-            raise ValueError("restored catalog schema fingerprint mismatch")
+            legacy_fingerprint = _legacy_schema_fingerprint(restored_catalog)
+            if legacy_fingerprint != manifest["catalog_schema_fingerprint"]:
+                raise ValueError("restored catalog schema fingerprint mismatch")
+            fingerprint = legacy_fingerprint
         counts = _verify_sqlite_stores(staged)
         for role in ("evidence", "decision_trace", "query_history"):
             _finalize_sqlite_snapshot(staged / ARTIFACTS[role])
