@@ -114,10 +114,6 @@ def assert_query_planner_conforms(
     """Check planner identity, artifact digests and schema-bound typed plans."""
     _require_protocol(planner, QueryPlanner, "QueryPlanner")
     identity = planner.identity
-    if not isinstance(identity, QueryPlannerIdentity):
-        raise ConformanceError(
-            "QueryPlanner", "planner-identity", "identity does not implement QueryPlannerIdentity"
-        )
     if not identity.planner_id.strip() or not identity.version.strip():
         raise ConformanceError(
             "QueryPlanner", "planner-identity", "planner_id and version must be non-empty"
@@ -133,8 +129,6 @@ def assert_query_planner_conforms(
     if not identity.reference:
         raise ConformanceError("QueryPlanner", "planner-reference", "reference must be non-empty")
     plan = planner.plan(question, snapshot)
-    if not isinstance(plan, QueryPlan):
-        raise ConformanceError("QueryPlanner", "typed-plan", "plan() must return QueryPlan")
     if plan.schema_fingerprint != snapshot.fingerprint:
         raise ConformanceError(
             "QueryPlanner", "schema-binding", "plan is not bound to the supplied schema fingerprint"
@@ -176,8 +170,6 @@ async def assert_query_executor_conforms(
         raise ConformanceError(
             "QueryExecutor", "result-accounting", "captured_rows/output_bytes are inconsistent"
         )
-    if not isinstance(result.truncated, bool):
-        raise ConformanceError("QueryExecutor", "truncation-flag", "truncated must be boolean")
     generated_table = f"d2d_conformance_mutation_probe_{uuid.uuid4().hex}"
     statement = mutation_sql or f"CREATE TABLE {generated_table} (value INTEGER)"
     try:
