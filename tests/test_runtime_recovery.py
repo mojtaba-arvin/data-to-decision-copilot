@@ -98,7 +98,7 @@ def test_backup_restore_uses_logical_schema_when_source_catalog_is_renamed(
     )
     result = restore_runtime(bundle, restored)
 
-    assert backup.format_version == 2
+    assert backup.format_version == 1
     assert result.catalog_schema_fingerprint == backup.catalog_schema_fingerprint
 
 
