@@ -9,6 +9,16 @@ from d2d.core.contracts import (
     DecisionTrace,
     Evidence,
 )
+from d2d.core.query_contracts import (
+    AggregateFunction,
+    AggregateSpec,
+    FilterOperator,
+    QueryFilter,
+    QueryPlan,
+    QueryScalar,
+    QuerySort,
+    SortDirection,
+)
 from d2d.engine import (
     AuthorizationError,
     Engine,
@@ -40,6 +50,8 @@ __version__ = "0.0.2"
 
 __all__ = [
     "__version__",
+    "AggregateFunction",
+    "AggregateSpec",
     "Alternative",
     "AuthorizationError",
     "ClaimKind",
@@ -58,14 +70,20 @@ __all__ = [
     "EvidenceStore",
     "EvidenceVerification",
     "ExecutionContext",
+    "FilterOperator",
     "HumanProposalRequest",
     "IntegrityReport",
     "QueryExecutionResult",
+    "QueryFilter",
+    "QueryPlan",
+    "QueryScalar",
+    "QuerySort",
     "QueryExecutor",
     "QueryPlanner",
     "QueryPlannerIdentity",
     "QueryRequest",
     "QueryResult",
+    "SortDirection",
     "TraceStore",
     "TraceVerification",
     "UnsupportedBackendError",
