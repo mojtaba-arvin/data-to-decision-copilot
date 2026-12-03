@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +59,7 @@ class DiscoveryLimits:
 
 
 
+@runtime_checkable
 class DataSource(Protocol):
     """Structural contract implemented by bounded, read-only metadata adapters."""
 
