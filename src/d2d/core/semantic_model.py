@@ -124,6 +124,22 @@ class SemanticModel(BaseModel):
         """A changed schema invalidates the semantic model; no best-effort reuse."""
         return self.schema_fingerprint == snapshot.fingerprint
 
+    def validate_against(self, snapshot: SchemaSnapshot) -> None:
+        """Validate schema binding and every declared relationship endpoint."""
+        if not self.is_compatible_with(snapshot):
+            raise ValueError("semantic model schema fingerprint is stale")
+        relations = {
+            f"{table.table.schema}.{table.table.name}": {column.name for column in table.columns}
+            for table in snapshot.tables
+        }
+        for relationship in self.relationships:
+            left = relations.get(relationship.left_relation)
+            right = relations.get(relationship.right_relation)
+            if left is None or right is None:
+                raise ValueError(f"semantic relationship references an unknown relation: {relationship.relationship_id}")
+            if relationship.left_key not in left or relationship.right_key not in right:
+                raise ValueError(f"semantic relationship references an unknown key: {relationship.relationship_id}")
+
     def resolve_metric(self, term: str, *, locale: str | None = None) -> SemanticMetric | None:
         """Resolve only a unique approved metric; ambiguous terms deliberately abstain."""
         needle = term.strip().casefold()
