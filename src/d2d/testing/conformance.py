@@ -15,12 +15,14 @@ from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
 from d2d.protocols import (
     DataSource,
     EvidenceReader,
+    EvidenceVerification,
     EvidenceStore,
     QueryExecutionResult,
     QueryExecutor,
     QueryPlanner,
     QueryPlannerIdentity,
     TraceStore,
+    TraceVerification,
 )
 
 
@@ -202,6 +204,7 @@ def assert_evidence_store_conforms(
     """Check append, lookup and full-journal verification for an evidence store."""
     _require_protocol(store, EvidenceStore, "EvidenceStore")
     before = store.verify()
+    _require_protocol(before, EvidenceVerification, "EvidenceVerification")
     if not before.valid:
         raise ConformanceError("EvidenceStore", "pre-append-integrity", str(before.error))
     sequence = store.append(evidence)
@@ -211,6 +214,7 @@ def assert_evidence_store_conforms(
     if stored != evidence:
         raise ConformanceError("EvidenceStore", "read-after-write", "get() did not return the appended evidence")
     after = store.verify()
+    _require_protocol(after, EvidenceVerification, "EvidenceVerification")
     if not after.valid or after.records_checked < 1:
         raise ConformanceError("EvidenceStore", "post-append-integrity", str(after.error))
     return ConformanceReport(
@@ -233,6 +237,7 @@ def assert_trace_store_conforms(
     _require_protocol(store, TraceStore, "TraceStore")
     _require_protocol(evidence_store, EvidenceReader, "EvidenceReader")
     before = store.verify(evidence_store=evidence_store)
+    _require_protocol(before, TraceVerification, "TraceVerification")
     if not before.valid:
         raise ConformanceError("TraceStore", "pre-append-integrity", str(before.error))
     sequence = store.append(trace)
@@ -245,6 +250,7 @@ def assert_trace_store_conforms(
     if replayed != trace:
         raise ConformanceError("TraceStore", "evidence-aware-replay", "replay() changed the trace")
     after = store.verify(evidence_store=evidence_store)
+    _require_protocol(after, TraceVerification, "TraceVerification")
     if not after.valid or after.records_checked < 1:
         raise ConformanceError("TraceStore", "post-append-integrity", str(after.error))
     if after.evidence_checked < len(trace.evidence):
