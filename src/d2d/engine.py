@@ -313,7 +313,7 @@ class Engine:
         self, request: QueryRequest, *, context: ExecutionContext
     ) -> QueryResult:
         """Execute a query asynchronously and persist its evidence."""
-        payload = await self._aquery_payload(request, context=context)
+        payload = await self.aquery_payload(request, context=context)
         try:
             rows = cast(list[list[object]], payload["rows"])
             columns = cast(list[str], payload["columns"])
@@ -388,7 +388,7 @@ class Engine:
         the decision and claims; the existing policy evaluates them against the
         exact query evidence before a trace can be persisted.
         """
-        payload = self._submit_human_proposal_payload(request, context=context)
+        payload = self.submit_human_proposal_payload(request, context=context)
         try:
             return DecisionTrace.model_validate(payload["trace"])
         except (KeyError, TypeError, ValueError) as exc:
