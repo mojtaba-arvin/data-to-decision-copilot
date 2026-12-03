@@ -24,7 +24,7 @@ from d2d.core.runtime import (
 )
 from d2d.core.semantic_planning import RuleBasedSemanticPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor
-from d2d.protocols import Clock, EventSink
+from d2d.protocols import Clock, EventSink, EvidenceStore, QueryHistoryStore, TraceStore
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.runtime_services import LoggingEventSink, SystemClock
 
@@ -37,11 +37,11 @@ class CopilotService:
         *,
         source: DataSource,
         executor: QueryExecutor,
-        evidence_store: SQLiteEvidenceStore,
+        evidence_store: EvidenceStore,
         planner: QueryPlanner,
         source_id: str,
-        history_store: SQLiteQueryHistoryStore,
-        trace_store: SQLiteDecisionTraceStore,
+        history_store: QueryHistoryStore,
+        trace_store: TraceStore,
         clock: Clock | None = None,
         event_sink: EventSink | None = None,
     ) -> None:
@@ -346,6 +346,39 @@ def _validate_service_paths(
         )
 
 
+def build_service_with_adapters(
+    *,
+    source: DataSource,
+    executor: QueryExecutor,
+    evidence_store: EvidenceStore,
+    planner: QueryPlanner,
+    source_id: str,
+    history_store: QueryHistoryStore,
+    trace_store: TraceStore,
+    clock: Clock | None = None,
+    event_sink: EventSink | None = None,
+) -> CopilotService:
+    """Assemble the orchestration service from explicit structural adapters.
+
+    This factory performs no database creation or vendor-specific setup. The
+    caller owns construction and lifecycle of the supplied source and stores;
+    CopilotService closes its query-history adapter when closed.
+    """
+    if not source_id.strip():
+        raise ValueError("source_id must not be empty")
+    return CopilotService(
+        source=source,
+        executor=executor,
+        evidence_store=evidence_store,
+        planner=planner,
+        source_id=source_id,
+        history_store=history_store,
+        trace_store=trace_store,
+        clock=clock,
+        event_sink=event_sink,
+    )
+
+
 def build_service(
     *,
     catalog_path: str,
@@ -428,7 +461,7 @@ def build_service(
         trace_store = SQLiteDecisionTraceStore(
             trace_path, trusted_checkpoint=trace_checkpoint
         )
-        return CopilotService(
+        return build_service_with_adapters(
             source=source,
             executor=(
                 IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
