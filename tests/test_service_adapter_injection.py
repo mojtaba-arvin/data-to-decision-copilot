@@ -4,8 +4,6 @@ import asyncio
 from pathlib import Path
 
 import duckdb
-from d2d.semantic_planning import RuleBasedSemanticPlanner
-
 from d2d.application import build_service_with_adapters
 from d2d.connectors.base import SchemaSnapshot, TableInfo, TableSchema
 from d2d.connectors.duckdb import DuckDBConnector
@@ -24,6 +22,7 @@ from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
 from d2d.core.query_contracts import QueryPlan
 from d2d.core.query_planning import QueryPlannerIdentity
+from d2d.core.semantic_planning import RuleBasedSemanticPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor, QueryResult
 from d2d.protocols import (
     EvidenceReader,
