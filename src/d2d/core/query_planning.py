@@ -10,15 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.connectors.base import SchemaSnapshot, TableSchema
 from d2d.core.evidence import create_execution_evidence
-from d2d.core.query_contracts import (
-    AggregateFunction,
-    AggregateSpec,
-    FilterOperator,
-    QueryFilter,
-    QueryPlan,
-    QuerySort,
-    SortDirection,
-)
+from d2d.core.query_contracts import FilterOperator, QueryPlan, QueryScalar
 from d2d.core.sql_guard import validate_read_only_sql
 from d2d.operational_events import emit_subsystem_event
 from d2d.protocols import (
