@@ -82,13 +82,12 @@ def validate_review_corpus(document: object, *, require_release_ready: bool = Fa
         if language in LANGUAGES:
             category_coverage[language].add(str(case.get("category", "")))
             split_coverage[language].add(str(split))
-            if all(label in LANGUAGES for label in [language]):
-                key = _case_key(case) if _nonempty(case.get("premise")) and _nonempty(case.get("hypothesis")) else None
-                if key is not None:
-                    previous = seen_split_keys.get(key)
-                    if previous is not None and previous != split:
-                        errors.append(f"{prefix} duplicates premise/hypothesis across {previous} and {split} splits")
-                    seen_split_keys[key] = str(split)
+            key = _case_key(case) if _nonempty(case.get("premise")) and _nonempty(case.get("hypothesis")) else None
+            if key is not None:
+                previous = seen_split_keys.get(key)
+                if previous is not None and previous != split:
+                    errors.append(f"{prefix} duplicates premise/hypothesis across {previous} and {split} splits")
+                seen_split_keys[key] = str(split)
 
         annotations = case.get("independent_reviews")
         if not isinstance(annotations, list) or len(annotations) != 2:
@@ -108,7 +107,12 @@ def validate_review_corpus(document: object, *, require_release_ready: bool = Fa
                 reviewer_ids.append(str(reviewer_id))
             if not _nonempty(annotation.get("reviewer_role")):
                 errors.append(f"{review_prefix}.reviewer_role must be non-empty")
-            if language in LANGUAGES and language not in annotation.get("fluent_languages", []):
+            fluent_languages = annotation.get("fluent_languages")
+            if (
+                not isinstance(fluent_languages, list)
+                or not all(isinstance(item, str) for item in fluent_languages)
+                or (language in LANGUAGES and language not in fluent_languages)
+            ):
                 errors.append(f"{review_prefix} reviewer must declare fluency in {language}")
             if annotation.get("label") not in LABELS:
                 errors.append(f"{review_prefix}.label must be supported, contradicted, or unknown")
