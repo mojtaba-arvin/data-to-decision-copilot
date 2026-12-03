@@ -1,6 +1,6 @@
 .NOTPARALLEL:
 
-.PHONY: help lint test-unit test-integration test-all build verify-dist wheel-smoke check release-check release release-recover
+.PHONY: help lint test-unit test-integration test-all build verify-dist wheel-smoke typecheck check release-check release release-recover
 
 PYTHON ?= python3
 UV ?= uv
@@ -9,6 +9,7 @@ VERSION ?=
 help:
 	@printf '%s\n' \
 	  'lint             Run the repository Ruff gate' \
+	  'typecheck        Run strict Pyright checks for source and tests' \
 	  'test-unit        Run the complete pytest suite (the repository has one pytest suite)' \
 	  'test-integration Build/install the wheel and run the installed-wheel FastAPI example test' \
 	  'test-all         Run tests in sequence' \
@@ -22,6 +23,9 @@ help:
 
 lint:
 	$(UV) run --locked ruff check .
+
+typecheck:
+	$(UV) run --locked pyright
 
 # CI currently has one pytest suite; do not invent unit/integration markers.
 test-unit:
@@ -50,7 +54,7 @@ wheel-smoke: build
 	  export PATH="$${tmpdir}/venv/bin:$${PATH}"; \
 	  (cd "$${tmpdir}" && "$${tmpdir}/venv/bin/python" "$(CURDIR)/scripts/smoke_installed_wheel.py")
 
-check: help lint test-all verify-dist wheel-smoke
+check: help lint typecheck test-all verify-dist wheel-smoke
 
 release-check: check
 	@printf '%s\n' 'Local release gates passed. Publication still requires a clean main commit, matching annotated tag, GitHub CI, PyPI and GitHub Release verification.'
