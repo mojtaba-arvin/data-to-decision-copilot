@@ -53,6 +53,8 @@ def _small_corpus(path: Path) -> None:
 def _complete_packet(path: Path, reviewer_id: str, labels: dict[str, str]) -> None:
     packet = json.loads(path.read_text(encoding="utf-8"))
     packet["reviewer_id"] = reviewer_id
+    packet["reviewer_role"] = "fluent bilingual evidence reviewer"
+    packet["fluent_languages"] = ["en", "fa"]
     for case in packet["cases"]:
         case["review"]["label"] = labels[case["review_id"]]
         case["review"]["confidence"] = "high"
@@ -155,7 +157,9 @@ def test_adjudication_records_conflicts_without_claiming_release_eligibility(
     )
 
     assert result["review_status"] == "two_reviewer_adjudication_recorded"
-    assert result["reviewers"] == ["reviewer-a", "reviewer-b"]
+    assert [item["reviewer_id"] for item in result["reviewers"]] == ["reviewer-a", "reviewer-b"]
+    assert all(item["reviewer_role"] for item in result["reviewers"])
+    assert all(set(item["fluent_languages"]) == {"en", "fa"} for item in result["reviewers"])
     assert result["adjudicator"] == "review-lead"
     assert result["disagreement_count"] == 1
     assert result["release_eligible"] is False
@@ -218,4 +222,34 @@ def test_adjudication_rejects_missing_rationale(tmp_path: Path) -> None:
     packet_b["cases"][0]["review"]["rationale"] = " "
     reviewer_b.write_text(json.dumps(packet_b), encoding="utf-8")
     with pytest.raises(ValueError, match="requires a bounded rationale"):
+        adjudicate_reviews(reviewer_a, reviewer_b, private_map)
+
+
+def test_adjudication_requires_declared_fluency_for_every_packet_language(
+    tmp_path: Path,
+) -> None:
+    reviewer_a, reviewer_b, private_map = _export(tmp_path)
+    packet_a = json.loads(reviewer_a.read_text(encoding="utf-8"))
+    labels = {case["review_id"]: "supported" for case in packet_a["cases"]}
+    _complete_packet(reviewer_a, "reviewer-a", labels)
+    _complete_packet(reviewer_b, "reviewer-b", labels)
+
+    packet_b = json.loads(reviewer_b.read_text(encoding="utf-8"))
+    packet_b["fluent_languages"] = ["en"]
+    reviewer_b.write_text(json.dumps(packet_b), encoding="utf-8")
+    with pytest.raises(ValueError, match="declare fluency for every packet language"):
+        adjudicate_reviews(reviewer_a, reviewer_b, private_map)
+
+
+def test_adjudication_requires_reviewer_role_attestation(tmp_path: Path) -> None:
+    reviewer_a, reviewer_b, private_map = _export(tmp_path)
+    packet_a = json.loads(reviewer_a.read_text(encoding="utf-8"))
+    labels = {case["review_id"]: "supported" for case in packet_a["cases"]}
+    _complete_packet(reviewer_a, "reviewer-a", labels)
+    _complete_packet(reviewer_b, "reviewer-b", labels)
+
+    packet_b = json.loads(reviewer_b.read_text(encoding="utf-8"))
+    packet_b["reviewer_role"] = ""
+    reviewer_b.write_text(json.dumps(packet_b), encoding="utf-8")
+    with pytest.raises(ValueError, match="reviewer_role"):
         adjudicate_reviews(reviewer_a, reviewer_b, private_map)
