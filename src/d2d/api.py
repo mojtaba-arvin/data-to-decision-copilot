@@ -19,11 +19,11 @@ from typing import Any, cast
 from urllib.parse import unquote
 
 from d2d.application import CopilotService
+from d2d.core.contracts import Decision, DecisionClaim
 from d2d.core.model_planning import QueryAbstainedError
 from d2d.core.ollama_provider import OllamaProviderError, OllamaProviderTimeoutError
 from d2d.core.query_planning import QueryInputError
 from d2d.core.sql_executor import QueryExecutionError, QueryTimeoutError, QueryWorkerError
-from d2d.identity import IdentityRegistry
 from d2d.engine import (
     Engine,
     EngineCapability,
@@ -32,7 +32,7 @@ from d2d.engine import (
     HumanProposalRequest,
     QueryRequest,
 )
-from d2d.core.contracts import Decision, DecisionClaim
+from d2d.identity import IdentityRegistry
 from d2d.identity_quota import PrincipalQueryLimiter
 
 _MAX_BODY_BYTES = 8_192
@@ -422,7 +422,7 @@ def create_server(
                 if trace is None:
                     self._send(404, {"error": "trace_not_found"})
                 else:
-                    self._send(200, trace)
+                    self._send(200, trace.model_dump(mode="json"))
             else:
                 self._send(404, {"error": "not_found"})
 
