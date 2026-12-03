@@ -17,14 +17,32 @@ jobs:
   local-compose-image:
     name: Build and exercise the local Docker image
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Initialize acceptance report
+        run: |
+          mkdir -p artifacts
+          printf 'commit=%s\n' "${GITHUB_SHA}" > artifacts/docker-acceptance.txt
+          printf 'runner=%s\n' "$(uname -a)" >> artifacts/docker-acceptance.txt
+          printf 'docker_server=%s\n' "$(docker version --format '{{.Server.Version}}')" >> artifacts/docker-acceptance.txt
+          printf 'configured_limits=memory:2g,cpu:2,pids:64\n' >> artifacts/docker-acceptance.txt
       - name: Build the end-user image
         run: docker build --pull --tag d2d-local-smoke:${{ github.sha }} .
+      - name: Record image identity and size
+        run: |
+          set -euo pipefail
+          image="d2d-local-smoke:${GITHUB_SHA}"
+          image_id="$(docker image inspect --format='{{.Id}}' "$image")"
+          unpacked_bytes="$(docker image inspect --format='{{.Size}}' "$image")"
+          compressed_bytes="$(docker save "$image" | gzip -c | wc -c | tr -d '[:space:]')"
+          printf 'image_id=%s\n' "$image_id" >> artifacts/docker-acceptance.txt
+          printf 'image_unpacked_bytes=%s\n' "$unpacked_bytes" >> artifacts/docker-acceptance.txt
+          printf 'image_compressed_bytes=%s\n' "$compressed_bytes" >> artifacts/docker-acceptance.txt
       - name: Start with the same loopback-only boundary as Compose
         run: |
           set -euo pipefail
+          start_ns="$(python3 -c 'import time; print(time.time_ns())')"
           docker volume create d2d-local-smoke-data
           docker run -d --name d2d-local-smoke \
             --publish 127.0.0.1:18765:8765 \
@@ -34,41 +52,99 @@ jobs:
             --cap-drop=ALL \
             --security-opt=no-new-privileges:true \
             --pids-limit=64 --memory=2g --cpus=2 \
-            d2d-local-smoke:${{ github.sha }}
+            d2d-local-smoke:${GITHUB_SHA}
           ready=0
           for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:18765/health >/dev/null; then
+            if curl --fail-with-body --show-error --silent http://127.0.0.1:18765/health >/dev/null; then
               ready=1
               break
             fi
             sleep 2
           done
           if [ "$ready" -ne 1 ]; then
-            docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' d2d-local-smoke
             docker logs d2d-local-smoke
             exit 1
           fi
-          curl --fail --silent http://127.0.0.1:18765/health
-          curl --fail --silent http://127.0.0.1:18765/ | grep -q 'Data-to-Decision Copilot'
-      - name: Verify the demo query and persistent history
+          ready_ns="$(python3 -c 'import time; print(time.time_ns())')"
+          startup_ms="$(python3 -c 'import sys; print(round((int(sys.argv[2])-int(sys.argv[1]))/1_000_000, 2))' "$start_ns" "$ready_ns")"
+          printf 'startup_to_health_ready_ms=%s\n' "$startup_ms" >> artifacts/docker-acceptance.txt
+          printf 'idle_container_stats=%s\n' "$(docker stats --no-stream --format 'cpu={{.CPUPerc}},memory={{.MemUsage}}' d2d-local-smoke)" >> artifacts/docker-acceptance.txt
+          curl --fail-with-body --show-error --silent http://127.0.0.1:18765/health
+          curl --fail-with-body --show-error --silent http://127.0.0.1:18765/ | grep -q 'Data-to-Decision Copilot'
+      - name: Verify query, decision trace, restart persistence, and load metrics
         run: |
           set -euo pipefail
-          response="$(curl --fail --silent \
+          volume_bytes() {
+            docker exec d2d-local-smoke python -c 'import os; p="/data"; print(sum(os.path.getsize(os.path.join(root,name)) for root,_,files in os.walk(p) for name in files))'
+          }
+          volume_before="$(volume_bytes)"
+          response="$(curl --fail-with-body --show-error --silent \
             -H 'Content-Type: application/json' \
             --data '{"question":"count rows in sales"}' \
             http://127.0.0.1:18765/v1/query)"
-          printf '%s' "$response" | python -c 'import json,sys; p=json.load(sys.stdin); assert p["rows"] == [[4]], p; assert p["evidence_id"]'
+          evidence_id="$(printf '%s' "$response" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["rows"] == [[4]], p; print(p["evidence_id"])')"
+          decision_payload="$(python3 -c 'import json,sys; e=sys.argv[1]; print(json.dumps({"question":"count rows in sales","evidence_id":e,"decision":{"action":"Review current sales","rationale":"Use the verified sales count as a baseline for manual review.","evidence_ids":[e],"confidence":"medium","alternatives":[{"action":"Keep the current approach","trade_off":"Could miss a material change in sales."}],"reversal_conditions":["Reconsider when the next verified sales count changes."],"caveats":[]},"claims":[{"claim_id":"sales-count","statement":"The sales count is 4.","evidence_ids":[e],"kind":"fact"}]}))' "$evidence_id")"
+          decision_response="$(curl --fail-with-body --show-error --silent \
+            -H 'Content-Type: application/json' \
+            --data "$decision_payload" \
+            http://127.0.0.1:18765/v1/decision)"
+          trace_id="$(printf '%s' "$decision_response" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["trace"]["trace_id"])')"
+          trace_response="$(curl --fail-with-body --show-error --silent "http://127.0.0.1:18765/v1/traces/$trace_id")"
+          printf '%s' "$trace_response" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["trace_id"]'
+          for attempt in $(seq 1 10); do
+            curl --fail-with-body --show-error --silent -H 'Content-Type: application/json' \
+              --data '{"question":"count rows in sales"}' \
+              http://127.0.0.1:18765/v1/query >/dev/null
+          done
+          printf 'load_container_stats=%s\n' "$(docker stats --no-stream --format 'cpu={{.CPUPerc}},memory={{.MemUsage}}' d2d-local-smoke)" >> artifacts/docker-acceptance.txt
+          volume_after="$(volume_bytes)"
+          printf 'volume_bytes_before=%s\nvolume_bytes_after=%s\nvolume_growth_bytes=%s\n' "$volume_before" "$volume_after" "$((volume_after-volume_before))" >> artifacts/docker-acceptance.txt
           docker restart d2d-local-smoke
+          ready=0
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:18765/health >/dev/null; then
+            if curl --fail-with-body --show-error --silent http://127.0.0.1:18765/health >/dev/null; then
+              ready=1
               break
             fi
             sleep 2
           done
-          history="$(curl --fail --silent http://127.0.0.1:18765/v1/history)"
-          printf '%s' "$history" | python -c 'import json,sys; p=json.load(sys.stdin); assert p["items"] and p["items"][0]["question"] == "count rows in sales", p'
+          test "$ready" -eq 1
+          history="$(curl --fail-with-body --show-error --silent http://127.0.0.1:18765/v1/history)"
+          printf '%s' "$history" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["items"] and p["items"][0]["question"] == "count rows in sales", p'
+          persisted_trace="$(curl --fail-with-body --show-error --silent "http://127.0.0.1:18765/v1/traces/$trace_id")"
+          printf '%s' "$persisted_trace" | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["trace_id"], p'
+          printf 'evidence_id=%s\ntrace_id=%s\nrestart_history_and_trace=persisted\n' "$evidence_id" "$trace_id" >> artifacts/docker-acceptance.txt
+      - name: Verify full runtime backup/restore and public Engine consumer
+        run: |
+          set -euo pipefail
+          docker stop d2d-local-smoke
+          image="d2d-local-smoke:${GITHUB_SHA}"
+          docker run --rm --read-only \
+            --mount type=volume,source=d2d-local-smoke-data,target=/data \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
+            --entrypoint sh "$image" -c '
+              set -eu
+              d2d recovery backup --catalog /data/analytics.duckdb \
+                --evidence-db /data/evidence.sqlite --trace-db /data/traces.sqlite \
+                --history-db /data/history.sqlite --output /tmp/d2d-recovery > /tmp/backup.json
+              d2d recovery restore --bundle /tmp/d2d-recovery \
+                --output /tmp/d2d-restored > /tmp/restore.json
+              python -c "import json; p=json.load(open(\"/tmp/restore.json\")); assert p[\"artifacts_verified\"] == 4, p; assert p[\"evidence_records\"] > 0, p; assert p[\"decision_trace_records\"] > 0, p; assert p[\"traces_evidence_checked\"] > 0, p"
+              python -c "from d2d import Engine,EngineCapability,EngineConfig,ExecutionContext,QueryRequest; c=ExecutionContext(subject_id=\"ci-custom-consumer\",tenant_id=\"local\",capabilities=frozenset(EngineCapability)); cfg=EngineConfig(catalog_path=\"/tmp/d2d-restored/catalog.duckdb\",evidence_path=\"/tmp/d2d-restored/evidence.sqlite\",history_path=\"/tmp/d2d-restored/query-history.sqlite\",trace_path=\"/tmp/d2d-restored/decision-traces.sqlite\"); e=Engine.open(cfg); r=e.query(QueryRequest(\"count rows in sales\"),context=c); assert r.rows==((4,),),r; assert e.verify_evidence(context=c).valid; assert e.verify_traces(context=c).valid; e.close()"
+              cat /tmp/backup.json /tmp/restore.json
+            '
+          printf '%s\n' 'custom_public_engine_consumer=passed_on_restored_bundle' 'full_runtime_backup_restore=passed' >> artifacts/docker-acceptance.txt
+          printf '%s\n' 'backup and restore reports are included in the Docker run logs' >> artifacts/docker-acceptance.txt
       - name: Clean up
         if: always()
         run: |
           docker rm --force d2d-local-smoke || true
           docker volume rm d2d-local-smoke-data || true
+      - name: Upload Docker acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d2d-docker-acceptance-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 30
