@@ -51,7 +51,7 @@ def create_decision_trace(
     claims: tuple[DecisionClaim, ...],
     planner_version: str,
     policy_version: str,
-    evidence_store: EvidenceReader,
+    evidence_store: EvidenceStore,
 ) -> DecisionTrace:
     """Create a trace only from evidence present in a valid evidence journal."""
     journal_report = evidence_store.verify()
