@@ -572,6 +572,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             tls_certfile=args.tls_certfile,
             tls_keyfile=args.tls_keyfile,
             identity_registry_configured=identity_registry is not None,
+            allow_insecure_container_bind=args.allow_insecure_container_bind,
         )
     protected_paths: list[str | Path] = []
     if args.command in {"query", "serve", "mcp"}:
@@ -712,6 +713,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 bearer_token=os.environ.get(args.bearer_token_env),
                 tls_certfile=args.tls_certfile, tls_keyfile=args.tls_keyfile,
                 identity_registry=identity_registry,
+                allow_insecure_container_bind=args.allow_insecure_container_bind,
             )
             logging.basicConfig(level=logging.INFO, format="%(message)s")
             serve_thread = Thread(
