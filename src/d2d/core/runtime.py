@@ -12,8 +12,6 @@ from decimal import Decimal, InvalidOperation
 from d2d.core.contracts import (
     ClaimKind,
     Confidence,
-    Decision,
-    DecisionClaim,
     DecisionTrace,
     Evidence,
 )
