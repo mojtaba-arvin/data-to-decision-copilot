@@ -9,6 +9,10 @@ from contextlib import closing, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Lock
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from d2d.protocols import AdapterCapabilities
 
 QUERY_HISTORY_SCHEMA_VERSION = 1
 
@@ -161,7 +165,7 @@ class SQLiteQueryHistoryStore:
         return self._max_records
 
     @property
-    def capabilities(self):
+    def capabilities(self) -> AdapterCapabilities:
         """Declare boundedness only when history retention is explicitly capped."""
         from d2d.protocols import AdapterCapabilities
 
