@@ -48,19 +48,58 @@ def _head(generation: int, marker: str) -> RetentionAnchorHead:
 def main() -> None:
     table = os.environ.get("D2D_AWS_GUARD_TABLE", "")
     region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
-    if not table or not region:
-        raise SystemExit("set D2D_AWS_GUARD_TABLE and AWS_REGION")
-    client = boto3.client(
-        "dynamodb",
-        region_name=region,
-        config=Config(
-            connect_timeout=3,
-            read_timeout=5,
-            retries={"total_max_attempts": 1},
-        ),
+    workload_profile = os.environ.get("D2D_AWS_GUARD_WORKLOAD_PROFILE", "")
+    admin_profile = os.environ.get("D2D_AWS_GUARD_ADMIN_PROFILE", "")
+    if not table or not region or not workload_profile or not admin_profile:
+        raise SystemExit(
+            "set D2D_AWS_GUARD_TABLE, AWS_REGION, "
+            "D2D_AWS_GUARD_WORKLOAD_PROFILE, and D2D_AWS_GUARD_ADMIN_PROFILE"
+        )
+    config = Config(
+        connect_timeout=3,
+        read_timeout=5,
+        retries={"total_max_attempts": 1},
     )
-    identity = boto3.client("sts", region_name=region).get_caller_identity()
-    print(f"Workload principal account={identity['Account']} arn={identity['Arn']}")
+    workload_session = boto3.Session(profile_name=workload_profile)
+    admin_session = boto3.Session(profile_name=admin_profile)
+    client = workload_session.client("dynamodb", region_name=region, config=config)
+    admin_client = admin_session.client("dynamodb", region_name=region, config=config)
+    workload_identity = workload_session.client("sts", region_name=region).get_caller_identity()
+    admin_identity = admin_session.client("sts", region_name=region).get_caller_identity()
+    if workload_identity["Account"] == admin_identity["Account"]:
+        raise SystemExit(
+            "automated qualification requires workload and table-administration principals "
+            "in separate AWS accounts; same-account security boundaries require a separately "
+            "reviewed manual evidence package"
+        )
+    if workload_identity["Arn"] == admin_identity["Arn"]:
+        raise SystemExit("workload and table-administration principals must be distinct")
+    print(
+        f"Workload principal account={workload_identity['Account']} "
+        f"arn={workload_identity['Arn']}"
+    )
+    print(
+        f"Independent administrator account={admin_identity['Account']} "
+        f"arn={admin_identity['Arn']}"
+    )
+
+    table_response = admin_client.describe_table(TableName=table)
+    table_value = table_response.get("Table")
+    if not isinstance(table_value, dict):
+        raise AssertionError("administrator could not read DynamoDB table metadata")
+    if table_value.get("DeletionProtectionEnabled") is not True:
+        raise AssertionError("DynamoDB table deletion protection is not enabled")
+    encryption = table_value.get("SSEDescription")
+    if not isinstance(encryption, dict) or encryption.get("Status") != "ENABLED":
+        raise AssertionError("DynamoDB server-side encryption is not enabled")
+    backups = admin_client.describe_continuous_backups(TableName=table)
+    backup_description = backups.get("ContinuousBackupsDescription")
+    if not isinstance(backup_description, dict):
+        raise AssertionError("administrator could not read continuous-backup status")
+    recovery = backup_description.get("PointInTimeRecoveryDescription")
+    if not isinstance(recovery, dict) or recovery.get("PointInTimeRecoveryStatus") != "ENABLED":
+        raise AssertionError("DynamoDB point-in-time recovery is not enabled")
+
     guard = DynamoDBRetentionAnchorHeadGuard(client=client, table_name=table)
     if guard.read_head() is not None:
         raise SystemExit(
@@ -108,7 +147,7 @@ def main() -> None:
     else:
         raise AssertionError("workload principal unexpectedly has dynamodb:DeleteItem")
 
-    print("PASS: strong read, initial CAS, concurrent writer exclusion, stale/fork rejection, lost-response retry, DeleteItem denied")
+    print("PASS: separate AWS accounts, deletion protection, SSE, PITR, strong read, initial CAS, concurrent writer exclusion, stale/fork rejection, lost-response retry, DeleteItem denied")
 
 
 if __name__ == "__main__":
