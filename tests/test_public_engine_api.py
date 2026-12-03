@@ -52,7 +52,7 @@ def open_engine(tmp_path: Path) -> Engine:
 
 def test_importing_public_package_does_not_load_host_or_provider_integrations() -> None:
     script = (
-        "import sys; import d2d; "
+        "import sys; import d2d; import d2d.testing.conformance; "
         "assert 'd2d.application' not in sys.modules; "
         "assert 'fastapi' not in sys.modules; "
         "assert 'ollama' not in sys.modules; assert 'duckdb' not in sys.modules; "
