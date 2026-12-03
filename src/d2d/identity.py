@@ -115,6 +115,14 @@ class IdentityRegistry:
         """Return the immutable set of tenant IDs represented by active or inactive entries."""
         return tuple(sorted({principal.tenant_id for _, principal, _ in self._entries}))
 
+    @property
+    def tenant_id(self) -> str:
+        """Return the sole configured tenant ID for single-tenant Engine binding."""
+        tenant_ids = self.tenant_ids
+        if len(tenant_ids) != 1:
+            raise ValueError("identity registry contains multiple tenants")
+        return tenant_ids[0]
+
     def authenticate(self, bearer_token: str | None) -> Principal | None:
         """Authenticate without revealing which configured digest matched."""
         if bearer_token is None or not bearer_token:
