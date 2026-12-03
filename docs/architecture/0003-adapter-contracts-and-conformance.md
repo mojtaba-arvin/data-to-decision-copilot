@@ -1,6 +1,6 @@
 # ADR 0003: Public adapter protocols and conformance
 
-- Status: Partial implementation candidate in PR #265. Parent #249 remains open; follow-up slices are #266–#269.
+- Status: Partial implementation merged in PR #265; #266, #267 and #269 are implemented. Parent #249 remains open for #268 and the complete adapter-swap acceptance.
 - Date: 2026-12-03
 - Depends on: ADR 0001, ADR 0002, public Engine API in #248.
 
@@ -18,6 +18,7 @@ The public contracts are:
 | `EvidenceReader` | Read and verify persisted evidence |
 | `EvidenceStore` | Append, retrieve and verify immutable evidence records |
 | `TraceStore` | Append, retrieve, replay and verify traces against linked evidence |
+| `QueryHistoryStore` | Append and list metadata-only query history with a declared retention bound |
 
 Backend-neutral result contracts include `QueryExecutionResult`, `EvidenceVerification` and `TraceVerification`.
 
@@ -25,7 +26,8 @@ Backend-neutral result contracts include `QueryExecutionResult`, `EvidenceVerifi
 
 - QueryPlanningRuntime depends on DataSource, QueryPlanner, QueryExecutor and EvidenceStore protocols.
 - DecisionRuntime depends on EvidenceReader and TraceStore protocols.
-- SQLiteEvidenceStore and SQLiteDecisionTraceStore remain the default local implementations.
+- SQLiteEvidenceStore, SQLiteDecisionTraceStore and SQLiteQueryHistoryStore remain the default local implementations.
+- `build_service_with_adapters` assembles the shared orchestration service from explicit source, planner, executor, evidence, trace and history protocols; injected adapter ownership is explicit.
 - DuckDBConnector and DuckDBQueryExecutor remain the default query adapters.
 - Concrete adapters are assembled by the current application factory; this ADR does not add dynamic plugin discovery or claim that arbitrary adapters can yet be injected through the public Engine constructor.
 - The 0.0.2 Engine remains DuckDB-only. Public adapter injection is gated on #249 acceptance and follow-up Engine integration.
@@ -45,6 +47,7 @@ The new EvidenceStore protocol is the write-capable append/get/verify contract. 
 - `assert_query_executor_conforms`: parameter binding, result accounting and rejection of mutating SQL.
 - `assert_evidence_store_conforms`: append/read-after-write and full journal verification.
 - `assert_trace_store_conforms`: append, read, evidence-aware replay and linked-evidence verification.
+- `assert_query_history_store_conforms`: retention-bound metadata, append and read-after-write.
 
 The testkit does not import pytest or any concrete database driver. Adapter authors can call these helpers from pytest, unittest or their own test runner. Built-in DuckDB/SQLite adapters are exercised in `tests/test_adapter_conformance.py`.
 
@@ -55,7 +58,7 @@ The testkit does not import pytest or any concrete database driver. Adapter auth
 - #268: Adapter isolation capability declarations and opt-in entry-point discovery semantics.
 - #269: QueryHistoryStore and explicit dependency-injection / adapter-swap matrix.
 
-The current PR implements only the data/query/evidence/trace protocol foundation. Do not close #249 when PR #265 merges.
+The current PR implements the QueryHistoryStore protocol and explicit shared-service injection. PR #269 does not close #249; #268 and full adapter-swap acceptance remain outstanding.
 
 ## Explicit non-goals
 
