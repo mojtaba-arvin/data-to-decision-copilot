@@ -15,6 +15,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from d2d.query_history import QueryHistoryItem
+
 from d2d.connectors.base import SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence
 from d2d.core.decision_contracts import DecisionPlan, PlannerRequest
@@ -22,6 +24,7 @@ from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
 from d2d.protocols import (
     DataSource,
+    QueryHistoryStore,
     EvidenceReader,
     EvidenceStore,
     EvidenceVerification,
@@ -335,6 +338,28 @@ def assert_structured_plan_provider_conforms(
     return ConformanceReport(
         adapter=type(provider).__name__,
         checks=("protocol-shape", "non-empty-response", "response-byte-limit", "json-response", "json-object", "query-plan-schema"),
+    )
+
+
+
+
+
+def assert_query_history_store_conforms(
+    store: QueryHistoryStore, *, item: QueryHistoryItem
+) -> ConformanceReport:
+    """Check append/read-after-write and retention metadata for query history."""
+    _require_protocol(store, QueryHistoryStore, "QueryHistoryStore")
+    maximum = store.max_records
+    if maximum is not None and maximum < 1:
+        raise ConformanceError("QueryHistoryStore", "retention-bound", "max_records must be positive or None")
+    store.append(item)
+    stored = store.list(limit=1)
+    if not stored or stored[0] != item:
+        raise ConformanceError("QueryHistoryStore", "read-after-write", "list() did not return the appended item")
+    return ConformanceReport(
+        adapter=type(store).__name__,
+        checks=("protocol-shape", "retention-bound", "append", "read-after-write"),
+        records_checked=1,
     )
 
 
