@@ -2,7 +2,7 @@
 
 - **Status:** Accepted for staged implementation
 - **Date:** 2026-12-03
-- **Tracking:** #261; implementation #252 and #236
+- **Tracking:** #261; core context/budget implementation #252, shared storage isolation #236, REST principal mapping #273
 
 ## Context
 
@@ -18,7 +18,8 @@ Tenant isolation must cover catalogs/data sources, evidence, DecisionTrace, quer
 
 ## Consequences
 
-- #252 defines the context/capability contract; #236 implements tenant partitioning and isolation.
+- #252 defines immutable subject/tenant/capability/budget contracts, per-subject concurrency and resource enforcement; #236 implements tenant-partitioned storage and isolation.
+- #273 maps authenticated IdentityRegistry principals into Engine ExecutionContext at the reference REST boundary; no authentication provider is bundled.
 - PR #245 is a partial implementation only. Preserve its work, but do not merge until exact-head checks pass and identity/context ownership matches this ADR.
 - Single-tenant behavior remains the supported default while isolation is incomplete.
 - Host authentication and Engine authorization remain distinct responsibilities.
