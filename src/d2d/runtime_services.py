@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from d2d.operational_events import emit_subsystem_event
-from d2d.protocols import Clock, EventSink
+from d2d.protocols import Clock
 
 
 @dataclass(frozen=True, slots=True)
