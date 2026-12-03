@@ -35,7 +35,6 @@ from d2d.engine import (
 )
 from d2d.identity import IdentityRegistry
 from d2d.identity_quota import PrincipalQueryLimiter
-from d2d.protocols import AdapterCapabilities
 from d2d.tenant_runtime import TenantServicePool
 
 _MAX_BODY_BYTES = 8_192
@@ -189,11 +188,7 @@ def create_server(
     engine: Engine | None = None
     if isinstance(service, TenantServicePool):
         capabilities = service.capabilities
-        if (
-            not isinstance(capabilities, AdapterCapabilities)
-            or not capabilities.tenant_scoping
-            or capabilities.isolation_scope != "process"
-        ):
+        if not capabilities.tenant_scoping or capabilities.isolation_scope != "process":
             raise ValueError(
                 "multi-tenant REST requires an adapter that explicitly declares process-scoped tenant isolation"
             )
