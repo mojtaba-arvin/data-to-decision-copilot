@@ -62,10 +62,10 @@ from d2d.protocols import (
     QueryHistoryStore,
     QueryPlanner,
     QueryPlannerIdentity,
-    require_adapter_capabilities,
     StructuredPlanProvider,
     TraceStore,
     TraceVerification,
+    require_adapter_capabilities,
 )
 
 __version__ = "0.0.2"
