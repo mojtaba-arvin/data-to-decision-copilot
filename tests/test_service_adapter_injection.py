@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import cast
 
 import duckdb
 
@@ -120,7 +121,7 @@ class FakeTraceStore:
         return self.delegate.count()
 
     def list(
-        self, *, limit: int = 100, evidence_store: EvidenceStore | None = None
+        self, *, limit: int = 100, evidence_store: EvidenceReader | None = None
     ) -> list[DecisionTrace]:
         return self.delegate.list(limit=limit, evidence_store=evidence_store)
 
@@ -268,8 +269,7 @@ def test_fake_adapters_pass_public_conformance_and_service_injection(tmp_path: P
             decision=proposal.model_dump(mode="json"),
             claims=[proposal_claim.model_dump(mode="json")],
         )
-        trace_payload = decision_result["trace"]
-        assert isinstance(trace_payload, dict)
+        trace_payload = cast(dict[str, object], decision_result["trace"])
         trace_id = str(trace_payload["trace_id"])
         assert service.get_trace(trace_id) is not None
         assert service.verify_traces().valid
