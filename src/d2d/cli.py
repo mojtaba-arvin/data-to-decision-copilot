@@ -282,6 +282,11 @@ def build_parser() -> argparse.ArgumentParser:
                 "--tenant-resources", type=Path,
                 help="Owner-only tenant-to-catalog/journal/recovery mapping; requires --identity-file",
             )
+            command.add_argument(
+                "--allow-insecure-container-bind",
+                action="store_true",
+                help="Allow unauthenticated HTTP on 0.0.0.0; operator must enforce loopback-only host port publishing",
+            )
             command.add_argument("--tls-certfile", help="PEM server certificate (required for remote binds)")
             command.add_argument("--tls-keyfile", help="PEM private key (required for remote binds)")
     return parser
