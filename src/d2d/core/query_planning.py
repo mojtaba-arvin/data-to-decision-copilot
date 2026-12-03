@@ -6,13 +6,12 @@ import json
 import time
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from d2d.connectors.base import DataSource, SchemaSnapshot, TableSchema
+from d2d.connectors.base import SchemaSnapshot, TableSchema
 from d2d.core.evidence import create_execution_evidence
-from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.protocols import DataSource, EvidenceStore, QueryExecutor, QueryPlanner
 from d2d.core.sql_executor import QueryResult
 from d2d.core.sql_guard import validate_read_only_sql
 from d2d.operational_events import emit_subsystem_event
@@ -265,14 +264,6 @@ class QueryPlannerIdentity(BaseModel):
         return f"{self.planner_id}@{self.version}#sha256:{self.artifact_sha256}"
 
 
-class QueryPlanner(Protocol):
-    """Model/provider adapter: natural-language intent to typed QueryPlan."""
-
-    @property
-    def identity(self) -> QueryPlannerIdentity: ...
-
-    def plan(self, question: str, snapshot: SchemaSnapshot) -> QueryPlan: ...
-
 
 @dataclass(frozen=True, slots=True)
 class DeterministicQueryPlanner:
@@ -318,17 +309,6 @@ class QueryPlanningResult:
     prompt_sha256: str
 
 
-class QueryExecutor(Protocol):
-    """Execution boundary shared by in-process and supervised query engines."""
-
-    async def execute(
-        self,
-        sql: str,
-        parameters: list[object] | tuple[object, ...] | None = None,
-        *,
-        dialect: str = "duckdb",
-    ) -> QueryResult: ...
-
 
 class QueryPlanningRuntime:
     """Discover schema, plan, compile, execute, and persist execution evidence."""
@@ -339,7 +319,7 @@ class QueryPlanningRuntime:
         source_id: str,
         data_source: DataSource,
         executor: QueryExecutor,
-        evidence_store: SQLiteEvidenceStore,
+        evidence_store: EvidenceStore,
     ) -> None:
         if not source_id.strip():
             raise ValueError("source_id must not be empty")
