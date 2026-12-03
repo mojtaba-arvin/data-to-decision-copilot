@@ -288,10 +288,10 @@ class Engine:
             event_sink=resolved_event_sink,
         )
 
-    async def _aquery_payload(
+    async def query_payload(
         self, request: QueryRequest, *, context: ExecutionContext
     ) -> dict[str, object]:
-        """Internal transport adapter retaining the complete service response."""
+        """Return the complete, budget-enforced response for trusted transport adapters."""
         self._ensure_open()
         self._require(context, EngineCapability.QUERY_EXECUTE)
         self._acquire_subject_slot(context)
@@ -363,10 +363,10 @@ class Engine:
             error=report.error,
         )
 
-    def _submit_human_proposal_payload(
+    def submit_human_proposal_payload(
         self, request: HumanProposalRequest, *, context: ExecutionContext
     ) -> dict[str, object]:
-        """Internal transport adapter retaining policy metadata and trace payload."""
+        """Return policy metadata and trace payload for trusted transport adapters."""
         self._ensure_open()
         self._require(context, EngineCapability.DECISION_SUBMIT)
         payload = self._service.decide(
