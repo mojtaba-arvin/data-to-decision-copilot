@@ -44,6 +44,8 @@ class CopilotService:
         trace_store: TraceStore,
         clock: Clock | None = None,
         event_sink: EventSink | None = None,
+        close_source: bool = True,
+        close_history_store: bool = True,
     ) -> None:
         self._source = source
         self._source_id = source_id
@@ -53,6 +55,8 @@ class CopilotService:
         self._planner = planner
         self._clock = clock or SystemClock()
         self._event_sink = event_sink or LoggingEventSink(self._clock)
+        self._close_source = close_source
+        self._close_history_store = close_history_store
         self._runtime = QueryPlanningRuntime(
             source_id=source_id,
             data_source=source,
@@ -281,9 +285,10 @@ class CopilotService:
 
     def close(self) -> None:
         """Close the owned DuckDB catalog connection."""
-        if isinstance(self._source, DuckDBConnector):
+        if self._close_source and isinstance(self._source, DuckDBConnector):
             self._source.close()
-        self._history_store.close()
+        if self._close_history_store:
+            self._history_store.close()
 
 
 def _database_path_identity(
@@ -357,12 +362,14 @@ def build_service_with_adapters(
     trace_store: TraceStore,
     clock: Clock | None = None,
     event_sink: EventSink | None = None,
+    close_source: bool = False,
+    close_history_store: bool = False,
 ) -> CopilotService:
     """Assemble the orchestration service from explicit structural adapters.
 
     This factory performs no database creation or vendor-specific setup. The
-    caller owns construction and lifecycle of the supplied source and stores;
-    CopilotService closes its query-history adapter when closed.
+    caller owns construction and lifecycle of supplied adapters by default.
+    Set close_source/close_history_store only when ownership is transferred.
     """
     if not source_id.strip():
         raise ValueError("source_id must not be empty")
@@ -376,6 +383,8 @@ def build_service_with_adapters(
         trace_store=trace_store,
         clock=clock,
         event_sink=event_sink,
+        close_source=close_source,
+        close_history_store=close_history_store,
     )
 
 
@@ -475,6 +484,8 @@ def build_service(
             trace_store=trace_store,
             clock=clock,
             event_sink=event_sink,
+            close_source=True,
+            close_history_store=True,
         )
     except BaseException:
         if history_store is not None:
