@@ -9,6 +9,7 @@ baseline; it is not a production-readiness claim.
 ### Added
 - Public Python Engine facade with typed requests/results, explicit lifecycle, sync/async query entry points, and capability-checked ExecutionContext.
 - Typed evidence retrieval and evidence/trace journal verification from a clean Python consumer.
+- Capability-gated submission of caller-authored decision proposals after evidence and policy verification; no automatic recommendation generation.
 - Runnable Python quickstart exercised by the source test suite and installed-wheel smoke.
 
 ### Changed
