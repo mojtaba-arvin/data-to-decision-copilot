@@ -9,25 +9,10 @@ stable public Engine API described in the architecture roadmap.
 - Python 3.13 or newer.
 - A supported environment for the DuckDB wheel distributed by PyPI.
 
-## Install from this repository (before the first PyPI publication)
+## Install the published PyPI distribution
 
-The package is installable directly from a checkout. From the repository root:
-
-```bash
-python -m pip install .
-d2d demo --output ./analytics.duckdb
-d2d query --catalog ./analytics.duckdb --question "count rows in sales"
-```
-
-This installs the package declared by the current `pyproject.toml`; it does not
-require a published PyPI release. The demo creates a synthetic catalog and
-refuses to overwrite an existing path. The query interface emits JSON. This
-local CLI workflow requires no Docker, hosted model, or API key after
-dependencies are installed.
-
-## Install from PyPI (after publication)
-
-Once version 0.0.1 has actually been published, the equivalent clean install is:
+The `0.0.1` distribution was uploaded by the successful PyPI Trusted Publishing
+job. Install it from a clean environment:
 
 ```bash
 python -m pip install "data-to-decision-copilot==0.0.1"
@@ -35,7 +20,8 @@ d2d demo --output ./analytics.duckdb
 d2d query --catalog ./analytics.duckdb --question "count rows in sales"
 ```
 
-Do not use the PyPI command until the release is visible on PyPI.
+If your package index or mirror has not propagated the release yet, install
+from a checkout of the exact `v0.0.1` tag with `python -m pip install .`.
 
 ## Optional integrations
 
