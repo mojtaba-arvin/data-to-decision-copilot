@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from d2d.core.contracts import DecisionTrace
-from d2d.core.decision_trace import EvidenceStore, verify_decision_trace
+from d2d.core.decision_trace import verify_decision_trace
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
+from d2d.protocols import EvidenceReader
 
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
@@ -318,7 +319,7 @@ class SQLiteDecisionTraceStore:
         return int(row["total"])
 
     def list(
-        self, *, limit: int = 100, evidence_store: EvidenceStore | None = None,
+        self, *, limit: int = 100, evidence_store: EvidenceReader | None = None,
     ) -> list[DecisionTrace]:
         """List newest traces only after verifying the complete journal chain."""
         if not 1 <= limit <= 1_000:
@@ -349,7 +350,7 @@ class SQLiteDecisionTraceStore:
     def verify(
         self,
         *,
-        evidence_store: EvidenceStore | None = None,
+        evidence_store: EvidenceReader | None = None,
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> TraceStoreVerificationReport:
         """Verify the active decision-trace journal from its predecessor checkpoint."""
@@ -385,7 +386,7 @@ class SQLiteDecisionTraceStore:
         *,
         start_sequence: int,
         previous_sha256: str,
-        evidence_store: EvidenceStore | None = None,
+        evidence_store: EvidenceReader | None = None,
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> TraceStoreVerificationReport:
         """Verify a trace segment against an explicit predecessor checkpoint.
@@ -479,7 +480,7 @@ class SQLiteDecisionTraceStore:
         self,
         trace_id: str,
         *,
-        evidence_store: EvidenceStore,
+        evidence_store: EvidenceReader,
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> DecisionTrace:
         """Retrieve and verify a historical trace without re-running its SQL or planner."""

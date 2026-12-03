@@ -20,9 +20,9 @@ from d2d.core.contracts import (
     DecisionTrace,
     Evidence,
 )
-from d2d.core.decision_trace import EvidenceStore, create_decision_trace
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.decision_trace import create_decision_trace
 from d2d.operational_events import emit_subsystem_event
+from d2d.protocols import EvidenceReader, TraceStore
 
 _NUMBER = re.compile(
     r"(?<![A-Za-z0-9_.])[-+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?%?(?![A-Za-z0-9_]|[.][0-9])"
@@ -351,8 +351,8 @@ class DecisionRuntime:
     def __init__(
         self,
         *,
-        evidence_store: EvidenceStore,
-        trace_store: SQLiteDecisionTraceStore,
+        evidence_store: EvidenceReader,
+        trace_store: TraceStore,
         policy: DecisionPolicy,
     ) -> None:
         self._evidence_store = evidence_store

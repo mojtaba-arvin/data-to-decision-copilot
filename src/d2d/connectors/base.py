@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +57,11 @@ class DiscoveryLimits:
             raise ValueError("max_columns_per_table must be at least 1")
 
 
+
+
+@runtime_checkable
 class DataSource(Protocol):
-    """Structural contract implemented by read-only metadata adapters."""
+    """Structural contract implemented by bounded, read-only metadata adapters."""
 
     def list_tables(self, *, include_views: bool = False) -> tuple[TableInfo, ...]:
         """Return discovered relations, subject to configured limits."""

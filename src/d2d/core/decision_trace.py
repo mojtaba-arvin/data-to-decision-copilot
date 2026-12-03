@@ -7,24 +7,15 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any
 
 from d2d.core.contracts import (
     Decision,
     DecisionClaim,
     DecisionTrace,
-    Evidence,
     EvidenceBinding,
 )
-from d2d.core.evidence_store import VerificationReport
-
-
-class EvidenceStore(Protocol):
-    """Minimal read-only surface required to build or verify a decision trace."""
-
-    def get(self, evidence_id: str) -> Evidence | None: ...
-
-    def verify(self) -> VerificationReport: ...
+from d2d.protocols import EvidenceReader as EvidenceStore
 
 
 @dataclass(frozen=True, slots=True)

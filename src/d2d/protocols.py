@@ -1,0 +1,156 @@
+"""Public structural contracts for source, planning, execution and journals.
+
+Adapters implement these protocols without inheriting from framework base
+classes. Importing this module does not import any concrete database, web or
+model-provider integration.
+"""
+from __future__ import annotations
+
+from typing import Protocol, runtime_checkable
+
+from d2d.connectors.base import DataSource, SchemaSnapshot
+from d2d.core.contracts import DecisionTrace, Evidence
+from d2d.core.query_contracts import QueryPlan
+
+
+@runtime_checkable
+class QueryPlannerIdentity(Protocol):
+    """Immutable identity metadata for a query-planning implementation."""
+
+    @property
+    def planner_id(self) -> str: ...
+
+    @property
+    def version(self) -> str: ...
+
+    @property
+    def artifact_sha256(self) -> str: ...
+
+    @property
+    def prompt_sha256(self) -> str: ...
+
+    @property
+    def reference(self) -> str: ...
+
+
+@runtime_checkable
+class QueryPlanner(Protocol):
+    """Translate a question and schema snapshot into a typed, fingerprint-bound plan."""
+
+    @property
+    def identity(self) -> QueryPlannerIdentity: ...
+
+    def plan(self, question: str, snapshot: SchemaSnapshot) -> QueryPlan: ...
+
+
+@runtime_checkable
+class QueryExecutionResult(Protocol):
+    """Backend-neutral result shape returned by a bounded query executor."""
+
+    @property
+    def columns(self) -> tuple[str, ...]: ...
+
+    @property
+    def rows(self) -> tuple[tuple[object, ...], ...]: ...
+
+    @property
+    def captured_rows(self) -> int: ...
+
+    @property
+    def output_bytes(self) -> int: ...
+
+    @property
+    def truncated(self) -> bool: ...
+
+
+@runtime_checkable
+class QueryExecutor(Protocol):
+    """Execute a compiled, read-only query and return bounded typed results."""
+
+    async def execute(
+        self,
+        sql: str,
+        parameters: list[object] | tuple[object, ...] | None = None,
+        *,
+        dialect: str = "duckdb",
+    ) -> QueryExecutionResult: ...
+
+
+@runtime_checkable
+class EvidenceVerification(Protocol):
+    """Stable integrity fields returned by an evidence journal adapter."""
+
+    @property
+    def valid(self) -> bool: ...
+
+    @property
+    def records_checked(self) -> int: ...
+
+    @property
+    def error(self) -> str | None: ...
+
+
+@runtime_checkable
+class EvidenceReader(Protocol):
+    """Read and verify evidence without requiring write access."""
+
+    def get(self, evidence_id: str) -> Evidence | None: ...
+
+    def verify(self) -> EvidenceVerification: ...
+
+
+@runtime_checkable
+class EvidenceStore(EvidenceReader, Protocol):
+    """Append-only evidence journal used by the query runtime."""
+
+    def append(self, evidence: Evidence) -> int: ...
+
+
+@runtime_checkable
+class TraceVerification(Protocol):
+    """Stable integrity fields returned by a trace journal adapter."""
+
+    @property
+    def valid(self) -> bool: ...
+
+    @property
+    def records_checked(self) -> int: ...
+
+    @property
+    def evidence_checked(self) -> int: ...
+
+    @property
+    def error(self) -> str | None: ...
+
+
+
+@runtime_checkable
+class TraceStore(Protocol):
+    """Append-only decision-trace journal with evidence-aware replay."""
+
+    def append(self, trace: DecisionTrace) -> int: ...
+
+    def get(self, trace_id: str) -> DecisionTrace | None: ...
+
+    def replay(
+        self, trace_id: str, *, evidence_store: EvidenceReader
+    ) -> DecisionTrace: ...
+
+    def verify(
+        self, *, evidence_store: EvidenceReader | None = None
+    ) -> TraceVerification: ...
+
+
+__all__ = [
+    "DataSource",
+    "EvidenceReader",
+    "EvidenceVerification",
+    "EvidenceStore",
+    "QueryExecutionResult",
+    "QueryExecutor",
+    "QueryPlan",
+    "QueryPlanner",
+    "QueryPlannerIdentity",
+    "TraceStore",
+    "TraceVerification",
+]

@@ -71,6 +71,14 @@ This document consolidates the decisions and rationale from the architecture pla
 
 Dependencies: #248 precedes #249's public contract publication; #249 informs PostgreSQL and adapter certification; #250 and #31 gate #35; #252 defines the context boundary required by #236; #251 consumes the public API and supported adapter contracts. Security work may proceed in parallel where it does not invent an unstable public API.
 
+## Current implementation status (2026-12-03)
+
+- **Architecture ratification:** PR #262 merged the ADR/decision-log/Makefile foundation; PR #264 merged the post-merge status correction. PR #247 is closed as a superseded proposal; its shared branch history was not rewritten.
+- **Public Engine API:** #248 completed by PR #263. Exact head passed CI/strict Pyright, Docker local install smoke and Docker sandbox integration. Version 0.0.2 is on main but not yet published; the tag-triggered OIDC PyPI/GitHub Release workflow remains the publication gate.
+- **Adapter contracts:** #249 remains open. PR #265 is the first partial foundation: source/planner/executor/evidence/trace protocols and the dependency-light conformance kit. Follow-up acceptance slices are #266 PlannerProvider/Policy, #267 EventSink/Clock, #268 isolation capabilities/discovery semantics, and #269 explicit DI, QueryHistoryStore and adapter-swap tests.
+- **Tenant/runtime isolation:** #236/#252 remain open. The 0.0.2 ExecutionContext enforces capabilities only; it does not persist subject identity, tenant scope or resource budgets. No production multi-tenant claim is allowed.
+- **Legacy tenant PR:** PR #245 remains unmerged and failing; salvage only its useful resource-pool/backup/restore work after aligning it with #252/#236. Do not merge it unchanged.
+
 ## Existing work and unresolved items at ratification
 
 - PR #247 contains the original architecture RFC on a legacy nonconforming branch name. Do not rewrite or force-push its shared history. This ratification PR carries the canonical ADRs and decision log to main; reconcile/close the old RFC only after links and history are preserved.
