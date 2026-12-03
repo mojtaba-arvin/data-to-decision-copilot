@@ -6,7 +6,6 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from d2d.core.contracts import (
@@ -15,7 +14,8 @@ from d2d.core.contracts import (
     DecisionTrace,
     EvidenceBinding,
 )
-from d2d.protocols import EvidenceReader as EvidenceStore
+from d2d.protocols import Clock, EvidenceReader as EvidenceStore
+from d2d.runtime_services import SystemClock
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +52,7 @@ def create_decision_trace(
     planner_version: str,
     policy_version: str,
     evidence_store: EvidenceStore,
+    clock: Clock | None = None,
 ) -> DecisionTrace:
     """Create a trace only from evidence present in a valid evidence journal."""
     journal_report = evidence_store.verify()
@@ -83,7 +84,7 @@ def create_decision_trace(
         question=question,
         planner_version=planner_version,
         policy_version=policy_version,
-        created_at=datetime.now(UTC),
+        created_at=(clock or SystemClock()).now(),
         decision=decision,
         claims=claims,
         evidence=tuple(bindings),

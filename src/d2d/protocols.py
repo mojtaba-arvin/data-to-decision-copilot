@@ -6,6 +6,7 @@ model-provider integration.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
@@ -13,6 +14,20 @@ from d2d.core.contracts import DecisionTrace, Evidence
 from d2d.core.decision_contracts import DecisionPlan, PlannerIdentity, PlannerRequest, PolicyReport
 from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
+
+
+@runtime_checkable
+class Clock(Protocol):
+    """Injectable source of timezone-aware wall-clock timestamps."""
+
+    def now(self) -> datetime: ...
+
+
+@runtime_checkable
+class EventSink(Protocol):
+    """Receive bounded, redacted operational failure events."""
+
+    def emit(self, event: str, *, component: str, error: BaseException) -> None: ...
 
 
 @runtime_checkable
@@ -193,9 +208,11 @@ class TraceStore(Protocol):
 
 
 __all__ = [
+    "Clock",
     "DataSource",
     "DecisionPlan",
     "DecisionPlanner",
+    "EventSink",
     "EvidenceReader",
     "EvidenceStore",
     "EvidenceVerification",

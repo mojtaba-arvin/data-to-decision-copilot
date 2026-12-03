@@ -12,6 +12,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
+from d2d.protocols import Clock
+
 _WORKER_LOGGER = logging.getLogger("d2d.worker")
 _worker_handler: SecureRotatingFileHandler | None = None
 _MAX_EVENT_LINE_BYTES = 4096
@@ -415,7 +417,9 @@ class WorkerEventMonitor:
         self._closed = True
 
 
-def emit_subsystem_event(event: str, *, component: str, error: BaseException) -> None:
+def emit_subsystem_event(
+    event: str, *, component: str, error: BaseException, clock: Clock | None = None
+) -> None:
     """Emit one bounded, versioned and redacted non-worker operational event.
 
     Only stable event/component codes and the exception class allowlist are
@@ -429,7 +433,7 @@ def emit_subsystem_event(event: str, *, component: str, error: BaseException) ->
     error_type = type(error).__name__
     payload: dict[str, object] = {
         "schema_version": 1,
-        "timestamp": datetime.now(UTC).isoformat(),
+        "timestamp": (clock.now() if clock is not None else datetime.now(UTC)).isoformat(),
         "event": event,
         "severity": _SUBSYSTEM_SEVERITY[event],
         "component": component,
