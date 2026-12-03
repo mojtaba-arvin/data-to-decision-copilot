@@ -27,6 +27,15 @@ from d2d.core.query_contracts import (
     QuerySort,
     SortDirection,
 )
+from d2d.core.semantic_model import (
+    NullBehavior,
+    RelationshipCardinality,
+    SemanticDimension,
+    SemanticMetric,
+    SemanticModel,
+    SemanticName,
+    SemanticRelationship,
+)
 from d2d.engine import (
     AuthorizationError,
     Engine,
@@ -100,6 +109,7 @@ __all__ = [
     "EvidenceStore",
     "EvidenceVerification",
     "HasAdapterCapabilities",
+    "NullBehavior",
     "ModelProviderIdentity",
     "PlannerIdentity",
     "PlannerProvider",
@@ -123,7 +133,13 @@ __all__ = [
     "require_adapter_capabilities",
     "QueryRequest",
     "QueryResult",
+    "RelationshipCardinality",
     "ResourceLimitError",
+    "SemanticDimension",
+    "SemanticMetric",
+    "SemanticModel",
+    "SemanticName",
+    "SemanticRelationship",
     "SortDirection",
     "StructuredGenerationRequest",
     "StructuredPlanProvider",

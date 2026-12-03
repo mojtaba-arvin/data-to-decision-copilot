@@ -22,6 +22,7 @@ from d2d.core.query_contracts import (
     QuerySort,
     SortDirection,
 )
+from d2d.core.semantic_model import SemanticModel
 from d2d.core.sql_guard import validate_read_only_sql
 from d2d.protocols import (
     Clock,
@@ -73,6 +74,7 @@ class CompiledQuery:
     dialect: str
     source_id: str
     schema_fingerprint: str
+    semantic_fingerprint: str | None = None
 
 
 def compile_query_plan(
@@ -157,6 +159,7 @@ def compile_query_plan(
         dialect=validated.dialect,
         source_id=source_id,
         schema_fingerprint=snapshot.fingerprint,
+        semantic_fingerprint=plan.semantic_fingerprint,
     )
 
 
@@ -231,6 +234,7 @@ class QueryPlanningRuntime:
         evidence_store: EvidenceStore,
         clock: Clock | None = None,
         event_sink: EventSink | None = None,
+        semantic_model: SemanticModel | None = None,
     ) -> None:
         if not source_id.strip():
             raise ValueError("source_id must not be empty")
@@ -240,6 +244,7 @@ class QueryPlanningRuntime:
         self._evidence_store = evidence_store
         self._clock = clock or SystemClock()
         self._event_sink = event_sink or LoggingEventSink(self._clock)
+        self._semantic_model = semantic_model
 
     async def run(
         self,
@@ -255,6 +260,15 @@ class QueryPlanningRuntime:
         snapshot = self._data_source.snapshot()
         identity = planner.identity
         plan = planner.plan(question, snapshot)
+        if self._semantic_model is not None:
+            try:
+                self._semantic_model.validate_against(snapshot)
+            except ValueError as exc:
+                raise QueryPlanningError(str(exc)) from exc
+            if plan.semantic_fingerprint != self._semantic_model.fingerprint:
+                raise QueryPlanningError("query plan semantic fingerprint is missing or stale")
+        elif plan.semantic_fingerprint is not None:
+            raise QueryPlanningError("query plan references a semantic model that is not configured")
         if max_rows is not None:
             if isinstance(max_rows, bool) or max_rows < 1:
                 raise ValueError("max_rows must be a positive integer")
@@ -311,6 +325,7 @@ class QueryPlanningRuntime:
             result=result,
             source_id=query.source_id,
             schema_fingerprint=query.schema_fingerprint,
+            semantic_fingerprint=query.semantic_fingerprint,
             execution_ms=execution_ms,
             clock=self._clock,
         )

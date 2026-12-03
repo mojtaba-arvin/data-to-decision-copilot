@@ -31,6 +31,7 @@ def create_execution_evidence(
     source_id: str,
     schema_fingerprint: str,
     execution_ms: float,
+    semantic_fingerprint: str | None = None,
     data_version: str | None = None,
     clock: Clock | None = None,
 ) -> Evidence:
@@ -74,6 +75,7 @@ def create_execution_evidence(
         data_version=data_version,
         source_id=source_id,
         schema_fingerprint=schema_fingerprint,
+        semantic_fingerprint=semantic_fingerprint,
         query_sha256=hashlib.sha256(query_bytes).hexdigest(),
         result_sha256=hashlib.sha256(_canonical_json(result_payload)).hexdigest(),
         executed_at=(clock or SystemClock()).now(),

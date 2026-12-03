@@ -100,6 +100,7 @@ class CopilotService:
             "evidence_id": result.evidence_id,
             "evidence_sequence": result.evidence_sequence,
             "schema_fingerprint": result.query.schema_fingerprint,
+            "semantic_fingerprint": result.query.semantic_fingerprint,
             "planner_reference": result.planner_reference,
             "prompt_sha256": result.prompt_sha256,
             "created_at": self._clock.now().isoformat(),
