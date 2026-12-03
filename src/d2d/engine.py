@@ -305,8 +305,7 @@ class Engine:
                     max_output_bytes=context.budget.max_output_bytes,
                     max_execution_seconds=context.budget.max_execution_seconds,
                 )
-            except QueryBudgetExceededError as exc:
-                self._emit_budget_event(exc)
+            except QueryBudgetExceededError:
                 raise ResourceLimitError("execution budget exceeded") from None
         finally:
             self._release_subject_slot(context)
