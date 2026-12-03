@@ -139,7 +139,7 @@ def test_audit_rows_are_append_only(tmp_path: Path) -> None:
 
 def test_intent_requires_both_segment_kinds_and_distinct_surviving_domains() -> None:
     intent = _intent()
-    with pytest.raises(ValueError, match="both evidence and decision-trace"):
+    with pytest.raises(ValueError, match="include evidence and decision-trace"):
         replace(intent, segments=(intent.segments[0],))
     with pytest.raises(ValueError, match="distinct failure domains"):
         replace(
