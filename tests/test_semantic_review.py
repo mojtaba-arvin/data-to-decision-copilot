@@ -235,7 +235,7 @@ def test_adjudication_requires_declared_fluency_for_every_packet_language(
     _complete_packet(reviewer_b, "reviewer-b", labels)
 
     packet_b = json.loads(reviewer_b.read_text(encoding="utf-8"))
-    packet_b["fluent_languages"] = ["en"]
+    packet_b["fluent_languages"] = ["fa"]
     reviewer_b.write_text(json.dumps(packet_b), encoding="utf-8")
     with pytest.raises(ValueError, match="declare fluency for every packet language"):
         adjudicate_reviews(reviewer_a, reviewer_b, private_map)
