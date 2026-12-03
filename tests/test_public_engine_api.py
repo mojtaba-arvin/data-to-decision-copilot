@@ -8,8 +8,6 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from d2d.runtime_services import NoOpEventSink
-
 from d2d import (
     Alternative,
     AuthorizationError,
@@ -29,6 +27,7 @@ from d2d import (
     ResourceLimitError,
     UnsupportedBackendError,
 )
+from d2d.runtime_services import NoOpEventSink
 
 
 def create_catalog(path: Path) -> None:
