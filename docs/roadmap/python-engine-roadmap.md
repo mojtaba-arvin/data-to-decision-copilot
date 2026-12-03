@@ -11,23 +11,20 @@ Status: Accepted execution order; every phase requires PR-level acceptance evide
 
 Exit: architecture decisions merged; no undocumented public import relied on by first-party apps.
 
-## Phase 1 — Public Python Engine API (#248)
+## Phase 1 — Public Python Engine API (#248) — complete
 
-- Add stable facade, typed request/result/error contracts and explicit lifecycle.
-- Specify sync/async behavior, cancellation and thread-safety.
-- Keep current implementation behind compatibility adapters and re-exports.
-- Build a clean external-consumer example using only public imports.
+- Public facade, typed request/result contracts, lifecycle, sync/async entry points, capability checks, and clean external-consumer quickstart are merged.
+- The 0.0.2 wheel is published; only top-level `d2d` exports are supported public imports.
 
-Exit: clean venv installs wheel and runs end-to-end without importing private modules or requiring Docker/REST/MCP.
+Exit: installed-wheel consumer smoke passes.
 
-## Phase 2 — Adapter and extension contracts (#249)
+## Phase 2 — Adapter and extension contracts (#249) — complete
 
-- Formalize DataSource, PlannerProvider, QueryExecutor, EvidenceStore, TraceStore, Policy and EventSink protocols.
-- Publish adapter conformance testkit.
-- Place DuckDB/SQLite/Ollama implementations behind protocols without vendor-type leakage.
-- PostgreSQL remains deferred until the protocol and conformance tests pass.
+- Structural protocols and dependency-light conformance testkit are published.
+- Built-in DuckDB/SQLite adapters are exercised by the shared contract tests.
+- Third-party adapter contracts are available, but the public Engine facade remains DuckDB-only; no automatic plugin discovery is provided.
 
-Exit: swap source, planner and evidence store without changing domain logic.
+Exit: protocol/conformance foundation merged; PostgreSQL and public Engine adapter injection remain future work.
 
 ## Phase 3 — Semantic model and trustworthy analytics (#250, #31)
 
@@ -38,31 +35,29 @@ Exit: swap source, planner and evidence store without changing domain logic.
 
 Exit: benchmarked accuracy/abstention; no unsupported claim promoted as verified.
 
-## Phase 4 — Governance, security and operations (#252, #236)
+## Phase 4 — Governance, security and operations (#252, #236, #276)
 
-- ExecutionContext and capability enforcement.
-- Resource budgets, concurrency, cancellation and adapter guarantees.
-- Host identity integration contract; no mandatory built-in auth.
-- Tenant-safe storage interfaces and cross-tenant tests across source, evidence, trace, history, cache and recovery.
-- Portable evidence/trace export, retention and migrations.
+- Host-supplied ExecutionContext, capabilities, budgets, and principal-to-tenant binding are implemented.
+- Opt-in Linux tenant REST runtime uses separate Engine/store sets and tenant-bound recovery resources.
+- Complete adversarial cross-tenant acceptance remains open in #236.
+- Cross-process/multi-replica fencing and crash/network-partition behavior remain open in #276.
+- Portable recovery, archive retention, and migrations remain separately gated.
 
-Exit: threat model and adversarial tests pass for each supported deployment profile. Multi-tenant mode stays disabled until then.
+Exit: each deployment profile has exact supported topology, threat model, and adversarial acceptance evidence.
 
-## Phase 5 — Reference integrations and Docker E2E (#251)
+## Phase 5 — Reference integrations and Docker E2E (#251) — complete
 
-- Keep CLI, REST, MCP and browser UI as optional reference consumers.
-- Docker Compose remains quickstart and end-to-end test fixture.
-- CI builds wheel, installs into clean environment, exercises query → evidence → decision trace, restart persistence, backup/restore and upgrades.
-- Capture image size, startup, observed idle/load RAM/CPU and volume growth as artifacts; configured limits are reported separately from observed consumption.
+- CLI, REST, MCP and browser UI remain optional reference consumers.
+- Docker Compose is the no-Git local quickstart and end-to-end acceptance harness.
+- CI builds and installs the wheel, exercises query → evidence → decision trace, restart persistence, and backup/restore.
 
-Exit: exact wheel and image artifacts pass the contract suite; Docker is not required for library use.
+Exit: exact wheel and image artifacts pass the current alpha contract suite; Docker is not required for library use.
 
 ## Phase 6 — Ecosystem and release discipline (#234, #136)
 
-- Publish API compatibility matrix, Python support matrix and adapter certification policy.
-- Provide migration/export tools and stable deprecation policy.
+- 0.0.2 alpha publication is complete: PyPI Trusted Publishing, wheel/sdist checks, isolated wheel smoke, GitHub pre-release, and GHCR image all passed.
+- Keep the production-release track open for immutable schema fixtures, upgrade/restore tests, compatibility policy, SBOM/provenance, and supported-platform acceptance.
 - Split integrations only when ownership/dependency/release cadence justify it.
-- Publish SBOM, provenance and reproducible release artifacts.
 
 ## Explicit non-goals
 
