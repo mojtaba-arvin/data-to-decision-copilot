@@ -56,6 +56,12 @@ class IdentityRegistry:
             raise IdentityConfigurationError(
                 "identity registry must contain exactly one tenant until tenant isolation is implemented"
             )
+        self._tenant_id = next(iter(tenants))
+
+    @property
+    def tenant_id(self) -> str:
+        """Return the registry's single configured tenant after validation."""
+        return self._tenant_id
 
     @classmethod
     def from_json(cls, raw: str) -> IdentityRegistry:
