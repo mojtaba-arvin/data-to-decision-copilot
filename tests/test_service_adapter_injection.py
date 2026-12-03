@@ -242,6 +242,37 @@ def test_fake_adapters_pass_public_conformance_and_service_injection(tmp_path: P
         assert service.get_evidence(str(response["evidence_id"])) is not None
         assert service.verify_evidence().valid
         assert service.history(limit=1)[0]["question"] == "count rows in sales"
+        evidence_id = str(response["evidence_id"])
+        proposal = Decision(
+            action="Review current sales",
+            rationale="The query returned two sales rows.",
+            evidence_ids=(evidence_id,),
+            confidence=Confidence.MEDIUM,
+            alternatives=(
+                Alternative(
+                    action="Keep the current approach",
+                    trade_off="Could miss a change in the next observation.",
+                ),
+            ),
+            reversal_conditions=("Reconsider after the next verified sales query.",),
+        )
+        proposal_claim = DecisionClaim(
+            claim_id="sales-count",
+            statement="The sales query returned a count of 2.",
+            evidence_ids=(evidence_id,),
+            kind=ClaimKind.FACT,
+        )
+        decision_result = service.decide(
+            question="count rows in sales",
+            evidence_id=evidence_id,
+            decision=proposal.model_dump(mode="json"),
+            claims=[proposal_claim.model_dump(mode="json")],
+        )
+        trace_payload = decision_result["trace"]
+        assert isinstance(trace_payload, dict)
+        trace_id = str(trace_payload["trace_id"])
+        assert service.get_trace(trace_id) is not None
+        assert service.verify_traces().valid
         service.close()
         assert history_store.list(limit=1)[0].question == "count rows in sales"
     finally:
