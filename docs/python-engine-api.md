@@ -37,9 +37,9 @@ from d2d import (
 
 ## Authorization boundary
 
-The host authenticates the principal and creates ExecutionContext. The Engine checks the capability required by each public operation. The context object is not proof of identity; do not construct it from caller-controlled request fields. This is an in-process library and cannot isolate malicious Python code in the same process.
+The host authenticates the principal and derives the capability set used to create ExecutionContext. The Engine checks the capability required by each public operation. This 0.0.2 candidate does not yet propagate subject identity into evidence/history/trace records; that audit binding belongs to #252. The context object is not proof of identity; do not construct it from caller-controlled request fields. This is an in-process library and cannot isolate malicious Python code in the same process.
 
-This release is explicitly single-tenant. ExecutionContext has no tenant selector or resource-budget object yet; capability checks are implemented, while budget propagation and tenant enforcement remain in #252/#236. Do not infer production multi-tenant support from host-side principal routing; #236 remains the isolation acceptance gate.
+This release is explicitly single-tenant. ExecutionContext currently carries capabilities only; it has no subject identity, tenant selector or resource-budget object yet. Identity/audit propagation and budget enforcement remain in #252; tenant isolation remains in #236. Do not infer production multi-tenant support from host-side principal routing; #236 remains the isolation acceptance gate.
 
 Grant only the capabilities needed by the operation:
 
