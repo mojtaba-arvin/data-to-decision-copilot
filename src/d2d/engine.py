@@ -141,7 +141,7 @@ class QueryResult:
     evidence_sequence: int
     schema_fingerprint: str
     planner_reference: str
-    prompt_sha256: str
+    prompt_sha256: str | None
     created_at: datetime
 
 
@@ -237,7 +237,7 @@ class Engine:
                 evidence_sequence=cast(int, payload["evidence_sequence"]),
                 schema_fingerprint=cast(str, payload["schema_fingerprint"]),
                 planner_reference=cast(str, payload["planner_reference"]),
-                prompt_sha256=cast(str, payload["prompt_sha256"]),
+                prompt_sha256=cast(str | None, payload["prompt_sha256"]),
                 created_at=datetime.fromisoformat(cast(str, payload["created_at"])),
             )
         except (KeyError, TypeError, ValueError) as exc:
