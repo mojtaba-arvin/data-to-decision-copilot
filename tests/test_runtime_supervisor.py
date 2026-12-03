@@ -168,7 +168,7 @@ from threading import Thread
 from d2d.api import create_server
 
 class BlockingService:
-    async def query(self, question):
+    async def query(self, question, *, max_rows=1000, max_output_bytes=1000000, max_execution_seconds=30.0):
         print("query-started", flush=True)
         await asyncio.sleep(60)
     def readiness(self):
