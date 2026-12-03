@@ -308,14 +308,11 @@ class RetentionDeletionJournal:
                 actual = sorted(completion.deleted_segment_ids)
                 if actual != expected:
                     raise ValueError("completion segment set does not match the durable intent")
-                sequence = self._append(
-                    completion.deletion_id,
-                    "completion",
-                    {
-                        "completed_at_utc": completion.completed_at_utc,
-                        "deleted_segment_ids": list(completion.deleted_segment_ids),
-                    },
-                )
+                payload: dict[str, object] = {
+                    "completed_at_utc": completion.completed_at_utc,
+                    "deleted_segment_ids": list(completion.deleted_segment_ids),
+                }
+                sequence = self._append(completion.deletion_id, "completion", payload)
                 self._connection.execute("COMMIT")
                 return sequence
             except Exception:
