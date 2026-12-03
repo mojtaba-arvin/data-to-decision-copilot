@@ -36,5 +36,9 @@ jobs:
             uv.lock
       - name: Install project and development dependencies
         run: uv sync --locked --all-groups
+      - name: Diagnostic Ruff import formatting
+        run: |
+          uv run ruff check --select I --fix src/d2d/protocols.py
+          git diff -- src/d2d/protocols.py
       - name: Run repository gates through Makefile
         run: make check
