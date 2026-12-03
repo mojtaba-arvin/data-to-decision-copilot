@@ -55,7 +55,7 @@ def test_importing_public_package_does_not_load_host_or_provider_integrations() 
         "import sys; import d2d; "
         "assert 'd2d.application' not in sys.modules; "
         "assert 'fastapi' not in sys.modules; "
-        "assert 'ollama' not in sys.modules; "
+        "assert 'ollama' not in sys.modules; assert 'duckdb' not in sys.modules; "
         "assert hasattr(d2d, 'Engine')"
     )
     result = subprocess.run(
