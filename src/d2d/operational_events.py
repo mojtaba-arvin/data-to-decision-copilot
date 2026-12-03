@@ -33,6 +33,8 @@ _ALLOWED_SUBSYSTEM_EVENTS = {
     "decision_trace_persistence_failed",
     "query_history_persistence_failed",
     "background_task_failed",
+    "authorization_denied",
+    "execution_budget_exceeded",
 }
 _ALLOWED_SUPERVISOR_EVENTS = {
     "supervisor_start_failed", "supervisor_started", "shutdown_signal_received",
