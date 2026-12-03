@@ -17,6 +17,7 @@ from d2d.connectors.base import (
     TableSchema,
 )
 from d2d.operational_events import emit_subsystem_event
+from d2d.protocols import AdapterCapabilities
 
 
 class DuckDBConnectorError(RuntimeError):
@@ -45,6 +46,23 @@ class DuckDBConnector:
         self._limits = limits or DiscoveryLimits()
         self._memory_limit = memory_limit
         self._connection: duckdb.DuckDBPyConnection | None = None
+
+    @property
+    def capabilities(self) -> AdapterCapabilities:
+        """Declare metadata-only, bounded access without tenant identity enforcement."""
+        in_memory = self._database == ":memory:"
+        return AdapterCapabilities(
+            adapter_id="d2d.duckdb-catalog",
+            version="1",
+            tenant_scoping=False,
+            read_only_enforced=not in_memory,
+            bounded_execution=True,
+            isolation_scope="connection" if in_memory else "database_file",
+            limitations=(
+                "A database path is not a tenant identity or tenant isolation boundary.",
+                "In-memory mode is writable and process-local for tests and ephemeral use.",
+            ),
+        )
 
     def __enter__(self) -> Self:
         return self.open()
