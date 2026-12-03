@@ -50,8 +50,8 @@ The demo creates synthetic data and refuses to overwrite an existing catalog.
 No model or API key is required for the deterministic rules provider. If the
 PyPI index has not propagated in your region yet, use `python -m pip install .`
 from a checkout of the tagged source as a temporary fallback. See the
-[0.0.1 installation guide](docs/installation/pypi-alpha.md) and
-[alpha release scope](docs/releases/0.0.1-alpha.md).
+[0.0.2 installation guide](docs/installation/pypi-alpha.md) and
+[GitHub alpha release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.0.2).
 
 ### Embed the Python Engine (0.0.2)
 
@@ -67,8 +67,8 @@ d2d imports, persists query evidence, retrieves it, and verifies the evidence
 and trace journals. The same script is executed against the installed wheel in
 CI. See the [public Engine API guide](docs/python-engine-api.md) for sync/async
 semantics, capabilities, lifecycle, and current limitations. The 0.0.2 API is
-DuckDB-only and single-tenant; PostgreSQL and third-party adapter contracts
-remain deferred.
+DuckDB-only per public Engine instance. Structural adapter protocols are
+available, but PostgreSQL and third-party Engine backends are not supported.
 
 ### FastAPI integration example
 
@@ -99,7 +99,7 @@ source is exercised in CI against the built and installed wheel.
 ### PostgreSQL status
 
 FastAPI applications can connect to PostgreSQL independently (for example via
-SQLAlchemy or asyncpg), but **the 0.0.1 D2D engine cannot execute queries against
+SQLAlchemy or asyncpg), but **the 0.0.2 D2D engine cannot execute queries against
 PostgreSQL**. Its current schema discovery and query executor are DuckDB-backed;
 a PostgreSQL URL is not a supported D2D catalog. A route that separately reads
 PostgreSQL does not create D2D evidence or provenance for that query. Native
