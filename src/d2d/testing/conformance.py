@@ -29,11 +29,13 @@ from d2d.protocols import (
     PolicyEngine,
     PolicyIdentity,
     QueryExecutor,
+    QueryHistoryStore,
     QueryPlanner,
     StructuredPlanProvider,
     TraceStore,
     TraceVerification,
 )
+from d2d.query_history import QueryHistoryItem
 
 
 class ConformanceError(AssertionError):
@@ -338,6 +340,28 @@ def assert_structured_plan_provider_conforms(
     )
 
 
+
+
+
+def assert_query_history_store_conforms(
+    store: QueryHistoryStore, *, item: QueryHistoryItem
+) -> ConformanceReport:
+    """Check append/read-after-write and retention metadata for query history."""
+    _require_protocol(store, QueryHistoryStore, "QueryHistoryStore")
+    maximum = store.max_records
+    if maximum is not None and maximum < 1:
+        raise ConformanceError("QueryHistoryStore", "retention-bound", "max_records must be positive or None")
+    store.append(item)
+    stored = store.list(limit=1)
+    if not stored or stored[0] != item:
+        raise ConformanceError("QueryHistoryStore", "read-after-write", "list() did not return the appended item")
+    return ConformanceReport(
+        adapter=type(store).__name__,
+        checks=("protocol-shape", "retention-bound", "append", "read-after-write"),
+        records_checked=1,
+    )
+
+
 def assert_trace_store_conforms(
     store: TraceStore, *, trace: DecisionTrace, evidence_store: EvidenceReader
 ) -> ConformanceReport:
@@ -386,6 +410,7 @@ __all__ = [
     "assert_data_source_conforms",
     "assert_evidence_store_conforms",
     "assert_query_executor_conforms",
+    "assert_query_history_store_conforms",
     "assert_query_planner_conforms",
     "assert_planner_provider_conforms",
     "assert_policy_engine_conforms",

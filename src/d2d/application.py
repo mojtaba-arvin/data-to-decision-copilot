@@ -9,8 +9,8 @@ from typing import cast
 from d2d.connectors.base import DataSource
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore, TraceStoreVerificationReport
-from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.isolated_query_executor import IsolatedDuckDBQueryExecutor
 from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
 from d2d.core.model_planning import ModelBackedQueryPlanner, ModelProviderIdentity
@@ -24,7 +24,15 @@ from d2d.core.runtime import (
 )
 from d2d.core.semantic_planning import RuleBasedSemanticPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor
-from d2d.protocols import Clock, EventSink
+from d2d.protocols import (
+    Clock,
+    EventSink,
+    EvidenceStore,
+    EvidenceVerification,
+    QueryHistoryStore,
+    TraceStore,
+    TraceVerification,
+)
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.runtime_services import LoggingEventSink, SystemClock
 
@@ -37,13 +45,15 @@ class CopilotService:
         *,
         source: DataSource,
         executor: QueryExecutor,
-        evidence_store: SQLiteEvidenceStore,
+        evidence_store: EvidenceStore,
         planner: QueryPlanner,
         source_id: str,
-        history_store: SQLiteQueryHistoryStore,
-        trace_store: SQLiteDecisionTraceStore,
+        history_store: QueryHistoryStore,
+        trace_store: TraceStore,
         clock: Clock | None = None,
         event_sink: EventSink | None = None,
+        close_source: bool = True,
+        close_history_store: bool = True,
     ) -> None:
         self._source = source
         self._source_id = source_id
@@ -53,6 +63,8 @@ class CopilotService:
         self._planner = planner
         self._clock = clock or SystemClock()
         self._event_sink = event_sink or LoggingEventSink(self._clock)
+        self._close_source = close_source
+        self._close_history_store = close_history_store
         self._runtime = QueryPlanningRuntime(
             source_id=source_id,
             data_source=source,
@@ -226,7 +238,7 @@ class CopilotService:
             raise ValueError("evidence_id must not be empty")
         return self._evidence_store.get(evidence_id)
 
-    def verify_evidence(self) -> VerificationReport:
+    def verify_evidence(self) -> EvidenceVerification:
         """Verify the complete evidence journal and return its integrity report."""
         return self._evidence_store.verify()
 
@@ -241,7 +253,7 @@ class CopilotService:
         except KeyError:
             return None
 
-    def verify_traces(self) -> TraceStoreVerificationReport:
+    def verify_traces(self) -> TraceVerification:
         """Verify the trace journal and every linked evidence reference."""
         return self._trace_store.verify(evidence_store=self._evidence_store)
 
@@ -281,9 +293,10 @@ class CopilotService:
 
     def close(self) -> None:
         """Close the owned DuckDB catalog connection."""
-        if isinstance(self._source, DuckDBConnector):
+        if self._close_source and isinstance(self._source, DuckDBConnector):
             self._source.close()
-        self._history_store.close()
+        if self._close_history_store:
+            self._history_store.close()
 
 
 def _database_path_identity(
@@ -344,6 +357,43 @@ def _validate_service_paths(
         raise ValueError(
             "catalog, evidence, query-history, and decision-trace paths must be distinct files"
         )
+
+
+def build_service_with_adapters(
+    *,
+    source: DataSource,
+    executor: QueryExecutor,
+    evidence_store: EvidenceStore,
+    planner: QueryPlanner,
+    source_id: str,
+    history_store: QueryHistoryStore,
+    trace_store: TraceStore,
+    clock: Clock | None = None,
+    event_sink: EventSink | None = None,
+    close_source: bool = False,
+    close_history_store: bool = False,
+) -> CopilotService:
+    """Assemble the orchestration service from explicit structural adapters.
+
+    This factory performs no database creation or vendor-specific setup. The
+    caller owns construction and lifecycle of supplied adapters by default.
+    Set close_source/close_history_store only when ownership is transferred.
+    """
+    if not source_id.strip():
+        raise ValueError("source_id must not be empty")
+    return CopilotService(
+        source=source,
+        executor=executor,
+        evidence_store=evidence_store,
+        planner=planner,
+        source_id=source_id,
+        history_store=history_store,
+        trace_store=trace_store,
+        clock=clock,
+        event_sink=event_sink,
+        close_source=close_source,
+        close_history_store=close_history_store,
+    )
 
 
 def build_service(
@@ -428,7 +478,7 @@ def build_service(
         trace_store = SQLiteDecisionTraceStore(
             trace_path, trusted_checkpoint=trace_checkpoint
         )
-        return CopilotService(
+        return build_service_with_adapters(
             source=source,
             executor=(
                 IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
@@ -442,6 +492,8 @@ def build_service(
             trace_store=trace_store,
             clock=clock,
             event_sink=event_sink,
+            close_source=True,
+            close_history_store=True,
         )
     except BaseException:
         if history_store is not None:

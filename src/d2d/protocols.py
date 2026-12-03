@@ -14,6 +14,7 @@ from d2d.core.contracts import DecisionTrace, Evidence
 from d2d.core.decision_contracts import DecisionPlan, PlannerIdentity, PlannerRequest, PolicyReport
 from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
+from d2d.query_history import QueryHistoryItem
 
 
 @runtime_checkable
@@ -122,6 +123,8 @@ class EvidenceStore(EvidenceReader, Protocol):
 
     def append(self, evidence: Evidence) -> int: ...
 
+    def count(self) -> int: ...
+
 
 @runtime_checkable
 class TraceVerification(Protocol):
@@ -191,6 +194,20 @@ class StructuredPlanProvider(Protocol):
 
 
 @runtime_checkable
+class QueryHistoryStore(Protocol):
+    """Replaceable, metadata-only query history with bounded reads."""
+
+    @property
+    def max_records(self) -> int | None: ...
+
+    def append(self, item: QueryHistoryItem) -> None: ...
+
+    def list(self, *, limit: int = 100) -> list[QueryHistoryItem]: ...
+
+    def close(self) -> None: ...
+
+
+@runtime_checkable
 class TraceStore(Protocol):
     """Append-only decision-trace journal with evidence-aware replay."""
 
@@ -205,6 +222,12 @@ class TraceStore(Protocol):
     def verify(
         self, *, evidence_store: EvidenceReader | None = None
     ) -> TraceVerification: ...
+
+    def count(self) -> int: ...
+
+    def list(
+        self, *, limit: int = 100, evidence_store: EvidenceReader | None = None
+    ) -> list[DecisionTrace]: ...
 
 
 __all__ = [
@@ -224,6 +247,7 @@ __all__ = [
     "PolicyReport",
     "QueryExecutionResult",
     "QueryExecutor",
+    "QueryHistoryStore",
     "QueryPlan",
     "QueryPlanner",
     "QueryPlannerIdentity",
