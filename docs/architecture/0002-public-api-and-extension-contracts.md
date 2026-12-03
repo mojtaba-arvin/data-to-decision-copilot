@@ -1,6 +1,6 @@
 # Public API, Extension Contracts and Package Boundaries
 
-Status: Proposed implementation contract; no illustrative API below is a current compatibility guarantee. Tracked by #248 and #249.
+Status: First public facade implemented as the 0.0.2 candidate in PR #263; generic adapter contracts remain proposed and are tracked by #249.
 
 ## Design rules
 
@@ -12,21 +12,28 @@ Status: Proposed implementation contract; no illustrative API below is a current
 6. Never require consumers to subclass internal implementation classes.
 7. Do not expose vendor-specific connections, cursors, ORM sessions or web request objects in result contracts.
 
-## Proposed facade
+## Current public facade (0.0.2 candidate)
 
-The following is illustrative only and must not be copied as a working API until #248 implements and tests it:
+The following API is implemented on PR #263 and covered by the repository suite plus installed-wheel smoke:
 
 ~~~python
-from d2d import Engine, ExecutionContext, QueryRequest
-engine = Engine(...)
-result = engine.ask(...)
+from d2d import Engine, EngineConfig, ExecutionContext, EngineCapability, QueryRequest
+
+context = ExecutionContext(
+    subject_id="trusted-host-principal",
+    capabilities=frozenset({EngineCapability.QUERY_EXECUTE}),
+)
+with Engine.open(EngineConfig(catalog_path="./analytics.duckdb")) as engine:
+    result = engine.query(QueryRequest("count rows in sales"), context=context)
 ~~~
 
-The stable facade should support typed requests/results, explicit lifecycle, sync/async semantics and cancellation. Lower-level stages may expose schema discovery, plan, validate, compile, execute, persist evidence and evaluate decision, but no stage may bypass mandatory validation.
+The current facade also exposes async Engine.aquery(), typed Evidence retrieval, evidence and trace journal verification, and capability-gated submission of caller-authored human proposals. It does not synthesize recommendations. The complete tested example is examples/python/quickstart.py.
+
+This is a deliberately bounded first cut: local DuckDB only, single-tenant, no generic adapter injection yet, and no resource-budget enforcement. The host supplies ExecutionContext after authentication; the Engine checks capabilities but cannot authenticate the subject. Tenant partitioning and resource budgets remain #236/#252. Generic adapter replacement remains #249. See docs/python-engine-api.md for the precise current behavior and limitations.
 
 ## Core contracts
 
-- **ExecutionContext:** trusted subject reference, tenant scope, capabilities, purpose and immutable resource budget. Created/mapped by host's trusted integration. No password, bearer token or session cookie is passed to the Engine.
+- **ExecutionContext (current):** trusted subject reference, capabilities and purpose. Created/mapped by the host after authentication. This 0.0.2 candidate has no tenant selector or resource-budget object yet; #252/#236 add and enforce those boundaries. No password, bearer token or session cookie is passed to the Engine.
 - **Limits:** max wall time, rows, bytes, columns, concurrency, planning context, provider tokens/cost and cancellation. Adapters declare which limits they enforce.
 - **DataSource:** deterministic schema snapshots, source identity and supported operations; no raw connection leakage.
 - **PlannerProvider:** bounded question, semantic snapshot and versioned QueryPlan schema; returns typed plan plus provider identity, model/prompt artifact digests and usage metadata. No SQL output.
@@ -42,7 +49,7 @@ Lifecycle: construct → validate capabilities → open → health check → exe
 
 ## Errors and compatibility
 
-Expose stable typed error categories and safe diagnostic codes; redact credentials and sensitive SQL literals. Every serialized envelope has schema_version and producer metadata. Public API major versions may break Python call signatures; wire-contract major versions change only with a migration strategy. Keep golden fixtures from released versions.
+The current facade exposes EngineError, EngineClosedError, UnsupportedBackendError and AuthorizationError. Continue to expose stable typed error categories and safe diagnostic codes; redact credentials and sensitive SQL literals. Every serialized envelope has schema_version and producer metadata. Only top-level d2d.__all__ exports are public; internal modules are not compatibility guarantees. During 0.x, additive changes may ship in patch releases; breaking public API changes require a minor-version bump and changelog entry, with a deprecation release when practical. Wire-contract versions change independently. Keep golden fixtures from released versions.
 
 ## Package layout target
 
