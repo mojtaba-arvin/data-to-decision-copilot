@@ -6,9 +6,9 @@ model-provider integration.
 """
 from __future__ import annotations
 
-from datetime import datetime
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable, Literal
+from datetime import datetime
+from typing import Literal, Protocol, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence
