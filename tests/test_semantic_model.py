@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from d2d.connectors.base import SchemaSnapshot
+from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSchema
 from d2d.core.semantic_model import (
     NullBehavior,
     RelationshipCardinality,
@@ -82,6 +82,31 @@ def test_schema_drift_invalidates_semantic_model() -> None:
     changed = SchemaSnapshot(tables=(), fingerprint="b" * 64)
     assert model.is_compatible_with(snapshot)
     assert not model.is_compatible_with(changed)
+
+
+def test_relationship_endpoints_are_checked_against_exact_schema() -> None:
+    snapshot = SchemaSnapshot(
+        tables=(
+            TableSchema(
+                table=TableInfo(catalog="db", schema="main", name="orders", table_type="BASE TABLE"),
+                columns=(ColumnInfo(name="customer_id", data_type="INTEGER", nullable=False, ordinal_position=1),),
+            ),
+            TableSchema(
+                table=TableInfo(catalog="db", schema="main", name="customers", table_type="BASE TABLE"),
+                columns=(ColumnInfo(name="id", data_type="INTEGER", nullable=False, ordinal_position=1),),
+            ),
+        ),
+        fingerprint="a" * 64,
+    )
+    model = _model()
+    model.validate_against(snapshot)
+    invalid = model.model_copy(update={
+        "relationships": (
+            model.relationships[0].model_copy(update={"right_key": "missing_id"}),
+        ),
+    })
+    with pytest.raises(ValueError, match="unknown key"):
+        invalid.validate_against(snapshot)
 
 
 def test_duplicate_ids_and_invalid_relationships_are_rejected() -> None:
