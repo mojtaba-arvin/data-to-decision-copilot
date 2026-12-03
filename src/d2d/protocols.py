@@ -12,7 +12,6 @@ from d2d.connectors.base import DataSource, SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
 
 
-
 @runtime_checkable
 class QueryPlannerIdentity(Protocol):
     """Immutable identity metadata for a query-planning implementation."""
