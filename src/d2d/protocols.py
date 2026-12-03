@@ -46,11 +46,20 @@ class QueryPlanner(Protocol):
 class QueryExecutionResult(Protocol):
     """Backend-neutral result shape returned by a bounded query executor."""
 
-    columns: tuple[str, ...]
-    rows: tuple[tuple[object, ...], ...]
-    captured_rows: int
-    output_bytes: int
-    truncated: bool
+    @property
+    def columns(self) -> tuple[str, ...]: ...
+
+    @property
+    def rows(self) -> tuple[tuple[object, ...], ...]: ...
+
+    @property
+    def captured_rows(self) -> int: ...
+
+    @property
+    def output_bytes(self) -> int: ...
+
+    @property
+    def truncated(self) -> bool: ...
 
 
 @runtime_checkable
