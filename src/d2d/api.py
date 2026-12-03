@@ -496,7 +496,7 @@ def create_server(
                         self._send(
                             200,
                             asyncio.run(
-                                engine._aquery_payload(QueryRequest(question), context=context)
+                                engine.aquery_payload(QueryRequest(question), context=context)
                             ),
                         )
                     else:
@@ -522,7 +522,7 @@ def create_server(
                         )
                         self._send(
                             201,
-                            engine._submit_human_proposal_payload(proposal, context=context),
+                            engine.submit_human_proposal_payload(proposal, context=context),
                         )
                 except QueryAbstainedError:
                     self._send(422, {"error": "query_abstained"})
