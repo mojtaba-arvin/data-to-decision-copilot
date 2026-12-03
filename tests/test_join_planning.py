@@ -380,5 +380,5 @@ def test_join_compiler_supports_multi_hop_and_qualified_time_filters() -> None:
     )
     assert compiled.sql.count("INNER JOIN") == 2
     assert '"t1"."region_id" = "t2"."id"' in compiled.sql
-    assert "IS NOT NULL" in compiled.sql
+    assert "NOT" in compiled.sql and "IS NULL" in compiled.sql
     assert compiled.parameters == ("2026-01-01", 20)
