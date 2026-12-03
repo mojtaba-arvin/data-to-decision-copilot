@@ -21,15 +21,16 @@ from d2d.core.query_contracts import (
     SortDirection,
 )
 from d2d.core.sql_guard import validate_read_only_sql
-from d2d.protocols import Clock, EventSink
-from d2d.runtime_services import LoggingEventSink, SystemClock
 from d2d.protocols import (
+    Clock,
     DataSource,
+    EventSink,
     EvidenceStore,
     QueryExecutionResult,
     QueryExecutor,
     QueryPlanner,
 )
+from d2d.runtime_services import LoggingEventSink, SystemClock
 
 
 class QueryPlanningError(ValueError):
