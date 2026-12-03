@@ -29,7 +29,7 @@ from d2d import (
 
 ## Lifecycle and sync/async behavior
 
-- Open with Engine.open(EngineConfig(...)) and close with a context manager or Engine.close().
+- Open with Engine.open(EngineConfig(catalog_path=...)) and close with a context manager or Engine.close(). If journal paths are omitted, evidence/history/trace SQLite files are namespaced beside the catalog; explicit paths can override them.
 - Engine.query() is a synchronous convenience and must not be called from a running event loop.
 - Async applications must use await Engine.aquery(...).
 - Cancellation propagates through the async boundary, but interruption of an already-running native DuckDB operation is not guaranteed in this release.
