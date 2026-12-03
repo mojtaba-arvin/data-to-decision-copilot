@@ -148,6 +148,7 @@ __all__ = [
     "EvidenceStore",
     "QueryExecutionResult",
     "QueryExecutor",
+    "QueryPlan",
     "QueryPlanner",
     "QueryPlannerIdentity",
     "TraceStore",
