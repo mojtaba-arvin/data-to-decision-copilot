@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from d2d import (
+    AuthorizationError,
+    Engine,
+    EngineCapability,
+    EngineClosedError,
+    EngineConfig,
+    ExecutionContext,
+    QueryRequest,
+    UnsupportedBackendError,
+)
+
+
+def create_catalog(path: Path) -> None:
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("CREATE TABLE sales (amount DOUBLE)")
+        connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
+
+
+def full_context() -> ExecutionContext:
+    return ExecutionContext(
+        subject_id="test-consumer",
+        purpose="public-api-contract-test",
+        capabilities=frozenset(EngineCapability),
+    )
+
+
+def open_engine(tmp_path: Path) -> Engine:
+    catalog = tmp_path / "analytics.duckdb"
+    create_catalog(catalog)
+    return Engine.open(
+        EngineConfig(
+            catalog_path=str(catalog),
+            evidence_path=str(tmp_path / "evidence.sqlite"),
+            history_path=str(tmp_path / "history.sqlite"),
+            trace_path=str(tmp_path / "traces.sqlite"),
+        )
+    )
+
+
+def test_importing_public_package_does_not_load_host_or_provider_integrations() -> None:
+    script = (
+        "import sys; import d2d; "
+        "assert 'd2d.application' not in sys.modules; "
+        "assert 'fastapi' not in sys.modules; "
+        "assert 'ollama' not in sys.modules; "
+        "assert hasattr(d2d, 'Engine')"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_public_engine_query_evidence_and_trace_verification(tmp_path: Path) -> None:
+    engine = open_engine(tmp_path)
+    context = full_context()
+    try:
+        result = engine.query(QueryRequest("count rows in sales"), context=context)
+        assert result.question == "count rows in sales"
+        assert result.columns
+        assert result.rows == ((2,),)
+        assert result.evidence_id
+        assert result.evidence_sequence == 1
+        assert len(result.schema_fingerprint) == 64
+        assert result.planner_reference
+        assert result.created_at.tzinfo is not None
+
+        evidence = engine.get_evidence(result.evidence_id, context=context)
+        assert evidence is not None
+        assert evidence.evidence_id == result.evidence_id
+        assert evidence.row_count == 1
+
+        evidence_report = engine.verify_evidence(context=context)
+        assert evidence_report.valid is True
+        assert evidence_report.records_checked == 1
+
+        trace = engine.get_trace("missing-trace", context=context)
+        assert trace is None
+        trace_report = engine.verify_traces(context=context)
+        assert trace_report.valid is True
+        assert trace_report.records_checked == 0
+    finally:
+        engine.close()
+
+
+@pytest.mark.asyncio
+async def test_public_engine_async_query(tmp_path: Path) -> None:
+    engine = open_engine(tmp_path)
+    try:
+        result = await engine.aquery(
+            QueryRequest("count rows in sales"), context=full_context()
+        )
+        assert result.rows == ((2,),)
+    finally:
+        engine.close()
+
+
+@pytest.mark.asyncio
+async def test_sync_query_rejects_an_existing_event_loop(tmp_path: Path) -> None:
+    engine = open_engine(tmp_path)
+    try:
+        with pytest.raises(RuntimeError, match="use await Engine.aquery"):
+            engine.query(QueryRequest("count rows in sales"), context=full_context())
+    finally:
+        engine.close()
+
+
+def test_public_engine_enforces_capabilities_and_closed_state(tmp_path: Path) -> None:
+    engine = open_engine(tmp_path)
+    no_query = ExecutionContext(
+        subject_id="read-only",
+        capabilities=frozenset({EngineCapability.EVIDENCE_READ}),
+    )
+    try:
+        with pytest.raises(AuthorizationError, match="query:execute"):
+            engine.query(QueryRequest("count rows in sales"), context=no_query)
+    finally:
+        engine.close()
+
+    engine.close()
+    with pytest.raises(EngineClosedError, match="Engine is closed"):
+        engine.verify_evidence(context=full_context())
+
+
+def test_engine_rejects_unsupported_backends(tmp_path: Path) -> None:
+    with pytest.raises(UnsupportedBackendError, match="only the local DuckDB"):
+        EngineConfig(catalog_path=str(tmp_path / "analytics.duckdb"), backend="postgres")  # type: ignore[arg-type]
