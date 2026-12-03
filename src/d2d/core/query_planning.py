@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import math
 import json
 import time
 from dataclasses import dataclass
@@ -255,13 +256,22 @@ class QueryPlanningRuntime:
         identity = planner.identity
         plan = planner.plan(question, snapshot)
         if max_rows is not None:
-            if max_rows < 1:
-                raise ValueError("max_rows must be positive")
+            if isinstance(max_rows, bool) or not isinstance(max_rows, int) or max_rows < 1:
+                raise ValueError("max_rows must be a positive integer")
             plan = plan.model_copy(update={"limit": min(plan.limit or max_rows, max_rows)})
-        if max_output_bytes is not None and max_output_bytes < 1:
-            raise ValueError("max_output_bytes must be positive")
-        if max_execution_seconds is not None and max_execution_seconds <= 0:
-            raise ValueError("max_execution_seconds must be positive")
+        if max_output_bytes is not None and (
+            isinstance(max_output_bytes, bool)
+            or not isinstance(max_output_bytes, int)
+            or max_output_bytes < 1
+        ):
+            raise ValueError("max_output_bytes must be a positive integer")
+        if max_execution_seconds is not None and (
+            isinstance(max_execution_seconds, bool)
+            or not isinstance(max_execution_seconds, (int, float))
+            or not math.isfinite(max_execution_seconds)
+            or max_execution_seconds <= 0
+        ):
+            raise ValueError("max_execution_seconds must be finite and positive")
         query = compile_query_plan(plan, snapshot=snapshot, source_id=self._source_id)
         # Detect DDL/schema changes that occur while a planner is running. The
         # executor still receives only the compiled, fingerprint-bound query.
