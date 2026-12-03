@@ -63,6 +63,8 @@ class RetentionSegmentRef:
     sequence_end: int
 
     def __post_init__(self) -> None:
+        if self.kind not in {"evidence", "decision_trace"}:
+            raise ValueError("segment kind is unsupported")
         _identifier(self.segment_id, "segment_id")
         _digest(self.sha256, "segment sha256")
         if self.sequence_start < 1 or self.sequence_end < self.sequence_start:
@@ -74,10 +76,12 @@ class RetentionSurvivingCopy:
     """One independently verified surviving copy reference."""
 
     copy_id: str
+    failure_domain: str
     verification_sha256: str
 
     def __post_init__(self) -> None:
         _identifier(self.copy_id, "copy_id")
+        _identifier(self.failure_domain, "failure_domain")
         _digest(self.verification_sha256, "verification_sha256")
 
 
@@ -119,6 +123,9 @@ class RetentionDeletionIntent:
         copy_ids = [item.copy_id for item in self.surviving_copies]
         if len(copy_ids) != len(set(copy_ids)):
             raise ValueError("surviving copy IDs must be unique")
+        failure_domains = [item.failure_domain for item in self.surviving_copies]
+        if len(failure_domains) != len(set(failure_domains)):
+            raise ValueError("surviving copies must use distinct failure domains")
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,7 +276,8 @@ class RetentionDeletionJournal:
                 for item in intent.segments
             ],
             "surviving_copies": [
-                {"copy_id": item.copy_id, "verification_sha256": item.verification_sha256}
+                {"copy_id": item.copy_id, "failure_domain": item.failure_domain,
+                 "verification_sha256": item.verification_sha256}
                 for item in intent.surviving_copies
             ],
         }
