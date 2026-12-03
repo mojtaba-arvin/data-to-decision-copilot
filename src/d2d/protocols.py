@@ -12,12 +12,7 @@ from typing import Literal, Protocol, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence
-from d2d.core.decision_contracts import (
-    DecisionPlan,
-    PlannerIdentity,
-    PlannerRequest,
-    PolicyReport,
-)
+from d2d.core.decision_contracts import DecisionPlan, PlannerIdentity, PlannerRequest, PolicyReport
 from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
 from d2d.query_history import QueryHistoryItem
