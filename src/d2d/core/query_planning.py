@@ -261,8 +261,10 @@ class QueryPlanningRuntime:
         identity = planner.identity
         plan = planner.plan(question, snapshot)
         if self._semantic_model is not None:
-            if not self._semantic_model.is_compatible_with(snapshot):
-                raise QueryPlanningError("semantic model schema fingerprint is stale")
+            try:
+                self._semantic_model.validate_against(snapshot)
+            except ValueError as exc:
+                raise QueryPlanningError(str(exc)) from exc
             if plan.semantic_fingerprint != self._semantic_model.fingerprint:
                 raise QueryPlanningError("query plan semantic fingerprint is missing or stale")
         elif plan.semantic_fingerprint is not None:
