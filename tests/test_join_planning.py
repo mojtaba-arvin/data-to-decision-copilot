@@ -171,10 +171,10 @@ def test_join_compiler_requires_explicit_fanout_policy() -> None:
     # Reorienting a one-to-many relationship from its one side to its many side
     # requires the caller to acknowledge row multiplication.
     relationship = model.relationships[0].model_copy(update={
-        "left_relation": "main.customers",
-        "left_key": "id",
-        "right_relation": "main.orders",
-        "right_key": "customer_id",
+        "left_relation": "main.orders",
+        "left_key": "customer_id",
+        "right_relation": "main.customers",
+        "right_key": "id",
         "cardinality": RelationshipCardinality.ONE_TO_MANY,
     })
     model = model.model_copy(update={"relationships": (relationship,)})
