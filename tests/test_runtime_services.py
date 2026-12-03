@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from d2d.core.contracts import ClaimKind, Confidence, Decision, DecisionClaim
+from d2d.core.contracts import ClaimKind, Confidence, Decision, DecisionClaim, Evidence
 from d2d.core.decision_trace import create_decision_trace
 from d2d.core.evidence import create_execution_evidence
 from d2d.runtime_services import NoOpEventSink, SystemClock
@@ -27,14 +27,14 @@ class FakeResult:
 
 
 class FakeEvidenceStore:
-    def __init__(self, evidence: object) -> None:
+    def __init__(self, evidence: Evidence) -> None:
         self.evidence = evidence
 
     def verify(self) -> object:
         return type("Verification", (), {"valid": True, "error": None})()
 
-    def get(self, evidence_id: str) -> object | None:
-        return self.evidence if getattr(self.evidence, "evidence_id") == evidence_id else None
+    def get(self, evidence_id: str) -> Evidence | None:
+        return self.evidence if self.evidence.evidence_id == evidence_id else None
 
 
 def test_system_clock_is_timezone_aware_utc() -> None:
