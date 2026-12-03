@@ -4,6 +4,22 @@ All notable changes are recorded here. This project follows Keep a Changelog
 principles and Semantic Versioning. Version 0.0.1 is the initial public alpha
 baseline; it is not a production-readiness claim.
 
+## [0.0.2] - 2026-12-03
+
+### Added
+- Public Python Engine facade with typed requests/results, explicit lifecycle, sync/async query entry points, and capability-checked ExecutionContext.
+- Typed evidence retrieval and evidence/trace journal verification from a clean Python consumer.
+- Runnable Python quickstart exercised by the source test suite and installed-wheel smoke.
+
+### Changed
+- Importing d2d exposes the public API without importing FastAPI, REST, MCP, browser UI, or application orchestration.
+- Current public Engine backend is explicitly local DuckDB; PostgreSQL and third-party adapter replacement remain deferred to #249.
+
+### Known limitations
+- Engine is single-tenant and not guaranteed thread-safe; host authentication remains external.
+- Async cancellation propagates at the API boundary but does not guarantee interruption of an active native database operation.
+- Automatic decision generation remains gated by #31 and #35.
+
 ## [0.0.1] - 2026-12-03
 
 ### Added
