@@ -41,6 +41,10 @@ class QueryInputError(ValueError):
     """Raised when the caller supplied an invalid query question."""
 
 
+class QueryBudgetExceededError(QueryPlanningError):
+    """Raised before evidence persistence when a result exceeds its host budget."""
+
+
 def _quote_identifier(value: str) -> str:
     """Quote a schema-derived SQL identifier without treating it as SQL syntax."""
     if not value or "\x00" in value or any(ord(character) < 32 or ord(character) == 127 for character in value):
@@ -235,12 +239,25 @@ class QueryPlanningRuntime:
         self._clock = clock or SystemClock()
         self._event_sink = event_sink or LoggingEventSink(self._clock)
 
-    async def run(self, question: str, planner: QueryPlanner) -> QueryPlanningResult:
+    async def run(
+        self,
+        question: str,
+        planner: QueryPlanner,
+        *,
+        max_rows: int | None = None,
+        max_output_bytes: int | None = None,
+    ) -> QueryPlanningResult:
         if not question.strip():
             raise QueryInputError("question must not be empty")
         snapshot = self._data_source.snapshot()
         identity = planner.identity
         plan = planner.plan(question, snapshot)
+        if max_rows is not None:
+            if max_rows < 1:
+                raise ValueError("max_rows must be positive")
+            plan = plan.model_copy(update={"limit": min(plan.limit or max_rows, max_rows)})
+        if max_output_bytes is not None and max_output_bytes < 1:
+            raise ValueError("max_output_bytes must be positive")
         query = compile_query_plan(plan, snapshot=snapshot, source_id=self._source_id)
         # Detect DDL/schema changes that occur while a planner is running. The
         # executor still receives only the compiled, fingerprint-bound query.
@@ -254,6 +271,16 @@ class QueryPlanningRuntime:
             query.sql, query.parameters, dialect=query.dialect
         )
         execution_ms = (time.perf_counter() - started) * 1_000
+        exceeded = (
+            (max_rows is not None and (len(result.rows) > max_rows or result.captured_rows > max_rows))
+            or (max_output_bytes is not None and result.output_bytes > max_output_bytes)
+        )
+        if exceeded:
+            error = QueryBudgetExceededError("query result exceeded the configured host budget")
+            self._event_sink.emit(
+                "execution_budget_exceeded", component="query_runtime", error=error
+            )
+            raise error
         evidence = create_execution_evidence(
             sql=query.sql,
             dialect=query.dialect,
@@ -292,6 +319,7 @@ __all__ = [
     "QueryExecutor",
     "QueryFilter",
     "QueryInputError",
+    "QueryBudgetExceededError",
     "QueryPlan",
     "QueryPlanner",
     "QueryPlannerIdentity",
