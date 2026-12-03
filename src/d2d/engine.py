@@ -454,8 +454,7 @@ class Engine:
     def _require(
         self, context: ExecutionContext, capability: EngineCapability
     ) -> None:
-        context_value: object = context
-        if not isinstance(context_value, ExecutionContext):
+        if type(context) is not ExecutionContext:
             error = AuthorizationError("a host-constructed ExecutionContext is required")
             self._emit_authorization_event(error)
             raise error
