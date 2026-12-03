@@ -68,6 +68,8 @@ only-include = [
   "SECURITY.md",
   "pyproject.toml",
   "CHANGELOG.md",
+  "docs/python-engine-api.md",
+  "examples/python/quickstart.py",
 ]
 
 [tool.hatch.build.targets.sdist.force-include]
