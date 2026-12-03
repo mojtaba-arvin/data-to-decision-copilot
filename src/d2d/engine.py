@@ -189,6 +189,9 @@ class Engine:
             catalog_path = config.catalog_path
             evidence_path = config.evidence_path
             history_path = config.history_path
+            default_trace_path = Path(evidence_path).with_name(
+                f"{Path(evidence_path).stem}.traces.sqlite"
+            )
         else:
             catalog = Path(config.catalog_path).expanduser().resolve()
             catalog_path = str(catalog)
@@ -198,9 +201,8 @@ class Engine:
             history_path = config.history_path or str(
                 catalog.with_name(f"{catalog.stem}.history.sqlite")
             )
-        trace_path = config.trace_path or str(
-            Path(evidence_path).with_name(f"{Path(evidence_path).stem}.traces.sqlite")
-        )
+            default_trace_path = catalog.with_name(f"{catalog.stem}.traces.sqlite")
+        trace_path = config.trace_path or str(default_trace_path)
         service = build_service(
             catalog_path=catalog_path,
             evidence_path=evidence_path,
