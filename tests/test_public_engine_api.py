@@ -201,3 +201,14 @@ def test_documented_python_quickstart_runs_as_an_external_consumer(tmp_path: Pat
     assert payload["evidence_found"] is True
     assert payload["evidence_valid"] is True
     assert payload["trace_journal_valid"] is True
+
+
+def test_default_journals_are_namespaced_to_each_catalog(tmp_path: Path) -> None:
+    catalog = tmp_path / "regional-sales.duckdb"
+    create_catalog(catalog)
+    engine = Engine.open(EngineConfig(catalog_path=str(catalog)))
+    engine.close()
+
+    assert (tmp_path / "regional-sales.evidence.sqlite").is_file()
+    assert (tmp_path / "regional-sales.history.sqlite").is_file()
+    assert (tmp_path / "regional-sales.traces.sqlite").is_file()
