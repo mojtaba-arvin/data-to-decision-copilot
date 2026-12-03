@@ -6,6 +6,7 @@ multi-replica tenant routing remain outside this module's supported boundary.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import re
@@ -156,7 +157,9 @@ class TenantResourceRegistry:
             raise ValueError("tenants must be a non-empty array with at most 32 entries")
 
         tenants: dict[str, TenantStorePaths] = {}
-        all_paths: dict[Path, str] = {}
+        all_paths: dict[Path, str] = {
+            root / ".d2d-process-owner.lock": "runtime process ownership lock"
+        }
         all_file_inodes: dict[tuple[int, int], str] = {}
         for index, raw in enumerate(raw_tenants):
             item = _mapping(raw, f"tenants[{index}]")
@@ -296,6 +299,56 @@ class TenantResourceRegistry:
         return paths
 
 
+class _LocalTenantProcessLock:
+    """Hold one Linux-kernel advisory lock for a tenant storage root.
+
+    This rejects a second local process on filesystems with working flock
+    semantics. It is not a distributed lease or a cross-host fencing token.
+    """
+
+    def __init__(self, storage_root: Path) -> None:
+        if sys.platform != "linux":
+            raise PermissionError("tenant process ownership currently requires Linux flock semantics")
+        self._fcntl = cast(Any, importlib.import_module("fcntl"))
+        lock_path = storage_root / ".d2d-process-owner.lock"
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            descriptor = os.open(lock_path, flags, 0o600)
+        except OSError as exc:
+            raise PermissionError("tenant process ownership lock could not be opened safely") from exc
+        try:
+            metadata = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_uid != os.getuid()
+                or (metadata.st_mode & 0o077) != 0
+                or metadata.st_nlink != 1
+            ):
+                raise PermissionError(
+                    "tenant process ownership lock must be a service-owned, mode-0600 regular file"
+                )
+            try:
+                self._fcntl.flock(descriptor, self._fcntl.LOCK_EX | self._fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError(
+                    "another D2D process already owns this tenant storage root"
+                ) from exc
+        except Exception:
+            os.close(descriptor)
+            raise
+        self._descriptor: int | None = descriptor
+
+    def close(self) -> None:
+        descriptor = self._descriptor
+        if descriptor is None:
+            return
+        self._descriptor = None
+        try:
+            self._fcntl.flock(descriptor, self._fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+
 class TenantServicePool:
     """Own one independent CopilotService and store set per configured tenant.
 
@@ -324,6 +377,8 @@ class TenantServicePool:
         self._lock = RLock()
         self._services: dict[str, CopilotService] = {}
         self._closed = False
+        root = _absolute_storage_root(str(registry.storage_root))
+        self._process_lock = _LocalTenantProcessLock(root)
 
     @property
     def tenant_ids(self) -> tuple[str, ...]:
@@ -386,10 +441,13 @@ class TenantServicePool:
             services = tuple(self._services.values())
             self._services.clear()
         errors: list[Exception] = []
-        for service in services:
-            try:
-                service.close()
-            except Exception as exc:
-                errors.append(exc)
+        try:
+            for service in services:
+                try:
+                    service.close()
+                except Exception as exc:
+                    errors.append(exc)
+        finally:
+            self._process_lock.close()
         if errors:
             raise RuntimeError("one or more tenant services failed to close") from errors[0]
