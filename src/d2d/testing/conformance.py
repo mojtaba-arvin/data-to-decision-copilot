@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from d2d.connectors.base import SchemaSnapshot
-from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
+from d2d.core.contracts import DecisionTrace, Evidence
+from d2d.core.query_contracts import QueryPlan
 from d2d.protocols import (
     DataSource,
     EvidenceReader,
