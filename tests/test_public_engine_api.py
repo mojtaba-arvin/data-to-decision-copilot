@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import subprocess
 import sys
 from pathlib import Path
@@ -96,24 +97,30 @@ def test_public_engine_query_evidence_and_trace_verification(tmp_path: Path) -> 
         engine.close()
 
 
-@pytest.mark.asyncio
-async def test_public_engine_async_query(tmp_path: Path) -> None:
+def test_public_engine_async_query(tmp_path: Path) -> None:
     engine = open_engine(tmp_path)
-    try:
-        result = await engine.aquery(
+
+    async def execute() -> object:
+        return await engine.aquery(
             QueryRequest("count rows in sales"), context=full_context()
         )
+
+    try:
+        result = asyncio.run(execute())
         assert result.rows == ((2,),)
     finally:
         engine.close()
 
 
-@pytest.mark.asyncio
-async def test_sync_query_rejects_an_existing_event_loop(tmp_path: Path) -> None:
+def test_sync_query_rejects_an_existing_event_loop(tmp_path: Path) -> None:
     engine = open_engine(tmp_path)
+
+    async def execute() -> None:
+        engine.query(QueryRequest("count rows in sales"), context=full_context())
+
     try:
         with pytest.raises(RuntimeError, match="use await Engine.aquery"):
-            engine.query(QueryRequest("count rows in sales"), context=full_context())
+            asyncio.run(execute())
     finally:
         engine.close()
 
