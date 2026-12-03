@@ -14,6 +14,7 @@ from typing import Any
 import duckdb
 
 from d2d.core.sql_guard import validate_read_only_sql
+from d2d.protocols import AdapterCapabilities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,6 +70,23 @@ class DuckDBQueryExecutor:
         self._database = str(database)
         self._limits = limits or ExecutionLimits()
         self._slot = threading.Lock()
+
+    @property
+    def capabilities(self) -> AdapterCapabilities:
+        """Declare the executor's actual read-only and resource-bound guarantees."""
+        in_memory = self._database == ":memory:"
+        return AdapterCapabilities(
+            adapter_id="d2d.duckdb-query-executor",
+            version="1",
+            tenant_scoping=False,
+            read_only_enforced=not in_memory,
+            bounded_execution=True,
+            isolation_scope="connection" if in_memory else "database_file",
+            limitations=(
+                "A database path is not a tenant identity or tenant isolation boundary.",
+                "In-memory mode is writable and process-local for tests and ephemeral use.",
+            ),
+        )
 
     async def execute(
         self,
