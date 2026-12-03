@@ -313,7 +313,7 @@ class Engine:
         self, request: QueryRequest, *, context: ExecutionContext
     ) -> QueryResult:
         """Execute a query asynchronously and persist its evidence."""
-        payload = await self.aquery_payload(request, context=context)
+        payload = await self.query_payload(request, context=context)
         try:
             rows = cast(list[list[object]], payload["rows"])
             columns = cast(list[str], payload["columns"])
