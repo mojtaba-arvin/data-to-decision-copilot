@@ -20,7 +20,7 @@ from d2d.core.query_contracts import (
     TableRef,
 )
 from d2d.core.query_planning import (
-    QueryPlannerIdentity,
+    DeterministicQueryPlanner,
     QueryPlanningError,
     QueryPlanningRuntime,
     compile_query_plan,
@@ -212,21 +212,8 @@ def test_runtime_executes_join_and_persists_semantic_provenance(tmp_path: Path) 
                 semantic_model=model,
             )
 
-            class FixedPlanner:
-                @property
-                def identity(self) -> QueryPlannerIdentity:
-                    return QueryPlannerIdentity(
-                        planner_id="join-test",
-                        version="1",
-                        artifact_sha256="1" * 64,
-                        prompt_sha256="2" * 64,
-                    )
 
-                def plan(self, question: str, current: SchemaSnapshot) -> QueryPlan:
-                    assert current.fingerprint == snapshot.fingerprint
-                    return plan
-
-            result = await runtime.run("revenue by customer", FixedPlanner())
+            result = await runtime.run("revenue by customer", DeterministicQueryPlanner(plan))
             assert result.result.columns == ("name", "revenue")
             assert result.result.rows == (("Ada", 50),)
             evidence = store.get(result.evidence_id)
