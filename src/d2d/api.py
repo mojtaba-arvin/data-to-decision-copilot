@@ -202,6 +202,8 @@ def create_server(
         }
         engine_tenant_id = "local"
     else:
+        if identity_registry is not None and len(identity_registry.tenant_ids) > 1:
+            raise ValueError("multiple identity tenants require an isolated TenantServicePool")
         engine_tenant_id = identity_registry.tenant_id if identity_registry is not None else "local"
         engine = Engine(
             service,
