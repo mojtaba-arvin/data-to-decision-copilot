@@ -157,7 +157,9 @@ class TenantResourceRegistry:
             raise ValueError("tenants must be a non-empty array with at most 32 entries")
 
         tenants: dict[str, TenantStorePaths] = {}
-        all_paths: dict[Path, str] = {}
+        all_paths: dict[Path, str] = {
+            root / ".d2d-process-owner.lock": "runtime process ownership lock"
+        }
         all_file_inodes: dict[tuple[int, int], str] = {}
         for index, raw in enumerate(raw_tenants):
             item = _mapping(raw, f"tenants[{index}]")
