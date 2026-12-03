@@ -582,7 +582,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if (
         sys.platform == "linux"
-        and args.command in {"query", "serve", "mcp"}
+        and args.command == "serve"
         and not getattr(args, "_supervised_child", False)
     ):
         child_args = list(sys.argv[1:] if argv is None else argv)
@@ -605,7 +605,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if getattr(args, "_supervised_child", False):
         os.environ["D2D_SUPERVISED_CHILD"] = "1"
-    elif sys.platform != "linux":
+    elif args.command == "serve" and sys.platform != "linux":
         logging.getLogger("d2d.shutdown").warning(json.dumps({
             "event": "bounded_shutdown_unsupported",
             "platform": sys.platform,
