@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import closing
+
 import pytest
 
 from d2d.connectors.duckdb import DuckDBConnector
@@ -45,6 +47,8 @@ def test_sqlite_journals_declare_transactional_durable_append_without_tenant_sco
         assert capabilities.tenant_scoping is False
         assert capabilities.isolation_scope == "database_file"
         assert capabilities.bounded_execution is False
+        with closing(adapter._connect()) as connection:
+            assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
 
 
 def test_query_history_declares_boundedness_only_with_explicit_retention(
@@ -61,6 +65,7 @@ def test_query_history_declares_boundedness_only_with_explicit_retention(
             assert capabilities.durable_append is True
             assert capabilities.tenant_scoping is False
             assert capabilities.isolation_scope == "database_file"
+            assert adapter._connection.execute("PRAGMA synchronous").fetchone()[0] == 2
     finally:
         bounded.close()
         unbounded.close()
