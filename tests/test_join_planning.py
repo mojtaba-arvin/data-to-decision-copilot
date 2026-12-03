@@ -22,6 +22,7 @@ from d2d.core.query_contracts import (
 from d2d.core.query_planning import (
     QueryPlanningError,
     QueryPlanningRuntime,
+    QueryPlannerIdentity,
     compile_query_plan,
 )
 from d2d.core.semantic_model import (
@@ -213,9 +214,7 @@ def test_runtime_executes_join_and_persists_semantic_provenance(tmp_path: Path) 
 
             class FixedPlanner:
                 @property
-                def identity(self):
-                    from d2d.core.query_planning import QueryPlannerIdentity
-
+                def identity(self) -> QueryPlannerIdentity:
                     return QueryPlannerIdentity(
                         planner_id="join-test",
                         version="1",
