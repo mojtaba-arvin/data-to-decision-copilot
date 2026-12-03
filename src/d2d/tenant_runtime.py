@@ -156,7 +156,7 @@ class TenantResourceRegistry:
         tenants: dict[str, TenantStorePaths] = {}
         all_paths: dict[Path, str] = {}
         all_file_inodes: dict[tuple[int, int], str] = {}
-        for index, raw in enumerate(cast(list[object], raw_tenants)):
+        for index, raw in enumerate(raw_tenants):
             item = _mapping(raw, f"tenants[{index}]")
             if frozenset(item) != _TENANT_FIELDS:
                 raise ValueError(f"tenants[{index}] fields are incomplete or unexpected")
