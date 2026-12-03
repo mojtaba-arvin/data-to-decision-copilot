@@ -175,7 +175,7 @@ jobs:
           project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
           is_alpha = "Development Status :: 3 - Alpha" in project.get("classifiers", [])
           with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as environment:
-              environment.write(f"RELEASE_PRERELEASE={'true' if is_alpha else 'false'}\\n")
+              environment.write(f"RELEASE_PRERELEASE={'true' if is_alpha else 'false'}\n")
           lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
           pattern = re.compile(rf"^## \[{re.escape(version)}\](?: - .*)?$")
           start = next((i for i, line in enumerate(lines) if pattern.match(line)), None)
