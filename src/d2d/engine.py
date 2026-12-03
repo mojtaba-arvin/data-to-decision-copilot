@@ -50,21 +50,16 @@ class EngineCapability(StrEnum):
 class ExecutionContext:
     """Trusted host-supplied principal and capability context.
 
-    The host must authenticate the principal before constructing this object.
-    This value is not proof of identity and cannot isolate malicious code in
-    the same Python process. This release is single-tenant; tenant routing is
-    intentionally not represented until the isolation contract is complete.
+    The host authenticates the principal and derives this capability set.
+    Subject identity is not yet propagated into evidence/history/trace records;
+    that audit binding remains #252. This value is not proof of identity and
+    cannot isolate malicious code in the same Python process. This release is
+    single-tenant; tenant routing is intentionally not represented yet.
     """
 
-    subject_id: str
     capabilities: frozenset[str | EngineCapability]
-    purpose: str = "analytics"
 
     def __post_init__(self) -> None:
-        if not self.subject_id.strip():
-            raise ValueError("subject_id must not be empty")
-        if not self.purpose.strip():
-            raise ValueError("purpose must not be empty")
         normalized = frozenset(str(item) for item in self.capabilities)
         object.__setattr__(self, "capabilities", normalized)
 
