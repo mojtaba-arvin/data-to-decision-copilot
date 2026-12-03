@@ -73,12 +73,14 @@ class JoinSpec(BaseModel):
 class QueryFilter(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    column: str | ColumnRef = Field(min_length=1)
+    column: str | ColumnRef
     operator: FilterOperator
     value: QueryScalar | tuple[QueryScalar, ...] | list[QueryScalar] | None = None
 
     @model_validator(mode="after")
     def validate_value(self) -> QueryFilter:
+        if isinstance(self.column, str) and not self.column.strip():
+            raise ValueError("filter column must not be empty")
         if self.operator in {FilterOperator.IS_NULL, FilterOperator.IS_NOT_NULL}:
             if self.value is not None:
                 raise ValueError("null operators must not include a value")
