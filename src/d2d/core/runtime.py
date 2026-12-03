@@ -8,10 +8,14 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
-
+from d2d.core.decision_contracts import (
+    DecisionPlan,
+    DecisionPolicy,
+    PlannerIdentity,
+    PlannerRequest,
+    PolicyReport,
+)
 from d2d.core.contracts import (
     ClaimKind,
     Confidence,
@@ -22,7 +26,7 @@ from d2d.core.contracts import (
 )
 from d2d.core.decision_trace import create_decision_trace
 from d2d.operational_events import emit_subsystem_event
-from d2d.protocols import EvidenceReader, TraceStore
+from d2d.protocols import EvidenceReader, PlannerProvider, PolicyEngine, PolicyIdentity, TraceStore
 
 _NUMBER = re.compile(
     r"(?<![A-Za-z0-9_.])[-+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?%?(?![A-Za-z0-9_]|[.][0-9])"
@@ -120,43 +124,7 @@ def _literal_value_in_statement(value: object, statement: str) -> bool:
     return False
 
 
-class PlannerIdentity(BaseModel):
-    """Immutable identity of a planner implementation artifact."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    planner_id: str = Field(min_length=1)
-    version: str = Field(min_length=1)
-    artifact_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-    @property
-    def reference(self) -> str:
-        return f"{self.planner_id}@{self.version}#sha256:{self.artifact_sha256}"
-
-
-class DecisionPlan(BaseModel):
-    """Structured planner output; all claims must identify their evidence."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    decision: Decision
-    claims: tuple[DecisionClaim, ...] = Field(min_length=1)
-
-
-class PlannerRequest(BaseModel):
-    """Only verified, persisted execution evidence is exposed to a planner."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    question: str = Field(min_length=1)
-    evidence: tuple[Evidence, ...] = Field(min_length=1)
-
-
-class Planner(Protocol):
-    @property
-    def identity(self) -> PlannerIdentity: ...
-
-    def plan(self, request: PlannerRequest) -> DecisionPlan: ...
+Planner = PlannerProvider
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,36 +159,6 @@ class DeterministicPlanner:
             raise ValueError("planner proposal references evidence outside its request")
         return self.plan_template
 
-
-class DecisionPolicy(BaseModel):
-    """Immutable, content-addressed deterministic policy definition."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    policy_id: str = Field(min_length=1)
-    version: str = Field(min_length=1)
-    min_evidence: int = Field(default=1, ge=1)
-    allowed_confidence: tuple[Confidence, ...] = (
-        Confidence.LOW, Confidence.MEDIUM, Confidence.HIGH,
-    )
-    reject_truncated_evidence: bool = True
-    require_reversal_conditions: bool = False
-    require_alternatives: bool = False
-
-    @property
-    def definition_sha256(self) -> str:
-        return _sha256(self.model_dump(mode="json"))
-
-    @property
-    def reference(self) -> str:
-        return f"{self.policy_id}@{self.version}#sha256:{self.definition_sha256}"
-
-
-@dataclass(frozen=True, slots=True)
-class PolicyReport:
-    allowed: bool
-    policy_reference: str
-    violations: tuple[str, ...]
 
 
 class PolicyViolation(ValueError):
@@ -339,6 +277,23 @@ def evaluate_policy(
 
 
 @dataclass(frozen=True, slots=True)
+class DeterministicPolicyEngine:
+    """Reference PolicyEngine that evaluates the immutable DecisionPolicy rules."""
+
+    policy: DecisionPolicy
+
+    @property
+    def identity(self) -> PolicyIdentity:
+        return self.policy
+
+    def evaluate(
+        self, plan: DecisionPlan, *, evidence: tuple[Evidence, ...]
+    ) -> PolicyReport:
+        return evaluate_policy(plan, evidence=evidence, policy=self.policy)
+
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeResult:
     trace: DecisionTrace
     sequence: int
@@ -353,18 +308,25 @@ class DecisionRuntime:
         *,
         evidence_store: EvidenceReader,
         trace_store: TraceStore,
-        policy: DecisionPolicy,
+        policy: DecisionPolicy | None = None,
+        policy_engine: PolicyEngine | None = None,
     ) -> None:
         self._evidence_store = evidence_store
         self._trace_store = trace_store
-        self._policy = policy
+        if policy is not None and policy_engine is not None:
+            raise ValueError("provide either policy or policy_engine, not both")
+        if policy_engine is None:
+            if policy is None:
+                raise ValueError("a policy or policy_engine is required")
+            policy_engine = DeterministicPolicyEngine(policy)
+        self._policy_engine = policy_engine
 
     def run(
         self,
         *,
         question: str,
         evidence_ids: tuple[str, ...],
-        planner: Planner,
+        planner: PlannerProvider,
         expected_schema_fingerprints: Mapping[str, str] | None = None,
     ) -> RuntimeResult:
         if not question.strip():
@@ -397,7 +359,10 @@ class DecisionRuntime:
         if not set(plan.decision.evidence_ids).issubset(set(evidence_ids)):
             raise ValueError("planner returned evidence outside the runtime request")
 
-        report = evaluate_policy(plan, evidence=evidence, policy=self._policy)
+        report = self._policy_engine.evaluate(plan, evidence=evidence)
+        policy_identity = self._policy_engine.identity
+        if report.policy_reference != policy_identity.reference:
+            raise ValueError("policy report identity does not match the configured policy engine")
         if not report.allowed:
             raise PolicyViolation(report)
 
@@ -406,7 +371,7 @@ class DecisionRuntime:
             decision=plan.decision,
             claims=plan.claims,
             planner_version=planner_identity.reference,
-            policy_version=self._policy.reference,
+            policy_version=policy_identity.reference,
             evidence_store=self._evidence_store,
         )
         try:
@@ -417,3 +382,20 @@ class DecisionRuntime:
             )
             raise
         return RuntimeResult(trace=trace, sequence=sequence, policy_report=report)
+
+
+__all__ = [
+    "DecisionPlan",
+    "DecisionPolicy",
+    "DecisionRuntime",
+    "DeterministicPlanner",
+    "DeterministicPolicyEngine",
+    "Planner",
+    "PlannerIdentity",
+    "PlannerRequest",
+    "PlannerProvider",
+    "PolicyReport",
+    "PolicyViolation",
+    "RuntimeResult",
+    "evaluate_policy",
+]
