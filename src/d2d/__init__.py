@@ -1,3 +1,50 @@
-"""Data-to-Decision Copilot core package."""
+"""Data-to-Decision public Python package API."""
 
-__version__ = "0.0.1"
+from d2d.core.contracts import (
+    Alternative,
+    ClaimKind,
+    Confidence,
+    Decision,
+    DecisionClaim,
+    DecisionTrace,
+    Evidence,
+)
+from d2d.engine import (
+    AuthorizationError,
+    Engine,
+    EngineCapability,
+    EngineClosedError,
+    EngineConfig,
+    EngineError,
+    ExecutionContext,
+    HumanProposalRequest,
+    IntegrityReport,
+    QueryRequest,
+    QueryResult,
+    UnsupportedBackendError,
+)
+
+__version__ = "0.0.2"
+
+__all__ = [
+    "__version__",
+    "Alternative",
+    "AuthorizationError",
+    "ClaimKind",
+    "Confidence",
+    "Decision",
+    "DecisionClaim",
+    "DecisionTrace",
+    "Engine",
+    "EngineCapability",
+    "EngineClosedError",
+    "EngineConfig",
+    "EngineError",
+    "Evidence",
+    "ExecutionContext",
+    "HumanProposalRequest",
+    "IntegrityReport",
+    "QueryRequest",
+    "QueryResult",
+    "UnsupportedBackendError",
+]

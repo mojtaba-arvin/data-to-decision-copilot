@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 from importlib import metadata
@@ -41,7 +42,6 @@ def main() -> None:
         )
 
     import d2d
-
     package_path = Path(d2d.__file__).resolve()
     if repository_root in package_path.parents:
         raise SystemExit("Smoke test imported d2d from the repository checkout")
@@ -54,6 +54,25 @@ def main() -> None:
     run([executable, "--help"])
 
     with tempfile.TemporaryDirectory(prefix="d2d-wheel-smoke-") as directory:
+        public_catalog = Path(directory) / "public-api.duckdb"
+        public_output = run([
+            sys.executable,
+            str(repository_root / "examples" / "python" / "quickstart.py"),
+            "--catalog",
+            str(public_catalog),
+        ])
+        try:
+            public_result = json.loads(public_output)
+        except json.JSONDecodeError as error:
+            raise SystemExit("public Python quickstart did not emit valid JSON") from error
+        if (
+            public_result.get("rows") != [[2]]
+            or public_result.get("evidence_found") is not True
+            or public_result.get("evidence_valid") is not True
+            or public_result.get("trace_journal_valid") is not True
+        ):
+            raise SystemExit(f"public Python quickstart failed: {public_result!r}")
+
         catalog = Path(directory) / "smoke.duckdb"
         run([executable, "demo", "--output", str(catalog)])
         if not catalog.is_file():
@@ -75,7 +94,7 @@ def main() -> None:
 
     print(
         f"PASS installed wheel {installed_version}: package={package_path}; "
-        "console script, demo catalog creation, and read-only query succeeded."
+        "public Engine query/evidence/trace verification and CLI demo/query succeeded."
     )
 
 
