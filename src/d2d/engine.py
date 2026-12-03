@@ -12,7 +12,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, cast
 
-from d2d.core.contracts import DecisionTrace, Evidence
+from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
 
 if TYPE_CHECKING:
     from d2d.application import CopilotService
@@ -42,6 +42,7 @@ class EngineCapability(StrEnum):
     EVIDENCE_VERIFY = "evidence:verify"
     TRACE_READ = "trace:read"
     TRACE_VERIFY = "trace:verify"
+    DECISION_SUBMIT = "decision:submit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +103,26 @@ class QueryRequest:
     def __post_init__(self) -> None:
         if not self.question.strip():
             raise ValueError("question must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class HumanProposalRequest:
+    """A caller-authored proposal to be checked by the existing decision policy."""
+
+    question: str
+    evidence_id: str
+    decision: Decision
+    claims: tuple[DecisionClaim, ...]
+
+    def __post_init__(self) -> None:
+        if not self.question.strip() or not self.evidence_id.strip():
+            raise ValueError("question and evidence_id must not be empty")
+        if self.decision.evidence_ids != (self.evidence_id,):
+            raise ValueError("decision must reference exactly the submitted evidence")
+        if not self.claims:
+            raise ValueError("at least one evidence-backed claim is required")
+        if any(claim.evidence_ids != (self.evidence_id,) for claim in self.claims):
+            raise ValueError("each claim must reference the submitted evidence")
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +248,30 @@ class Engine:
             error=report.error,
         )
 
+    def submit_human_proposal(
+        self, request: HumanProposalRequest, *, context: ExecutionContext
+    ) -> DecisionTrace:
+        """Persist a caller-authored proposal after evidence and policy verification.
+
+        This method does not synthesize recommendations. The caller supplies
+        the decision and claims; the existing policy evaluates them against the
+        exact query evidence before a trace can be persisted.
+        """
+        self._ensure_open()
+        self._require(context, EngineCapability.DECISION_SUBMIT)
+        payload = self._service.decide(
+            question=request.question,
+            evidence_id=request.evidence_id,
+            decision=request.decision.model_dump(mode="json"),
+            claims=[claim.model_dump(mode="json") for claim in request.claims],
+        )
+        if payload.get("proposal_origin") != "caller_supplied":
+            raise EngineError("decision runtime did not confirm caller-supplied proposal origin")
+        try:
+            return DecisionTrace.model_validate(payload["trace"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EngineError("decision runtime returned an invalid trace") from exc
+
     def get_trace(
         self, trace_id: str, *, context: ExecutionContext
     ) -> DecisionTrace | None:
@@ -284,6 +329,7 @@ __all__ = [
     "EngineConfig",
     "EngineError",
     "ExecutionContext",
+    "HumanProposalRequest",
     "IntegrityReport",
     "QueryRequest",
     "QueryResult",
