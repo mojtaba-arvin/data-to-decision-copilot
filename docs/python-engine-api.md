@@ -1,19 +1,17 @@
 # Public Python Engine API (0.x)
 
-The package now provides a small embeddable Python facade. The current release line supports a local, single-tenant DuckDB catalog. PostgreSQL and third-party adapter replacement are not supported until the adapter protocol/conformance work in #249 is complete.
+The 0.0.2 package provides an embeddable Python facade. The public `Engine` instance is bound to one configured tenant and a local DuckDB catalog. PostgreSQL is not supported. Structural adapter protocols and the conformance testkit are published, but the public Engine facade remains DuckDB-only.
 
-## Install from this checkout
+## Install from PyPI
 
-Until the version containing this API is published to PyPI, install the package from the repository:
+Install the released alpha in a clean environment:
 
 ~~~bash
-python -m pip install .
+python -m pip install "data-to-decision-copilot==0.0.2"
 python examples/python/quickstart.py --catalog ./demo.duckdb
 ~~~
 
 The quickstart is executable and is run by the test suite and the installed-wheel smoke workflow. It creates a tiny DuckDB catalog, queries it, retrieves the persisted evidence and verifies both evidence and trace journals.
-
-After the matching release is published, this section will be updated to the exact PyPI install command. Do not use the older 0.0.1 PyPI distribution for this API.
 
 ## Public imports
 
@@ -44,7 +42,7 @@ ExecutionBudget defines maximum concurrent requests per subject, maximum query d
 
 The host remains responsible for authenticating the subject and protecting the code that constructs ExecutionContext. A Python object is not a cryptographic identity token: malicious code running in the same process can construct or alter its own authorization inputs. Remote adapters must not accept client-supplied tenant/subject/capability fields as proof of identity.
 
-This release remains single-tenant per Engine instance. EngineConfig binds an Engine to one tenant, and contexts for any other tenant are rejected. This is not shared multi-tenant storage isolation: tenant-partitioned catalogs, evidence, traces, history, caches and recovery remain the separate #236 acceptance gate. Do not infer production multi-tenant support from context validation alone.
+Each public Engine instance remains bound to one tenant. The optional REST tenant-runtime mode constructs a separate Engine/service and distinct catalog, Evidence, DecisionTrace, history, recovery, and archive resources for each authenticated tenant using an administrator-managed map. This mode is Linux-only and single-process. The complete adversarial acceptance remains open in #236; cross-process/multi-replica fencing is tracked separately in #276. Do not infer production multi-tenant readiness from the current opt-in runtime.
 
 Grant only the capabilities needed by the operation:
 
@@ -69,9 +67,8 @@ implementation details. During the 0.x line, additive public changes may ship in
 patch releases; breaking public Python API changes require a minor-version bump
 and a changelog entry. Deprecate a public symbol for at least one minor release
 when practical. Serialized evidence and trace envelopes retain their own schema
-versioning and migration policy. The project will not claim a 1.0 stability
-contract until adapter conformance and host ExecutionContext enforcement are
-accepted.
+versioning and migration policy. The project will not claim a 1.0 stability contract until the remaining runtime,
+security, compatibility, and operational acceptance gates are complete.
 
 ## Current backend and non-goals
 
