@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -111,12 +112,7 @@ def test_idempotency_key_cannot_be_reused_with_different_intent(tmp_path: Path) 
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
     try:
         journal.record_intent(_intent())
-        changed = RetentionDeletionIntent(
-            **{
-                **_intent().__dict__,
-                "actor": "different-operator",
-            }
-        )
+        changed = replace(_intent(), actor="different-operator")
         with pytest.raises(ValueError, match="different audit content"):
             journal.record_intent(changed)
     finally:
@@ -140,29 +136,10 @@ def test_audit_rows_are_append_only(tmp_path: Path) -> None:
 def test_intent_requires_both_segment_kinds_and_distinct_surviving_domains() -> None:
     intent = _intent()
     with pytest.raises(ValueError, match="both evidence and decision-trace"):
-        RetentionDeletionIntent(
-            **{
-                "deletion_id": intent.deletion_id,
-                "pair_id": intent.pair_id,
-                "policy_id": intent.policy_id,
-                "policy_revision": intent.policy_revision,
-                "policy_sha256": intent.policy_sha256,
-                "actor": intent.actor,
-                "requested_at_utc": intent.requested_at_utc,
-                "segments": (intent.segments[0],),
-                "surviving_copies": intent.surviving_copies,
-            }
-        )
+        replace(intent, segments=(intent.segments[0],))
     with pytest.raises(ValueError, match="distinct failure domains"):
-        RetentionDeletionIntent(
-            deletion_id=intent.deletion_id,
-            pair_id=intent.pair_id,
-            policy_id=intent.policy_id,
-            policy_revision=intent.policy_revision,
-            policy_sha256=intent.policy_sha256,
-            actor=intent.actor,
-            requested_at_utc=intent.requested_at_utc,
-            segments=intent.segments,
+        replace(
+            intent,
             surviving_copies=(
                 intent.surviving_copies[0],
                 RetentionSurvivingCopy(
