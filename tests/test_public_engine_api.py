@@ -9,11 +9,17 @@ import duckdb
 import pytest
 
 from d2d import (
+    Alternative,
+    ClaimKind,
+    Confidence,
+    Decision,
+    DecisionClaim,
     AuthorizationError,
     Engine,
     EngineCapability,
     EngineClosedError,
     EngineConfig,
+    HumanProposalRequest,
     ExecutionContext,
     QueryRequest,
     QueryResult,
@@ -89,11 +95,40 @@ def test_public_engine_query_evidence_and_trace_verification(tmp_path: Path) -> 
         assert evidence_report.valid is True
         assert evidence_report.records_checked == 1
 
-        trace = engine.get_trace("missing-trace", context=context)
-        assert trace is None
+        proposal = HumanProposalRequest(
+            question=result.question,
+            evidence_id=result.evidence_id,
+            decision=Decision(
+                action="Review current sales",
+                rationale="Use the observed sales baseline for manual review.",
+                evidence_ids=(result.evidence_id,),
+                confidence=Confidence.MEDIUM,
+                alternatives=(
+                    Alternative(
+                        action="Keep the current approach",
+                        trade_off="Could miss a change in demand.",
+                    ),
+                ),
+                reversal_conditions=(
+                    "Reconsider when the next observed sales result differs.",
+                ),
+            ),
+            claims=(
+                DecisionClaim(
+                    claim_id="sales-count",
+                    statement="The sales query returned a count of 2.",
+                    evidence_ids=(result.evidence_id,),
+                    kind=ClaimKind.FACT,
+                ),
+            ),
+        )
+        trace = engine.submit_human_proposal(proposal, context=context)
+        assert trace.trace_id
+        assert engine.get_trace(trace.trace_id, context=context) == trace
         trace_report = engine.verify_traces(context=context)
         assert trace_report.valid is True
-        assert trace_report.records_checked == 0
+        assert trace_report.records_checked == 1
+        assert trace_report.evidence_checked == 1
     finally:
         engine.close()
 
