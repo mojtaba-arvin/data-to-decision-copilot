@@ -72,7 +72,12 @@ class ExecutionBudget:
         ):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
-        if not math.isfinite(self.max_execution_seconds) or self.max_execution_seconds <= 0:
+        if (
+            isinstance(self.max_execution_seconds, bool)
+            or not isinstance(self.max_execution_seconds, (int, float))
+            or not math.isfinite(self.max_execution_seconds)
+            or self.max_execution_seconds <= 0
+        ):
             raise ValueError("max_execution_seconds must be finite and positive")
 
 
@@ -111,8 +116,6 @@ class EngineConfig:
     """Configuration for the currently supported local DuckDB Engine."""
 
     catalog_path: str
-    tenant_id: str = "local"
-    max_budget: ExecutionBudget = ExecutionBudget()
     backend: Literal["duckdb"] = "duckdb"
     evidence_path: str | None = None
     history_path: str | None = None
@@ -124,6 +127,8 @@ class EngineConfig:
     ollama_timeout_seconds: float = 30.0
     isolated_worker: bool = False
     sandbox_image: str | None = None
+    tenant_id: str = "local"
+    max_budget: ExecutionBudget = ExecutionBudget()
 
     def __post_init__(self) -> None:
         if self.backend != "duckdb":
@@ -134,6 +139,8 @@ class EngineConfig:
             raise ValueError("catalog_path must not be empty")
         if not self.tenant_id.strip() or len(self.tenant_id) > 256:
             raise ValueError("tenant_id must be a non-empty, bounded identifier")
+        if not isinstance(self.max_budget, ExecutionBudget):
+            raise TypeError("max_budget must be an ExecutionBudget")
         for name, value in (("evidence_path", self.evidence_path), ("history_path", self.history_path), ("trace_path", self.trace_path)):
             if value is not None and not value.strip():
                 raise ValueError(f"{name} must not be empty when configured")
