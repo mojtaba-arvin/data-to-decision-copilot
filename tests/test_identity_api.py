@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import ssl
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Barrier, Thread
@@ -415,7 +415,7 @@ def test_concurrent_tenant_requests_keep_engine_and_store_isolation(
             ]
             results = {
                 tenant_id: future.result(timeout=10)
-                for (tenant_id, _), future in zip(tokens.items(), futures)
+                for (tenant_id, _), future in zip(tokens.items(), futures, strict=True)
             }
         for tenant_id, (status, payload) in results.items():
             assert status == 200
