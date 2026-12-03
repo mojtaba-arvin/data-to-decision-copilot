@@ -22,8 +22,8 @@ from d2d.core.query_contracts import (
     QuerySort,
     SortDirection,
 )
-from d2d.core.sql_guard import validate_read_only_sql
 from d2d.core.semantic_model import SemanticModel
+from d2d.core.sql_guard import validate_read_only_sql
 from d2d.protocols import (
     Clock,
     DataSource,
