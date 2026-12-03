@@ -6,8 +6,9 @@ model-provider integration.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence
@@ -15,6 +16,39 @@ from d2d.core.decision_contracts import DecisionPlan, PlannerIdentity, PlannerRe
 from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
 from d2d.query_history import QueryHistoryItem
+
+AdapterIsolationScope = Literal["none", "connection", "database_file", "process", "tenant"]
+
+
+@dataclass(frozen=True, slots=True)
+class AdapterCapabilities:
+    """Explicit, reviewable guarantees provided by one adapter or composition."""
+
+    adapter_id: str
+    version: str
+    tenant_scoping: bool = False
+    read_only_enforced: bool = False
+    transactional_writes: bool = False
+    durable_append: bool = False
+    bounded_execution: bool = False
+    isolation_scope: AdapterIsolationScope = "none"
+    limitations: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.adapter_id.strip() or not self.version.strip():
+            raise ValueError("adapter identity and version must not be empty")
+        if self.tenant_scoping and self.isolation_scope not in {"process", "tenant"}:
+            raise ValueError("tenant-scoped adapters must declare a process or tenant isolation scope")
+        if not self.tenant_scoping and self.isolation_scope == "tenant":
+            raise ValueError("tenant isolation scope requires tenant_scoping=True")
+
+
+@runtime_checkable
+class HasAdapterCapabilities(Protocol):
+    """Structural contract for adapters that publish explicit guarantees."""
+
+    @property
+    def capabilities(self) -> AdapterCapabilities: ...
 
 
 @runtime_checkable
@@ -231,7 +265,10 @@ class TraceStore(Protocol):
 
 
 __all__ = [
+    "AdapterCapabilities",
+    "AdapterIsolationScope",
     "Clock",
+    "HasAdapterCapabilities",
     "DataSource",
     "DecisionPlan",
     "DecisionPlanner",

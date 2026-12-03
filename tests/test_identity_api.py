@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import ssl
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
-from threading import Thread
+from pathlib import Path
+from threading import Barrier, Thread
 from typing import Any, cast
 
 import pytest
@@ -11,6 +15,8 @@ import pytest
 from d2d.api import create_server, validate_server_config
 from d2d.application import CopilotService
 from d2d.identity import IdentityRegistry, token_sha256
+from d2d.protocols import AdapterCapabilities
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 
 
 class _Service:
@@ -177,3 +183,303 @@ def test_insecure_container_bind_cannot_be_used_for_other_hosts() -> None:
             port=8765,
             allow_insecure_container_bind=True,
         )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="tenant resource mode currently supports Linux only")
+def test_rest_routes_each_authenticated_tenant_to_its_own_service(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from d2d import application
+
+    root = tmp_path / "tenant-data"
+    root.mkdir(mode=0o700)
+    if os.name == "posix":
+        root.chmod(0o700)
+    tenant_rows: list[dict[str, str]] = []
+    for tenant_id in ("tenant-a", "tenant-b"):
+        tenant_dir = root / tenant_id
+        tenant_dir.mkdir(mode=0o700)
+        (tenant_dir / "recovery").mkdir()
+        (tenant_dir / "journal-archives").mkdir()
+        (tenant_dir / "catalog.duckdb").write_bytes(b"catalog-fixture")
+        tenant_rows.append({
+            "tenant_id": tenant_id,
+            "catalog": f"{tenant_id}/catalog.duckdb",
+            "evidence": f"{tenant_id}/evidence.sqlite",
+            "decision_trace": f"{tenant_id}/decision-trace.sqlite",
+            "query_history": f"{tenant_id}/query-history.sqlite",
+            "recovery_root": f"{tenant_id}/recovery",
+            "journal_archive_root": f"{tenant_id}/journal-archives",
+        })
+    document: dict[str, object] = {
+        "schema_version": 1, "storage_root": str(root), "tenants": tenant_rows,
+    }
+    resources = TenantResourceRegistry.from_document(document)
+
+    class TenantFakeService(_Service):
+        def __init__(self, tenant_id: str) -> None:
+            self.tenant_id = tenant_id
+
+        def close(self) -> None:
+            return None
+
+        def schema(self) -> dict[str, object]:
+            return {"tenant_id": self.tenant_id}
+
+        async def query(self, question: str, *, max_rows: int = 1000, max_output_bytes: int = 1000000, max_execution_seconds: float = 30.0) -> dict[str, object]:
+            return {"question": question, "tenant_id": self.tenant_id}
+
+    def fake_build_service(**kwargs: object) -> TenantFakeService:
+        catalog = str(kwargs["catalog_path"])
+        tenant_id = Path(catalog).parent.name
+        return TenantFakeService(tenant_id)
+
+    monkeypatch.setattr(application, "build_service", fake_build_service)
+    pool = TenantServicePool(resources)
+    pool.validate_all()
+    tokens = {"tenant-a": "a" * 40, "tenant-b": "b" * 40}
+    registry = IdentityRegistry.from_json(json.dumps({
+        "version": 1,
+        "principals": [
+            {
+                "principal_id": f"analyst-{tenant_id[-1]}",
+                "tenant_id": tenant_id,
+                "token_sha256": token_sha256(token),
+                "roles": ["query:execute", "schema:read"],
+                "active": True,
+            }
+            for tenant_id, token in tokens.items()
+        ],
+    }))
+    server = create_server(
+        cast(CopilotService, pool), host="127.0.0.1", port=0,
+        identity_registry=registry,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for tenant_id, token in tokens.items():
+            connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=3)
+            try:
+                connection.request(
+                    "POST", "/v1/query", body=json.dumps({"question": "count rows"}),
+                    headers={
+                        "Authorization": "Bearer " + token,
+                        "Content-Type": "application/json",
+                    },
+                )
+                response = connection.getresponse()
+                assert response.status == 200
+                assert json.loads(response.read())["tenant_id"] == tenant_id
+                connection.request(
+                    "GET", "/v1/schema",
+                    headers={"Authorization": "Bearer " + token},
+                )
+                schema_response = connection.getresponse()
+                assert schema_response.status == 200
+                assert json.loads(schema_response.read())["tenant_id"] == tenant_id
+            finally:
+                connection.close()
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+        pool.close()
+        assert not thread.is_alive()
+
+
+def test_multi_tenant_identity_registry_cannot_use_shared_service() -> None:
+    document = {
+        "version": 1,
+        "principals": [
+            {
+                "principal_id": f"analyst-{suffix}",
+                "tenant_id": f"tenant-{suffix}",
+                "token_sha256": token_sha256(token),
+                "roles": ["query:execute"],
+                "active": True,
+            }
+            for suffix, token in (("a", "a" * 40), ("b", "b" * 40))
+        ],
+    }
+    registry = IdentityRegistry.from_json(json.dumps(document))
+    with pytest.raises(ValueError, match="isolated TenantServicePool"):
+        create_server(
+            cast(CopilotService, _Service()),
+            host="127.0.0.1",
+            port=0,
+            identity_registry=registry,
+        )
+
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="tenant resource mode currently supports Linux only")
+
+def test_tenant_runtime_rejects_adapter_without_declared_tenant_scoping(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "tenant-data"
+    root.mkdir(mode=0o700)
+    if os.name == "posix":
+        root.chmod(0o700)
+    tenant_dir = root / "tenant-a"
+    tenant_dir.mkdir(mode=0o700)
+    (tenant_dir / "recovery").mkdir()
+    (tenant_dir / "journal-archives").mkdir()
+    (tenant_dir / "catalog.duckdb").write_bytes(b"catalog-fixture")
+    resources = TenantResourceRegistry.from_document({
+        "schema_version": 1,
+        "storage_root": str(root),
+        "tenants": [{
+            "tenant_id": "tenant-a",
+            "catalog": "tenant-a/catalog.duckdb",
+            "evidence": "tenant-a/evidence.sqlite",
+            "decision_trace": "tenant-a/decision-trace.sqlite",
+            "query_history": "tenant-a/query-history.sqlite",
+            "recovery_root": "tenant-a/recovery",
+            "journal_archive_root": "tenant-a/journal-archives",
+        }],
+    })
+
+    class UnscopedTenantServicePool(TenantServicePool):
+        @property
+        def capabilities(self) -> AdapterCapabilities:
+            return AdapterCapabilities(
+                adapter_id="test.unscoped-pool",
+                version="1",
+                tenant_scoping=False,
+                isolation_scope="database_file",
+            )
+
+    registry = IdentityRegistry.from_json(json.dumps({
+        "version": 1,
+        "principals": [{
+            "principal_id": "analyst-a",
+            "tenant_id": "tenant-a",
+            "token_sha256": token_sha256("a" * 40),
+            "roles": ["query:execute"],
+            "active": True,
+        }],
+    }))
+    pool = UnscopedTenantServicePool(resources)
+    try:
+        with pytest.raises(ValueError, match="explicitly declares process-scoped tenant isolation"):
+            create_server(
+                pool, host="127.0.0.1", port=0, identity_registry=registry,
+            )
+    finally:
+        pool.close()
+
+def test_concurrent_tenant_requests_keep_engine_and_store_isolation(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from d2d import application
+
+    root = tmp_path / "tenant-data"
+    root.mkdir(mode=0o700)
+    if os.name == "posix":
+        root.chmod(0o700)
+    tenant_rows: list[dict[str, str]] = []
+    for tenant_id in ("tenant-a", "tenant-b"):
+        tenant_dir = root / tenant_id
+        tenant_dir.mkdir(mode=0o700)
+        (tenant_dir / "recovery").mkdir()
+        (tenant_dir / "journal-archives").mkdir()
+        (tenant_dir / "catalog.duckdb").write_bytes(b"catalog-fixture")
+        tenant_rows.append({
+            "tenant_id": tenant_id,
+            "catalog": f"{tenant_id}/catalog.duckdb",
+            "evidence": f"{tenant_id}/evidence.sqlite",
+            "decision_trace": f"{tenant_id}/decision-trace.sqlite",
+            "query_history": f"{tenant_id}/query-history.sqlite",
+            "recovery_root": f"{tenant_id}/recovery",
+            "journal_archive_root": f"{tenant_id}/journal-archives",
+        })
+    resources = TenantResourceRegistry.from_document({
+        "schema_version": 1, "storage_root": str(root), "tenants": tenant_rows,
+    })
+    concurrent = Barrier(2)
+
+    class ConcurrentTenantService(_Service):
+        def __init__(self, tenant_id: str) -> None:
+            self.tenant_id = tenant_id
+
+        def close(self) -> None:
+            return None
+
+        def schema(self) -> dict[str, object]:
+            return {"tenant_id": self.tenant_id}
+
+        async def query(
+            self,
+            question: str,
+            *,
+            max_rows: int = 1000,
+            max_output_bytes: int = 1000000,
+            max_execution_seconds: float = 30.0,
+        ) -> dict[str, object]:
+            concurrent.wait(timeout=5)
+            return {"question": question, "tenant_id": self.tenant_id}
+
+    def fake_build_service(**kwargs: object) -> ConcurrentTenantService:
+        tenant_id = Path(str(kwargs["catalog_path"])).parent.name
+        return ConcurrentTenantService(tenant_id)
+
+    monkeypatch.setattr(application, "build_service", fake_build_service)
+    pool = TenantServicePool(resources)
+    tokens = {"tenant-a": "a" * 40, "tenant-b": "b" * 40}
+    registry = IdentityRegistry.from_json(json.dumps({
+        "version": 1,
+        "principals": [
+            {
+                "principal_id": f"analyst-{tenant_id[-1]}",
+                "tenant_id": tenant_id,
+                "token_sha256": token_sha256(token),
+                "roles": ["query:execute"],
+                "active": True,
+            }
+            for tenant_id, token in tokens.items()
+        ],
+    }))
+    server = create_server(
+        pool, host="127.0.0.1", port=0,
+        identity_registry=registry, max_concurrent_queries=4,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    def query_tenant(tenant_id: str, token: str) -> tuple[int, dict[str, object]]:
+        connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=8)
+        try:
+            connection.request(
+                "POST", "/v1/query", body=json.dumps({"question": "count rows"}),
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "Content-Type": "application/json",
+                },
+            )
+            response = connection.getresponse()
+            payload = json.loads(response.read())
+            return response.status, payload
+        finally:
+            connection.close()
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(query_tenant, tenant_id, token)
+                for tenant_id, token in tokens.items()
+            ]
+            results = {
+                tenant_id: future.result(timeout=10)
+                for (tenant_id, _), future in zip(tokens.items(), futures, strict=True)
+            }
+        for tenant_id, (status, payload) in results.items():
+            assert status == 200
+            assert payload["tenant_id"] == tenant_id
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+        pool.close()
+        assert not thread.is_alive()

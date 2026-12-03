@@ -44,6 +44,8 @@ from d2d.engine import (
     UnsupportedBackendError,
 )
 from d2d.protocols import (
+    AdapterCapabilities,
+    AdapterIsolationScope,
     Clock,
     DataSource,
     DecisionPlanner,
@@ -51,6 +53,7 @@ from d2d.protocols import (
     EvidenceReader,
     EvidenceStore,
     EvidenceVerification,
+    HasAdapterCapabilities,
     PlannerProvider,
     PolicyEngine,
     PolicyIdentity,
@@ -68,6 +71,8 @@ __version__ = "0.0.2"
 
 __all__ = [
     "__version__",
+    "AdapterCapabilities",
+    "AdapterIsolationScope",
     "AggregateFunction",
     "AggregateSpec",
     "Alternative",
@@ -93,6 +98,7 @@ __all__ = [
     "EvidenceReader",
     "EvidenceStore",
     "EvidenceVerification",
+    "HasAdapterCapabilities",
     "ModelProviderIdentity",
     "PlannerIdentity",
     "PlannerProvider",

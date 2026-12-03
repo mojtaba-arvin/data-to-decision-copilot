@@ -44,14 +44,18 @@ def test_revoked_principal_is_not_authenticated() -> None:
     assert registry.authenticate("a" * 40) is None
 
 
-def test_rejects_multiple_tenants_until_storage_isolation_exists() -> None:
+def test_registry_preserves_explicit_multiple_tenant_membership() -> None:
     first = json.loads(_document())
     second = json.loads(_document(tenant="tenant-b"))
     second["principals"][0]["principal_id"] = "operator-2"
     second["principals"][0]["token_sha256"] = token_sha256("b" * 40)
     first["principals"].extend(second["principals"])
-    with pytest.raises(IdentityConfigurationError, match="exactly one tenant"):
-        IdentityRegistry.from_json(json.dumps(first))
+    registry = IdentityRegistry.from_json(json.dumps(first))
+    assert registry.tenant_ids == ("tenant-a", "tenant-b")
+    tenant_a = registry.authenticate("a" * 40)
+    tenant_b = registry.authenticate("b" * 40)
+    assert tenant_a is not None and tenant_a.tenant_id == "tenant-a"
+    assert tenant_b is not None and tenant_b.tenant_id == "tenant-b"
 
 
 def _bad_version(data: Any) -> None:

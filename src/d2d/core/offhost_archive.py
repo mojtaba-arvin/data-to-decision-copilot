@@ -166,6 +166,7 @@ def upload_runtime_archive(
     provider: str = "rules",
     model: str = "qwen3:8b",
     history_max_records: int | None = None,
+    tenant_id: str | None = None,
     endpoint_url: str | None = None,
     timeout_seconds: float = 300.0,
 ) -> OffhostUploadReport:
@@ -187,6 +188,7 @@ def upload_runtime_archive(
             provider=provider,
             model=model,
             history_max_records=history_max_records,
+            tenant_id=tenant_id,
         )
         tar_path = root / "runtime.tar"
         ciphertext = root / "runtime.tar.age"
@@ -217,6 +219,7 @@ def restore_offhost_archive(
     version_id: str,
     identity_file: str | Path,
     output: str | Path,
+    tenant_id: str | None = None,
     endpoint_url: str | None = None,
     timeout_seconds: float = 300.0,
 ) -> OffhostRestoreReport:
@@ -251,7 +254,7 @@ def restore_offhost_archive(
             timeout_seconds=timeout_seconds,
         )
         unpack_runtime_bundle(tar_path, bundle)
-        restored = restore_runtime(bundle, output)
+        restored = restore_runtime(bundle, output, tenant_id=tenant_id)
     return OffhostRestoreReport(
         object_key=descriptor.object_key,
         version_id=descriptor.version_id,

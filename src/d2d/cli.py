@@ -16,10 +16,11 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 from threading import Thread
+from typing import cast
 
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
-from d2d.application import build_service
+from d2d.application import CopilotService, build_service
 from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.journal_quiescence import validate_journal_quiescence
 from d2d.core.journal_restore import (
@@ -54,6 +55,7 @@ from d2d.operational_events import (
     validate_worker_event_log_path,
 )
 from d2d.runtime_supervisor import supervise_process
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -135,11 +137,13 @@ def build_parser() -> argparse.ArgumentParser:
     recovery_backup.add_argument("--provider", choices=("rules", "ollama"), default="rules")
     recovery_backup.add_argument("--model", default="qwen3:8b")
     recovery_backup.add_argument("--history-max-records", type=int)
+    recovery_backup.add_argument("--tenant-id", help="Bind this recovery bundle to one explicit tenant ID")
     recovery_restore = recovery_subparsers.add_parser(
         "restore", help="Verify and restore a full runtime bundle to a new directory"
     )
     recovery_restore.add_argument("--bundle", type=Path, required=True)
     recovery_restore.add_argument("--output", type=Path, required=True)
+    recovery_restore.add_argument("--tenant-id", help="Required to restore a tenant-bound bundle into the matching tenant")
 
     offhost = subparsers.add_parser(
         "offhost", help="Encrypt, transfer, and restore full runtime recovery bundles"
@@ -156,6 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     offhost_upload.add_argument("--provider", choices=("rules", "ollama"), default="rules")
     offhost_upload.add_argument("--model", default="qwen3:8b")
     offhost_upload.add_argument("--history-max-records", type=int)
+    offhost_upload.add_argument("--tenant-id", help="Bind this encrypted archive to one explicit tenant ID")
     offhost_upload.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
     offhost_upload.add_argument("--timeout-seconds", type=float, default=300.0)
 
@@ -167,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     offhost_restore.add_argument("--version-id", required=True)
     offhost_restore.add_argument("--identity-file", type=Path, required=True, help="Path to owner-protected age identity file")
     offhost_restore.add_argument("--output", type=Path, required=True)
+    offhost_restore.add_argument("--tenant-id", help="Required to restore a tenant-bound archive into the matching tenant")
     offhost_restore.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
     offhost_restore.add_argument("--timeout-seconds", type=float, default=300.0)
 
@@ -214,7 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
                 help="New catalog path (must not already exist)",
             )
             continue
-        command.add_argument("--catalog", required=True, help="DuckDB catalog path")
+        command.add_argument("--catalog", help="DuckDB catalog path")
         command.add_argument("--evidence-db", default="d2d-evidence.sqlite")
         command.add_argument("--history-db", default="d2d-history.sqlite")
         command.add_argument("--trace-db", default="d2d-traces.sqlite")
@@ -272,13 +278,17 @@ def build_parser() -> argparse.ArgumentParser:
                 "--identity-file", type=Path,
                 help="Owner-only JSON registry of SHA-256 token digests, principals, tenants, and route roles",
             )
-            command.add_argument("--tls-certfile", help="PEM server certificate (required for remote binds)")
-            command.add_argument("--tls-keyfile", help="PEM private key (required for remote binds)")
+            command.add_argument(
+                "--tenant-resources", type=Path,
+                help="Owner-only tenant-to-catalog/journal/recovery mapping; requires --identity-file",
+            )
             command.add_argument(
                 "--allow-insecure-container-bind",
                 action="store_true",
                 help="Allow unauthenticated HTTP on 0.0.0.0; operator must enforce loopback-only host port publishing",
             )
+            command.add_argument("--tls-certfile", help="PEM server certificate (required for remote binds)")
+            command.add_argument("--tls-keyfile", help="PEM private key (required for remote binds)")
     return parser
 
 
@@ -295,9 +305,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 provider=args.provider,
                 model=args.model,
                 history_max_records=args.history_max_records,
+                tenant_id=args.tenant_id,
             )
         else:
-            report = restore_runtime(args.bundle, args.output)
+            report = restore_runtime(args.bundle, args.output, tenant_id=args.tenant_id)
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
     if args.command == "offhost":
@@ -315,6 +326,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 history_max_records=args.history_max_records,
                 endpoint_url=args.endpoint_url,
                 timeout_seconds=args.timeout_seconds,
+                tenant_id=args.tenant_id,
             )
         else:
             report = restore_offhost_archive(
@@ -325,6 +337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 output=args.output,
                 endpoint_url=args.endpoint_url,
                 timeout_seconds=args.timeout_seconds,
+                tenant_id=args.tenant_id,
             )
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
@@ -404,16 +417,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 queue_size=args.alert_queue_size,
             )
         worker_monitor = None
+        protected_paths = [
+            path
+            for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
+            if path is not None
+        ]
         try:
             if args.worker_event_log is not None:
                 validate_worker_event_log_path(
                     args.worker_event_log,
-                    protected_paths=[
-                        args.catalog,
-                        args.evidence_db,
-                        args.history_db,
-                        args.trace_db,
-                    ],
+                    protected_paths=protected_paths,
                 )
                 worker_monitor = WorkerEventMonitor(args.worker_event_log)
         except Exception:
@@ -526,6 +539,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     identity_registry: IdentityRegistry | None = None
+    tenant_resource_registry: TenantResourceRegistry | None = None
+    if (
+        args.command in {"query", "serve", "mcp", "schema"}
+        and not args.catalog
+        and not (args.command == "serve" and args.tenant_resources is not None)
+    ):
+        raise ValueError("--catalog is required unless --serve uses --tenant-resources")
     if args.command == "serve":
         if not 0.0 <= args.shutdown_drain_warning_seconds <= 300.0:
             raise ValueError("shutdown drain warning must be between 0 and 300 seconds")
@@ -538,6 +558,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if identity_registry is not None and os.environ.get(args.bearer_token_env) is not None:
             raise ValueError("identity registry and shared bearer token are mutually exclusive")
+        if args.tenant_resources is not None:
+            if identity_registry is None:
+                raise ValueError("--tenant-resources requires --identity-file")
+            if args.catalog is not None:
+                raise ValueError("--catalog cannot be combined with --tenant-resources")
+            tenant_resource_registry = TenantResourceRegistry.from_file(args.tenant_resources)
+            if set(identity_registry.tenant_ids) != set(tenant_resource_registry.tenant_ids):
+                raise ValueError("identity registry tenant IDs must exactly match tenant resource mappings")
+        elif identity_registry is not None and len(identity_registry.tenant_ids) > 1:
+            raise ValueError("multiple identity tenants require --tenant-resources")
+        if args.tenant_resources is not None and args.worker_event_log is not None:
+            raise ValueError("tenant runtime mode does not support a shared worker-event log; configure per-tenant monitoring")
         validate_server_config(
             host=args.host,
             port=args.port,
@@ -547,38 +579,45 @@ def main(argv: Sequence[str] | None = None) -> int:
             identity_registry_configured=identity_registry is not None,
             allow_insecure_container_bind=args.allow_insecure_container_bind,
         )
-        if sys.platform == "linux" and not args._supervised_child:
-            child_args = list(sys.argv[1:] if argv is None else argv)
-            if "--_supervised-child" not in child_args:
-                child_args.append("--_supervised-child")
-            child_env = os.environ.copy()
-            child_env["D2D_SUPERVISED_CHILD"] = "1"
-            if args.worker_event_log is not None:
-                if not args.isolated_worker:
-                    raise ValueError("--worker-event-log requires --isolated-worker")
-                validate_worker_event_log_path(
-                    args.worker_event_log,
-                    protected_paths=[
-                        args.catalog,
-                        args.evidence_db,
-                        args.history_db,
-                        args.trace_db,
-                    ],
-                )
-                child_env["D2D_SUPERVISOR_EVENT_LOG"] = str(args.worker_event_log)
-            return supervise_process(
-                [sys.executable, "-m", "d2d.cli", *child_args],
-                shutdown_timeout_seconds=args.shutdown_timeout_seconds,
-                env=child_env,
+    protected_paths: list[str | Path] = []
+    if args.command in {"query", "serve", "mcp"}:
+        protected_paths = [
+            path
+            for path in (args.catalog, args.evidence_db, args.history_db, args.trace_db)
+            if path is not None
+        ]
+
+    if (
+        sys.platform == "linux"
+        and args.command == "serve"
+        and not getattr(args, "_supervised_child", False)
+    ):
+        child_args = list(sys.argv[1:] if argv is None else argv)
+        if "--_supervised-child" not in child_args:
+            child_args.append("--_supervised-child")
+        child_env = os.environ.copy()
+        child_env["D2D_SUPERVISED_CHILD"] = "1"
+        if args.worker_event_log is not None:
+            if not args.isolated_worker:
+                raise ValueError("--worker-event-log requires --isolated-worker")
+            validate_worker_event_log_path(
+                args.worker_event_log,
+                protected_paths=protected_paths,
             )
-        if args._supervised_child:
-            os.environ["D2D_SUPERVISED_CHILD"] = "1"
-        elif sys.platform != "linux":
-            logging.getLogger("d2d.shutdown").warning(json.dumps({
-                "event": "bounded_shutdown_unsupported",
-                "platform": sys.platform,
-                "guarantee": "graceful_only",
-            }, separators=(",", ":")))
+            child_env["D2D_SUPERVISOR_EVENT_LOG"] = str(args.worker_event_log)
+        return supervise_process(
+            [sys.executable, "-m", "d2d.cli", *child_args],
+            shutdown_timeout_seconds=args.shutdown_timeout_seconds,
+            env=child_env,
+        )
+    if getattr(args, "_supervised_child", False):
+        os.environ["D2D_SUPERVISED_CHILD"] = "1"
+    elif args.command == "serve" and sys.platform != "linux":
+        logging.getLogger("d2d.shutdown").warning(json.dumps({
+            "event": "bounded_shutdown_unsupported",
+            "platform": sys.platform,
+            "guarantee": "graceful_only",
+        }, separators=(",", ":")))
 
     service = None
     worker_event_log_configured = False
@@ -588,31 +627,40 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError("--worker-event-log requires --isolated-worker")
             validate_worker_event_log_path(
                 args.worker_event_log,
-                protected_paths=[
-                    args.catalog,
-                    args.evidence_db,
-                    args.history_db,
-                    args.trace_db,
-                ],
+                protected_paths=protected_paths,
             )
             configure_worker_event_log(args.worker_event_log)
             worker_event_log_configured = True
-        service = build_service(
-            catalog_path=args.catalog,
-            evidence_path=args.evidence_db,
-            history_path=args.history_db,
-            history_max_records=args.history_max_records,
-            trace_path=args.trace_db,
-            journal_archive_dir=args.journal_archive_dir,
-            provider=args.provider,
-            model=args.model,
-            ollama_timeout_seconds=args.ollama_timeout_seconds,
-            isolated_worker=args.isolated_worker,
-            sandbox_image=args.sandbox_image,
-        )
+        if args.command == "serve" and tenant_resource_registry is not None:
+            service = TenantServicePool(
+                tenant_resource_registry,
+                provider=args.provider,
+                model=args.model,
+                history_max_records=args.history_max_records,
+                ollama_timeout_seconds=args.ollama_timeout_seconds,
+                isolated_worker=args.isolated_worker,
+                sandbox_image=args.sandbox_image,
+            )
+            service.validate_all()
+        else:
+            service = build_service(
+                catalog_path=str(args.catalog),
+                evidence_path=args.evidence_db,
+                history_path=args.history_db,
+                history_max_records=args.history_max_records,
+                trace_path=args.trace_db,
+                journal_archive_dir=args.journal_archive_dir,
+                provider=args.provider,
+                model=args.model,
+                ollama_timeout_seconds=args.ollama_timeout_seconds,
+                isolated_worker=args.isolated_worker,
+                sandbox_image=args.sandbox_image,
+            )
         if args.command == "query":
+            assert service is not None
+            query_service = cast(CopilotService, service)
             try:
-                result = asyncio.run(service.query(args.question))
+                result = asyncio.run(query_service.query(args.question))
             except QueryAbstainedError:
                 print(json.dumps({"error": "query_abstained"}, ensure_ascii=False))
                 return 2
@@ -655,10 +703,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0
         if args.command == "schema":
-            print(json.dumps(service.schema(), ensure_ascii=False, indent=2))
+            assert service is not None
+            schema_service = cast(CopilotService, service)
+            print(json.dumps(schema_service.schema(), ensure_ascii=False, indent=2))
             return 0
         if args.command == "mcp":
-            run_stdio(service)
+            assert service is not None
+            mcp_service = cast(CopilotService, service)
+            run_stdio(mcp_service)
             return 0
         if args.command == "serve":
             server = create_server(

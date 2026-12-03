@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
+from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
@@ -74,6 +76,66 @@ def test_full_runtime_backup_restore_verifies_all_four_databases(tmp_path: Path)
     finally:
         history.close()
 
+
+
+def test_tenant_backup_restore_uses_logical_schema_when_catalog_is_renamed(
+    tmp_path: Path,
+) -> None:
+    sources = _runtime(tmp_path)
+    renamed_catalog = tmp_path / "analytics.duckdb"
+    sources["catalog"].rename(renamed_catalog)
+    sources["catalog"] = renamed_catalog
+    bundle = tmp_path / "backup"
+    restored = tmp_path / "restored"
+
+    backup = backup_runtime(
+        catalog=sources["catalog"],
+        evidence_db=sources["evidence"],
+        trace_db=sources["trace"],
+        history_db=sources["history"],
+        output=bundle,
+        provider="rules",
+        tenant_id="tenant-a",
+    )
+    result = restore_runtime(bundle, restored, tenant_id="tenant-a")
+
+    assert backup.format_version == 2
+    assert result.catalog_schema_fingerprint == backup.catalog_schema_fingerprint
+
+
+def test_legacy_unscoped_bundle_accepts_filename_bound_v1_fingerprint(
+    tmp_path: Path,
+) -> None:
+    sources = _runtime(tmp_path)
+    bundle = tmp_path / "backup"
+    restored = tmp_path / "restored"
+    backup_runtime(
+        catalog=sources["catalog"],
+        evidence_db=sources["evidence"],
+        trace_db=sources["trace"],
+        history_db=sources["history"],
+        output=bundle,
+        provider="rules",
+    )
+
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    with DuckDBConnector(bundle / "catalog.duckdb") as connector:
+        manifest["catalog_schema_fingerprint"] = connector.snapshot().fingerprint
+    digest_payload = {
+        key: value for key, value in manifest.items() if key != "manifest_sha256"
+    }
+    canonical = json.dumps(
+        digest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    manifest["manifest_sha256"] = hashlib.sha256(canonical).hexdigest()
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+
+    result = restore_runtime(bundle, restored)
+    assert result.artifacts_verified == 4
 
 def test_runtime_bundle_manifest_excludes_secrets_and_is_canonical(tmp_path: Path) -> None:
     sources = _runtime(tmp_path)
@@ -156,3 +218,54 @@ def test_backup_rejects_malformed_sqlite_schema_without_repairing_it(tmp_path: P
     with sqlite3.connect(sources["history"]) as connection:
         columns = connection.execute("PRAGMA table_info(query_history)").fetchall()
     assert columns == []
+
+
+def test_tenant_bound_runtime_bundle_requires_matching_restore_identity(
+    tmp_path: Path,
+) -> None:
+    sources = _runtime(tmp_path)
+    bundle = tmp_path / "tenant-a-backup"
+    backup = backup_runtime(
+        catalog=sources["catalog"],
+        evidence_db=sources["evidence"],
+        trace_db=sources["trace"],
+        history_db=sources["history"],
+        output=bundle,
+        tenant_id="tenant-a",
+    )
+
+    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["format_version"] == 2
+    assert manifest["tenant_id"] == "tenant-a"
+    assert backup.tenant_id == "tenant-a"
+    assert backup.format_version == 2
+
+    with pytest.raises(ValueError, match="tenant identity"):
+        restore_runtime(bundle, tmp_path / "missing-identity")
+    with pytest.raises(ValueError, match="tenant identity"):
+        restore_runtime(bundle, tmp_path / "wrong-tenant", tenant_id="tenant-b")
+
+    restored = restore_runtime(
+        bundle, tmp_path / "tenant-a-restored", tenant_id="tenant-a"
+    )
+    assert restored.tenant_id == "tenant-a"
+
+
+def test_legacy_unscoped_bundle_cannot_be_restored_into_tenant_target(
+    tmp_path: Path,
+) -> None:
+    sources = _runtime(tmp_path)
+    bundle = tmp_path / "legacy-backup"
+    backup_runtime(
+        catalog=sources["catalog"],
+        evidence_db=sources["evidence"],
+        trace_db=sources["trace"],
+        history_db=sources["history"],
+        output=bundle,
+    )
+
+    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["format_version"] == 1
+    assert "tenant_id" not in manifest
+    with pytest.raises(ValueError, match="legacy unscoped"):
+        restore_runtime(bundle, tmp_path / "tenant-restore", tenant_id="tenant-a")
