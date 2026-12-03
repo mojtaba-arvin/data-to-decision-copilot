@@ -299,17 +299,12 @@ class Engine:
         self._acquire_subject_slot(context)
         try:
             try:
-                payload = await asyncio.wait_for(
-                    self._service.query(
-                        request.question,
-                        max_rows=context.budget.max_rows,
-                        max_output_bytes=context.budget.max_output_bytes,
-                    ),
-                    timeout=context.budget.max_execution_seconds,
+                payload = await self._service.query(
+                    request.question,
+                    max_rows=context.budget.max_rows,
+                    max_output_bytes=context.budget.max_output_bytes,
+                    max_execution_seconds=context.budget.max_execution_seconds,
                 )
-            except TimeoutError as exc:
-                self._emit_budget_event(exc)
-                raise ResourceLimitError("execution budget exceeded") from None
             except QueryBudgetExceededError as exc:
                 self._emit_budget_event(exc)
                 raise ResourceLimitError("execution budget exceeded") from None
