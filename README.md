@@ -33,6 +33,64 @@ make the GHCR package public once after its first publication. See the
 for the security boundary, update/persistence behavior, and custom-catalog
 instructions.
 
+## Use the Python package
+
+The package exposes the `d2d` command in the 0.0.1 alpha. After PyPI publication,
+install the pinned release (Python 3.13+):
+
+```bash
+python -m pip install "data-to-decision-copilot==0.0.1"
+d2d demo --output ./analytics.duckdb
+d2d schema --catalog ./analytics.duckdb
+d2d query --catalog ./analytics.duckdb --question "count rows in sales"
+```
+
+Until the first PyPI release is available, install from a checkout of this
+repository with `python -m pip install .`. The demo creates synthetic data and
+refuses to overwrite an existing catalog. No model or API key is required for
+the deterministic rules provider.
+
+### FastAPI integration example
+
+A complete, executable example lives in
+[`examples/fastapi/`](examples/fastapi/). It wraps the current DuckDB-backed
+alpha service in a FastAPI host; it is not a stable public Engine API:
+
+```bash
+python -m pip install "fastapi>=0.115,<1" "uvicorn>=0.30,<1"
+d2d demo --output ./analytics.duckdb
+export D2D_CATALOG=./analytics.duckdb
+uvicorn examples.fastapi.app:app --host 127.0.0.1 --port 8000
+```
+
+Then send a request:
+
+```bash
+curl -sS http://127.0.0.1:8000/ask \
+  -H 'content-type: application/json' \
+  -d '{"question":"count rows in sales"}'
+```
+
+The example owns the D2D service lifecycle and closes it on shutdown. Keep this
+sample bound to loopback; add your own authentication, authorization, request
+limits, and deployment controls before any remote exposure. The same tested
+source is exercised in CI against the built and installed wheel.
+
+### PostgreSQL status
+
+FastAPI applications can connect to PostgreSQL independently (for example via
+SQLAlchemy or asyncpg), but **the 0.0.1 D2D engine cannot execute queries against
+PostgreSQL**. Its current schema discovery and query executor are DuckDB-backed;
+a PostgreSQL URL is not a supported D2D catalog. A route that separately reads
+PostgreSQL does not create D2D evidence or provenance for that query. Native
+PostgreSQL support requires a coordinated adapter, dialect-aware planning and
+compilation, parameter binding, read-only enforcement, and integration tests;
+it is not implied by using FastAPI.
+
+See [the alpha installation guide](docs/installation/pypi-alpha.md) for package
+boundaries and [the FastAPI example](examples/fastapi/app.py) for the exact
+runnable code.
+
 ## Design principles
 - **Evidence before explanation:** every reported metric must trace to an executed query or a recorded deterministic calculation.
 - **Read-only by construction:** generated SQL is parsed and constrained to a single read-only query; database credentials must independently enforce read-only access.
