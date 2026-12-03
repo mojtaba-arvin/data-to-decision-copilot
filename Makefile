@@ -50,7 +50,7 @@ wheel-smoke: build
 	  export PATH="${tmpdir}/venv/bin:${PATH}"; \
 	  (cd "${tmpdir}" && "${tmpdir}/venv/bin/python" "$(CURDIR)/scripts/smoke_installed_wheel.py")
 
-check: lint test-all verify-dist wheel-smoke
+check: help lint test-all verify-dist wheel-smoke
 
 release-check: check
 	@printf '%s\n' 'Local release gates passed. Publication still requires a clean main commit, matching annotated tag, GitHub CI, PyPI and GitHub Release verification.'
