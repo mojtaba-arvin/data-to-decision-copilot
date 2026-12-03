@@ -1,6 +1,6 @@
 # ADR 0003: Public adapter protocols and conformance
 
-- Status: Implementation candidate in the #249 branch; not accepted until exact-head CI and adapter conformance tests pass.
+- Status: Partial implementation candidate in PR #265. Parent #249 remains open; follow-up slices are #266–#269.
 - Date: 2026-12-03
 - Depends on: ADR 0001, ADR 0002, public Engine API in #248.
 
@@ -47,6 +47,15 @@ The new EvidenceStore protocol is the write-capable append/get/verify contract. 
 - `assert_trace_store_conforms`: append, read, evidence-aware replay and linked-evidence verification.
 
 The testkit does not import pytest or any concrete database driver. Adapter authors can call these helpers from pytest, unittest or their own test runner. Built-in DuckDB/SQLite adapters are exercised in `tests/test_adapter_conformance.py`.
+
+## Remaining #249 acceptance slices
+
+- #266: PlannerProvider and policy engine contracts with explicit injection.
+- #267: EventSink and Clock protocols and deterministic injection.
+- #268: Adapter isolation capability declarations and opt-in entry-point discovery semantics.
+- #269: QueryHistoryStore and explicit dependency-injection / adapter-swap matrix.
+
+The current PR implements only the data/query/evidence/trace protocol foundation. Do not close #249 when PR #265 merges.
 
 ## Explicit non-goals
 
