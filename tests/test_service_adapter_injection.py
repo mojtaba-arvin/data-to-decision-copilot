@@ -21,9 +21,11 @@ from d2d.core.decision_trace import create_decision_trace
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore, TraceStoreVerificationReport
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
-from d2d.core.query_planning import DeterministicQueryPlanner, QueryPlannerIdentity
+from d2d.core.query_contracts import QueryPlan
+from d2d.core.query_planning import QueryPlannerIdentity
 from d2d.core.sql_executor import DuckDBQueryExecutor, QueryResult
 from d2d.protocols import (
+    EvidenceReader,
     EvidenceStore,
     QueryExecutionResult,
 )
@@ -61,7 +63,7 @@ class FakePlanner:
     def identity(self) -> QueryPlannerIdentity:
         return self.delegate.identity
 
-    def plan(self, question: str, snapshot: SchemaSnapshot):
+    def plan(self, question: str, snapshot: SchemaSnapshot) -> QueryPlan:
         return self.delegate.plan(question, snapshot)
 
 
@@ -106,11 +108,11 @@ class FakeTraceStore:
     def get(self, trace_id: str) -> DecisionTrace | None:
         return self.delegate.get(trace_id)
 
-    def replay(self, trace_id: str, *, evidence_store: EvidenceStore) -> DecisionTrace:
+    def replay(self, trace_id: str, *, evidence_store: EvidenceReader) -> DecisionTrace:
         return self.delegate.replay(trace_id, evidence_store=evidence_store)
 
     def verify(
-        self, *, evidence_store: EvidenceStore | None = None
+        self, *, evidence_store: EvidenceReader | None = None
     ) -> TraceStoreVerificationReport:
         return self.delegate.verify(evidence_store=evidence_store)
 
