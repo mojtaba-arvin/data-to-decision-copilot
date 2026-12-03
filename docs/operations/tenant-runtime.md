@@ -138,6 +138,4 @@ declare that guarantee. The underlying DuckDB and SQLite adapters are not
 independently tenant-scoped; the guarantee comes from the composed pool,
 authenticated principal-to-Engine binding, and validated disjoint resource
 map. Cross-process fencing remains #276.
-  Each service replica must use the same validated mapping and independent
-  storage ownership; shared filesystem deployment and multi-replica writer
-  coordination require separate qualification.
+Only one active application process may own a tenant data root today. Do not start a second REST process against the same tenant files or mount them into active/active replicas. The advisory journal locks coordinate cooperating writers on a qualified local host; they are not distributed leases or fencing. See [the multi-replica coordination contract](multi-replica-coordination.md) for the unsupported topology matrix and required qualification gates.
