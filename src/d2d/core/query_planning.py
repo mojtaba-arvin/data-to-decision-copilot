@@ -30,6 +30,7 @@ from d2d.protocols import (
     QueryPlanner,
 )
 
+
 class QueryPlanningError(ValueError):
     """Raised when a proposed plan cannot be grounded in the current schema."""
 
