@@ -24,14 +24,8 @@ from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
 from d2d.core.query_planning import DeterministicQueryPlanner, QueryPlannerIdentity
 from d2d.core.sql_executor import DuckDBQueryExecutor, QueryResult
 from d2d.protocols import (
-    DataSource,
     EvidenceStore,
     QueryExecutionResult,
-    QueryExecutor,
-    QueryHistoryStore,
-    QueryPlanner,
-    TraceStore,
-    TraceVerification,
 )
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.semantic_planning import RuleBasedSemanticPlanner
