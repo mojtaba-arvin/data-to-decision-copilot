@@ -50,6 +50,8 @@ is the identity boundary.
 Each reviewer must independently fill:
 
 - `reviewer_id`: a custodian-assigned pseudonymous identifier;
+- `reviewer_role`: a bounded description of the reviewer's relevant role;
+- `fluent_languages`: explicit `en` and/or `fa` fluency attestations covering every language in that packet;
 - `review.label`: `supported`, `contradicted`, or `unknown`;
 - `review.confidence`: `low`, `medium`, or `high`;
 - `review.rationale`: concise reasoning tied to the premise and hypothesis;
@@ -89,8 +91,11 @@ python -m d2d.core.semantic_review adjudicate \
   --output /secure/review-packets/run-001/review-submissions.json
 ```
 
-The output records both reviewer submissions, disagreement count, adjudicator
-decisions, and source corpus digest. Its status is
+The output records both reviewer IDs, declared roles and language competencies,
+original submissions, disagreement count, adjudicator decisions, and source
+corpus digest. Packet validation rejects missing roles and any packet language
+not covered by the reviewer's fluency declaration. These are attestations only;
+the custodian must still independently verify identity and competence. Its status is
 `two_reviewer_adjudication_recorded`, not a claim that the custodian has
 verified reviewer identity or competence. `release_eligible` is always
 `false`.
