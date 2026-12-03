@@ -1,20 +1,25 @@
-"""Validated operator-managed tenant resource mappings.
+"""Linux tenant resource mapping and isolated REST runtime ownership.
 
-This module validates resource ownership metadata only. It does not construct
-services, open catalogs, or claim runtime isolation; callers must keep the
-single-tenant identity guard enabled until every interface and store uses these
-mappings end to end.
+The registry validates owner-protected paths; TenantServicePool constructs
+one independent service/store set per tenant. Browser, MCP, Windows, and
+multi-replica tenant routing remain outside this module's supported boundary.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import stat
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from threading import RLock
 from types import MappingProxyType
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from d2d.application import CopilotService
 
 TENANT_RESOURCE_SCHEMA_VERSION = 1
 _TENANT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -27,6 +32,7 @@ _TENANT_FIELDS = frozenset(
         "decision_trace",
         "query_history",
         "recovery_root",
+        "journal_archive_root",
     }
 )
 
@@ -63,10 +69,12 @@ def _absolute_storage_root(value: object) -> Path:
             raise ValueError("storage_root must not contain symlink components")
     if not supplied.exists() or not supplied.is_dir():
         raise ValueError("storage_root must be an existing directory")
+    if sys.platform != "linux":
+        raise PermissionError("tenant resource mode currently requires Linux ownership and permission guarantees")
     resolved = supplied.resolve(strict=True)
     metadata = resolved.stat()
-    if os.name != "nt" and metadata.st_mode & 0o022:
-        raise PermissionError("storage_root must not be group/other writable")
+    if metadata.st_uid != os.getuid() or (metadata.st_mode & 0o777) != 0o700:
+        raise PermissionError("storage_root must be owned by the service user and inaccessible to group/other users")
     return resolved
 
 
@@ -103,15 +111,15 @@ class TenantStorePaths:
     decision_trace: Path
     query_history: Path
     recovery_root: Path
+    journal_archive_root: Path
 
 
 @dataclass(frozen=True, slots=True, init=False)
 class TenantResourceRegistry:
     """Immutable, collision-free map of tenant IDs to explicit resource paths.
 
-    This registry is not an authentication mechanism and does not by itself
-    isolate runtime objects. It is a validated configuration primitive for the
-    later service-factory and request-routing integration.
+    This registry is not an authentication mechanism. It maps explicit tenant
+    IDs to distinct store paths; TenantServicePool owns the runtime objects.
     """
 
     storage_root: Path
@@ -138,12 +146,16 @@ class TenantResourceRegistry:
             raise ValueError("unsupported tenant resource schema_version")
 
         root = _absolute_storage_root(value["storage_root"])
-        raw_tenants = value["tenants"]
-        if not isinstance(raw_tenants, list) or not raw_tenants:
-            raise ValueError("tenants must be a non-empty array")
+        raw_tenants_value = value["tenants"]
+        if not isinstance(raw_tenants_value, list):
+            raise ValueError("tenants must be a non-empty array with at most 32 entries")
+        raw_tenants = cast(list[object], raw_tenants_value)
+        if not raw_tenants or len(raw_tenants) > 32:
+            raise ValueError("tenants must be a non-empty array with at most 32 entries")
 
         tenants: dict[str, TenantStorePaths] = {}
         all_paths: dict[Path, str] = {}
+        all_file_inodes: dict[tuple[int, int], str] = {}
         for index, raw in enumerate(cast(list[object], raw_tenants)):
             item = _mapping(raw, f"tenants[{index}]")
             if frozenset(item) != _TENANT_FIELDS:
@@ -164,8 +176,11 @@ class TenantResourceRegistry:
                 recovery_root=_resource_path(
                     root, item["recovery_root"], "recovery_root", directory=True
                 ),
+                journal_archive_root=_resource_path(
+                    root, item["journal_archive_root"], "journal_archive_root", directory=True
+                ),
             )
-            for field in ("catalog", "evidence", "decision_trace", "query_history", "recovery_root"):
+            for field in ("catalog", "evidence", "decision_trace", "query_history", "recovery_root", "journal_archive_root"):
                 path = getattr(paths, field)
                 if path in all_paths:
                     raise ValueError(
@@ -177,9 +192,53 @@ class TenantResourceRegistry:
                             f"overlapping resource paths between {owner} and {tenant_id}.{field}"
                         )
                 all_paths[path] = f"{tenant_id}.{field}"
+                if field not in {"recovery_root", "journal_archive_root"} and path.exists():
+                    metadata = path.stat()
+                    inode = (metadata.st_dev, metadata.st_ino)
+                    owner = all_file_inodes.get(inode)
+                    if owner is not None:
+                        raise ValueError(
+                            f"hard-linked resource collision between {owner} and {tenant_id}.{field}"
+                        )
+                    all_file_inodes[inode] = f"{tenant_id}.{field}"
             tenants[tenant_id] = paths
 
         return cls(storage_root=root, tenants=tenants)
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> TenantResourceRegistry:
+        """Read a bounded owner-protected registry without following symlinks."""
+        supplied = Path(path)
+        descriptor: int | None = None
+        try:
+            before = supplied.lstat()
+            if stat.S_ISLNK(before.st_mode) or not stat.S_ISREG(before.st_mode):
+                raise ValueError("tenant resource configuration must be a regular non-symlink file")
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(supplied, flags)
+            opened = os.fstat(descriptor)
+            if (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+                raise ValueError("tenant resource configuration changed while it was opened")
+            if opened.st_size > _MAX_CONFIG_BYTES:
+                raise ValueError("tenant resource configuration exceeds the 64 KiB size limit")
+            if os.name == "posix" and (
+                opened.st_uid != os.getuid() or opened.st_mode & 0o077
+            ):
+                raise PermissionError(
+                    "tenant resource configuration must be service-owned and mode 0600 or stricter"
+                )
+            with os.fdopen(descriptor, "rb") as stream:
+                descriptor = None
+                content = stream.read(_MAX_CONFIG_BYTES + 1)
+            if len(content) > _MAX_CONFIG_BYTES:
+                raise ValueError("tenant resource configuration exceeds the 64 KiB size limit")
+            raw = content.decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValueError("tenant resource configuration could not be read safely") from exc
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+        return cls.from_json(raw)
 
     @classmethod
     def from_json(cls, raw: str) -> TenantResourceRegistry:
@@ -196,9 +255,123 @@ class TenantResourceRegistry:
         return tuple(sorted(self._tenants))
 
     def resolve(self, tenant_id: str) -> TenantStorePaths:
-        """Resolve only an explicitly configured tenant; there is no fallback."""
+        """Resolve an explicitly mapped tenant and re-check path safety on every use."""
         key = _tenant_id(tenant_id)
         try:
-            return self._tenants[key]
+            paths = self._tenants[key]
         except KeyError as exc:
             raise ValueError("tenant has no explicit resource mapping") from exc
+        root = _absolute_storage_root(str(self.storage_root))
+        inode_owners: dict[tuple[int, int], str] = {}
+        for owner_tenant, owner_paths in self._tenants.items():
+            for field in ("catalog", "evidence", "decision_trace", "query_history",
+                          "recovery_root", "journal_archive_root"):
+                path = getattr(owner_paths, field)
+                for component in reversed((*path.parents, path)):
+                    if component.is_symlink():
+                        raise ValueError(f"{owner_tenant}.{field} path became a symlink")
+                resolved = path.resolve(strict=False)
+                if not resolved.is_relative_to(root):
+                    raise ValueError(f"{owner_tenant}.{field} path escapes storage_root")
+                if field in {"recovery_root", "journal_archive_root"}:
+                    if not resolved.is_dir():
+                        raise ValueError(f"{owner_tenant}.{field} must remain an existing directory")
+                elif field == "catalog":
+                    if not resolved.is_file():
+                        raise ValueError(f"{owner_tenant}.catalog must remain an existing regular file")
+                elif resolved.exists() and not resolved.is_file():
+                    raise ValueError(f"{owner_tenant}.{field} must resolve to a regular file")
+                if field not in {"recovery_root", "journal_archive_root"} and resolved.exists():
+                    metadata = resolved.stat()
+                    inode = (metadata.st_dev, metadata.st_ino)
+                    previous_owner = inode_owners.get(inode)
+                    current_owner = f"{owner_tenant}.{field}"
+                    if previous_owner is not None and previous_owner != current_owner:
+                        raise ValueError(
+                            f"hard-linked resource collision between {previous_owner} and {current_owner}"
+                        )
+                    inode_owners[inode] = current_owner
+        return paths
+
+
+class TenantServicePool:
+    """Own one independent CopilotService and store set per configured tenant.
+
+    Runtime objects are never shared between tenant IDs. The pool is process-local;
+    it is not a distributed cache or a cross-process locking mechanism.
+    """
+
+    def __init__(
+        self,
+        registry: TenantResourceRegistry,
+        *,
+        provider: str = "rules",
+        model: str = "qwen3:8b",
+        history_max_records: int | None = None,
+        ollama_timeout_seconds: float = 30.0,
+        isolated_worker: bool = False,
+        sandbox_image: str | None = None,
+    ) -> None:
+        self._registry = registry
+        self._provider = provider
+        self._model = model
+        self._history_max_records = history_max_records
+        self._ollama_timeout_seconds = ollama_timeout_seconds
+        self._isolated_worker = isolated_worker
+        self._sandbox_image = sandbox_image
+        self._lock = RLock()
+        self._services: dict[str, CopilotService] = {}
+        self._closed = False
+
+    @property
+    def tenant_ids(self) -> tuple[str, ...]:
+        return self._registry.tenant_ids
+
+    def resolve(self, tenant_id: str) -> CopilotService:
+        """Return the service whose catalog and journals all belong to tenant_id."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("tenant service pool is closed")
+            key = _tenant_id(tenant_id)
+            if key in self._services:
+                return self._services[key]
+            paths = self._registry.resolve(key)
+            from d2d.application import build_service
+
+            service = build_service(
+                catalog_path=str(paths.catalog),
+                evidence_path=str(paths.evidence),
+                trace_path=str(paths.decision_trace),
+                history_path=str(paths.query_history),
+                journal_archive_dir=paths.journal_archive_root,
+                provider=self._provider,
+                model=self._model,
+                history_max_records=self._history_max_records,
+                ollama_timeout_seconds=self._ollama_timeout_seconds,
+                isolated_worker=self._isolated_worker,
+                sandbox_image=self._sandbox_image,
+            )
+            self._services[key] = service
+            return service
+
+    def validate_all(self) -> None:
+        """Open every configured tenant before accepting traffic; fail startup closed."""
+        for tenant_id in self.tenant_ids:
+            self.resolve(tenant_id)
+
+    def close(self) -> None:
+        """Close all tenant services without leaving one tenant's store open."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            services = tuple(self._services.values())
+            self._services.clear()
+        errors: list[Exception] = []
+        for service in services:
+            try:
+                service.close()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise RuntimeError("one or more tenant services failed to close") from errors[0]

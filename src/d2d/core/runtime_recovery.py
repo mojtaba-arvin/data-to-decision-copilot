@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -33,7 +34,9 @@ from d2d.core.journal_restore import (
 )
 from d2d.query_history import SQLiteQueryHistoryStore, verify_history_database
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+_LEGACY_FORMAT_VERSION = 1
+_TENANT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 HISTORY_SCHEMA_VERSION = 1
 ARTIFACTS = {
     "catalog": "catalog.duckdb",
@@ -63,6 +66,7 @@ class RuntimeRecoveryReport:
     provider: str
     model: str
     history_max_records: int | None
+    tenant_id: str | None = None
 
 
 def _sha256(path: Path) -> str:
@@ -188,6 +192,7 @@ def backup_runtime(
     provider: str = "rules",
     model: str = "qwen3:8b",
     history_max_records: int | None = None,
+    tenant_id: str | None = None,
 ) -> RuntimeRecoveryReport:
     """Create a verified full runtime bundle. The serving process must be stopped.
 
@@ -196,6 +201,8 @@ def backup_runtime(
     until publication completes; external source files and secrets are not copied.
     """
     _validate_runtime(provider, model, history_max_records)
+    if tenant_id is not None and not _TENANT_ID_RE.fullmatch(tenant_id):
+        raise ValueError("tenant_id is invalid")
     sources = {
         "catalog": _regular_file(catalog, "catalog"),
         "evidence": _regular_file(evidence_db, "evidence database"),
@@ -272,7 +279,7 @@ def backup_runtime(
             for role, name in ARTIFACTS.items()
         }
         manifest: dict[str, object] = {
-            "format_version": FORMAT_VERSION,
+            "format_version": FORMAT_VERSION if tenant_id is not None else _LEGACY_FORMAT_VERSION,
             "package_version": _package_version(),
             "created_at": datetime.now(UTC).isoformat(),
             "artifacts": artifact_manifest,
@@ -296,6 +303,8 @@ def backup_runtime(
                 "history_max_records": history_max_records,
             },
         }
+        if tenant_id is not None:
+            manifest["tenant_id"] = tenant_id
         manifest["manifest_sha256"] = _manifest_digest(manifest)
         manifest_path = staged / MANIFEST_NAME
         manifest_path.write_bytes(_canonical(manifest) + b"\n")
@@ -305,14 +314,14 @@ def backup_runtime(
         fsync_directory(target.parent)
 
     return RuntimeRecoveryReport(
-        destination=str(target), format_version=FORMAT_VERSION,
+        destination=str(target), format_version=(FORMAT_VERSION if tenant_id is not None else _LEGACY_FORMAT_VERSION),
         package_version=_package_version(), artifacts_verified=4,
         catalog_schema_fingerprint=catalog_fingerprint,
         evidence_records=counts[0], evidence_head_sha256=counts[1],
         decision_trace_records=counts[2], decision_trace_head_sha256=counts[3],
         traces_evidence_checked=trace_report.evidence_checked,
         query_history_records=counts[4], provider=provider, model=model,
-        history_max_records=history_max_records,
+        history_max_records=history_max_records, tenant_id=tenant_id,
     )
 
 
@@ -324,15 +333,22 @@ def _load_manifest(bundle: Path) -> dict[str, object]:
     if not isinstance(parsed, dict):
         raise ValueError("recovery manifest must be an object")
     manifest = cast(dict[str, object], parsed)
-    expected_keys = {
+    base_keys = {
         "format_version", "package_version", "created_at", "artifacts",
         "database_schema_versions", "catalog_schema_fingerprint",
         "journal_heads", "runtime", "manifest_sha256",
     }
+    format_version = manifest.get("format_version")
+    if type(format_version) is not int or format_version not in {_LEGACY_FORMAT_VERSION, FORMAT_VERSION}:
+        raise ValueError("unsupported recovery bundle format version")
+    tenant_keys: set[str] = {"tenant_id"} if format_version == FORMAT_VERSION else set()
+    expected_keys: set[str] = base_keys | tenant_keys
     if set(manifest) != expected_keys:
         raise ValueError("recovery manifest fields do not match the supported format")
-    if type(manifest["format_version"]) is not int or manifest["format_version"] != FORMAT_VERSION:
-        raise ValueError("unsupported recovery bundle format version")
+    if format_version == FORMAT_VERSION:
+        tenant_value = manifest.get("tenant_id")
+        if not isinstance(tenant_value, str) or not _TENANT_ID_RE.fullmatch(tenant_value):
+            raise ValueError("invalid tenant identity in recovery manifest")
     manifest_digest = manifest["manifest_sha256"]
     if not isinstance(manifest_digest, str) or manifest_digest != _manifest_digest(manifest):
         raise ValueError("recovery manifest digest mismatch")
@@ -434,7 +450,7 @@ def _load_manifest(bundle: Path) -> dict[str, object]:
 
 
 def restore_runtime(
-    bundle_path: str | Path, output: str | Path
+    bundle_path: str | Path, output: str | Path, *, tenant_id: str | None = None
 ) -> RuntimeRecoveryReport:
     """Verify a bundle and atomically publish all four databases into a new directory."""
     supplied_target = Path(output)
@@ -449,6 +465,12 @@ def restore_runtime(
         raise ValueError("recovery bundle must be a regular directory")
     bundle = supplied_bundle.resolve(strict=True)
     manifest = _load_manifest(bundle)
+    manifest_tenant = manifest.get("tenant_id")
+    if manifest_tenant is not None:
+        if tenant_id != manifest_tenant:
+            raise ValueError("recovery bundle tenant identity does not match the explicit restore target")
+    elif tenant_id is not None:
+        raise ValueError("legacy unscoped recovery bundle cannot be restored into a tenant-scoped target")
     if target == bundle or bundle in target.parents:
         raise ValueError("restore destination must be outside the source recovery bundle")
 
@@ -482,7 +504,7 @@ def restore_runtime(
 
     runtime = cast(dict[str, object], manifest["runtime"])
     return RuntimeRecoveryReport(
-        destination=str(target), format_version=FORMAT_VERSION,
+        destination=str(target), format_version=cast(int, manifest["format_version"]),
         package_version=cast(str, manifest["package_version"]), artifacts_verified=4,
         catalog_schema_fingerprint=fingerprint,
         evidence_records=counts[0], evidence_head_sha256=counts[1],
@@ -491,4 +513,5 @@ def restore_runtime(
         query_history_records=counts[4], provider=cast(str, runtime["provider"]),
         model=cast(str, runtime["model"]),
         history_max_records=cast(int | None, runtime["history_max_records"]),
+        tenant_id=cast(str | None, manifest_tenant),
     )
