@@ -64,6 +64,52 @@ belongs to the caller and must remain bounded. The adapter enforces these
 client settings and does not create tables, select a region,
 assume roles, or acquire credentials.
 
+
+## Disposable AWS qualification
+
+The automated qualification script now requires two named AWS CLI profiles:
+
+- `D2D_AWS_GUARD_WORKLOAD_PROFILE`: the application workload role, limited to
+  `dynamodb:GetItem` and `dynamodb:PutItem` on this exact table.
+- `D2D_AWS_GUARD_ADMIN_PROFILE`: the independently administered table owner.
+  It must be able to inspect table protection, encryption, and backup settings.
+
+For the automated cross-account path, the profiles must resolve to different
+AWS account IDs. The script refuses to run the destructive-write probe when
+both identities resolve to the same account; a same-account but separately
+administered security boundary needs a separately reviewed manual evidence
+package rather than an environment-variable assertion.
+
+Provision a fresh, empty, disposable table in the administrator account, with
+deletion protection, server-side encryption, and point-in-time recovery
+enabled. Configure the workload role to access that table cross-account.
+Then run from a host with both profiles configured through the AWS SDK profile
+chain:
+
+```sh
+export AWS_REGION=us-east-1
+export D2D_AWS_GUARD_TABLE=d2d-retention-anchor-qualification
+export D2D_AWS_GUARD_WORKLOAD_PROFILE=d2d-retention-workload
+export D2D_AWS_GUARD_ADMIN_PROFILE=d2d-retention-admin
+python scripts/dynamodb_anchor_aws_qualification.py
+```
+
+The script verifies the two principal identities, administrator-visible table
+deletion protection, encryption and PITR, workload strong-read/CAS behavior,
+concurrent writer exclusion, lost-response idempotency, and denial of
+`DeleteItem` to the workload principal. It uses only a pre-provisioned
+disposable table and never creates, deletes, or modifies table configuration.
+The drill mutates the guard head and therefore must never target a production
+table. Preserve the command output and CloudTrail evidence under the customer's
+controlled evidence process; do not commit account identifiers or logs to the
+public repository.
+
+This automated path proves a cross-account boundary and selected AWS controls;
+it still does not prove all IAM policy statements, key custody, CloudTrail
+retention/alerting, credential rotation/revocation, provider outage recovery,
+restore/rollback procedures, or customer approval. Those remain explicit
+operator checks in the qualification record.
+
 ## Limits and qualification
 
 The deterministic contract tests and the dedicated LocalStack integration
