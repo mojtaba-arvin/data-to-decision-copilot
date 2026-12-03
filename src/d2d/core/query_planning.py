@@ -1,6 +1,7 @@
 """Schema-grounded analytical query planning and bounded execution."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import time
@@ -246,6 +247,7 @@ class QueryPlanningRuntime:
         *,
         max_rows: int | None = None,
         max_output_bytes: int | None = None,
+        max_execution_seconds: float | None = None,
     ) -> QueryPlanningResult:
         if not question.strip():
             raise QueryInputError("question must not be empty")
@@ -258,6 +260,8 @@ class QueryPlanningRuntime:
             plan = plan.model_copy(update={"limit": min(plan.limit or max_rows, max_rows)})
         if max_output_bytes is not None and max_output_bytes < 1:
             raise ValueError("max_output_bytes must be positive")
+        if max_execution_seconds is not None and max_execution_seconds <= 0:
+            raise ValueError("max_execution_seconds must be positive")
         query = compile_query_plan(plan, snapshot=snapshot, source_id=self._source_id)
         # Detect DDL/schema changes that occur while a planner is running. The
         # executor still receives only the compiled, fingerprint-bound query.
@@ -267,9 +271,21 @@ class QueryPlanningRuntime:
                 "schema changed during planning; discard this plan and retry against a fresh snapshot"
             )
         started = time.perf_counter()
-        result = await self._executor.execute(
-            query.sql, query.parameters, dialect=query.dialect
-        )
+        try:
+            execution = self._executor.execute(
+                query.sql, query.parameters, dialect=query.dialect
+            )
+            result = (
+                await asyncio.wait_for(execution, timeout=max_execution_seconds)
+                if max_execution_seconds is not None
+                else await execution
+            )
+        except TimeoutError as exc:
+            error = QueryBudgetExceededError("query exceeded the configured execution time budget")
+            self._event_sink.emit(
+                "execution_budget_exceeded", component="query_runtime", error=error
+            )
+            raise error from exc
         execution_ms = (time.perf_counter() - started) * 1_000
         exceeded = (
             (max_rows is not None and (len(result.rows) > max_rows or result.captured_rows > max_rows))
