@@ -236,22 +236,37 @@ def compile_query_plan(
         )
 
     known = {item.name for item in root.columns}
-    referenced = (
-        set(plan.columns) | set(plan.group_by)
-        | {item.column for item in plan.aggregates if item.column is not None}
-        | {item.column for item in plan.filters}
-    )
-    if any(not isinstance(item, str) for item in referenced):
-        raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
+    columns: list[str] = []
+    groups: list[str] = []
+    referenced: set[str] = set()
+    for item in plan.columns:
+        if not isinstance(item, str):
+            raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
+        columns.append(item)
+        referenced.add(item)
+    for item in plan.group_by:
+        if not isinstance(item, str):
+            raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
+        groups.append(item)
+        referenced.add(item)
+    for aggregate in plan.aggregates:
+        if aggregate.column is not None:
+            if not isinstance(aggregate.column, str):
+                raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
+            referenced.add(aggregate.column)
+    for item in plan.filters:
+        if not isinstance(item.column, str):
+            raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
+        referenced.add(item.column)
     unknown = referenced - known
     if unknown:
         raise QueryPlanningError(f"unknown columns in query plan: {sorted(unknown)}")
-    output_names = list(plan.columns) + [item.alias for item in plan.aggregates]
+    output_names = columns + [item.alias for item in plan.aggregates]
     if len(output_names) != len(set(output_names)):
         raise QueryPlanningError("selected columns and aggregate aliases must be unique")
     if set(item.output_name for item in plan.order_by) - set(output_names):
         raise QueryPlanningError("sort keys must reference selected output names")
-    projections = [_quote_identifier(item) for item in plan.columns]
+    projections = [_quote_identifier(item) for item in columns]
     for aggregate in plan.aggregates:
         target = "*" if aggregate.column is None else _quote_identifier(aggregate.column)
         projections.append(
@@ -288,7 +303,7 @@ def compile_query_plan(
                 clauses.append(f"{column} IS NOT NULL")
         sql += " WHERE " + " AND ".join(f"({item})" for item in clauses)
     if plan.group_by:
-        sql += " GROUP BY " + ", ".join(_quote_identifier(item) for item in plan.group_by)
+        sql += " GROUP BY " + ", ".join(_quote_identifier(item) for item in groups)
     if plan.order_by:
         sql += " ORDER BY " + ", ".join(
             f"{_quote_identifier(item.output_name)} {item.direction.value.upper()}"
