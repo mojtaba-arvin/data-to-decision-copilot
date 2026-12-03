@@ -17,6 +17,15 @@ from d2d.core.decision_contracts import (
     PolicyReport,
 )
 from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
+from d2d.core.semantic_model import (
+    NullBehavior,
+    RelationshipCardinality,
+    SemanticDimension,
+    SemanticMetric,
+    SemanticModel,
+    SemanticName,
+    SemanticRelationship,
+)
 from d2d.core.query_contracts import (
     AggregateFunction,
     AggregateSpec,
@@ -99,6 +108,7 @@ __all__ = [
     "EvidenceStore",
     "EvidenceVerification",
     "HasAdapterCapabilities",
+    "NullBehavior",
     "ModelProviderIdentity",
     "PlannerIdentity",
     "PlannerProvider",
@@ -121,7 +131,13 @@ __all__ = [
     "QueryPlannerIdentity",
     "QueryRequest",
     "QueryResult",
+    "RelationshipCardinality",
     "ResourceLimitError",
+    "SemanticDimension",
+    "SemanticMetric",
+    "SemanticModel",
+    "SemanticName",
+    "SemanticRelationship",
     "SortDirection",
     "StructuredGenerationRequest",
     "StructuredPlanProvider",
