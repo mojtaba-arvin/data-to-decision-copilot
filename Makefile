@@ -19,7 +19,6 @@ help:
 	  'release-check    Run all local release gates without publishing' \
 	  'release VERSION=x.y.z  Tag and push the verified current main commit to trigger publication'
 	@printf '%s\n' 'release-recover TAG=vX.Y.Z  Rebuild and create a GitHub Release for an already-published version (no PyPI upload)'
-	  'release-recover TAG=vX.Y.Z  Rebuild and create a GitHub Release for an already-published version (no PyPI upload)'
 
 lint:
 	$(UV) run --locked ruff check .
