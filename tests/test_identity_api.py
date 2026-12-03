@@ -14,7 +14,14 @@ from d2d.identity import IdentityRegistry, token_sha256
 
 
 class _Service:
-    async def query(self, question: str) -> dict[str, object]:
+    async def query(
+        self,
+        question: str,
+        *,
+        max_rows: int = 1_000,
+        max_output_bytes: int = 1_000_000,
+        max_execution_seconds: float = 30.0,
+    ) -> dict[str, object]:
         return {"question": question, "status": "ok"}
 
     def schema(self) -> dict[str, object]:
@@ -26,7 +33,7 @@ class _Service:
     def traces(self) -> list[dict[str, object]]:
         return []
 
-    def trace(self, trace_id: str) -> dict[str, object] | None:
+    def get_trace(self, trace_id: str):
         return None
 
     def readiness(self) -> dict[str, object]:
