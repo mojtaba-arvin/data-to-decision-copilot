@@ -8,9 +8,8 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from d2d.connectors.base import DataSource, SchemaSnapshot, TableInfo, TableSchema
+from d2d.connectors.base import DataSource, SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
-from d2d.core.evidence_store import VerificationReport
 
 
 
@@ -69,12 +68,26 @@ class QueryExecutor(Protocol):
 
 
 @runtime_checkable
+class EvidenceVerification(Protocol):
+    """Stable integrity fields returned by an evidence journal adapter."""
+
+    @property
+    def valid(self) -> bool: ...
+
+    @property
+    def records_checked(self) -> int: ...
+
+    @property
+    def error(self) -> str | None: ...
+
+
+@runtime_checkable
 class EvidenceReader(Protocol):
     """Read and verify evidence without requiring write access."""
 
     def get(self, evidence_id: str) -> Evidence | None: ...
 
-    def verify(self) -> VerificationReport: ...
+    def verify(self) -> EvidenceVerification: ...
 
 
 @runtime_checkable
@@ -122,6 +135,7 @@ class TraceStore(Protocol):
 __all__ = [
     "DataSource",
     "EvidenceReader",
+    "EvidenceVerification",
     "EvidenceStore",
     "QueryExecutionResult",
     "QueryExecutor",
