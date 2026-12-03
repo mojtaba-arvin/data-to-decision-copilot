@@ -20,7 +20,6 @@ from d2d.core.contracts import DecisionTrace, Evidence
 from d2d.core.decision_contracts import DecisionPlan, PlannerRequest
 from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
-from d2d.query_history import QueryHistoryItem
 from d2d.protocols import (
     DataSource,
     EvidenceReader,
@@ -36,6 +35,7 @@ from d2d.protocols import (
     TraceStore,
     TraceVerification,
 )
+from d2d.query_history import QueryHistoryItem
 
 
 class ConformanceError(AssertionError):
