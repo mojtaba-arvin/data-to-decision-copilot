@@ -14,6 +14,9 @@ from d2d.identity import IdentityRegistry, token_sha256
 
 
 class _Service:
+    def __init__(self) -> None:
+        self.query_calls = 0
+
     async def query(
         self,
         question: str,
@@ -22,6 +25,7 @@ class _Service:
         max_output_bytes: int = 1_000_000,
         max_execution_seconds: float = 30.0,
     ) -> dict[str, object]:
+        self.query_calls += 1
         return {"question": question, "status": "ok"}
 
     def schema(self) -> dict[str, object]:
@@ -57,8 +61,11 @@ def _registry(roles: list[str]) -> IdentityRegistry:
 
 
 def test_rest_registry_enforces_authentication_and_route_roles() -> None:
+    service = _Service()
+    registry = _registry(["query:execute"])
+    assert registry.tenant_id == "single-tenant"
     server = create_server(
-        cast(CopilotService, _Service()), host="127.0.0.1", port=0,
+        cast(CopilotService, service), host="127.0.0.1", port=0,
         identity_registry=_registry(["query:execute"]),
     )
     thread = Thread(target=server.serve_forever, daemon=True)
@@ -94,6 +101,26 @@ def test_rest_registry_enforces_authentication_and_route_roles() -> None:
         response = connection.getresponse()
         assert response.status == 200
         assert json.loads(response.read())["status"] == "ok"
+        assert service.query_calls == 1
+
+        forged_body = json.dumps({
+            "question": "count rows",
+            "subject_id": "victim",
+            "tenant_id": "another-tenant",
+            "capabilities": ["decision:submit"],
+            "budget": {"max_rows": 999_999},
+        })
+        connection.request(
+            "POST", "/v1/query", body=forged_body,
+            headers={
+                "Authorization": "Bearer " + "x" * 40,
+                "Content-Type": "application/json",
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 400
+        assert json.loads(response.read())["error"] == "invalid_input"
+        assert service.query_calls == 1
     finally:
         connection.close()
         server.shutdown()
