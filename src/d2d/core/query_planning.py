@@ -15,14 +15,17 @@ from d2d.core.evidence import create_execution_evidence
 from d2d.core.query_contracts import (
     AggregateFunction,
     AggregateSpec,
+    ColumnRef,
     FilterOperator,
+    JoinType,
     QueryFilter,
     QueryPlan,
     QueryScalar,
     QuerySort,
     SortDirection,
 )
-from d2d.core.semantic_model import SemanticModel
+from d2d.core.semantic_model import RelationshipCardinality, SemanticModel
+from d2d.core.query_contracts import TableRef
 from d2d.core.sql_guard import validate_read_only_sql
 from d2d.protocols import (
     Clock,
@@ -78,37 +81,185 @@ class CompiledQuery:
 
 
 def compile_query_plan(
-    plan: QueryPlan, *, snapshot: SchemaSnapshot, source_id: str
+    plan: QueryPlan, *, snapshot: SchemaSnapshot, source_id: str,
+    semantic_model: SemanticModel | None = None,
 ) -> CompiledQuery:
-    """Compile only schema-resolved identifiers and bound filter parameters."""
+    """Compile a schema-grounded plan; joins require approved semantic edges."""
     if not source_id.strip():
         raise QueryPlanningError("source_id must not be empty")
-    table = _table_for_plan(plan, snapshot)
-    known = {item.name for item in table.columns}
+    root = _table_for_plan(plan, snapshot)
+    if plan.joins:
+        if semantic_model is None:
+            raise QueryPlanningError("joined queries require a configured semantic model")
+        try:
+            semantic_model.validate_against(snapshot)
+        except ValueError as exc:
+            raise QueryPlanningError(str(exc)) from exc
+        if plan.semantic_fingerprint != semantic_model.fingerprint:
+            raise QueryPlanningError("query plan semantic fingerprint is missing or stale")
+        tables: dict[TableRef, TableSchema] = {}
+        for item in snapshot.tables:
+            ref = TableRef(schema_name=item.table.schema, table_name=item.table.name)
+            if ref in tables:
+                raise QueryPlanningError("schema contains ambiguous relation references")
+            tables[ref] = item
+        root_ref = TableRef(schema_name=plan.schema_name, table_name=plan.table_name)
+        aliases: dict[TableRef, str] = {root_ref: "t0"}
+        join_sql: list[str] = []
+        used_relationships: set[str] = set()
+        relationship_by_id = {item.relationship_id: item for item in semantic_model.relationships}
+        for index, join in enumerate(plan.joins, start=1):
+            relationship = relationship_by_id.get(join.relationship_id)
+            if relationship is None or not relationship.approved:
+                raise QueryPlanningError("join references an unknown or unapproved relationship")
+            if relationship.relationship_id in used_relationships:
+                raise QueryPlanningError("duplicate semantic relationship edge")
+            used_relationships.add(relationship.relationship_id)
+            left_parts = relationship.left_relation.split(".", 1)
+            right_parts = relationship.right_relation.split(".", 1)
+            if len(left_parts) != 2 or len(right_parts) != 2:
+                raise QueryPlanningError("semantic relationship relation names must be schema-qualified")
+            left_ref = TableRef(schema_name=left_parts[0], table_name=left_parts[1])
+            right_ref = TableRef(schema_name=right_parts[0], table_name=right_parts[1])
+            if join.target not in {left_ref, right_ref}:
+                raise QueryPlanningError("join target is not an endpoint of its semantic relationship")
+            if join.target in aliases:
+                raise QueryPlanningError("join target is already present; duplicate or cyclic edge")
+            source_ref = right_ref if join.target == left_ref else left_ref
+            if source_ref not in aliases:
+                raise QueryPlanningError("join graph is disconnected from the root relation")
+            if join.target not in tables:
+                raise QueryPlanningError("join target is absent from the current schema")
+            if relationship.cardinality is RelationshipCardinality.MANY_TO_MANY:
+                raise QueryPlanningError("many-to-many joins are unsupported")
+            fans_out = (
+                relationship.cardinality is RelationshipCardinality.ONE_TO_MANY
+                and source_ref == left_ref
+            ) or (
+                relationship.cardinality is RelationshipCardinality.MANY_TO_ONE
+                and source_ref == right_ref
+            )
+            if fans_out and not plan.allow_fanout:
+                raise QueryPlanningError("join fan-out requires explicit allow_fanout policy")
+            source_alias, target_alias = aliases[source_ref], f"t{index}"
+            aliases[join.target] = target_alias
+            source_key = relationship.right_key if source_ref == right_ref else relationship.left_key
+            target_key = relationship.left_key if join.target == left_ref else relationship.right_key
+            target_table = tables[join.target]
+            join_sql.append(
+                f"{join.join_type.value.upper()} JOIN "
+                f"{_quote_identifier(target_table.table.catalog)}."
+                f"{_quote_identifier(target_table.table.schema)}."
+                f"{_quote_identifier(target_table.table.name)} AS {_quote_identifier(target_alias)} ON "
+                f"{_quote_identifier(source_alias)}.{_quote_identifier(source_key)} = "
+                f"{_quote_identifier(target_alias)}.{_quote_identifier(target_key)}"
+            )
+
+        def resolve_column(value: str | ColumnRef) -> tuple[str, str]:
+            if not isinstance(value, ColumnRef):
+                raise QueryPlanningError("joined queries require fully qualified ColumnRef values")
+            relation = value.relation
+            if relation not in aliases:
+                raise QueryPlanningError("column references a relation outside the join graph")
+            table = tables[relation]
+            if value.column_name not in {column.name for column in table.columns}:
+                raise QueryPlanningError("unknown column in joined query plan")
+            sql_ref = f"{_quote_identifier(aliases[relation])}.{_quote_identifier(value.column_name)}"
+            return sql_ref, value.alias or value.column_name
+
+        projections: list[str] = []
+        output_names: list[str] = []
+        for column in plan.columns:
+            sql_ref, output_name = resolve_column(column)
+            if isinstance(column, ColumnRef) and column.alias:
+                sql_ref += f" AS {_quote_identifier(column.alias)}"
+            projections.append(sql_ref)
+            output_names.append(output_name)
+        for aggregate in plan.aggregates:
+            target = "*"
+            if aggregate.column is not None:
+                target, _ = resolve_column(aggregate.column)
+            projections.append(
+                f"{aggregate.function.value.upper()}({target}) AS {_quote_identifier(aggregate.alias)}"
+            )
+            output_names.append(aggregate.alias)
+        if len(output_names) != len(set(output_names)):
+            raise QueryPlanningError("joined query output names must be unique")
+        if set(item.output_name for item in plan.order_by) - set(output_names):
+            raise QueryPlanningError("sort keys must reference selected output names")
+        root_table = tables[root_ref]
+        sql = (
+            f"SELECT {', '.join(projections)} FROM "
+            f"{_quote_identifier(root_table.table.catalog)}."
+            f"{_quote_identifier(root_table.table.schema)}."
+            f"{_quote_identifier(root_table.table.name)} AS {_quote_identifier('t0')} "
+            + " ".join(join_sql)
+        )
+        parameters: list[object] = []
+        if plan.filters:
+            clauses: list[str] = []
+            operators = {
+                FilterOperator.EQ: "=", FilterOperator.NE: "<>", FilterOperator.GT: ">",
+                FilterOperator.GTE: ">=", FilterOperator.LT: "<", FilterOperator.LTE: "<=",
+            }
+            for item in plan.filters:
+                column, _ = resolve_column(item.column)
+                if item.operator in operators:
+                    clauses.append(f"{column} {operators[item.operator]} ?")
+                    parameters.append(item.value)
+                elif item.operator in {FilterOperator.IN, FilterOperator.NOT_IN}:
+                    if not isinstance(item.value, (tuple, list)) or not item.value:
+                        raise QueryPlanningError("IN filters require a non-empty list of values")
+                    values: tuple[QueryScalar, ...] = tuple(item.value)
+                    placeholders = ", ".join("?" for _ in values)
+                    keyword = "NOT IN" if item.operator is FilterOperator.NOT_IN else "IN"
+                    clauses.append(f"{column} {keyword} ({placeholders})")
+                    parameters.extend(values)
+                elif item.operator is FilterOperator.IS_NULL:
+                    clauses.append(f"{column} IS NULL")
+                else:
+                    clauses.append(f"{column} IS NOT NULL")
+            sql += " WHERE " + " AND ".join(f"({item})" for item in clauses)
+        if plan.group_by:
+            sql += " GROUP BY " + ", ".join(resolve_column(item)[0] for item in plan.group_by)
+        if plan.order_by:
+            sql += " ORDER BY " + ", ".join(
+                f"{_quote_identifier(item.output_name)} {item.direction.value.upper()}"
+                for item in plan.order_by
+            )
+        sql += " LIMIT ?"
+        parameters.append(plan.limit)
+        validated = validate_read_only_sql(sql, dialect="duckdb")
+        return CompiledQuery(
+            sql=validated.sql, parameters=tuple(parameters), dialect=validated.dialect,
+            source_id=source_id, schema_fingerprint=snapshot.fingerprint,
+            semantic_fingerprint=plan.semantic_fingerprint,
+        )
+
+    known = {item.name for item in root.columns}
     referenced = (
         set(plan.columns) | set(plan.group_by)
         | {item.column for item in plan.aggregates if item.column is not None}
         | {item.column for item in plan.filters}
     )
+    if any(not isinstance(item, str) for item in referenced):
+        raise QueryPlanningError("qualified ColumnRef values are reserved for joined queries")
     unknown = referenced - known
     if unknown:
         raise QueryPlanningError(f"unknown columns in query plan: {sorted(unknown)}")
-
     output_names = list(plan.columns) + [item.alias for item in plan.aggregates]
     if len(output_names) != len(set(output_names)):
         raise QueryPlanningError("selected columns and aggregate aliases must be unique")
     if set(item.output_name for item in plan.order_by) - set(output_names):
         raise QueryPlanningError("sort keys must reference selected output names")
-
     projections = [_quote_identifier(item) for item in plan.columns]
     for aggregate in plan.aggregates:
         target = "*" if aggregate.column is None else _quote_identifier(aggregate.column)
         projections.append(
             f"{aggregate.function.value.upper()}({target}) AS {_quote_identifier(aggregate.alias)}"
         )
-
     table_ref = (
-        f"{_quote_identifier(table.table.catalog)}."
+        f"{_quote_identifier(root.table.catalog)}."
         f"{_quote_identifier(plan.schema_name)}.{_quote_identifier(plan.table_name)}"
     )
     sql = f"SELECT {', '.join(projections)} FROM {table_ref}"
@@ -116,12 +267,8 @@ def compile_query_plan(
     if plan.filters:
         clauses: list[str] = []
         operators = {
-            FilterOperator.EQ: "=",
-            FilterOperator.NE: "<>",
-            FilterOperator.GT: ">",
-            FilterOperator.GTE: ">=",
-            FilterOperator.LT: "<",
-            FilterOperator.LTE: "<=",
+            FilterOperator.EQ: "=", FilterOperator.NE: "<>", FilterOperator.GT: ">",
+            FilterOperator.GTE: ">=", FilterOperator.LT: "<", FilterOperator.LTE: "<=",
         }
         for item in plan.filters:
             column = _quote_identifier(item.column)
@@ -141,7 +288,6 @@ def compile_query_plan(
             else:
                 clauses.append(f"{column} IS NOT NULL")
         sql += " WHERE " + " AND ".join(f"({item})" for item in clauses)
-
     if plan.group_by:
         sql += " GROUP BY " + ", ".join(_quote_identifier(item) for item in plan.group_by)
     if plan.order_by:
@@ -151,17 +297,12 @@ def compile_query_plan(
         )
     sql += " LIMIT ?"
     parameters.append(plan.limit)
-
     validated = validate_read_only_sql(sql, dialect="duckdb")
     return CompiledQuery(
-        sql=validated.sql,
-        parameters=tuple(parameters),
-        dialect=validated.dialect,
-        source_id=source_id,
-        schema_fingerprint=snapshot.fingerprint,
+        sql=validated.sql, parameters=tuple(parameters), dialect=validated.dialect,
+        source_id=source_id, schema_fingerprint=snapshot.fingerprint,
         semantic_fingerprint=plan.semantic_fingerprint,
     )
-
 
 class QueryPlannerIdentity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -284,7 +425,10 @@ class QueryPlanningRuntime:
             or max_execution_seconds <= 0
         ):
             raise ValueError("max_execution_seconds must be finite and positive")
-        query = compile_query_plan(plan, snapshot=snapshot, source_id=self._source_id)
+        query = compile_query_plan(
+            plan, snapshot=snapshot, source_id=self._source_id,
+            semantic_model=self._semantic_model,
+        )
         # Detect DDL/schema changes that occur while a planner is running. The
         # executor still receives only the compiled, fingerprint-bound query.
         current_snapshot = self._data_source.snapshot()
