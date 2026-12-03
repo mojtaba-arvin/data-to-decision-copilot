@@ -6,32 +6,13 @@ model-provider integration.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
+from d2d.connectors.base import DataSource, SchemaSnapshot, TableInfo, TableSchema
 from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
+from d2d.core.evidence_store import VerificationReport
+from d2d.core.sql_executor import QueryResult
 
-if TYPE_CHECKING:
-    from d2d.connectors.base import SchemaSnapshot, TableInfo, TableSchema
-    from d2d.core.decision_trace_store import TraceStoreVerificationReport
-    from d2d.core.evidence_store import VerificationReport
-    from d2d.core.sql_executor import QueryResult
-
-
-@runtime_checkable
-class DataSource(Protocol):
-    """Bounded, read-only metadata surface for one data catalog."""
-
-    def list_tables(self, *, include_views: bool = False) -> tuple[TableInfo, ...]:
-        """Return discovered relations in deterministic order."""
-        ...
-
-    def describe_table(self, schema: str, table: str) -> TableSchema:
-        """Return ordered metadata for one relation."""
-        ...
-
-    def snapshot(self, *, include_views: bool = False) -> SchemaSnapshot:
-        """Return a deterministic schema snapshot with a content fingerprint."""
-        ...
 
 
 @runtime_checkable
@@ -94,6 +75,24 @@ class EvidenceStore(EvidenceReader, Protocol):
 
 
 @runtime_checkable
+class TraceVerification(Protocol):
+    """Stable integrity fields returned by a trace journal adapter."""
+
+    @property
+    def valid(self) -> bool: ...
+
+    @property
+    def records_checked(self) -> int: ...
+
+    @property
+    def evidence_checked(self) -> int: ...
+
+    @property
+    def error(self) -> str | None: ...
+
+
+
+@runtime_checkable
 class TraceStore(Protocol):
     """Append-only decision-trace journal with evidence-aware replay."""
 
@@ -107,7 +106,7 @@ class TraceStore(Protocol):
 
     def verify(
         self, *, evidence_store: EvidenceReader | None = None
-    ) -> TraceStoreVerificationReport: ...
+    ) -> TraceVerification: ...
 
 
 __all__ = [
@@ -118,4 +117,5 @@ __all__ = [
     "QueryPlanner",
     "QueryPlannerIdentity",
     "TraceStore",
+    "TraceVerification",
 ]
