@@ -66,6 +66,7 @@ release:
 	@git fetch origin main --quiet
 	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || (echo 'Local main must equal origin/main.' >&2; exit 2)
 	@test "$$($(PYTHON) -c 'import tomllib; print(tomllib.loads(open("pyproject.toml", "rb").read().decode())["project"]["version"])')" = "$(VERSION)" || (echo 'VERSION must match pyproject.toml.' >&2; exit 2)
+	@grep -Fq '## [$(VERSION)]' CHANGELOG.md || (echo 'CHANGELOG.md must contain a section for VERSION.' >&2; exit 2)
 	@$(MAKE) release-check
 	@git tag -a "v$(VERSION)" -m "Release v$(VERSION)"
 	@git push origin "v$(VERSION)"
