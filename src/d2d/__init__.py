@@ -9,6 +9,16 @@ from d2d.core.contracts import (
     DecisionTrace,
     Evidence,
 )
+from d2d.protocols import (
+    DataSource,
+    EvidenceReader,
+    EvidenceStore,
+    QueryExecutor,
+    QueryPlanner,
+    QueryPlannerIdentity,
+    TraceStore,
+)
+
 from d2d.engine import (
     AuthorizationError,
     Engine,
@@ -34,6 +44,7 @@ __all__ = [
     "Confidence",
     "Decision",
     "DecisionClaim",
+    "DataSource",
     "DecisionTrace",
     "Engine",
     "EngineCapability",
@@ -41,10 +52,16 @@ __all__ = [
     "EngineConfig",
     "EngineError",
     "Evidence",
+    "EvidenceReader",
+    "EvidenceStore",
     "ExecutionContext",
     "HumanProposalRequest",
     "IntegrityReport",
+    "QueryExecutor",
+    "QueryPlanner",
+    "QueryPlannerIdentity",
     "QueryRequest",
     "QueryResult",
+    "TraceStore",
     "UnsupportedBackendError",
 ]
