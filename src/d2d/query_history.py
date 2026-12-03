@@ -9,6 +9,10 @@ from contextlib import closing, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Lock
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from d2d.protocols import AdapterCapabilities
 
 QUERY_HISTORY_SCHEMA_VERSION = 1
 
@@ -101,6 +105,7 @@ class SQLiteQueryHistoryStore:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA busy_timeout = 5000")
         self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.execute("PRAGMA synchronous = FULL")
         metadata_table_exists = self._connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'query_history_meta'"
         ).fetchone() is not None
@@ -159,6 +164,26 @@ class SQLiteQueryHistoryStore:
     def max_records(self) -> int | None:
         """Return the configured opt-in automatic retention limit."""
         return self._max_records
+
+    @property
+    def capabilities(self) -> AdapterCapabilities:
+        """Declare boundedness only when history retention is explicitly capped."""
+        from d2d.protocols import AdapterCapabilities
+
+        in_memory = self.path == ":memory:"
+        return AdapterCapabilities(
+            adapter_id="d2d.sqlite-query-history-store",
+            version="1",
+            tenant_scoping=False,
+            transactional_writes=True,
+            durable_append=True,
+            bounded_execution=self._max_records is not None,
+            isolation_scope="connection" if in_memory else "database_file",
+            limitations=(
+                "The store does not authenticate tenant identity; a database path is not isolation.",
+                "History growth is unbounded unless max_records is configured.",
+            ),
+        )
 
     def append(self, item: QueryHistoryItem) -> None:
         with self._lock:

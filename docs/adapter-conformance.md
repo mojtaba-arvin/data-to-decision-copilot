@@ -38,6 +38,42 @@ A successful call returns a `ConformanceReport`. Failures raise `ConformanceErro
 
 The built-in DuckDB/SQLite implementations are exercised through the same helpers in `tests/test_adapter_conformance.py`.
 
+## Capability declarations
+
+Every built-in adapter publishes an immutable `AdapterCapabilities` value via
+`.capabilities`. Runtimes can use `require_adapter_capabilities(adapter, ...)`
+to fail closed when a requested guarantee is absent.
+
+| Adapter | Tenant-scoped | Read-only enforced | Transactional writes | Durable append | Bounded execution | Isolation scope |
+|---|---:|---:|---:|---:|---:|---|
+| File-backed DuckDB catalog discovery | No | Yes | No | No | Yes | `database_file` |
+| File-backed DuckDB query executor | No | Yes | No | No | Yes | `database_file` |
+| SQLite evidence journal | No | No | Yes | Yes | No | `database_file` |
+| SQLite decision-trace journal | No | No | Yes | Yes | No | `database_file` |
+| SQLite query history | No | No | Yes | Yes | Only with `max_records` | `database_file` |
+| `TenantServicePool` composition | Yes | No | No | No | Yes | `process` |
+
+In-memory DuckDB/SQLite instances declare `connection` scope. File-backed
+DuckDB adapters are read-only; in-memory DuckDB modes are not. SQLite journal
+stores use transactional commits and durable append, but they do not authenticate
+tenant identity. A database filename or separate connection string is never a
+tenant-isolation claim.
+
+The tenant runtime's process-scoped guarantee comes from the composition of
+`TenantServicePool`, authenticated principal-to-Engine binding, and the
+validated disjoint resource map. The underlying DuckDB/SQLite adapters remain
+explicitly non-tenant-scoped. Cross-process/cross-host fencing is not provided;
+see #276.
+
+## Extension and discovery policy
+
+Explicit dependency injection is the supported extension path. The shared
+service factory accepts caller-supplied structural adapters and can validate
+their declared capabilities. There is no automatic Python entry-point scanning
+or plugin discovery. If discovery is added later, it must be opt-in, allowlisted,
+namespace-scoped, and disabled by default; discovered code must not execute
+during package import or ordinary service startup.
+
 ## Current implementation limits
 
 This PR does not add PostgreSQL/MySQL adapters, a plugin registry, dynamic entry-point discovery or generic adapter injection into the public Engine facade. The internal shared service factory supports explicit structural adapter injection; the public Engine remains DuckDB-only in 0.0.2. The 0.0.2 public Engine remains DuckDB-only. Adapter injection and its Engine integration are accepted only after these protocols and conformance tests pass; tenant identity, resource budgets and isolation remain #236/#252.

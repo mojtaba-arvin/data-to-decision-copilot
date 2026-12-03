@@ -41,6 +41,42 @@ class AdapterCapabilities:
             raise ValueError("tenant-scoped adapters must declare a process or tenant isolation scope")
         if not self.tenant_scoping and self.isolation_scope == "tenant":
             raise ValueError("tenant isolation scope requires tenant_scoping=True")
+        if self.read_only_enforced and (self.transactional_writes or self.durable_append):
+            raise ValueError("read-only adapters cannot declare write capabilities")
+
+
+def require_adapter_capabilities(
+    adapter: object,
+    *,
+    tenant_scoping: bool | None = None,
+    read_only_enforced: bool | None = None,
+    transactional_writes: bool | None = None,
+    durable_append: bool | None = None,
+    bounded_execution: bool | None = None,
+    isolation_scope: AdapterIsolationScope | None = None,
+) -> AdapterCapabilities:
+    """Fail closed when an adapter does not declare every requested guarantee."""
+    capabilities = getattr(adapter, "capabilities", None)
+    if not isinstance(capabilities, AdapterCapabilities):
+        raise TypeError("adapter must publish an AdapterCapabilities declaration")
+    requirements = {
+        "tenant_scoping": tenant_scoping,
+        "read_only_enforced": read_only_enforced,
+        "transactional_writes": transactional_writes,
+        "durable_append": durable_append,
+        "bounded_execution": bounded_execution,
+        "isolation_scope": isolation_scope,
+    }
+    missing = [
+        name for name, expected in requirements.items()
+        if expected is not None and getattr(capabilities, name) != expected
+    ]
+    if missing:
+        raise ValueError(
+            f"{capabilities.adapter_id} does not satisfy required capabilities: "
+            + ", ".join(missing)
+        )
+    return capabilities
 
 
 @runtime_checkable

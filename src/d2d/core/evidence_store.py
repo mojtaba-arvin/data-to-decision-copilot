@@ -10,6 +10,7 @@ from typing import Any
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
+from d2d.protocols import AdapterCapabilities
 
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
@@ -181,11 +182,29 @@ class SQLiteEvidenceStore:
                     connection.rollback()
                     raise
 
+    @property
+    def capabilities(self) -> AdapterCapabilities:
+        """Declare transactional durable append without native tenant enforcement."""
+        in_memory = self.path == ":memory:"
+        return AdapterCapabilities(
+            adapter_id="d2d.sqlite-evidence-store",
+            version="1",
+            tenant_scoping=False,
+            transactional_writes=True,
+            durable_append=True,
+            isolation_scope="connection" if in_memory else "database_file",
+            limitations=(
+                "The store does not authenticate tenant identity; a database path is not isolation.",
+                "Full journal verification is proportional to retained journal size.",
+            ),
+        )
+
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=10.0, isolation_level=None)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 10000")
+        connection.execute("PRAGMA synchronous = FULL")
         return connection
 
     def initialize_checkpoint_metadata(self) -> tuple[int, str]:

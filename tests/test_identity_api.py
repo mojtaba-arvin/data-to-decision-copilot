@@ -363,7 +363,7 @@ def test_tenant_runtime_rejects_adapter_without_declared_tenant_scoping(
     }))
     pool = UnscopedTenantServicePool(resources)
     try:
-        with pytest.raises(ValueError, match="explicitly declares process-scoped tenant isolation"):
+        with pytest.raises(ValueError, match="tenant_scoping, isolation_scope"):
             create_server(
                 pool, host="127.0.0.1", port=0, identity_registry=registry,
             )

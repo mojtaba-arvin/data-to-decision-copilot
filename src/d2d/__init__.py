@@ -65,6 +65,7 @@ from d2d.protocols import (
     StructuredPlanProvider,
     TraceStore,
     TraceVerification,
+    require_adapter_capabilities,
 )
 
 __version__ = "0.0.2"
@@ -119,6 +120,7 @@ __all__ = [
     "QueryHistoryStore",
     "QueryPlanner",
     "QueryPlannerIdentity",
+    "require_adapter_capabilities",
     "QueryRequest",
     "QueryResult",
     "ResourceLimitError",
