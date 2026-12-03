@@ -1,6 +1,6 @@
 # Public API, Extension Contracts and Package Boundaries
 
-Status: First public facade implemented as the 0.0.2 candidate in PR #263; generic adapter contracts remain proposed and are tracked by #249.
+Status: First public facade merged to main as the 0.0.2 candidate in PR #263; generic adapter contracts remain proposed and are tracked by #249.
 
 ## Design rules
 
