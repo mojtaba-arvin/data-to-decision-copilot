@@ -75,4 +75,5 @@ release:
 release-recover:
 	@test -n "$(TAG)" || (echo 'Usage: make release-recover TAG=vX.Y.Z' >&2; exit 2)
 	@$(PYTHON) -c 'import re,sys; sys.exit(0 if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]) else 2)' "$(TAG)"
+	@$(PYTHON) -c 'import sys,urllib.request; urllib.request.urlopen(f"https://pypi.org/pypi/data-to-decision-copilot/{sys.argv[1][1:]}/json", timeout=15).close()' "$(TAG)"
 	gh workflow run publish.yml -f tag="$(TAG)" --repo mojtaba-arvin/data-to-decision-copilot
