@@ -15,10 +15,10 @@ from d2d.core.contracts import (
     Evidence,
 )
 from d2d.core.decision_trace import create_decision_trace
-from d2d.core.query_contracts import QueryPlan
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.query_contracts import QueryPlan
 from d2d.core.query_planning import DeterministicQueryPlanner
 from d2d.core.sql_executor import DuckDBQueryExecutor, QueryResult
 from d2d.testing.conformance import (
