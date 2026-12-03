@@ -36,10 +36,44 @@ class AggregateFunction(StrEnum):
     MAX = "max"
 
 
+class JoinType(StrEnum):
+    INNER = "inner"
+    LEFT = "left"
+
+
+class TableRef(BaseModel):
+    """Fully qualified relation reference resolved from a schema snapshot."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_name: str = Field(min_length=1)
+    table_name: str = Field(min_length=1)
+
+
+class ColumnRef(BaseModel):
+    """Typed column reference; aliases disambiguate equal names across tables."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    relation: TableRef
+    column_name: str = Field(min_length=1)
+    alias: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class JoinSpec(BaseModel):
+    """Select one approved semantic edge and its explicit target relation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    relationship_id: str = Field(min_length=1)
+    target: TableRef
+    join_type: JoinType = JoinType.INNER
+
+
 class QueryFilter(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    column: str = Field(min_length=1)
+    column: str | ColumnRef = Field(min_length=1)
     operator: FilterOperator
     value: QueryScalar | tuple[QueryScalar, ...] | list[QueryScalar] | None = None
 
@@ -64,7 +98,7 @@ class AggregateSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     function: AggregateFunction
-    column: str | None = None
+    column: str | ColumnRef | None = None
     alias: str = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -92,10 +126,12 @@ class QueryPlan(BaseModel):
     table_name: str = Field(min_length=1)
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     semantic_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    columns: tuple[str, ...] = ()
+    columns: tuple[str | ColumnRef, ...] = ()
     aggregates: tuple[AggregateSpec, ...] = ()
     filters: tuple[QueryFilter, ...] = ()
-    group_by: tuple[str, ...] = ()
+    group_by: tuple[str | ColumnRef, ...] = ()
+    joins: tuple[JoinSpec, ...] = ()
+    allow_fanout: bool = False
     order_by: tuple[QuerySort, ...] = ()
     limit: int = Field(default=100, ge=1, le=_MAX_LIMIT)
 
@@ -103,9 +139,9 @@ class QueryPlan(BaseModel):
     def validate_shape(self) -> QueryPlan:
         if not self.columns and not self.aggregates:
             raise ValueError("query plan must select at least one column or aggregate")
-        if len(self.columns) != len(set(self.columns)):
+        if len({str(item) for item in self.columns}) != len(self.columns):
             raise ValueError("selected columns must be unique")
-        if len(self.group_by) != len(set(self.group_by)):
+        if len({str(item) for item in self.group_by}) != len(self.group_by):
             raise ValueError("group_by columns must be unique")
         if len({item.alias for item in self.aggregates}) != len(self.aggregates):
             raise ValueError("aggregate aliases must be unique")
@@ -113,6 +149,17 @@ class QueryPlan(BaseModel):
             raise ValueError("group_by columns must also be selected")
         if self.aggregates and set(self.columns) != set(self.group_by):
             raise ValueError("every non-aggregate selected column must be included in GROUP BY")
+        relationship_ids = [item.relationship_id for item in self.joins]
+        if len(relationship_ids) != len(set(relationship_ids)):
+            raise ValueError("join relationship IDs must be unique")
+        if self.joins and self.semantic_fingerprint is None:
+            raise ValueError("joins require a semantic model fingerprint")
+        if self.joins:
+            refs = list(self.columns) + list(self.group_by)
+            refs.extend(item.column for item in self.aggregates if item.column is not None)
+            refs.extend(item.column for item in self.filters)
+            if any(not isinstance(item, ColumnRef) for item in refs):
+                raise ValueError("joined queries require fully qualified ColumnRef values")
         return self
 
 
@@ -123,10 +170,14 @@ def _is_scalar(value: object) -> bool:
 __all__ = [
     "AggregateFunction",
     "AggregateSpec",
+    "ColumnRef",
     "FilterOperator",
+    "JoinSpec",
+    "JoinType",
     "QueryFilter",
     "QueryPlan",
     "QueryScalar",
     "QuerySort",
     "SortDirection",
+    "TableRef",
 ]
