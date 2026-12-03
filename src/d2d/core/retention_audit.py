@@ -374,7 +374,8 @@ class RetentionDeletionJournal:
                         raw_deleted = payload.get("deleted_segment_ids")
                         if not isinstance(raw_deleted, list):
                             raise ValueError("retention completion segment list is invalid")
-                        actual = sorted(str(item) for item in raw_deleted)
+                        deleted_values = cast(list[object], raw_deleted)
+                        actual = sorted(str(item) for item in deleted_values)
                         if actual != expected:
                             raise ValueError("retention completion segment set mismatch")
                         completions.add(deletion_id)
