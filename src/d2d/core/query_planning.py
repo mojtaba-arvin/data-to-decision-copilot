@@ -17,15 +17,14 @@ from d2d.core.query_contracts import (
     AggregateSpec,
     ColumnRef,
     FilterOperator,
-    JoinType,
     QueryFilter,
     QueryPlan,
     QueryScalar,
     QuerySort,
     SortDirection,
+    TableRef,
 )
 from d2d.core.semantic_model import RelationshipCardinality, SemanticModel
-from d2d.core.query_contracts import TableRef
 from d2d.core.sql_guard import validate_read_only_sql
 from d2d.protocols import (
     Clock,
