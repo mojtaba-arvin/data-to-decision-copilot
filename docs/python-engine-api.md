@@ -48,12 +48,13 @@ Grant only the capabilities needed by the operation:
 - evidence:verify
 - trace:read
 - trace:verify
+- decision:submit (caller-authored proposals only)
 
 ## Evidence and trace semantics
 
 Each successful query persists execution evidence and returns evidence_id and evidence_sequence. get_evidence() retrieves the immutable evidence record. verify_evidence() verifies the complete evidence journal.
 
-verify_traces() verifies the decision-trace journal and all evidence references. A query does not create a decision trace; a newly initialized trace journal can therefore verify successfully with zero records. Automatic decision generation is not part of this facade and remains gated by #31 and #35.
+verify_traces() verifies the decision-trace journal and all evidence references. A query does not create a decision trace. submit_human_proposal() accepts a caller-authored Decision and DecisionClaim set, checks the exact query evidence and existing policy, and persists a trace only when policy allows it. It does not synthesize recommendations. Automatic decision generation remains outside this facade and gated by #31 and #35.
 
 ## Current backend and non-goals
 
