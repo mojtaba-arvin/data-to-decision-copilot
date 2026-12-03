@@ -70,11 +70,10 @@ class ExecutionBudget:
             ("max_rows", self.max_rows),
             ("max_output_bytes", self.max_output_bytes),
         ):
-            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            if isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
         if (
             isinstance(self.max_execution_seconds, bool)
-            or not isinstance(self.max_execution_seconds, (int, float))
             or not math.isfinite(self.max_execution_seconds)
             or self.max_execution_seconds <= 0
         ):
@@ -103,8 +102,6 @@ class ExecutionContext:
         for name, value in (("subject_id", self.subject_id), ("tenant_id", self.tenant_id)):
             if not value.strip() or len(value) > 256 or any(ord(char) < 32 for char in value):
                 raise ValueError(f"{name} must be a non-empty, bounded identifier")
-        if not isinstance(self.budget, ExecutionBudget):
-            raise TypeError("budget must be an ExecutionBudget")
         normalized = frozenset(str(item) for item in self.capabilities)
         allowed = {item.value for item in EngineCapability}
         unknown = normalized - allowed
@@ -141,8 +138,6 @@ class EngineConfig:
             raise ValueError("catalog_path must not be empty")
         if not self.tenant_id.strip() or len(self.tenant_id) > 256:
             raise ValueError("tenant_id must be a non-empty, bounded identifier")
-        if not isinstance(self.max_budget, ExecutionBudget):
-            raise TypeError("max_budget must be an ExecutionBudget")
         for name, value in (("evidence_path", self.evidence_path), ("history_path", self.history_path), ("trace_path", self.trace_path)):
             if value is not None and not value.strip():
                 raise ValueError(f"{name} must not be empty when configured")
@@ -422,7 +417,8 @@ class Engine:
     def _require(
         self, context: ExecutionContext, capability: EngineCapability
     ) -> None:
-        if not isinstance(context, ExecutionContext):
+        context_value: object = context
+        if not isinstance(context_value, ExecutionContext):
             error = AuthorizationError("a host-constructed ExecutionContext is required")
             self._emit_authorization_event(error)
             raise error
