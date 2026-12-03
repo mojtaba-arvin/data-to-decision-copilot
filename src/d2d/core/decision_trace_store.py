@@ -11,9 +11,9 @@ from typing import Any
 
 from d2d.core.contracts import DecisionTrace
 from d2d.core.decision_trace import verify_decision_trace
-from d2d.protocols import EvidenceReader
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
+from d2d.protocols import EvidenceReader
 
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
