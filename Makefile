@@ -1,6 +1,6 @@
 .NOTPARALLEL:
 
-.PHONY: help lint test-unit test-integration test-all build verify-dist wheel-smoke check release-check release
+.PHONY: help lint test-unit test-integration test-all build verify-dist wheel-smoke check release-check release release-recover
 
 PYTHON ?= python3
 UV ?= uv
@@ -17,7 +17,8 @@ help:
 	  'wheel-smoke      Install the wheel in a clean venv and run the installed CLI smoke' \
 	  'check            Run lint, tests, build, distribution verification and wheel smoke' \
 	  'release-check    Run all local release gates without publishing' \
-	  'release VERSION=x.y.z  Tag and push the verified current main commit to trigger publication'
+	  'release VERSION=x.y.z  Tag and push the verified current main commit to trigger publication' \\
+	  'release-recover TAG=vX.Y.Z  Rebuild and create a GitHub Release for an already-published version (no PyPI upload)'
 
 lint:
 	$(UV) run --locked ruff check .
@@ -68,3 +69,10 @@ release:
 	@$(MAKE) release-check
 	@git tag -a "v$(VERSION)" -m "Release v$(VERSION)"
 	@git push origin "v$(VERSION)"
+
+# Recover a missing GitHub Release for a version already published to PyPI.
+# This invokes workflow_dispatch, whose publish job is intentionally disabled.
+release-recover:
+	@test -n "$(TAG)" || (echo 'Usage: make release-recover TAG=vX.Y.Z' >&2; exit 2)
+	@$(PYTHON) -c 'import re,sys; sys.exit(0 if re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+", sys.argv[1]) else 2)' "$(TAG)"
+	gh workflow run publish.yml -f tag="$(TAG)" --repo mojtaba-arvin/data-to-decision-copilot
