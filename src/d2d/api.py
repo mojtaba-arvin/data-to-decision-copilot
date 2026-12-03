@@ -406,6 +406,11 @@ def create_server(
                 required_role = "service:read"
             if not self._authorized(required_role):
                 return
+            try:
+                request_engine = self._request_engine()
+            except Exception:
+                self._send(503, {"error": "tenant_runtime_unavailable"})
+                return
             if self.path == "/health":
                 self._send(200, {"status": "ok"})
             elif self.path == "/ready":
@@ -413,7 +418,7 @@ def create_server(
                 if context is None:
                     self._send(401, {"error": "unauthorized"})
                     return
-                report = engine.readiness(context=context)
+                report = request_engine.readiness(context=context)
                 status = 200 if report["status"] == "ready" else 503
                 self._send(status, report)
             elif self.path == "/v1/schema":
@@ -421,20 +426,20 @@ def create_server(
                 if context is None:
                     self._send(401, {"error": "unauthorized"})
                     return
-                self._send(200, engine.schema(context=context))
+                self._send(200, request_engine.schema(context=context))
             elif self.path == "/v1/history":
                 context = self._execution_context
                 if context is None:
                     self._send(401, {"error": "unauthorized"})
                     return
-                self._send(200, {"items": engine.history(context=context)})
+                self._send(200, {"items": request_engine.history(context=context)})
             elif self.path == "/v1/traces":
                 try:
                     context = self._execution_context
                     if context is None:
                         self._send(401, {"error": "unauthorized"})
                         return
-                    self._send(200, {"items": engine.list_traces(context=context)})
+                    self._send(200, {"items": request_engine.list_traces(context=context)})
                 except ValueError:
                     self._send(503, {"error": "trace_verification_failed"})
             elif self.path.startswith("/v1/traces/"):
@@ -447,7 +452,7 @@ def create_server(
                     if context is None:
                         self._send(401, {"error": "unauthorized"})
                         return
-                    trace = engine.get_trace(trace_id, context=context)
+                    trace = request_engine.get_trace(trace_id, context=context)
                 except ValueError:
                     self._send(503, {"error": "trace_verification_failed"})
                     return
@@ -469,6 +474,11 @@ def create_server(
                 "query:execute" if self.path == "/v1/query" else "decision:submit"
             )
             if not self._authorized(required_role):
+                return
+            try:
+                request_engine = self._request_engine()
+            except Exception:
+                self._send(503, {"error": "tenant_runtime_unavailable"})
                 return
             if self.headers.get_content_type() != "application/json":
                 self._send(415, {"error": "invalid_input"})
@@ -527,7 +537,7 @@ def create_server(
                         self._send(
                             200,
                             asyncio.run(
-                                engine.query_payload(QueryRequest(question), context=context)
+                                request_engine.query_payload(QueryRequest(question), context=context)
                             ),
                         )
                     else:
@@ -553,7 +563,7 @@ def create_server(
                         )
                         self._send(
                             201,
-                            engine.submit_human_proposal_payload(proposal, context=context),
+                            request_engine.submit_human_proposal_payload(proposal, context=context),
                         )
                 except QueryAbstainedError:
                     self._send(422, {"error": "query_abstained"})
