@@ -170,7 +170,12 @@ jobs:
           import os
           import re
           from pathlib import Path
+          import tomllib
           version = os.environ["RELEASE_TAG"].removeprefix("v")
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          is_alpha = "Development Status :: 3 - Alpha" in project.get("classifiers", [])
+          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as environment:
+              environment.write(f"RELEASE_PRERELEASE={'true' if is_alpha else 'false'}\\n")
           lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
           pattern = re.compile(rf"^## \[{re.escape(version)}\](?: - .*)?$")
           start = next((i for i, line in enumerate(lines) if pattern.match(line)), None)
@@ -182,4 +187,8 @@ jobs:
               raise SystemExit(f"CHANGELOG.md section for {version} is empty")
           Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes + "\n", encoding="utf-8")
           PY
-          gh release create "$RELEASE_TAG" dist/* --verify-tag --title "data-to-decision-copilot ${RELEASE_TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          if [ "$RELEASE_PRERELEASE" = "true" ]; then
+            gh release create "$RELEASE_TAG" dist/* --verify-tag --prerelease --title "data-to-decision-copilot ${RELEASE_TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            gh release create "$RELEASE_TAG" dist/* --verify-tag --title "data-to-decision-copilot ${RELEASE_TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
