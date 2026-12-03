@@ -1,0 +1,291 @@
+"""Stable, Python-first public Engine facade.
+
+The 0.x facade currently supports a local, single-tenant DuckDB deployment.
+It deliberately imports the application runtime lazily so importing d2d does
+not load FastAPI, MCP, browser UI, or model-provider integrations.
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import TYPE_CHECKING, Literal, cast
+
+from d2d.core.contracts import DecisionTrace, Evidence
+
+if TYPE_CHECKING:
+    from d2d.application import CopilotService
+
+
+class EngineError(RuntimeError):
+    """Base class for stable public Engine errors."""
+
+
+class AuthorizationError(PermissionError):
+    """Raised when an execution context lacks a required capability."""
+
+
+class EngineClosedError(EngineError):
+    """Raised when an operation is attempted after Engine.close()."""
+
+
+class UnsupportedBackendError(EngineError):
+    """Raised when the requested backend is not supported by this release."""
+
+
+class EngineCapability(StrEnum):
+    """Capabilities checked by the public Engine boundary."""
+
+    QUERY_EXECUTE = "query:execute"
+    EVIDENCE_READ = "evidence:read"
+    EVIDENCE_VERIFY = "evidence:verify"
+    TRACE_READ = "trace:read"
+    TRACE_VERIFY = "trace:verify"
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionContext:
+    """Trusted host-supplied principal and capability context.
+
+    The host must authenticate the principal before constructing this object.
+    This value is not proof of identity and cannot isolate malicious code in
+    the same Python process. This release is single-tenant; tenant routing is
+    intentionally not represented until the isolation contract is complete.
+    """
+
+    subject_id: str
+    capabilities: frozenset[str | EngineCapability]
+    purpose: str = "analytics"
+
+    def __post_init__(self) -> None:
+        if not self.subject_id.strip():
+            raise ValueError("subject_id must not be empty")
+        if not self.purpose.strip():
+            raise ValueError("purpose must not be empty")
+        normalized = frozenset(str(item) for item in self.capabilities)
+        object.__setattr__(self, "capabilities", normalized)
+
+
+@dataclass(frozen=True, slots=True)
+class EngineConfig:
+    """Configuration for the currently supported local DuckDB Engine."""
+
+    catalog_path: str
+    backend: Literal["duckdb"] = "duckdb"
+    evidence_path: str = "d2d-evidence.sqlite"
+    history_path: str = "d2d-history.sqlite"
+    history_max_records: int | None = None
+    trace_path: str | None = None
+    journal_archive_dir: str | None = None
+    provider: Literal["rules", "ollama"] = "rules"
+    model: str = "qwen3:8b"
+    ollama_timeout_seconds: float = 30.0
+    isolated_worker: bool = False
+    sandbox_image: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.backend != "duckdb":
+            raise UnsupportedBackendError(
+                "this release supports only the local DuckDB backend"
+            )
+        if not self.catalog_path or not self.catalog_path.strip():
+            raise ValueError("catalog_path must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class QueryRequest:
+    """One natural-language, read-only analytics request."""
+
+    question: str
+
+    def __post_init__(self) -> None:
+        if not self.question.strip():
+            raise ValueError("question must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class QueryResult:
+    """Typed query output with an immutable reference to persisted evidence."""
+
+    question: str
+    columns: tuple[str, ...]
+    rows: tuple[tuple[object, ...], ...]
+    truncated: bool
+    evidence_id: str
+    evidence_sequence: int
+    schema_fingerprint: str
+    planner_reference: str
+    prompt_sha256: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class IntegrityReport:
+    """Stable public summary of a journal verification operation."""
+
+    valid: bool
+    records_checked: int
+    evidence_checked: int = 0
+    error: str | None = None
+
+
+class Engine:
+    """Embeddable, local analytics Engine with explicit lifecycle.
+
+    Engine instances are not guaranteed to be thread-safe or safe for
+    concurrent calls. Use one instance per worker/task until the execution
+    governance contract is implemented. Use aquery() from async applications;
+    query() is a synchronous convenience for callers without a running event
+    loop. Cancellation propagates through the async boundary, but this release
+    does not guarantee interruption of an already-running native DB operation.
+    """
+
+    def __init__(self, service: CopilotService) -> None:
+        self._service = service
+        self._closed = False
+
+    @classmethod
+    def open(cls, config: EngineConfig) -> Engine:
+        """Open an Engine using this release's supported DuckDB backend."""
+        if config.backend != "duckdb":
+            raise UnsupportedBackendError(
+                "this release supports only the local DuckDB backend"
+            )
+        # Keep application orchestration and optional integrations out of the
+        # import path for consumers that only import public API types.
+        from d2d.application import build_service
+
+        service = build_service(
+            catalog_path=config.catalog_path,
+            evidence_path=config.evidence_path,
+            history_path=config.history_path,
+            history_max_records=config.history_max_records,
+            trace_path=config.trace_path,
+            journal_archive_dir=config.journal_archive_dir,
+            provider=config.provider,
+            model=config.model,
+            ollama_timeout_seconds=config.ollama_timeout_seconds,
+            isolated_worker=config.isolated_worker,
+            sandbox_image=config.sandbox_image,
+        )
+        return cls(service)
+
+    async def aquery(
+        self, request: QueryRequest, *, context: ExecutionContext
+    ) -> QueryResult:
+        """Execute a query asynchronously and persist its evidence."""
+        self._ensure_open()
+        self._require(context, EngineCapability.QUERY_EXECUTE)
+        payload = await self._service.query(request.question)
+        try:
+            rows = cast(list[list[object]], payload["rows"])
+            columns = cast(list[str], payload["columns"])
+            return QueryResult(
+                question=cast(str, payload["question"]),
+                columns=tuple(columns),
+                rows=tuple(tuple(row) for row in rows),
+                truncated=cast(bool, payload["truncated"]),
+                evidence_id=cast(str, payload["evidence_id"]),
+                evidence_sequence=cast(int, payload["evidence_sequence"]),
+                schema_fingerprint=cast(str, payload["schema_fingerprint"]),
+                planner_reference=cast(str, payload["planner_reference"]),
+                prompt_sha256=cast(str, payload["prompt_sha256"]),
+                created_at=datetime.fromisoformat(cast(str, payload["created_at"])),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EngineError("application runtime returned an invalid query result") from exc
+
+    def query(
+        self, request: QueryRequest, *, context: ExecutionContext
+    ) -> QueryResult:
+        """Execute synchronously when no event loop is already running."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.aquery(request, context=context))
+        raise RuntimeError(
+            "Engine.query() cannot run inside an event loop; use await Engine.aquery()"
+        )
+
+    def get_evidence(
+        self, evidence_id: str, *, context: ExecutionContext
+    ) -> Evidence | None:
+        """Retrieve an immutable evidence record by its stable ID."""
+        self._ensure_open()
+        self._require(context, EngineCapability.EVIDENCE_READ)
+        return self._service.get_evidence(evidence_id)
+
+    def verify_evidence(self, *, context: ExecutionContext) -> IntegrityReport:
+        """Verify the complete evidence journal."""
+        self._ensure_open()
+        self._require(context, EngineCapability.EVIDENCE_VERIFY)
+        report = self._service.verify_evidence()
+        return IntegrityReport(
+            valid=report.valid,
+            records_checked=report.records_checked,
+            error=report.error,
+        )
+
+    def get_trace(
+        self, trace_id: str, *, context: ExecutionContext
+    ) -> DecisionTrace | None:
+        """Retrieve a trace after verifying its journal and linked evidence."""
+        self._ensure_open()
+        self._require(context, EngineCapability.TRACE_READ)
+        return self._service.get_trace(trace_id)
+
+    def verify_traces(self, *, context: ExecutionContext) -> IntegrityReport:
+        """Verify the trace journal and all evidence references."""
+        self._ensure_open()
+        self._require(context, EngineCapability.TRACE_VERIFY)
+        report = self._service.verify_traces()
+        return IntegrityReport(
+            valid=report.valid,
+            records_checked=report.records_checked,
+            evidence_checked=report.evidence_checked,
+            error=report.error,
+        )
+
+    def close(self) -> None:
+        """Close the Engine's owned runtime resources; safe to call repeatedly."""
+        if not self._closed:
+            self._service.close()
+            self._closed = True
+
+    def __enter__(self) -> Engine:
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        self.close()
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise EngineClosedError("Engine is closed")
+
+    @staticmethod
+    def _require(
+        context: ExecutionContext, capability: EngineCapability
+    ) -> None:
+        if not isinstance(context, ExecutionContext):
+            raise TypeError("context must be an ExecutionContext")
+        if capability.value not in context.capabilities:
+            raise AuthorizationError(
+                f"execution context lacks required capability: {capability.value}"
+            )
+
+
+__all__ = [
+    "AuthorizationError",
+    "Engine",
+    "EngineCapability",
+    "EngineClosedError",
+    "EngineConfig",
+    "EngineError",
+    "ExecutionContext",
+    "IntegrityReport",
+    "QueryRequest",
+    "QueryResult",
+    "UnsupportedBackendError",
+]
