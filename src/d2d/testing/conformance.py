@@ -16,8 +16,8 @@ from d2d.core.contracts import DecisionTrace, Evidence, QueryPlan
 from d2d.protocols import (
     DataSource,
     EvidenceReader,
-    EvidenceVerification,
     EvidenceStore,
+    EvidenceVerification,
     QueryExecutionResult,
     QueryExecutor,
     QueryPlanner,
