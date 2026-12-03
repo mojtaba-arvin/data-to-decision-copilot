@@ -276,3 +276,11 @@ def test_tenant_service_pool_rejects_symlinked_process_lock(tmp_path: Path) -> N
     registry = TenantResourceRegistry.from_document(_document(root))
     with pytest.raises(PermissionError, match="could not be opened safely"):
         TenantServicePool(registry)
+
+
+def test_registry_reserves_runtime_process_lock_path(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    tenants = cast(list[dict[str, str]], _document(root)["tenants"])
+    tenants[0]["evidence"] = ".d2d-process-owner.lock"
+    with pytest.raises(ValueError, match="resource path collision"):
+        TenantResourceRegistry.from_document(_document(root, tenants))
