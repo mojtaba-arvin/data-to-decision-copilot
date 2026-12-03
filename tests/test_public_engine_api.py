@@ -270,6 +270,7 @@ def test_per_subject_concurrency_budget_is_enforced() -> None:
             *,
             max_rows: int,
             max_output_bytes: int,
+            max_execution_seconds: float,
         ) -> dict[str, object]:
             self.started.set()
             await self.release.wait()
