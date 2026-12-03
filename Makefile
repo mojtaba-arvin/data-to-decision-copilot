@@ -46,7 +46,7 @@ wheel-smoke: build
 	  "$$tmpdir/venv/bin/python" -m pip install --disable-pip-version-check dist/*.whl; \
 	  (cd "$$tmpdir" && "$$tmpdir/venv/bin/python" "$(CURDIR)/scripts/smoke_installed_wheel.py")
 
-check: lint test-unit verify-dist wheel-smoke
+check: lint test-all verify-dist wheel-smoke
 
 release-check: check
 	@printf '%s\n' 'Local release gates passed. Publication still requires a clean main commit, matching annotated tag, GitHub CI, PyPI and GitHub Release verification.'
@@ -55,8 +55,10 @@ release-check: check
 # OIDC publication; workflow_dispatch is recovery-only and does not republish.
 release:
 	@test -n "$(VERSION)" || (echo 'Usage: make release VERSION=x.y.z' >&2; exit 2)
+	@$(PYTHON) -c 'import re,sys; sys.exit(0 if re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", sys.argv[1]) else 2)' "$(VERSION)"
 	@test "$(shell git branch --show-current)" = "main" || (echo 'Release must run from main.' >&2; exit 2)
 	@test -z "$(shell git status --porcelain)" || (echo 'Working tree must be clean.' >&2; exit 2)
+	@! git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null || (echo 'Release tag already exists.' >&2; exit 2)
 	@git fetch origin main --quiet
 	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || (echo 'Local main must equal origin/main.' >&2; exit 2)
 	@test "$$($(PYTHON) -c 'import tomllib; print(tomllib.loads(open("pyproject.toml", "rb").read().decode())["project"]["version"])')" = "$(VERSION)" || (echo 'VERSION must match pyproject.toml.' >&2; exit 2)
