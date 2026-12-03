@@ -55,7 +55,7 @@ release-check: check
 # OIDC publication; workflow_dispatch is recovery-only and does not republish.
 release:
 	@test -n "$(VERSION)" || (echo 'Usage: make release VERSION=x.y.z' >&2; exit 2)
-	@$(PYTHON) -c 'import re,sys; sys.exit(0 if re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+", sys.argv[1]) else 2)' "$(VERSION)"
+	@$(PYTHON) -c 'import re,sys; sys.exit(0 if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]) else 2)' "$(VERSION)"
 	@test "$(shell git branch --show-current)" = "main" || (echo 'Release must run from main.' >&2; exit 2)
 	@test -z "$(shell git status --porcelain)" || (echo 'Working tree must be clean.' >&2; exit 2)
 	@! git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null || (echo 'Release tag already exists.' >&2; exit 2)
