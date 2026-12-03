@@ -209,14 +209,15 @@ def _validate_packet(
     if not isinstance(reviewer_role, str) or not reviewer_role.strip() or len(reviewer_role) > 160:
         raise ValueError(f"reviewer {expected_slot} must provide a bounded reviewer_role")
     fluent_value = packet.get("fluent_languages")
-    if (
-        not isinstance(fluent_value, list)
-        or not fluent_value
-        or any(not isinstance(item, str) or item not in {"en", "fa"} for item in fluent_value)
-        or len(set(fluent_value)) != len(fluent_value)
-    ):
+    if not isinstance(fluent_value, list) or not fluent_value:
         raise ValueError(f"reviewer {expected_slot} must declare fluent_languages as unique en/fa values")
-    fluent_languages = tuple(cast(list[str], fluent_value))
+    fluent_items = cast(list[object], fluent_value)
+    if any(not isinstance(item, str) or item not in {"en", "fa"} for item in fluent_items):
+        raise ValueError(f"reviewer {expected_slot} must declare fluent_languages as unique en/fa values")
+    fluent_languages_list = cast(list[str], fluent_items)
+    if len(set(fluent_languages_list)) != len(fluent_languages_list):
+        raise ValueError(f"reviewer {expected_slot} must declare fluent_languages as unique en/fa values")
+    fluent_languages = tuple(fluent_languages_list)
     if (
         not isinstance(packet.get("dataset_id"), str)
         or not packet["dataset_id"]
