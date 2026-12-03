@@ -138,3 +138,23 @@ def test_public_engine_enforces_capabilities_and_closed_state(tmp_path: Path) ->
 def test_engine_rejects_unsupported_backends(tmp_path: Path) -> None:
     with pytest.raises(UnsupportedBackendError, match="only the local DuckDB"):
         EngineConfig(catalog_path=str(tmp_path / "analytics.duckdb"), backend="postgres")  # type: ignore[arg-type]
+
+
+def test_documented_python_quickstart_runs_as_an_external_consumer(tmp_path: Path) -> None:
+    script = Path(__file__).parents[1] / "examples" / "python" / "quickstart.py"
+    catalog = tmp_path / "quickstart.duckdb"
+    result = subprocess.run(
+        [sys.executable, str(script), "--catalog", str(catalog)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    import json
+
+    payload = json.loads(result.stdout)
+    assert payload["rows"] == [[2]]
+    assert payload["evidence_found"] is True
+    assert payload["evidence_valid"] is True
+    assert payload["trace_journal_valid"] is True
