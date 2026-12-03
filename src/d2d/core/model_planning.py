@@ -9,12 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Protocol
-
-from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.connectors.base import SchemaSnapshot
+from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
 from d2d.core.query_planning import QueryInputError, QueryPlan, QueryPlannerIdentity
+from d2d.protocols import StructuredPlanProvider
 
 _MAX_QUESTION_BYTES = 8_192
 _MAX_SCHEMA_BYTES = 65_536
@@ -29,34 +28,6 @@ class ModelPlanningError(ValueError):
 class QueryAbstainedError(RuntimeError):
     """Raised when a model explicitly declines an unsupported or ambiguous query."""
 
-
-class ModelProviderIdentity(BaseModel):
-    """Caller-supplied immutable model release identity (not deployment attestation)."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    provider: str = Field(min_length=1, max_length=128)
-    model: str = Field(min_length=1, max_length=256)
-    revision: str = Field(min_length=1, max_length=256)
-
-
-class StructuredGenerationRequest(BaseModel):
-    """Bounded request passed to an injected structured-output provider."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    system_prompt: str
-    user_prompt: str
-    response_schema: dict[str, object]
-    max_output_bytes: int = Field(ge=1, le=_MAX_RESPONSE_BYTES)
-
-
-class StructuredPlanProvider(Protocol):
-    """Minimal synchronous adapter contract; networking and timeouts are provider-owned."""
-
-    def generate(self, request: StructuredGenerationRequest) -> str:
-        """Return a QueryPlan JSON object or the documented abstention sentinel."""
-        ...
 
 
 @dataclass(frozen=True, slots=True)

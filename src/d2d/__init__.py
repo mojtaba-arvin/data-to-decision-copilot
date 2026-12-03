@@ -9,6 +9,14 @@ from d2d.core.contracts import (
     DecisionTrace,
     Evidence,
 )
+from d2d.core.decision_contracts import (
+    DecisionPlan,
+    DecisionPolicy,
+    PlannerIdentity,
+    PlannerRequest,
+    PolicyReport,
+)
+from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
 from d2d.core.query_contracts import (
     AggregateFunction,
     AggregateSpec,
@@ -35,13 +43,18 @@ from d2d.engine import (
 )
 from d2d.protocols import (
     DataSource,
+    DecisionPlanner,
     EvidenceReader,
     EvidenceStore,
     EvidenceVerification,
+    PlannerProvider,
+    PolicyEngine,
+    PolicyIdentity,
     QueryExecutionResult,
     QueryExecutor,
     QueryPlanner,
     QueryPlannerIdentity,
+    StructuredPlanProvider,
     TraceStore,
     TraceVerification,
 )
@@ -59,6 +72,9 @@ __all__ = [
     "Decision",
     "DecisionClaim",
     "DataSource",
+    "DecisionPlan",
+    "DecisionPolicy",
+    "DecisionPlanner",
     "DecisionTrace",
     "Engine",
     "EngineCapability",
@@ -69,6 +85,13 @@ __all__ = [
     "EvidenceReader",
     "EvidenceStore",
     "EvidenceVerification",
+    "ModelProviderIdentity",
+    "PlannerIdentity",
+    "PlannerProvider",
+    "PlannerRequest",
+    "PolicyEngine",
+    "PolicyIdentity",
+    "PolicyReport",
     "ExecutionContext",
     "FilterOperator",
     "HumanProposalRequest",
@@ -84,6 +107,8 @@ __all__ = [
     "QueryRequest",
     "QueryResult",
     "SortDirection",
+    "StructuredGenerationRequest",
+    "StructuredPlanProvider",
     "TraceStore",
     "TraceVerification",
     "UnsupportedBackendError",

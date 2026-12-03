@@ -6,21 +6,31 @@ public protocol contract; this module does not import pytest.
 """
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import ValidationError
+
 from d2d.connectors.base import SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence
+from d2d.core.decision_contracts import DecisionPlan, PlannerRequest
+from d2d.core.model_contracts import StructuredGenerationRequest
+from d2d.core.query_contracts import QueryPlan
 from d2d.protocols import (
     DataSource,
     EvidenceReader,
     EvidenceStore,
     EvidenceVerification,
+    PlannerProvider,
+    PolicyEngine,
+    PolicyIdentity,
     QueryExecutor,
     QueryPlanner,
+    StructuredPlanProvider,
     TraceStore,
     TraceVerification,
 )
@@ -225,6 +235,109 @@ def assert_evidence_store_conforms(
     )
 
 
+
+def assert_planner_provider_conforms(
+    provider: PlannerProvider, *, request: PlannerRequest
+) -> ConformanceReport:
+    """Check immutable planner identity and evidence-bounded decision proposals."""
+    _require_protocol(provider, PlannerProvider, "PlannerProvider")
+    identity = provider.identity
+    if not identity.planner_id.strip() or not identity.version.strip():
+        raise ConformanceError("PlannerProvider", "planner-identity", "planner_id and version must be non-empty")
+    if not re.fullmatch(r"[0-9a-f]{64}", identity.artifact_sha256):
+        raise ConformanceError("PlannerProvider", "planner-digest", "artifact_sha256 must be a SHA-256 digest")
+    plan = provider.plan(request)
+    available = {item.evidence_id for item in request.evidence}
+    if not set(plan.decision.evidence_ids).issubset(available):
+        raise ConformanceError("PlannerProvider", "decision-evidence-boundary", "decision references evidence outside the request")
+    if any(not set(claim.evidence_ids).issubset(available) for claim in plan.claims):
+        raise ConformanceError("PlannerProvider", "claim-evidence-boundary", "a claim references evidence outside the request")
+    if not plan.claims:
+        raise ConformanceError("PlannerProvider", "claims-required", "at least one evidence-linked claim is required")
+    return ConformanceReport(
+        adapter=type(provider).__name__,
+        checks=(
+            "protocol-shape",
+            "planner-identity",
+            "planner-digest",
+            "typed-plan",
+            "decision-evidence-boundary",
+            "claim-evidence-boundary",
+            "claims-required",
+        ),
+    )
+
+
+def assert_policy_engine_conforms(
+    engine: PolicyEngine,
+    *,
+    plan: DecisionPlan,
+    evidence: tuple[Evidence, ...],
+    expected_allowed: bool | None = None,
+) -> ConformanceReport:
+    """Check policy identity, typed reports and fail-closed report consistency."""
+    _require_protocol(engine, PolicyEngine, "PolicyEngine")
+    identity = engine.identity
+    _require_protocol(identity, PolicyIdentity, "PolicyIdentity")
+    if not identity.policy_id.strip() or not identity.version.strip():
+        raise ConformanceError("PolicyEngine", "policy-identity", "policy_id and version must be non-empty")
+    if not re.fullmatch(r"[0-9a-f]{64}", identity.definition_sha256):
+        raise ConformanceError("PolicyEngine", "policy-digest", "definition_sha256 must be a SHA-256 digest")
+    report = engine.evaluate(plan, evidence=evidence)
+    if report.policy_reference != identity.reference:
+        raise ConformanceError("PolicyEngine", "policy-reference", "report identity does not match engine identity")
+    if report.allowed and report.violations:
+        raise ConformanceError("PolicyEngine", "allow-report-consistency", "allowed reports must not contain violations")
+    if not report.allowed and not report.violations:
+        raise ConformanceError("PolicyEngine", "deny-report-consistency", "denied reports must explain at least one violation")
+    if expected_allowed is not None and report.allowed is not expected_allowed:
+        raise ConformanceError("PolicyEngine", "expected-policy-result", "policy result did not match expected_allowed")
+    return ConformanceReport(
+        adapter=type(engine).__name__,
+        checks=(
+            "protocol-shape",
+            "policy-identity",
+            "policy-digest",
+            "typed-report",
+            "policy-reference",
+            "allow-report-consistency",
+            "deny-report-consistency",
+            "expected-policy-result",
+        ),
+    )
+
+
+def assert_structured_plan_provider_conforms(
+    provider: StructuredPlanProvider, *, request: StructuredGenerationRequest
+) -> ConformanceReport:
+    """Check bounded JSON QueryPlan generation or the exact supported abstention response."""
+    _require_protocol(provider, StructuredPlanProvider, "StructuredPlanProvider")
+    response = provider.generate(request)
+    if not response.strip():
+        raise ConformanceError("StructuredPlanProvider", "non-empty-response", "generate() must return non-empty text")
+    if len(response.encode("utf-8")) > request.max_output_bytes:
+        raise ConformanceError("StructuredPlanProvider", "response-byte-limit", "response exceeds max_output_bytes")
+    try:
+        decoded = json.loads(response)
+    except json.JSONDecodeError as exc:
+        raise ConformanceError("StructuredPlanProvider", "json-response", "response must be valid JSON") from exc
+    if not isinstance(decoded, dict):
+        raise ConformanceError("StructuredPlanProvider", "json-object", "response must be a JSON object")
+    if decoded == {"status": "abstain", "reason_code": "unsupported_or_ambiguous"}:
+        return ConformanceReport(
+            adapter=type(provider).__name__,
+            checks=("protocol-shape", "non-empty-response", "response-byte-limit", "json-response", "json-object", "abstention"),
+        )
+    try:
+        QueryPlan.model_validate(decoded)
+    except ValidationError as exc:
+        raise ConformanceError("StructuredPlanProvider", "query-plan-schema", "response does not satisfy QueryPlan") from exc
+    return ConformanceReport(
+        adapter=type(provider).__name__,
+        checks=("protocol-shape", "non-empty-response", "response-byte-limit", "json-response", "json-object", "query-plan-schema"),
+    )
+
+
 def assert_trace_store_conforms(
     store: TraceStore, *, trace: DecisionTrace, evidence_store: EvidenceReader
 ) -> ConformanceReport:
@@ -274,5 +387,8 @@ __all__ = [
     "assert_evidence_store_conforms",
     "assert_query_executor_conforms",
     "assert_query_planner_conforms",
+    "assert_planner_provider_conforms",
+    "assert_policy_engine_conforms",
+    "assert_structured_plan_provider_conforms",
     "assert_trace_store_conforms",
 ]

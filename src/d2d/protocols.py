@@ -10,6 +10,8 @@ from typing import Protocol, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence
+from d2d.core.decision_contracts import DecisionPlan, PlannerIdentity, PlannerRequest, PolicyReport
+from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
 
 
@@ -125,6 +127,55 @@ class TraceVerification(Protocol):
 
 
 @runtime_checkable
+class PlannerProvider(Protocol):
+    """Produce a typed decision proposal using only the verified PlannerRequest."""
+
+    @property
+    def identity(self) -> PlannerIdentity: ...
+
+    def plan(self, request: PlannerRequest) -> DecisionPlan: ...
+
+
+DecisionPlanner = PlannerProvider
+
+
+@runtime_checkable
+class PolicyIdentity(Protocol):
+    """Immutable identity of the policy rules applied to a decision."""
+
+    @property
+    def policy_id(self) -> str: ...
+
+    @property
+    def version(self) -> str: ...
+
+    @property
+    def definition_sha256(self) -> str: ...
+
+    @property
+    def reference(self) -> str: ...
+
+
+@runtime_checkable
+class PolicyEngine(Protocol):
+    """Evaluate a structured proposal against its linked, verified evidence."""
+
+    @property
+    def identity(self) -> PolicyIdentity: ...
+
+    def evaluate(
+        self, plan: DecisionPlan, *, evidence: tuple[Evidence, ...]
+    ) -> PolicyReport: ...
+
+
+@runtime_checkable
+class StructuredPlanProvider(Protocol):
+    """Generate bounded structured-plan text; parsing and trust remain in the caller."""
+
+    def generate(self, request: StructuredGenerationRequest) -> str: ...
+
+
+@runtime_checkable
 class TraceStore(Protocol):
     """Append-only decision-trace journal with evidence-aware replay."""
 
@@ -143,14 +194,24 @@ class TraceStore(Protocol):
 
 __all__ = [
     "DataSource",
+    "DecisionPlan",
+    "DecisionPlanner",
     "EvidenceReader",
-    "EvidenceVerification",
     "EvidenceStore",
+    "EvidenceVerification",
+    "PlannerIdentity",
+    "PlannerProvider",
+    "PlannerRequest",
+    "PolicyEngine",
+    "PolicyIdentity",
+    "PolicyReport",
     "QueryExecutionResult",
     "QueryExecutor",
     "QueryPlan",
     "QueryPlanner",
     "QueryPlannerIdentity",
+    "StructuredGenerationRequest",
+    "StructuredPlanProvider",
     "TraceStore",
     "TraceVerification",
 ]
