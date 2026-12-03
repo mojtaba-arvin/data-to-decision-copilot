@@ -9,9 +9,9 @@ from typing import cast
 
 from d2d.connectors.base import DataSource
 from d2d.connectors.duckdb import DuckDBConnector
-from d2d.core.contracts import Confidence, Decision, DecisionClaim
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
-from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore, TraceStoreVerificationReport
+from d2d.core.evidence_store import SQLiteEvidenceStore, VerificationReport
 from d2d.core.isolated_query_executor import IsolatedDuckDBQueryExecutor
 from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
 from d2d.core.model_planning import ModelBackedQueryPlanner, ModelProviderIdentity
@@ -211,6 +211,31 @@ class CopilotService:
         except KeyError:
             return None
         return trace.model_dump(mode="json")
+
+    def get_evidence(self, evidence_id: str) -> Evidence | None:
+        """Return one immutable evidence record by ID."""
+        if not evidence_id.strip():
+            raise ValueError("evidence_id must not be empty")
+        return self._evidence_store.get(evidence_id)
+
+    def verify_evidence(self) -> VerificationReport:
+        """Verify the complete evidence journal and return its integrity report."""
+        return self._evidence_store.verify()
+
+    def get_trace(self, trace_id: str) -> DecisionTrace | None:
+        """Return a trace only after verifying its journal and linked evidence."""
+        if not trace_id.strip():
+            raise ValueError("trace_id must not be empty")
+        try:
+            return self._trace_store.replay(
+                trace_id, evidence_store=self._evidence_store
+            )
+        except KeyError:
+            return None
+
+    def verify_traces(self) -> TraceStoreVerificationReport:
+        """Verify the trace journal and every linked evidence reference."""
+        return self._trace_store.verify(evidence_store=self._evidence_store)
 
     def readiness(self) -> dict[str, object]:
         """Report whether the catalog and durable journals can serve requests.
