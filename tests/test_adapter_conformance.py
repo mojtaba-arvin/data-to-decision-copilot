@@ -12,6 +12,7 @@ from d2d.core.contracts import (
     Confidence,
     Decision,
     DecisionClaim,
+    Evidence,
     QueryPlan,
 )
 from d2d.core.decision_trace import create_decision_trace
@@ -35,7 +36,7 @@ def create_catalog(path: Path) -> None:
         connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
 
 
-def create_evidence() -> object:
+def create_evidence() -> Evidence:
     result = QueryResult(
         columns=("value",),
         rows=((1,),),
