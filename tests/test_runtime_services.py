@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from d2d.core.contracts import ClaimKind, Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace import create_decision_trace
 from d2d.core.evidence import create_execution_evidence
-from d2d.protocols import QueryExecutionResult
 from d2d.runtime_services import NoOpEventSink, SystemClock
 
 
