@@ -95,7 +95,7 @@ class SemanticModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     model_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
-    version: str = Field(pattern=r"^\\d+\\.\\d+\\.\\d+$")
+    version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     metrics: tuple[SemanticMetric, ...] = ()
     dimensions: tuple[SemanticDimension, ...] = ()
