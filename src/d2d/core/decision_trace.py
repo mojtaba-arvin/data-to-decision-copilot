@@ -13,7 +13,6 @@ from d2d.core.contracts import (
     Decision,
     DecisionClaim,
     DecisionTrace,
-    Evidence,
     EvidenceBinding,
 )
 from d2d.protocols import EvidenceReader
