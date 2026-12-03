@@ -78,6 +78,20 @@ d2d serve --catalog ./analytics.duckdb \
   --tls-certfile ./server.crt --tls-keyfile ./server.key
 ```
 
+For tenant-scoped mode, omit `--catalog` and provide `--tenant-resources`:
+
+```bash
+d2d serve --tenant-resources ./tenant-resources.json \
+  --identity-file ./identities.json \
+  --tls-certfile ./server.crt --tls-keyfile ./server.key
+```
+
+Each tenant is bound to a separate Engine instance and separate persistent
+catalog, Evidence, DecisionTrace, history, archive, and recovery paths. The
+Engine enforces the context's tenant binding and route capability on every
+protected operation. This remains a process-local deployment; it does not
+provide distributed quotas or cross-replica fencing.
+
 Use a separate high-entropy token for each principal. To revoke a principal,
 set `active` to `false`, then perform a controlled service restart. Rotate a
 credential by issuing a new token/digest and retiring the old principal entry
