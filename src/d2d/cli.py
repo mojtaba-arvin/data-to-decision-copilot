@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 from threading import Thread
+from typing import cast
 
 from d2d.alerts import RedactedAlertDispatcher
 from d2d.api import create_server, validate_server_config
@@ -650,9 +651,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sandbox_image=args.sandbox_image,
             )
         if args.command == "query":
-            assert isinstance(service, CopilotService)
+            assert service is not None
+            query_service = cast(CopilotService, service)
             try:
-                result = asyncio.run(service.query(args.question))
+                result = asyncio.run(query_service.query(args.question))
             except QueryAbstainedError:
                 print(json.dumps({"error": "query_abstained"}, ensure_ascii=False))
                 return 2
@@ -695,12 +697,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0
         if args.command == "schema":
-            assert isinstance(service, CopilotService)
-            print(json.dumps(service.schema(), ensure_ascii=False, indent=2))
+            assert service is not None
+            schema_service = cast(CopilotService, service)
+            print(json.dumps(schema_service.schema(), ensure_ascii=False, indent=2))
             return 0
         if args.command == "mcp":
-            assert isinstance(service, CopilotService)
-            run_stdio(service)
+            assert service is not None
+            mcp_service = cast(CopilotService, service)
+            run_stdio(mcp_service)
             return 0
         if args.command == "serve":
             server = create_server(
