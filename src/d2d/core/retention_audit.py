@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Literal, cast
 
 from d2d.core.journal_lock import journal_write_lock
 
@@ -257,7 +257,7 @@ class RetentionDeletionJournal:
 
     def record_intent(self, intent: RetentionDeletionIntent) -> int:
         """Append or idempotently retrieve one deletion intent."""
-        payload = {
+        payload: dict[str, object] = {
             "pair_id": intent.pair_id,
             "policy_id": intent.policy_id,
             "policy_revision": intent.policy_revision,
@@ -357,7 +357,7 @@ class RetentionDeletionJournal:
                 intents: dict[str, dict[str, object]] = {}
                 completions: set[str] = set()
                 for expected_sequence, row in enumerate(rows, start=1):
-                    payload = json.loads(str(row["payload_json"]))
+                    payload = cast(dict[str, object], json.loads(str(row["payload_json"])))
                     if int(row["sequence"]) != expected_sequence:
                         raise ValueError("retention audit sequence is not contiguous")
                     if str(row["previous_hash"]) != previous_hash:
@@ -369,10 +369,15 @@ class RetentionDeletionJournal:
                     elif event_type == "completion":
                         if deletion_id not in intents:
                             raise ValueError("retention completion has no preceding intent")
-                        expected = sorted(
-                            item["segment_id"] for item in intents[deletion_id]["segments"]
-                        )
-                        actual = sorted(payload["deleted_segment_ids"])
+                        raw_segments = intents[deletion_id].get("segments")
+                        if not isinstance(raw_segments, list):
+                            raise ValueError("retention intent segment list is invalid")
+                        segment_rows = cast(list[dict[str, object]], raw_segments)
+                        expected = sorted(str(item["segment_id"]) for item in segment_rows)
+                        raw_deleted = payload.get("deleted_segment_ids")
+                        if not isinstance(raw_deleted, list):
+                            raise ValueError("retention completion segment list is invalid")
+                        actual = sorted(str(item) for item in raw_deleted)
                         if actual != expected:
                             raise ValueError("retention completion segment set mismatch")
                         completions.add(deletion_id)
