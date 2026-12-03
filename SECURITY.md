@@ -11,17 +11,24 @@ same process-wide credential is compared in constant time on each implemented
 REST API route. Rotate it by changing the deployment secret and restarting the
 service.
 
-This is authentication of one trusted service boundary, not individual callers.
-There is no per-user identity, credential revocation, audit identity, RBAC,
-tenant scoping/isolation, request quota, or rate limiting. The service-wide
-concurrent-query limit is only a capacity guard. Keep remote deployments
-single-tenant, restrict access with a network firewall, and allow only trusted
-clients. Do not expose the service to untrusted users or networks. Multi-user
-and multi-tenant remote deployment are unsupported until Issue #33's identity,
-authorization, tenant-isolation, and adversarial integration-test requirements
-are implemented and verified. TLS and a shared token are not a substitute for
-a hardened reverse proxy or deployment-level network policy. The MCP server
-uses stdio.
+The legacy shared-token mode authenticates one trusted service boundary.
+For per-principal REST authentication, use the owner-managed identity registry:
+it provides digest-only credentials, route roles, revocation by controlled
+configuration/restart, and a process-local per-principal concurrency ceiling.
+It is not a requests-per-second quota, distributed quota, browser session, or
+general user-management system.
+
+An optional tenant-resource mode combines the identity registry with an
+administrator-managed resource map. On supported Linux hosts, it creates a
+separate Engine/service and distinct catalog, Evidence, DecisionTrace, history,
+archive, and recovery resources for each configured tenant. It is opt-in and
+single-process; the complete adversarial acceptance remains open in #236.
+Cross-process and multi-replica coordination/fencing are not provided and are
+tracked in #276. Browser sessions and MCP caller authentication remain
+responsibilities of the embedding host. Keep remote deployments behind a
+network firewall and do not expose them to untrusted networks. TLS and a
+shared token are not substitutes for host authorization or deployment-level
+network policy.
 
 ## Trust boundaries
 
