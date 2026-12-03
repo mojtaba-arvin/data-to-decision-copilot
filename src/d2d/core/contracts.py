@@ -40,6 +40,7 @@ class Evidence(BaseModel):
     data_version: str | None = None
     source_id: str | None = None
     schema_fingerprint: str | None = None
+    semantic_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     query_sha256: str | None = None
     result_sha256: str | None = None
     executed_at: datetime | None = None
