@@ -1,8 +1,9 @@
 # Changelog
 
 All notable changes are recorded here. This project follows Keep a Changelog
-principles and Semantic Versioning. Version 0.0.1 is the initial public alpha
-baseline; it is not a production-readiness claim.
+principles and Semantic Versioning. Version 0.0.2 is the first planned public
+alpha baseline; 0.0.1 was superseded before PyPI publication. This is not a
+production-readiness claim.
 
 ## [0.0.2] - 2026-12-03
 
@@ -23,10 +24,10 @@ baseline; it is not a production-readiness claim.
 - Async cancellation propagates at the API boundary but does not guarantee interruption of an active native database operation.
 - Automatic decision generation remains gated by #31 and #35.
 
-## [0.0.1] - 2026-12-03
+## [0.0.1] - 2026-12-03 (pre-publication development snapshot)
 
 ### Added
-- Initial public alpha distribution of the existing Data-to-Decision Copilot.
+- Pre-publication alpha development snapshot, superseded by 0.0.2 before initial PyPI publication.
 - Read-only natural-language analytics with typed query planning and bounded DuckDB execution.
 - Execution-derived evidence, SQLite evidence and decision-trace journals, integrity verification, and historical replay.
 - Deterministic Persian/English planning and an optional local Ollama structured-plan provider.
