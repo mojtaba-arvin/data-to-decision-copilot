@@ -204,6 +204,7 @@ class SQLiteEvidenceStore:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 10000")
+        connection.execute("PRAGMA synchronous = FULL")
         return connection
 
     def initialize_checkpoint_metadata(self) -> tuple[int, str]:
