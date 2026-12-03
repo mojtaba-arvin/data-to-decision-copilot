@@ -31,6 +31,7 @@ from d2d.protocols import (
     QueryPlanner,
     QueryPlannerIdentity,
     TraceStore,
+    TraceVerification,
 )
 
 __version__ = "0.0.2"
@@ -62,5 +63,6 @@ __all__ = [
     "QueryRequest",
     "QueryResult",
     "TraceStore",
+    "TraceVerification",
     "UnsupportedBackendError",
 ]
