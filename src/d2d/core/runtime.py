@@ -23,9 +23,16 @@ from d2d.core.decision_contracts import (
     PolicyReport,
 )
 from d2d.core.decision_trace import create_decision_trace
-from d2d.protocols import Clock, EventSink
+from d2d.protocols import (
+    Clock,
+    EventSink,
+    EvidenceReader,
+    PlannerProvider,
+    PolicyEngine,
+    PolicyIdentity,
+    TraceStore,
+)
 from d2d.runtime_services import LoggingEventSink, SystemClock
-from d2d.protocols import EvidenceReader, PlannerProvider, PolicyEngine, PolicyIdentity, TraceStore
 
 _NUMBER = re.compile(
     r"(?<![A-Za-z0-9_.])[-+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?%?(?![A-Za-z0-9_]|[.][0-9])"
