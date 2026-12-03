@@ -43,8 +43,8 @@ from d2d.engine import (
 )
 from d2d.protocols import (
     Clock,
-    EventSink,
     DataSource,
+    EventSink,
     DecisionPlanner,
     EvidenceReader,
     EvidenceStore,
