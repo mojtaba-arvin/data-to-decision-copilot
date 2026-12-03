@@ -9,13 +9,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
-from d2d.core.decision_contracts import (
-    DecisionPlan,
-    DecisionPolicy,
-    PlannerIdentity,
-    PlannerRequest,
-    PolicyReport,
-)
 from d2d.core.contracts import (
     ClaimKind,
     Confidence,
@@ -23,6 +16,13 @@ from d2d.core.contracts import (
     DecisionClaim,
     DecisionTrace,
     Evidence,
+)
+from d2d.core.decision_contracts import (
+    DecisionPlan,
+    DecisionPolicy,
+    PlannerIdentity,
+    PlannerRequest,
+    PolicyReport,
 )
 from d2d.core.decision_trace import create_decision_trace
 from d2d.operational_events import emit_subsystem_event
