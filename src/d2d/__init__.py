@@ -98,6 +98,7 @@ __all__ = [
     "EvidenceReader",
     "EvidenceStore",
     "EvidenceVerification",
+    "HasAdapterCapabilities",
     "ModelProviderIdentity",
     "PlannerIdentity",
     "PlannerProvider",
