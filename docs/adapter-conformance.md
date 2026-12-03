@@ -8,6 +8,7 @@ The public structural contracts are exported from both `d2d.protocols` and the t
 - `QueryExecutor` and `QueryExecutionResult`
 - `EvidenceReader` and append-capable `EvidenceStore`
 - `TraceStore`
+- `QueryHistoryStore`
 - `EvidenceVerification` and `TraceVerification`
 
 Adapters do not inherit from a base class. They implement the documented methods and result shapes structurally. Importing `d2d.protocols` or `d2d.testing.conformance` does not load DuckDB, FastAPI, Ollama or pytest.
@@ -22,6 +23,7 @@ Evidence and trace journal checks accept caller-created, valid Evidence and Deci
 
 - `assert_evidence_store_conforms(store, evidence=evidence)`
 - `assert_trace_store_conforms(store, trace=trace, evidence_store=evidence_reader)`
+- `assert_query_history_store_conforms(store, item=history_item)
 
 A successful call returns a `ConformanceReport`. Failures raise `ConformanceError` with an adapter name and stable check identifier.
 
@@ -32,9 +34,10 @@ A successful call returns a `ConformanceReport`. Failures raise `ConformanceErro
 - QueryExecutor must bind parameters, return bounded result metadata, and reject mutating SQL.
 - EvidenceStore must append, retrieve and verify immutable evidence records. EvidenceReader grants no write access.
 - TraceStore must append, retrieve and replay traces only with linked evidence verification, and verify the journal chain.
+- QueryHistoryStore must expose its retention bound and append/list metadata-only history records; it must never persist query result rows.
 
 The built-in DuckDB/SQLite implementations are exercised through the same helpers in `tests/test_adapter_conformance.py`.
 
 ## Current implementation limits
 
-This PR does not add PostgreSQL/MySQL adapters, a plugin registry, dynamic entry-point discovery or generic adapter injection into the public Engine factory. The 0.0.2 public Engine remains DuckDB-only. Adapter injection and its Engine integration are accepted only after these protocols and conformance tests pass; tenant identity, resource budgets and isolation remain #236/#252.
+This PR does not add PostgreSQL/MySQL adapters, a plugin registry, dynamic entry-point discovery or generic adapter injection into the public Engine facade. The internal shared service factory supports explicit structural adapter injection; the public Engine remains DuckDB-only in 0.0.2. The 0.0.2 public Engine remains DuckDB-only. Adapter injection and its Engine integration are accepted only after these protocols and conformance tests pass; tenant identity, resource budgets and isolation remain #236/#252.
