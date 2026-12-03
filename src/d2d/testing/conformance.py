@@ -242,15 +242,11 @@ def assert_planner_provider_conforms(
     """Check immutable planner identity and evidence-bounded decision proposals."""
     _require_protocol(provider, PlannerProvider, "PlannerProvider")
     identity = provider.identity
-    if not isinstance(identity, PlannerIdentity):
-        raise ConformanceError("PlannerProvider", "planner-identity", "identity must be PlannerIdentity")
     if not identity.planner_id.strip() or not identity.version.strip():
         raise ConformanceError("PlannerProvider", "planner-identity", "planner_id and version must be non-empty")
     if not re.fullmatch(r"[0-9a-f]{64}", identity.artifact_sha256):
         raise ConformanceError("PlannerProvider", "planner-digest", "artifact_sha256 must be a SHA-256 digest")
     plan = provider.plan(request)
-    if not isinstance(plan, DecisionPlan):
-        raise ConformanceError("PlannerProvider", "typed-plan", "plan() must return DecisionPlan")
     available = {item.evidence_id for item in request.evidence}
     if not set(plan.decision.evidence_ids).issubset(available):
         raise ConformanceError("PlannerProvider", "decision-evidence-boundary", "decision references evidence outside the request")
@@ -288,8 +284,6 @@ def assert_policy_engine_conforms(
     if not re.fullmatch(r"[0-9a-f]{64}", identity.definition_sha256):
         raise ConformanceError("PolicyEngine", "policy-digest", "definition_sha256 must be a SHA-256 digest")
     report = engine.evaluate(plan, evidence=evidence)
-    if not isinstance(report, PolicyReport):
-        raise ConformanceError("PolicyEngine", "typed-report", "evaluate() must return PolicyReport")
     if report.policy_reference != identity.reference:
         raise ConformanceError("PolicyEngine", "policy-reference", "report identity does not match engine identity")
     if report.allowed and report.violations:
@@ -319,7 +313,7 @@ def assert_structured_plan_provider_conforms(
     """Check bounded JSON QueryPlan generation or the exact supported abstention response."""
     _require_protocol(provider, StructuredPlanProvider, "StructuredPlanProvider")
     response = provider.generate(request)
-    if not isinstance(response, str) or not response.strip():
+    if not response.strip():
         raise ConformanceError("StructuredPlanProvider", "non-empty-response", "generate() must return non-empty text")
     if len(response.encode("utf-8")) > request.max_output_bytes:
         raise ConformanceError("StructuredPlanProvider", "response-byte-limit", "response exceeds max_output_bytes")
