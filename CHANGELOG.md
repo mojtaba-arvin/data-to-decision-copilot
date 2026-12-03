@@ -17,7 +17,7 @@ baseline; it is not a production-readiness claim.
 - Current public Engine backend is explicitly local DuckDB; PostgreSQL and third-party adapter replacement remain deferred to #249.
 
 ### Known limitations
-- Engine is single-tenant and not guaranteed thread-safe; host authentication remains external.
+- Engine is single-tenant and not guaranteed thread-safe; host authentication remains external and subject identity is not yet propagated into audit records.
 - Async cancellation propagates at the API boundary but does not guarantee interruption of an active native database operation.
 - Automatic decision generation remains gated by #31 and #35.
 
