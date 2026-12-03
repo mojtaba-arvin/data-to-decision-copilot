@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 
 from d2d.connectors.duckdb import DuckDBConnector
-from d2d.core import runtime_recovery
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
@@ -122,8 +122,17 @@ def test_legacy_unscoped_bundle_accepts_filename_bound_v1_fingerprint(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     with DuckDBConnector(bundle / "catalog.duckdb") as connector:
         manifest["catalog_schema_fingerprint"] = connector.snapshot().fingerprint
-    manifest["manifest_sha256"] = runtime_recovery._manifest_digest(manifest)
-    manifest_path.write_bytes(runtime_recovery._canonical(manifest) + b"\\n")
+    digest_payload = {
+        key: value for key, value in manifest.items() if key != "manifest_sha256"
+    }
+    canonical = json.dumps(
+        digest_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    manifest["manifest_sha256"] = hashlib.sha256(canonical).hexdigest()
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\\n",
+        encoding="utf-8",
+    )
 
     result = restore_runtime(bundle, restored)
     assert result.artifacts_verified == 4
