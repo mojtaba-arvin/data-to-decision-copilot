@@ -15,6 +15,7 @@ import pytest
 from d2d.api import create_server, validate_server_config
 from d2d.application import CopilotService
 from d2d.identity import IdentityRegistry, token_sha256
+from d2d.protocols import AdapterCapabilities
 from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 
 
@@ -313,6 +314,62 @@ def test_multi_tenant_identity_registry_cannot_use_shared_service() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="tenant resource mode currently supports Linux only")
+
+def test_tenant_runtime_rejects_adapter_without_declared_tenant_scoping(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "tenant-data"
+    root.mkdir(mode=0o700)
+    if os.name == "posix":
+        root.chmod(0o700)
+    tenant_dir = root / "tenant-a"
+    tenant_dir.mkdir(mode=0o700)
+    (tenant_dir / "recovery").mkdir()
+    (tenant_dir / "journal-archives").mkdir()
+    (tenant_dir / "catalog.duckdb").write_bytes(b"catalog-fixture")
+    resources = TenantResourceRegistry.from_document({
+        "schema_version": 1,
+        "storage_root": str(root),
+        "tenants": [{
+            "tenant_id": "tenant-a",
+            "catalog": "tenant-a/catalog.duckdb",
+            "evidence": "tenant-a/evidence.sqlite",
+            "decision_trace": "tenant-a/decision-trace.sqlite",
+            "query_history": "tenant-a/query-history.sqlite",
+            "recovery_root": "tenant-a/recovery",
+            "journal_archive_root": "tenant-a/journal-archives",
+        }],
+    })
+
+    class UnscopedTenantServicePool(TenantServicePool):
+        @property
+        def capabilities(self) -> AdapterCapabilities:
+            return AdapterCapabilities(
+                adapter_id="test.unscoped-pool",
+                version="1",
+                tenant_scoping=False,
+                isolation_scope="database_file",
+            )
+
+    registry = IdentityRegistry.from_json(json.dumps({
+        "version": 1,
+        "principals": [{
+            "principal_id": "analyst-a",
+            "tenant_id": "tenant-a",
+            "token_sha256": token_sha256("a" * 40),
+            "roles": ["query:execute"],
+            "active": True,
+        }],
+    }))
+    pool = UnscopedTenantServicePool(resources)
+    try:
+        with pytest.raises(ValueError, match="explicitly declares process-scoped tenant isolation"):
+            create_server(
+                pool, host="127.0.0.1", port=0, identity_registry=registry,
+            )
+    finally:
+        pool.close()
+
 def test_concurrent_tenant_requests_keep_engine_and_store_isolation(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
