@@ -17,7 +17,6 @@ from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
 from d2d.query_history import QueryHistoryItem
 
-
 AdapterIsolationScope = Literal["none", "connection", "database_file", "process", "tenant"]
 
 
