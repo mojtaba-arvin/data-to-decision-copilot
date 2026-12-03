@@ -10,7 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.connectors.base import SchemaSnapshot, TableSchema
 from d2d.core.evidence import create_execution_evidence
-from d2d.core.query_contracts import FilterOperator, QueryPlan, QueryScalar
+from d2d.core.query_contracts import (
+    AggregateFunction,
+    AggregateSpec,
+    FilterOperator,
+    QueryFilter,
+    QueryPlan,
+    QueryScalar,
+    QuerySort,
+    SortDirection,
+)
 from d2d.core.sql_guard import validate_read_only_sql
 from d2d.operational_events import emit_subsystem_event
 from d2d.protocols import (
@@ -261,3 +270,28 @@ class QueryPlanningRuntime:
             planner_reference=identity.reference,
             prompt_sha256=identity.prompt_sha256,
         )
+
+
+__all__ = [
+    "AggregateFunction",
+    "AggregateSpec",
+    "CompiledQuery",
+    "DataSource",
+    "DeterministicQueryPlanner",
+    "EvidenceStore",
+    "FilterOperator",
+    "QueryExecutionResult",
+    "QueryExecutor",
+    "QueryFilter",
+    "QueryInputError",
+    "QueryPlan",
+    "QueryPlanner",
+    "QueryPlannerIdentity",
+    "QueryPlanningError",
+    "QueryPlanningResult",
+    "QueryPlanningRuntime",
+    "QueryScalar",
+    "QuerySort",
+    "SortDirection",
+    "compile_query_plan",
+]
