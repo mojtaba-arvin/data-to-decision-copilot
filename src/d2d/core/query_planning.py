@@ -102,7 +102,7 @@ def compile_query_plan(
                 raise QueryPlanningError("schema contains ambiguous relation references")
             tables[ref] = item
         root_ref = (plan.schema_name, plan.table_name)
-        aliases: dict[TableRef, str] = {root_ref: "t0"}
+        aliases: dict[tuple[str, str], str] = {root_ref: "t0"}
         join_sql: list[str] = []
         used_relationships: set[str] = set()
         relationship_by_id = {item.relationship_id: item for item in semantic_model.relationships}
