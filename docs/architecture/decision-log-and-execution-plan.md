@@ -75,7 +75,7 @@ Dependencies: #248 precedes #249's public contract publication; #249 informs Pos
 
 - PR #247 contains the original architecture RFC on a legacy nonconforming branch name. Do not rewrite or force-push its shared history. This ratification PR carries the canonical ADRs and decision log to main; reconcile/close the old RFC only after links and history are preserved.
 - PR #245 contains partial tenant runtime routing and storage isolation work. Its current head is not mergeable and must not be merged as-is. Salvage useful code only through a compliant follow-up branch and exact-head CI.
-- PR #263 is the 0.0.2 public Engine API candidate: typed query/evidence/trace operations, capability checks, caller-authored proposal submission, and an external-consumer quickstart. It remains unaccepted until exact-head CI, typecheck, Docker sandbox and Docker local install smoke pass; the tag-triggered PyPI and GitHub Release workflows must then be independently verified.
+- PR #263 merged the 0.0.2 public Engine API after exact-head CI, strict Pyright, Docker sandbox and Docker local install smoke all passed. It delivers typed query/evidence/trace operations, capability checks, caller-authored proposal submission, and an external-consumer quickstart. The code is on main; PyPI publication and GitHub Release still require the annotated v0.0.2 tag workflow.
 - The 0.0.2 facade is intentionally DuckDB-only and single-tenant. It does not complete #249 adapter replacement or #252 resource budgets / #236 tenant isolation.
 - #248–#252 are implementation issues, not proof that those capabilities exist.
 - #236 remains open; tenant IDs alone do not constitute tenant isolation.
