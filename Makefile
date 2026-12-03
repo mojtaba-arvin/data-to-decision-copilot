@@ -27,11 +27,11 @@ test-unit:
 	$(UV) run --locked pytest -q
 
 test-integration: build
-	@set -eu; tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
-	  $(PYTHON) -m venv "$$tmpdir/venv"; \
-	  "$$tmpdir/venv/bin/python" -m pip install --disable-pip-version-check dist/*.whl \
+	@set -eu; tmpdir=$$(mktemp -d); trap 'rm -rf "${tmpdir}"' EXIT; \
+	  $(PYTHON) -m venv "${tmpdir}/venv"; \
+	  "${tmpdir}/venv/bin/python" -m pip install --disable-pip-version-check dist/*.whl \
 	    "fastapi>=0.115,<1" "httpx>=0.27,<1" "pytest>=8.3"; \
-	  "$$tmpdir/venv/bin/python" -m pytest -q examples/fastapi/test_app.py
+	  "${tmpdir}/venv/bin/python" -m pytest -q examples/fastapi/test_app.py
 
 test-all: test-unit test-integration
 
@@ -43,8 +43,8 @@ verify-dist: build
 	$(PYTHON) scripts/verify_distribution_contents.py dist/
 
 wheel-smoke: build
-	@set -eu; tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
-	  $(PYTHON) -m venv "$$tmpdir/venv"; \
+	@set -eu; tmpdir=$$(mktemp -d); trap 'rm -rf "${tmpdir}"' EXIT; \
+	  $(PYTHON) -m venv "${tmpdir}/venv"; \
 	  "$tmpdir/venv/bin/python" -m pip install --disable-pip-version-check dist/*.whl; \
 	  export PATH="$tmpdir/venv/bin:$PATH"; \
 	  (cd "$tmpdir" && "$tmpdir/venv/bin/python" "$(CURDIR)/scripts/smoke_installed_wheel.py")
