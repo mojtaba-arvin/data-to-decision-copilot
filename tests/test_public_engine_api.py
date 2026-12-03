@@ -16,6 +16,7 @@ from d2d import (
     EngineConfig,
     ExecutionContext,
     QueryRequest,
+    QueryResult,
     UnsupportedBackendError,
 )
 
@@ -100,7 +101,7 @@ def test_public_engine_query_evidence_and_trace_verification(tmp_path: Path) -> 
 def test_public_engine_async_query(tmp_path: Path) -> None:
     engine = open_engine(tmp_path)
 
-    async def execute() -> object:
+    async def execute() -> QueryResult:
         return await engine.aquery(
             QueryRequest("count rows in sales"), context=full_context()
         )
