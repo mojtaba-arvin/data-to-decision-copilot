@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from d2d.connectors.base import SchemaSnapshot
 from d2d.core.contracts import DecisionTrace, Evidence
-from d2d.core.decision_contracts import DecisionPlan, PlannerIdentity, PlannerRequest, PolicyReport
+from d2d.core.decision_contracts import DecisionPlan, PlannerRequest
 from d2d.core.model_contracts import StructuredGenerationRequest
 from d2d.core.query_contracts import QueryPlan
 from d2d.protocols import (
