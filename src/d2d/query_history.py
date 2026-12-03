@@ -160,6 +160,26 @@ class SQLiteQueryHistoryStore:
         """Return the configured opt-in automatic retention limit."""
         return self._max_records
 
+    @property
+    def capabilities(self):
+        """Declare boundedness only when history retention is explicitly capped."""
+        from d2d.protocols import AdapterCapabilities
+
+        in_memory = self.path == ":memory:"
+        return AdapterCapabilities(
+            adapter_id="d2d.sqlite-query-history-store",
+            version="1",
+            tenant_scoping=False,
+            transactional_writes=True,
+            durable_append=True,
+            bounded_execution=self._max_records is not None,
+            isolation_scope="connection" if in_memory else "database_file",
+            limitations=(
+                "The store does not authenticate tenant identity; a database path is not isolation.",
+                "History growth is unbounded unless max_records is configured.",
+            ),
+        )
+
     def append(self, item: QueryHistoryItem) -> None:
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
