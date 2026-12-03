@@ -1,6 +1,14 @@
 """Data-to-Decision public Python package API."""
 
-from d2d.core.contracts import DecisionTrace, Evidence
+from d2d.core.contracts import (
+    Alternative,
+    ClaimKind,
+    Confidence,
+    Decision,
+    DecisionClaim,
+    DecisionTrace,
+    Evidence,
+)
 from d2d.engine import (
     AuthorizationError,
     Engine,
@@ -9,6 +17,7 @@ from d2d.engine import (
     EngineConfig,
     EngineError,
     ExecutionContext,
+    HumanProposalRequest,
     IntegrityReport,
     QueryRequest,
     QueryResult,
@@ -19,7 +28,12 @@ __version__ = "0.0.2"
 
 __all__ = [
     "__version__",
+    "Alternative",
     "AuthorizationError",
+    "ClaimKind",
+    "Confidence",
+    "Decision",
+    "DecisionClaim",
     "DecisionTrace",
     "Engine",
     "EngineCapability",
@@ -28,6 +42,7 @@ __all__ = [
     "EngineError",
     "Evidence",
     "ExecutionContext",
+    "HumanProposalRequest",
     "IntegrityReport",
     "QueryRequest",
     "QueryResult",
