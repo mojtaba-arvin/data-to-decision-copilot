@@ -26,6 +26,8 @@ _PACKET_FIELDS = {
     "corpus_sha256",
     "reviewer_slot",
     "reviewer_id",
+    "reviewer_role",
+    "fluent_languages",
     "instructions",
     "cases",
 }
@@ -115,6 +117,8 @@ def export_review_packets(
                 "corpus_sha256": corpus_sha256,
                 "reviewer_slot": slot,
                 "reviewer_id": "",
+                "reviewer_role": "",
+                "fluent_languages": [],
                 "instructions": (
                     "Review each premise/hypothesis pair independently. Do not infer labels "
                     "from case order or identifiers. Choose supported, contradicted, or unknown; "
@@ -189,7 +193,9 @@ def export_review_packets(
     }
 
 
-def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, dict[str, dict[str, Any]]]:
+def _validate_packet(
+    packet: dict[str, Any], expected_slot: str
+) -> tuple[str, str, tuple[str, ...], dict[str, dict[str, Any]]]:
     if set(packet) != _PACKET_FIELDS:
         raise ValueError("review packet fields do not match protocol version 1.0")
     if packet.get("schema_version") != _PROTOCOL_VERSION:
@@ -199,6 +205,18 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
     reviewer_id = packet.get("reviewer_id")
     if not isinstance(reviewer_id, str) or not reviewer_id.strip() or len(reviewer_id) > 64:
         raise ValueError(f"reviewer {expected_slot} must provide a non-empty reviewer_id")
+    reviewer_role = packet.get("reviewer_role")
+    if not isinstance(reviewer_role, str) or not reviewer_role.strip() or len(reviewer_role) > 160:
+        raise ValueError(f"reviewer {expected_slot} must provide a bounded reviewer_role")
+    fluent_value = packet.get("fluent_languages")
+    if (
+        not isinstance(fluent_value, list)
+        or not fluent_value
+        or any(not isinstance(item, str) or item not in {"en", "fa"} for item in fluent_value)
+        or len(set(fluent_value)) != len(fluent_value)
+    ):
+        raise ValueError(f"reviewer {expected_slot} must declare fluent_languages as unique en/fa values")
+    fluent_languages = tuple(cast(list[str], fluent_value))
     if (
         not isinstance(packet.get("dataset_id"), str)
         or not packet["dataset_id"]
@@ -272,7 +290,10 @@ def _validate_packet(packet: dict[str, Any], expected_slot: str) -> tuple[str, d
         ):
             raise ValueError(f"review {review_id} has invalid evidence quotes")
         cases[review_id] = item
-    return reviewer_id.strip(), cases
+    packet_languages = {str(item["language"]) for item in cases.values()}
+    if not packet_languages.issubset(set(fluent_languages)):
+        raise ValueError(f"reviewer {expected_slot} must declare fluency for every packet language")
+    return reviewer_id.strip(), reviewer_role.strip(), fluent_languages, cases
 
 
 def adjudicate_reviews(
@@ -286,8 +307,8 @@ def adjudicate_reviews(
     packet_a, _ = _read_json(reviewer_a_path)
     packet_b, _ = _read_json(reviewer_b_path)
     private_map, _ = _read_json(private_map_path)
-    reviewer_a, cases_a = _validate_packet(packet_a, "A")
-    reviewer_b, cases_b = _validate_packet(packet_b, "B")
+    reviewer_a, role_a, languages_a, cases_a = _validate_packet(packet_a, "A")
+    reviewer_b, role_b, languages_b, cases_b = _validate_packet(packet_b, "B")
     if reviewer_a.casefold() == reviewer_b.casefold():
         raise ValueError("reviewers A and B must have distinct reviewer IDs")
     if packet_a["corpus_sha256"] != packet_b["corpus_sha256"]:
@@ -405,7 +426,10 @@ def adjudicate_reviews(
         "review_status": "two_reviewer_adjudication_recorded",
         "review_protocol_version": _PROTOCOL_VERSION,
         "source_corpus_sha256": packet_a["corpus_sha256"],
-        "reviewers": [reviewer_a, reviewer_b],
+        "reviewers": [
+            {"reviewer_id": reviewer_a, "reviewer_role": role_a, "fluent_languages": list(languages_a)},
+            {"reviewer_id": reviewer_b, "reviewer_role": role_b, "fluent_languages": list(languages_b)},
+        ],
         "adjudicator": adjudicator_id,
         "disagreement_count": len(disagreements),
         "cases": output_cases,
