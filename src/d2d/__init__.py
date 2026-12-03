@@ -20,12 +20,16 @@ from d2d.core.model_contracts import ModelProviderIdentity, StructuredGeneration
 from d2d.core.query_contracts import (
     AggregateFunction,
     AggregateSpec,
+    ColumnRef,
     FilterOperator,
+    JoinSpec,
+    JoinType,
     QueryFilter,
     QueryPlan,
     QueryScalar,
     QuerySort,
     SortDirection,
+    TableRef,
 )
 from d2d.core.semantic_model import (
     NullBehavior,
@@ -85,6 +89,10 @@ __all__ = [
     "AdapterIsolationScope",
     "AggregateFunction",
     "AggregateSpec",
+    "ColumnRef",
+    "JoinSpec",
+    "JoinType",
+    "TableRef",
     "Alternative",
     "AuthorizationError",
     "ClaimKind",
