@@ -258,6 +258,24 @@ def test_engine_rejects_mismatched_tenant_forged_and_over_budget_contexts(
         engine.close()
 
 
+def test_output_budget_fails_before_evidence_persistence(tmp_path: Path) -> None:
+    engine = open_engine(tmp_path)
+    context = ExecutionContext(
+        subject_id="budget-user",
+        tenant_id="local",
+        capabilities=frozenset({EngineCapability.QUERY_EXECUTE, EngineCapability.EVIDENCE_VERIFY}),
+        budget=ExecutionBudget(max_output_bytes=1),
+    )
+    try:
+        with pytest.raises(ResourceLimitError, match="execution budget"):
+            engine.query(QueryRequest("count rows in sales"), context=context)
+        report = engine.verify_evidence(context=context)
+        assert report.valid
+        assert report.records_checked == 0
+    finally:
+        engine.close()
+
+
 def test_per_subject_concurrency_budget_is_enforced() -> None:
     class BlockingService:
         def __init__(self) -> None:
