@@ -74,9 +74,22 @@ class CopilotService:
             event_sink=self._event_sink,
         )
 
-    async def query(self, question: str) -> dict[str, object]:
+    async def query(
+        self,
+        question: str,
+        *,
+        max_rows: int | None = None,
+        max_output_bytes: int | None = None,
+        max_execution_seconds: float | None = None,
+    ) -> dict[str, object]:
         """Execute one natural-language query and return its evidence metadata."""
-        result = await self._runtime.run(question, self._planner)
+        result = await self._runtime.run(
+            question,
+            self._planner,
+            max_rows=max_rows,
+            max_output_bytes=max_output_bytes,
+            max_execution_seconds=max_execution_seconds,
+        )
         response: dict[str, object] = {
             "question": question,
             "columns": list(result.result.columns),

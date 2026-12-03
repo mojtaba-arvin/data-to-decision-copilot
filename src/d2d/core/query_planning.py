@@ -1,8 +1,10 @@
 """Schema-grounded analytical query planning and bounded execution."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import math
 import time
 from dataclasses import dataclass
 
@@ -39,6 +41,10 @@ class QueryPlanningError(ValueError):
 
 class QueryInputError(ValueError):
     """Raised when the caller supplied an invalid query question."""
+
+
+class QueryBudgetExceededError(QueryPlanningError):
+    """Raised before evidence persistence when a result exceeds its host budget."""
 
 
 def _quote_identifier(value: str) -> str:
@@ -235,12 +241,35 @@ class QueryPlanningRuntime:
         self._clock = clock or SystemClock()
         self._event_sink = event_sink or LoggingEventSink(self._clock)
 
-    async def run(self, question: str, planner: QueryPlanner) -> QueryPlanningResult:
+    async def run(
+        self,
+        question: str,
+        planner: QueryPlanner,
+        *,
+        max_rows: int | None = None,
+        max_output_bytes: int | None = None,
+        max_execution_seconds: float | None = None,
+    ) -> QueryPlanningResult:
         if not question.strip():
             raise QueryInputError("question must not be empty")
         snapshot = self._data_source.snapshot()
         identity = planner.identity
         plan = planner.plan(question, snapshot)
+        if max_rows is not None:
+            if isinstance(max_rows, bool) or max_rows < 1:
+                raise ValueError("max_rows must be a positive integer")
+            plan = plan.model_copy(update={"limit": min(plan.limit or max_rows, max_rows)})
+        if max_output_bytes is not None and (
+            isinstance(max_output_bytes, bool)
+            or max_output_bytes < 1
+        ):
+            raise ValueError("max_output_bytes must be a positive integer")
+        if max_execution_seconds is not None and (
+            isinstance(max_execution_seconds, bool)
+            or not math.isfinite(max_execution_seconds)
+            or max_execution_seconds <= 0
+        ):
+            raise ValueError("max_execution_seconds must be finite and positive")
         query = compile_query_plan(plan, snapshot=snapshot, source_id=self._source_id)
         # Detect DDL/schema changes that occur while a planner is running. The
         # executor still receives only the compiled, fingerprint-bound query.
@@ -250,10 +279,32 @@ class QueryPlanningRuntime:
                 "schema changed during planning; discard this plan and retry against a fresh snapshot"
             )
         started = time.perf_counter()
-        result = await self._executor.execute(
-            query.sql, query.parameters, dialect=query.dialect
-        )
+        try:
+            execution = self._executor.execute(
+                query.sql, query.parameters, dialect=query.dialect
+            )
+            result = (
+                await asyncio.wait_for(execution, timeout=max_execution_seconds)
+                if max_execution_seconds is not None
+                else await execution
+            )
+        except TimeoutError as exc:
+            error = QueryBudgetExceededError("query exceeded the configured execution time budget")
+            self._event_sink.emit(
+                "execution_budget_exceeded", component="query_runtime", error=error
+            )
+            raise error from exc
         execution_ms = (time.perf_counter() - started) * 1_000
+        exceeded = (
+            (max_rows is not None and (len(result.rows) > max_rows or result.captured_rows > max_rows))
+            or (max_output_bytes is not None and result.output_bytes > max_output_bytes)
+        )
+        if exceeded:
+            error = QueryBudgetExceededError("query result exceeded the configured host budget")
+            self._event_sink.emit(
+                "execution_budget_exceeded", component="query_runtime", error=error
+            )
+            raise error
         evidence = create_execution_evidence(
             sql=query.sql,
             dialect=query.dialect,
@@ -292,6 +343,7 @@ __all__ = [
     "QueryExecutor",
     "QueryFilter",
     "QueryInputError",
+    "QueryBudgetExceededError",
     "QueryPlan",
     "QueryPlanner",
     "QueryPlannerIdentity",

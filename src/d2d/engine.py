@@ -7,13 +7,18 @@ not load FastAPI, MCP, browser UI, or model-provider integrations.
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Literal, cast
 
 from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
+from d2d.core.query_planning import QueryBudgetExceededError
+from d2d.protocols import EventSink
+from d2d.runtime_services import LoggingEventSink, SystemClock
 
 if TYPE_CHECKING:
     from d2d.application import CopilotService
@@ -25,6 +30,10 @@ class EngineError(RuntimeError):
 
 class AuthorizationError(PermissionError):
     """Raised when an execution context lacks a required capability."""
+
+
+class ResourceLimitError(EngineError):
+    """Raised when a host-supplied execution budget is exhausted."""
 
 
 class EngineClosedError(EngineError):
@@ -47,20 +56,57 @@ class EngineCapability(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class ExecutionBudget:
+    """Immutable per-subject limits; EngineConfig supplies the hard ceiling."""
+
+    max_concurrent_requests: int = 1
+    max_execution_seconds: float = 30.0
+    max_rows: int = 1_000
+    max_output_bytes: int = 1_000_000
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("max_concurrent_requests", self.max_concurrent_requests),
+            ("max_rows", self.max_rows),
+            ("max_output_bytes", self.max_output_bytes),
+        ):
+            if isinstance(value, bool) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if (
+            isinstance(self.max_execution_seconds, bool)
+            or not math.isfinite(self.max_execution_seconds)
+            or self.max_execution_seconds <= 0
+        ):
+            raise ValueError("max_execution_seconds must be finite and positive")
+
+
+@dataclass(frozen=True, slots=True)
 class ExecutionContext:
     """Trusted host-supplied capability context.
 
-    The host authenticates the principal and derives this capability set.
-    Subject identity is not yet propagated into evidence/history/trace records;
-    that audit binding remains #252. This value is not proof of identity and
-    cannot isolate malicious code in the same Python process. This release is
-    single-tenant; tenant routing is intentionally not represented yet.
+    The host authenticates the principal and constructs this value from its
+    trusted principal record, never from request-body identity fields. The
+    context binds a subject, one tenant, least-privilege capabilities and a
+    bounded resource budget. It is not a cryptographic identity token and
+    cannot isolate malicious code in the same Python process. Each Engine
+    instance is bound to one tenant; shared multi-tenant storage isolation is
+    a separate acceptance gate.
     """
 
+    subject_id: str
+    tenant_id: str
     capabilities: frozenset[str | EngineCapability]
+    budget: ExecutionBudget = ExecutionBudget()
 
     def __post_init__(self) -> None:
+        for name, value in (("subject_id", self.subject_id), ("tenant_id", self.tenant_id)):
+            if not value.strip() or len(value) > 256 or any(ord(char) < 32 for char in value):
+                raise ValueError(f"{name} must be a non-empty, bounded identifier")
         normalized = frozenset(str(item) for item in self.capabilities)
+        allowed = {item.value for item in EngineCapability}
+        unknown = normalized - allowed
+        if unknown:
+            raise ValueError("capabilities contain unsupported values")
         object.__setattr__(self, "capabilities", normalized)
 
 
@@ -80,6 +126,8 @@ class EngineConfig:
     ollama_timeout_seconds: float = 30.0
     isolated_worker: bool = False
     sandbox_image: str | None = None
+    tenant_id: str = "local"
+    max_budget: ExecutionBudget = ExecutionBudget()
 
     def __post_init__(self) -> None:
         if self.backend != "duckdb":
@@ -88,6 +136,8 @@ class EngineConfig:
             )
         if not self.catalog_path or not self.catalog_path.strip():
             raise ValueError("catalog_path must not be empty")
+        if not self.tenant_id.strip() or len(self.tenant_id) > 256:
+            raise ValueError("tenant_id must be a non-empty, bounded identifier")
         for name, value in (("evidence_path", self.evidence_path), ("history_path", self.history_path), ("trace_path", self.trace_path)):
             if value is not None and not value.strip():
                 raise ValueError(f"{name} must not be empty when configured")
@@ -153,20 +203,34 @@ class IntegrityReport:
 class Engine:
     """Embeddable, local analytics Engine with explicit lifecycle.
 
-    Engine instances are not guaranteed to be thread-safe or safe for
-    concurrent calls. Use one instance per worker/task until the execution
-    governance contract is implemented. Use aquery() from async applications;
+    Engine instances enforce per-subject request concurrency and resource
+    budgets, but the underlying application runtime is not guaranteed to be
+    safe for arbitrary concurrent use across threads or event loops. Use one
+    instance per worker/task. Use aquery() from async applications;
     query() is a synchronous convenience for callers without a running event
     loop. Cancellation propagates through the async boundary, but this release
     does not guarantee interruption of an already-running native DB operation.
     """
 
-    def __init__(self, service: CopilotService) -> None:
+    def __init__(
+        self,
+        service: CopilotService,
+        *,
+        tenant_id: str = "local",
+        max_budget: ExecutionBudget | None = None,
+        event_sink: EventSink | None = None,
+    ) -> None:
         self._service = service
+        self._tenant_id = tenant_id
+        self._max_budget = max_budget or ExecutionBudget()
+        self._event_sink = event_sink or LoggingEventSink(SystemClock())
+        self._subject_lock = Lock()
+        self._active_by_subject: dict[str, int] = {}
+        self._limits_by_subject: dict[str, int] = {}
         self._closed = False
 
     @classmethod
-    def open(cls, config: EngineConfig) -> Engine:
+    def open(cls, config: EngineConfig, *, event_sink: EventSink | None = None) -> Engine:
         """Open an Engine using this release's supported DuckDB backend."""
         if config.backend != "duckdb":
             raise UnsupportedBackendError(
@@ -175,6 +239,8 @@ class Engine:
         # Keep application orchestration and optional integrations out of the
         # import path for consumers that only import public API types.
         from d2d.application import build_service
+
+        resolved_event_sink = event_sink or LoggingEventSink(SystemClock())
 
         if config.catalog_path == ":memory:":
             if config.evidence_path is None or config.history_path is None:
@@ -210,8 +276,14 @@ class Engine:
             ollama_timeout_seconds=config.ollama_timeout_seconds,
             isolated_worker=config.isolated_worker,
             sandbox_image=config.sandbox_image,
+            event_sink=resolved_event_sink,
         )
-        return cls(service)
+        return cls(
+            service,
+            tenant_id=config.tenant_id,
+            max_budget=config.max_budget,
+            event_sink=resolved_event_sink,
+        )
 
     async def aquery(
         self, request: QueryRequest, *, context: ExecutionContext
@@ -219,7 +291,19 @@ class Engine:
         """Execute a query asynchronously and persist its evidence."""
         self._ensure_open()
         self._require(context, EngineCapability.QUERY_EXECUTE)
-        payload = await self._service.query(request.question)
+        self._acquire_subject_slot(context)
+        try:
+            try:
+                payload = await self._service.query(
+                    request.question,
+                    max_rows=context.budget.max_rows,
+                    max_output_bytes=context.budget.max_output_bytes,
+                    max_execution_seconds=context.budget.max_execution_seconds,
+                )
+            except QueryBudgetExceededError:
+                raise ResourceLimitError("execution budget exceeded") from None
+        finally:
+            self._release_subject_slot(context)
         try:
             rows = cast(list[list[object]], payload["rows"])
             columns = cast(list[str], payload["columns"])
@@ -330,20 +414,71 @@ class Engine:
         if self._closed:
             raise EngineClosedError("Engine is closed")
 
-    @staticmethod
     def _require(
-        context: ExecutionContext, capability: EngineCapability
+        self, context: ExecutionContext, capability: EngineCapability
     ) -> None:
+        if type(context) is not ExecutionContext:
+            error = AuthorizationError("a host-constructed ExecutionContext is required")
+            self._emit_authorization_event(error)
+            raise error
+        if context.tenant_id != self._tenant_id:
+            error = AuthorizationError("execution context tenant does not match this Engine")
+            self._emit_authorization_event(error)
+            raise error
+        budget = context.budget
+        if (
+            budget.max_concurrent_requests > self._max_budget.max_concurrent_requests
+            or budget.max_execution_seconds > self._max_budget.max_execution_seconds
+            or budget.max_rows > self._max_budget.max_rows
+            or budget.max_output_bytes > self._max_budget.max_output_bytes
+        ):
+            error = AuthorizationError("execution budget exceeds Engine policy")
+            self._emit_authorization_event(error)
+            raise error
         if capability.value not in context.capabilities:
-            raise AuthorizationError(
+            error = AuthorizationError(
                 f"execution context lacks required capability: {capability.value}"
             )
+            self._emit_authorization_event(error)
+            raise error
+
+    def _emit_authorization_event(self, error: BaseException) -> None:
+        self._event_sink.emit("authorization_denied", component="engine", error=error)
+
+    def _emit_budget_event(self, error: BaseException) -> None:
+        self._event_sink.emit("execution_budget_exceeded", component="engine", error=error)
+
+    def _acquire_subject_slot(self, context: ExecutionContext) -> None:
+        subject = context.subject_id
+        requested_limit = context.budget.max_concurrent_requests
+        with self._subject_lock:
+            active = self._active_by_subject.get(subject, 0)
+            effective_limit = min(
+                requested_limit, self._limits_by_subject.get(subject, requested_limit)
+            )
+            if active >= effective_limit:
+                error = ResourceLimitError("per-subject concurrency budget exceeded")
+                self._emit_budget_event(error)
+                raise error
+            self._active_by_subject[subject] = active + 1
+            self._limits_by_subject[subject] = effective_limit
+
+    def _release_subject_slot(self, context: ExecutionContext) -> None:
+        subject = context.subject_id
+        with self._subject_lock:
+            active = self._active_by_subject.get(subject, 0) - 1
+            if active <= 0:
+                self._active_by_subject.pop(subject, None)
+                self._limits_by_subject.pop(subject, None)
+            else:
+                self._active_by_subject[subject] = active
 
 
 __all__ = [
     "AuthorizationError",
     "Engine",
     "EngineCapability",
+    "ExecutionBudget",
     "EngineClosedError",
     "EngineConfig",
     "EngineError",
@@ -351,6 +486,7 @@ __all__ = [
     "HumanProposalRequest",
     "IntegrityReport",
     "QueryRequest",
+    "ResourceLimitError",
     "QueryResult",
     "UnsupportedBackendError",
 ]

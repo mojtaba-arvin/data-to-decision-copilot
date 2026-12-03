@@ -17,11 +17,13 @@ Status: First public facade merged to main as the 0.0.2 candidate in PR #263; ge
 The following API is implemented on PR #263 and covered by the repository suite plus installed-wheel smoke:
 
 ~~~python
-from d2d import Engine, EngineConfig, ExecutionContext, EngineCapability, QueryRequest
+from d2d import Engine, EngineConfig, ExecutionBudget, ExecutionContext, EngineCapability, QueryRequest
 
 context = ExecutionContext(
     subject_id="trusted-host-principal",
+    tenant_id="local",
     capabilities=frozenset({EngineCapability.QUERY_EXECUTE}),
+    budget=ExecutionBudget(max_rows=500, max_output_bytes=500_000),
 )
 with Engine.open(EngineConfig(catalog_path="./analytics.duckdb")) as engine:
     result = engine.query(QueryRequest("count rows in sales"), context=context)
@@ -29,12 +31,12 @@ with Engine.open(EngineConfig(catalog_path="./analytics.duckdb")) as engine:
 
 The current facade also exposes async Engine.aquery(), typed Evidence retrieval, evidence and trace journal verification, and capability-gated submission of caller-authored human proposals. It does not synthesize recommendations. The complete tested example is examples/python/quickstart.py.
 
-This is a deliberately bounded first cut: local DuckDB only, single-tenant, no generic adapter injection yet, and no resource-budget enforcement. The host supplies ExecutionContext after authentication; the Engine checks capabilities but cannot authenticate the subject. Tenant partitioning and resource budgets remain #236/#252. Generic adapter replacement remains #249. See docs/python-engine-api.md for the precise current behavior and limitations.
+This is a deliberately bounded first cut: local DuckDB only and one tenant per Engine instance. The host supplies ExecutionContext after authentication; the Engine validates subject/tenant binding, capabilities and per-subject budgets but cannot authenticate the subject. Shared tenant partitioning remains #236. REST principal mapping is tracked separately in #273. Shared-service adapter replacement is being delivered under #249. See docs/python-engine-api.md for the precise current behavior and limitations.
 
 ## Core contracts
 
-- **ExecutionContext (current):** a capability set derived by the host after authenticating the principal. This 0.0.2 candidate does not yet propagate subject identity into evidence/history/trace, and has no tenant selector or resource-budget object; #252 adds identity/audit binding and budgets, while #236 adds tenant isolation. No password, bearer token or session cookie is passed to the Engine.
-- **Limits:** max wall time, rows, bytes, columns, concurrency, planning context, provider tokens/cost and cancellation. Adapters declare which limits they enforce.
+- **ExecutionContext (current):** immutable subject ID, Engine-bound tenant ID, capability set and ExecutionBudget derived by the host after authenticating the principal. The Engine rejects missing/non-context values, tenant mismatch, unsupported capabilities and budgets above EngineConfig's hard ceiling. Context objects are not cryptographic identity tokens and do not isolate malicious same-process code. #236 adds shared-storage tenant partitioning. No password, bearer token or session cookie is passed to the Engine.
+- **Limits:** Engine enforces per-subject concurrent requests, async query deadline, plan row cap and output-byte cap; adapters still declare/enforce backend-specific columns, planning context, provider tokens/cost and native cancellation guarantees.
 - **DataSource:** deterministic schema snapshots, source identity and supported operations; no raw connection leakage.
 - **PlannerProvider:** bounded question, semantic snapshot and versioned QueryPlan schema; returns typed plan plus provider identity, model/prompt artifact digests and usage metadata. No SQL output.
 - **QueryExecutor:** compiled query with explicit dialect and bound parameters; bounded rows/columns, truncation, timing and execution metadata.
@@ -49,7 +51,7 @@ Lifecycle: construct → validate capabilities → open → health check → exe
 
 ## Errors and compatibility
 
-The current facade exposes EngineError, EngineClosedError, UnsupportedBackendError and AuthorizationError. Continue to expose stable typed error categories and safe diagnostic codes; redact credentials and sensitive SQL literals. Every serialized envelope has schema_version and producer metadata. Only top-level d2d.__all__ exports are public; internal modules are not compatibility guarantees. During 0.x, additive changes may ship in patch releases; breaking public API changes require a minor-version bump and changelog entry, with a deprecation release when practical. Wire-contract versions change independently. Keep golden fixtures from released versions.
+The current facade exposes EngineError, EngineClosedError, UnsupportedBackendError, AuthorizationError and ResourceLimitError. Continue to expose stable typed error categories and safe diagnostic codes; redact credentials and sensitive SQL literals. Every serialized envelope has schema_version and producer metadata. Only top-level d2d.__all__ exports are public; internal modules are not compatibility guarantees. During 0.x, additive changes may ship in patch releases; breaking public API changes require a minor-version bump and changelog entry, with a deprecation release when practical. Wire-contract versions change independently. Keep golden fixtures from released versions.
 
 ## Package layout target
 

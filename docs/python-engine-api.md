@@ -22,6 +22,7 @@ from d2d import (
     Engine,
     EngineCapability,
     EngineConfig,
+    ExecutionBudget,
     ExecutionContext,
     QueryRequest,
 )
@@ -37,9 +38,13 @@ from d2d import (
 
 ## Authorization boundary
 
-The host authenticates the principal and derives the capability set used to create ExecutionContext. The Engine checks the capability required by each public operation. This 0.0.2 candidate does not yet propagate subject identity into evidence/history/trace records; that audit binding belongs to #252. The context object is not proof of identity; do not construct it from caller-controlled request fields. This is an in-process library and cannot isolate malicious Python code in the same process.
+The host authenticates the principal and constructs an immutable ExecutionContext containing the subject ID, the Engine's tenant ID, the least-privilege capability set, and a per-subject ExecutionBudget. Never deserialize this object from caller-controlled request fields. A remote host must authenticate first, then map its authenticated principal to the context at the trusted boundary. The Engine rejects missing/non-context values, tenant mismatches, unsupported capabilities, and budgets that exceed the EngineConfig hard ceiling.
 
-This release is explicitly single-tenant. ExecutionContext currently carries capabilities only; it has no subject identity, tenant selector or resource-budget object yet. Identity/audit propagation and budget enforcement remain in #252; tenant isolation remains in #236. Do not infer production multi-tenant support from host-side principal routing; #236 remains the isolation acceptance gate.
+ExecutionBudget defines maximum concurrent requests per subject, maximum query duration, maximum returned rows, and maximum output bytes. Concurrency is enforced per subject within one Engine process. Row limits are applied to the query plan before execution; output-byte limits are checked before evidence persistence; query-duration limits cancel the async operation at the Engine boundary. Cancellation of an already-running native database operation is not guaranteed. Redacted audit events record only allowlisted event/component/error-type codes; they never serialize subject IDs, tenant IDs, SQL, query text, paths, credentials, or exception messages.
+
+The host remains responsible for authenticating the subject and protecting the code that constructs ExecutionContext. A Python object is not a cryptographic identity token: malicious code running in the same process can construct or alter its own authorization inputs. Remote adapters must not accept client-supplied tenant/subject/capability fields as proof of identity.
+
+This release remains single-tenant per Engine instance. EngineConfig binds an Engine to one tenant, and contexts for any other tenant are rejected. This is not shared multi-tenant storage isolation: tenant-partitioned catalogs, evidence, traces, history, caches and recovery remain the separate #236 acceptance gate. Do not infer production multi-tenant support from context validation alone.
 
 Grant only the capabilities needed by the operation:
 

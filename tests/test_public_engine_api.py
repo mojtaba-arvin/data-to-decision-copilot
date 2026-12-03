@@ -19,12 +19,15 @@ from d2d import (
     EngineCapability,
     EngineClosedError,
     EngineConfig,
+    ExecutionBudget,
     ExecutionContext,
     HumanProposalRequest,
     QueryRequest,
     QueryResult,
+    ResourceLimitError,
     UnsupportedBackendError,
 )
+from d2d.runtime_services import NoOpEventSink
 
 
 def create_catalog(path: Path) -> None:
@@ -34,7 +37,11 @@ def create_catalog(path: Path) -> None:
 
 
 def full_context() -> ExecutionContext:
-    return ExecutionContext(capabilities=frozenset(EngineCapability))
+    return ExecutionContext(
+        subject_id="test-user",
+        tenant_id="local",
+        capabilities=frozenset(EngineCapability),
+    )
 
 
 def open_engine(tmp_path: Path) -> Engine:
@@ -160,6 +167,8 @@ def test_sync_query_rejects_an_existing_event_loop(tmp_path: Path) -> None:
 def test_public_engine_enforces_capabilities_and_closed_state(tmp_path: Path) -> None:
     engine = open_engine(tmp_path)
     no_query = ExecutionContext(
+        subject_id="test-user",
+        tenant_id="local",
         capabilities=frozenset({EngineCapability.EVIDENCE_READ})
     )
     try:
@@ -207,3 +216,119 @@ def test_default_journals_are_namespaced_to_each_catalog(tmp_path: Path) -> None
     assert (tmp_path / "regional-sales.evidence.sqlite").is_file()
     assert (tmp_path / "regional-sales.history.sqlite").is_file()
     assert (tmp_path / "regional-sales.traces.sqlite").is_file()
+
+
+def test_execution_context_requires_host_subject_tenant_and_known_capabilities() -> None:
+    with pytest.raises(ValueError, match="subject_id"):
+        ExecutionContext(subject_id=" ", tenant_id="local", capabilities=frozenset())
+    with pytest.raises(ValueError, match="unsupported"):
+        ExecutionContext(
+            subject_id="user-1",
+            tenant_id="local",
+            capabilities=frozenset({"admin:all"}),
+        )
+
+
+def test_engine_rejects_mismatched_tenant_forged_and_over_budget_contexts(
+    tmp_path: Path,
+) -> None:
+    engine = open_engine(tmp_path)
+    try:
+        wrong_tenant = ExecutionContext(
+            subject_id="user-1",
+            tenant_id="another-tenant",
+            capabilities=frozenset(EngineCapability),
+        )
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.query(QueryRequest("count rows in sales"), context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="host-constructed"):
+            engine.query(QueryRequest("count rows in sales"), context=object())  # type: ignore[arg-type]
+        with pytest.raises(AuthorizationError, match="host-constructed"):
+            engine.query(QueryRequest("count rows in sales"), context=None)  # type: ignore[arg-type]
+        excessive = ExecutionContext(
+            subject_id="user-1",
+            tenant_id="local",
+            capabilities=frozenset(EngineCapability),
+            budget=ExecutionBudget(max_rows=1_001),
+        )
+        with pytest.raises(AuthorizationError, match="budget"):
+            engine.query(QueryRequest("count rows in sales"), context=excessive)
+    finally:
+        engine.close()
+
+
+def test_output_budget_fails_before_evidence_persistence(tmp_path: Path) -> None:
+    engine = open_engine(tmp_path)
+    context = ExecutionContext(
+        subject_id="budget-user",
+        tenant_id="local",
+        capabilities=frozenset({EngineCapability.QUERY_EXECUTE, EngineCapability.EVIDENCE_VERIFY}),
+        budget=ExecutionBudget(max_output_bytes=1),
+    )
+    try:
+        with pytest.raises(ResourceLimitError, match="execution budget"):
+            engine.query(QueryRequest("count rows in sales"), context=context)
+        report = engine.verify_evidence(context=context)
+        assert report.valid
+        assert report.records_checked == 0
+    finally:
+        engine.close()
+
+
+def test_per_subject_concurrency_budget_is_enforced() -> None:
+    class BlockingService:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def query(
+            self,
+            question: str,
+            *,
+            max_rows: int,
+            max_output_bytes: int,
+            max_execution_seconds: float,
+        ) -> dict[str, object]:
+            self.started.set()
+            await self.release.wait()
+            return {
+                "question": question,
+                "columns": ["count"],
+                "rows": [[2]],
+                "truncated": False,
+                "evidence_id": "evidence-1",
+                "evidence_sequence": 1,
+                "schema_fingerprint": "a" * 64,
+                "planner_reference": "fake@1",
+                "prompt_sha256": None,
+                "created_at": "2026-12-03T00:00:00+00:00",
+            }
+
+        def close(self) -> None:
+            return None
+
+    async def exercise() -> None:
+        service = BlockingService()
+        engine = Engine(
+            service,  # type: ignore[arg-type]
+            tenant_id="local",
+            max_budget=ExecutionBudget(max_concurrent_requests=1),
+            event_sink=NoOpEventSink(),
+        )
+        context = ExecutionContext(
+            subject_id="same-user",
+            tenant_id="local",
+            capabilities=frozenset({EngineCapability.QUERY_EXECUTE}),
+        )
+        first = asyncio.create_task(
+            engine.aquery(QueryRequest("count rows in sales"), context=context)
+        )
+        await service.started.wait()
+        with pytest.raises(ResourceLimitError, match="concurrency"):
+            await engine.aquery(QueryRequest("count rows in sales"), context=context)
+        service.release.set()
+        result = await first
+        assert result.rows == ((2,),)
+        engine.close()
+
+    asyncio.run(exercise())
