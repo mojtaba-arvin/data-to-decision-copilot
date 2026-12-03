@@ -350,7 +350,7 @@ class SQLiteDecisionTraceStore:
     def verify(
         self,
         *,
-        evidence_store: EvidenceStore | None = None,
+        evidence_store: EvidenceReader | None = None,
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> TraceStoreVerificationReport:
         """Verify the active decision-trace journal from its predecessor checkpoint."""
@@ -386,7 +386,7 @@ class SQLiteDecisionTraceStore:
         *,
         start_sequence: int,
         previous_sha256: str,
-        evidence_store: EvidenceStore | None = None,
+        evidence_store: EvidenceReader | None = None,
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> TraceStoreVerificationReport:
         """Verify a trace segment against an explicit predecessor checkpoint.
@@ -480,7 +480,7 @@ class SQLiteDecisionTraceStore:
         self,
         trace_id: str,
         *,
-        evidence_store: EvidenceStore,
+        evidence_store: EvidenceReader,
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> DecisionTrace:
         """Retrieve and verify a historical trace without re-running its SQL or planner."""
