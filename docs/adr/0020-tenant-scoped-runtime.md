@@ -1,6 +1,6 @@
 # ADR 0020: tenant-scoped runtime and persistence boundaries
 
-- Status: Proposed
+- Status: Accepted for staged implementation (production acceptance remains open)
 - Date: 2026-12-02
 - Related: Issues #33, #236; ADR 0016, ADR 0018
 
@@ -44,12 +44,15 @@ argument, or client-selected filesystem path.
 
 The first implementation slice adds a strict operator-managed resource-map
 parser (`TenantResourceRegistry`) with immutable mappings, explicit per-tenant
-catalog/Evidence/DecisionTrace/history/recovery paths, collision and overlap
-checks, path-traversal and symlink rejection, and no default-tenant fallback.
-This parser is not yet wired into request routing or service construction and
-does not itself provide runtime isolation. The existing identity registry must
-continue rejecting multiple tenants until the complete integration and
-adversarial runtime suite pass.
+catalog/Evidence/DecisionTrace/history/recovery/archive paths, collision and
+overlap checks, path-traversal and symlink rejection, owner-only POSIX storage,
+and no default-tenant fallback. `TenantServicePool` now constructs and owns a
+separate `CopilotService` for each tenant, and REST routes resolve the runtime
+only from the authenticated principal. The CLI validates and opens all mapped
+runtimes before accepting requests. Tenant-bound recovery bundles use a v2
+manifest containing the tenant ID in the manifest digest and require an exact
+ID match at restore. This is the first operational runtime boundary, not the
+completion of the entire #236 acceptance suite.
 
 - Replace the process-wide single-store assumption with an explicit tenant
   runtime resolver/factory. It must return a context whose catalog and stores
@@ -94,10 +97,19 @@ adversarial runtime suite pass.
 
 ### Rollout and fail-closed behavior
 
-- Keep the current single-tenant registry restriction as the default.
-- Multi-tenant mode may be enabled only by an explicit operator configuration
-  after all tenant-scoped stores, interfaces, backup/recovery paths, and
-  adversarial tests are complete.
+- Keep single-tenant mode as the default; tenant-scoped REST mode requires an
+  explicit `--tenant-resources` mapping and an identity registry whose tenant
+  IDs exactly match the map.
+- Browser UI remains disabled in identity-registry mode; browser sessions (#237),
+  MCP identity (#238), and credential lifecycle (#239) are host/application
+  responsibilities and those issues are closed. MCP stdio remains a local
+  trusted-operator interface and is not tenant-routed.
+- Tenant-bound runtime recovery requires an explicit tenant ID; legacy v1
+  unscoped bundles cannot be restored into a tenant-scoped target.
+- Multi-tenant organizational production acceptance remains blocked on the
+  complete adversarial backup/restore/archive/concurrency suite. Native Windows
+  ACL support remains unsupported and must fail closed. Customer deployment
+  evidence remains in #160, #166, and #215; multi-replica coordination is #276.
 - If any resource mapping is absent, ambiguous, shared unexpectedly, or fails
   validation, reject startup/request handling. Never fall back to a shared
   single-tenant store.
@@ -131,6 +143,11 @@ The implementation in #236 must prove, with adversarial tests:
   must not be assumed safe without explicit catalog ownership and disclosure
   analysis.
 
-No implementation or multi-tenant support is authorized by this proposed ADR.
-The current single-tenant restriction remains mandatory until #236 and the
-remaining #33 interface/security issues pass.
+The implementation above enables opt-in multi-tenant REST routing on supported
+Linux hosts. It binds each authenticated principal to a separate Engine and
+independent persistent resources. It does not authorize browser sessions or
+MCP authentication (host responsibilities), Windows ACL claims, multi-replica
+shared-filesystem claims, or customer-specific production claims. Issue #236
+remains open until the complete adversarial acceptance suite and
+recovery/archive controls are verified. Multi-replica coordination is tracked
+separately in #276.
