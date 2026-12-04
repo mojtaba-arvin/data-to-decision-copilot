@@ -315,6 +315,12 @@ class RetentionDeletionJournal:
                 if row is None:
                     raise ValueError("deletion completion has no durable intent")
                 intent_payload = json.loads(str(row["payload_json"]))
+                requested_at = _utc(
+                    str(intent_payload["requested_at_utc"]), "requested_at_utc"
+                )
+                completed_at = _utc(completion.completed_at_utc, "completed_at_utc")
+                if completed_at < requested_at:
+                    raise ValueError("completion timestamp precedes durable intent")
                 expected = sorted(item["segment_id"] for item in intent_payload["segments"])
                 actual = sorted(completion.deleted_segment_ids)
                 if actual != expected:
@@ -385,6 +391,14 @@ class RetentionDeletionJournal:
                         raw_deleted = payload.get("deleted_segment_ids")
                         if not isinstance(raw_deleted, list):
                             raise ValueError("retention completion segment list is invalid")
+                        requested_at = _utc(
+                            str(intents[deletion_id]["requested_at_utc"]), "requested_at_utc"
+                        )
+                        completed_at = _utc(
+                            str(payload["completed_at_utc"]), "completed_at_utc"
+                        )
+                        if completed_at < requested_at:
+                            raise ValueError("retention completion timestamp precedes intent")
                         deleted_values = cast(list[object], raw_deleted)
                         actual = sorted(str(item) for item in deleted_values)
                         if actual != expected:

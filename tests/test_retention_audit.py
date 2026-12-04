@@ -383,3 +383,21 @@ def test_completion_idempotency_survives_close_and_reopen(tmp_path: Path) -> Non
 def test_intent_rejects_expiry_not_after_request() -> None:
     with pytest.raises(ValueError, match="expiry must be after"):
         replace(_intent(), plan_expires_at_utc="2026-12-03T10:00:00Z")
+
+def test_completion_timestamp_cannot_precede_durable_intent(tmp_path: Path) -> None:
+    journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
+    try:
+        journal.record_intent(_intent())
+        completion = RetentionDeletionCompletion(
+            deletion_id="delete-pair-001",
+            completed_at_utc="2026-12-03T09:59:59Z",
+            deleted_segment_ids=("evidence-001", "trace-001"),
+        )
+        with pytest.raises(ValueError, match="precedes durable intent"):
+            journal.record_completion(completion)
+        assert journal.pending_deletion_ids() == ("delete-pair-001",)
+        report = journal.verify()
+        assert report.valid is True
+        assert report.records_checked == 1
+    finally:
+        journal.close()
