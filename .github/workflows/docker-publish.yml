@@ -18,6 +18,11 @@ jobs:
   publish:
     name: Build and publish the ready-to-run image
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -49,6 +54,29 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Generate SBOM from the immutable pushed image
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          image: ghcr.io/mojtaba-arvin/data-to-decision-copilot@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          output-file: image-sbom.cdx.json
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest immutable image build provenance in GHCR
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ghcr.io/mojtaba-arvin/data-to-decision-copilot
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Attest image SBOM in GHCR
+        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
+        with:
+          subject-name: ghcr.io/mojtaba-arvin/data-to-decision-copilot
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: image-sbom.cdx.json
+          push-to-registry: true
       - name: Record immutable image digest
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
