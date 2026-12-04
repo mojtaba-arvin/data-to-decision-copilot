@@ -338,7 +338,7 @@ def _tenant_object_key(object_key: str, tenant_id: str) -> str:
     """Require a safe, tenant-prefixed S3 key for tenant-bound off-host archives."""
     parts = object_key.split("/")
     if (
-        "\\\\" in object_key
+        "\\" in object_key
         or len(parts) < 2
         or parts[0] != tenant_id
         or any(part in {"", ".", ".."} for part in parts)
@@ -370,9 +370,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 tenant_id = paths.tenant_id
             else:
-                if any(
-                    value is None
-                    for value in (args.catalog, args.evidence_db, args.trace_db, args.history_db)
+                if (
+                    args.catalog is None
+                    or args.evidence_db is None
+                    or args.trace_db is None
+                    or args.history_db is None
                 ):
                     raise ValueError(
                         "single-tenant recovery requires catalog, Evidence, trace, and history paths"
@@ -429,9 +431,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 tenant_id = paths.tenant_id
                 object_key = _tenant_object_key(args.object_key, tenant_id)
             else:
-                if any(
-                    value is None
-                    for value in (args.catalog, args.evidence_db, args.trace_db, args.history_db)
+                if (
+                    args.catalog is None
+                    or args.evidence_db is None
+                    or args.trace_db is None
+                    or args.history_db is None
                 ):
                     raise ValueError(
                         "single-tenant off-host upload requires catalog, Evidence, trace, and history paths"
