@@ -43,7 +43,7 @@ class _Service:
     def traces(self) -> list[dict[str, object]]:
         return []
 
-    def get_trace(self, trace_id: str):
+    def get_trace(self, trace_id: str) -> Any:
         return None
 
     def readiness(self) -> dict[str, object]:
