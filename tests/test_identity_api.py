@@ -244,14 +244,11 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
 
             return TenantTrace()
 
-        def decide(
-            self,
-            *,
-            question: str,
-            evidence_id: str,
-            decision: dict[str, object],
-            claims: list[dict[str, object]],
-        ) -> dict[str, object]:
+        def decide(self, **kwargs: Any) -> dict[str, object]:
+            question = cast(str, kwargs["question"])
+            evidence_id = cast(str, kwargs["evidence_id"])
+            decision = cast(dict[str, object], kwargs["decision"])
+            claims = cast(list[dict[str, object]], kwargs["claims"])
             _ = question, decision, claims
             if evidence_id != f"evidence-{self.tenant_id}":
                 raise ValueError("evidence is not owned by the authenticated tenant")
