@@ -37,6 +37,7 @@ jobs:
             type=sha,prefix=sha-
             type=ref,event=tag
       - name: Build and publish
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -48,3 +49,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Record immutable image digest
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          test -n "$IMAGE_DIGEST"
+          echo "Published image: ghcr.io/mojtaba-arvin/data-to-decision-copilot@$IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
