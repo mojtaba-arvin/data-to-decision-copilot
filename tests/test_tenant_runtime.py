@@ -545,3 +545,92 @@ def test_concurrent_tenant_backups_keep_restore_identity_separate(
         tenant_id="tenant-a",
     )
     assert restored_a.tenant_id == "tenant-a"
+
+
+def test_concurrent_tenant_archives_preserve_restore_identity(tmp_path: Path) -> None:
+    import duckdb
+
+    from d2d.core.offhost_archive import pack_runtime_bundle, unpack_runtime_bundle
+    from d2d.core.runtime_recovery import backup_runtime, restore_runtime
+
+    root = _root(tmp_path)
+    for tenant_id in ("tenant-a", "tenant-b"):
+        catalog = root / tenant_id / "catalog.duckdb"
+        catalog.unlink()
+        with duckdb.connect(str(catalog)) as connection:
+            connection.execute("CREATE TABLE sales (amount DOUBLE)")
+            connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
+
+    registry = TenantResourceRegistry.from_document(_document(root))
+    pool = TenantServicePool(registry)
+    try:
+        pool.validate_all()
+        asyncio.run(pool.resolve("tenant-a").query("count rows in sales"))
+        asyncio.run(pool.resolve("tenant-b").query("count rows in sales"))
+    finally:
+        pool.close()
+
+    paths_a = registry.resolve("tenant-a")
+    paths_b = registry.resolve("tenant-b")
+
+    def backup(paths: TenantStorePaths, tenant_id: str):
+        return backup_runtime(
+            catalog=paths.catalog,
+            evidence_db=paths.evidence,
+            trace_db=paths.decision_trace,
+            history_db=paths.query_history,
+            output=paths.recovery_root / "backup-001",
+            tenant_id=tenant_id,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        backup_a = executor.submit(backup, paths_a, "tenant-a")
+        backup_b = executor.submit(backup, paths_b, "tenant-b")
+        backup_a.result(timeout=60)
+        backup_b.result(timeout=60)
+
+    bundle_a = paths_a.recovery_root / "backup-001"
+    bundle_b = paths_b.recovery_root / "backup-001"
+    archive_a = tmp_path / "tenant-a-runtime.tar"
+    archive_b = tmp_path / "tenant-b-runtime.tar"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        archive_a_future = executor.submit(pack_runtime_bundle, bundle_a, archive_a)
+        archive_b_future = executor.submit(pack_runtime_bundle, bundle_b, archive_b)
+        archive_a_future.result(timeout=60)
+        archive_b_future.result(timeout=60)
+
+    unpacked_a = tmp_path / "tenant-a-unpacked"
+    unpacked_b = tmp_path / "tenant-b-unpacked"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        unpack_a_future = executor.submit(unpack_runtime_bundle, archive_a, unpacked_a)
+        unpack_b_future = executor.submit(unpack_runtime_bundle, archive_b, unpacked_b)
+        unpack_a_future.result(timeout=60)
+        unpack_b_future.result(timeout=60)
+
+    manifest_a = json.loads((unpacked_a / "manifest.json").read_text(encoding="utf-8"))
+    manifest_b = json.loads((unpacked_b / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest_a["tenant_id"] == "tenant-a"
+    assert manifest_b["tenant_id"] == "tenant-b"
+    assert manifest_a["journal_heads"]["evidence"]["records"] == 1
+    assert manifest_b["journal_heads"]["evidence"]["records"] == 1
+    assert manifest_a["journal_heads"]["query_history"]["records"] == 1
+    assert manifest_b["journal_heads"]["query_history"]["records"] == 1
+
+    with pytest.raises(ValueError, match="recovery bundle tenant identity does not match"):
+        restore_runtime(
+            unpacked_a,
+            tmp_path / "tenant-a-as-tenant-b",
+            tenant_id="tenant-b",
+        )
+    restored_a = restore_runtime(
+        unpacked_a,
+        tmp_path / "tenant-a-restored",
+        tenant_id="tenant-a",
+    )
+    restored_b = restore_runtime(
+        unpacked_b,
+        tmp_path / "tenant-b-restored",
+        tenant_id="tenant-b",
+    )
+    assert restored_a.tenant_id == "tenant-a"
+    assert restored_b.tenant_id == "tenant-b"
