@@ -306,7 +306,8 @@ def test_completion_disk_full_keeps_the_durable_intent_pending(
         completed_at_utc="2026-12-03T10:05:00Z",
         deleted_segment_ids=("evidence-001", "trace-001"),
     )
-    original_append = getattr(journal, "_append")
+    append_method_name = "_append"
+    original_append = getattr(journal, append_method_name)
 
     def fail_completion(
         deletion_id: str, event_type: str, payload: dict[str, object]
