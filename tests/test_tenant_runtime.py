@@ -13,7 +13,7 @@ from typing import cast
 
 import pytest
 
-from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool, TenantStorePaths
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="tenant resource mode currently supports Linux only"
@@ -505,13 +505,13 @@ def test_concurrent_tenant_backups_keep_restore_identity_separate(
     paths_a = registry.resolve("tenant-a")
     paths_b = registry.resolve("tenant-b")
 
-    def backup(paths: object, tenant_id: str):
+    def backup(paths: TenantStorePaths, tenant_id: str):
         return backup_runtime(
-            catalog=paths.catalog,  # type: ignore[attr-defined]
-            evidence_db=paths.evidence,  # type: ignore[attr-defined]
-            trace_db=paths.decision_trace,  # type: ignore[attr-defined]
-            history_db=paths.query_history,  # type: ignore[attr-defined]
-            output=paths.recovery_root / "backup-001",  # type: ignore[attr-defined]
+            catalog=paths.catalog,
+            evidence_db=paths.evidence,
+            trace_db=paths.decision_trace,
+            history_db=paths.query_history,
+            output=paths.recovery_root / "backup-001",
             tenant_id=tenant_id,
         )
 
@@ -540,6 +540,8 @@ def test_concurrent_tenant_backups_keep_restore_identity_separate(
         restore_runtime(bundle_a, tmp_path / "restore-as-tenant-b", tenant_id="tenant-b")
 
     restored_a = restore_runtime(
-        bundle_a, tmp_path / "restore-as-tenant-a", tenant_id="tenant-a"
+        bundle_a,
+        tmp_path / "restore-as-tenant-a",
+        tenant_id="tenant-a",
     )
     assert restored_a.tenant_id == "tenant-a"
