@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import select
@@ -330,3 +331,67 @@ def test_tenant_process_lock_is_released_after_owner_process_is_killed(
         if process.poll() is None:
             process.kill()
         process.wait(timeout=5)
+
+
+
+def test_tenant_services_keep_persisted_evidence_history_and_traces_separate(
+    tmp_path: Path,
+) -> None:
+    import duckdb
+
+    root = _root(tmp_path)
+    for tenant_id in ("tenant-a", "tenant-b"):
+        catalog = root / tenant_id / "catalog.duckdb"
+        catalog.unlink()
+        with duckdb.connect(str(catalog)) as connection:
+            connection.execute("CREATE TABLE sales (amount DOUBLE)")
+            connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
+
+    pool = TenantServicePool(TenantResourceRegistry.from_document(_document(root)))
+    try:
+        pool.validate_all()
+        tenant_a = pool.resolve("tenant-a")
+        tenant_b = pool.resolve("tenant-b")
+
+        result = asyncio.run(tenant_a.query("count rows in sales"))
+        evidence_id = str(result["evidence_id"])
+        assert tenant_a.get_evidence(evidence_id) is not None
+        assert tenant_b.get_evidence(evidence_id) is None
+        assert len(tenant_a.history()) == 1
+        assert tenant_b.history() == []
+
+        decision = tenant_a.decide(
+            question=str(result["question"]),
+            evidence_id=evidence_id,
+            decision={
+                "action": "Review the observed sales baseline",
+                "rationale": "Use the persisted query evidence for manual review.",
+                "evidence_ids": [evidence_id],
+                "confidence": "medium",
+                "alternatives": [
+                    {
+                        "action": "Keep the current approach",
+                        "trade_off": "A demand change could remain undetected.",
+                    }
+                ],
+                "reversal_conditions": [
+                    "Reconsider when a later observed sales result differs."
+                ],
+            },
+            claims=[
+                {
+                    "claim_id": "sales-count",
+                    "statement": "The sales query returned a count of 2.",
+                    "evidence_ids": [evidence_id],
+                    "kind": "fact",
+                }
+            ],
+        )
+        trace_payload = cast(dict[str, object], decision["trace"])
+        trace_id = str(trace_payload["trace_id"])
+        assert tenant_a.trace(trace_id) is not None
+        assert tenant_b.trace(trace_id) is None
+        assert len(tenant_a.traces()) == 1
+        assert tenant_b.traces() == []
+    finally:
+        pool.close()
