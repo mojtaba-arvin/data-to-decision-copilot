@@ -7,6 +7,7 @@ import select
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
@@ -427,5 +428,49 @@ def test_tenant_services_keep_persisted_evidence_history_and_traces_separate(
         assert tenant_b.trace(trace_id) is None
         assert len(tenant_a.traces()) == 1
         assert tenant_b.traces() == []
+    finally:
+        pool.close()
+
+
+def test_concurrent_tenant_queries_keep_evidence_and_history_separate(
+    tmp_path: Path,
+) -> None:
+    import duckdb
+
+    root = _root(tmp_path)
+    for tenant_id in ("tenant-a", "tenant-b"):
+        catalog = root / tenant_id / "catalog.duckdb"
+        catalog.unlink()
+        with duckdb.connect(str(catalog)) as connection:
+            connection.execute("CREATE TABLE sales (amount DOUBLE)")
+            connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
+
+    pool = TenantServicePool(TenantResourceRegistry.from_document(_document(root)))
+    try:
+        pool.validate_all()
+        tenant_a = pool.resolve("tenant-a")
+        tenant_b = pool.resolve("tenant-b")
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_a = executor.submit(
+                lambda: asyncio.run(tenant_a.query("count rows in sales"))
+            )
+            future_b = executor.submit(
+                lambda: asyncio.run(tenant_b.query("count rows in sales"))
+            )
+            result_a = future_a.result(timeout=30)
+            result_b = future_b.result(timeout=30)
+
+        evidence_a = str(result_a["evidence_id"])
+        evidence_b = str(result_b["evidence_id"])
+        assert result_a["rows"] == [[2]]
+        assert result_b["rows"] == [[2]]
+        assert evidence_a != evidence_b
+        assert tenant_a.get_evidence(evidence_a) is not None
+        assert tenant_b.get_evidence(evidence_b) is not None
+        assert tenant_a.get_evidence(evidence_b) is None
+        assert tenant_b.get_evidence(evidence_a) is None
+        assert [item["evidence_id"] for item in tenant_a.history()] == [evidence_a]
+        assert [item["evidence_id"] for item in tenant_b.history()] == [evidence_b]
     finally:
         pool.close()
