@@ -270,3 +270,76 @@ def test_intent_audit_publication_failure_leaves_no_partial_record(tmp_path: Pat
         assert report.records_checked == 0
     finally:
         journal.close()
+
+
+
+def test_intent_disk_full_rolls_back_without_publishing_a_pending_record(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
+
+    def fail_append(
+        deletion_id: str, event_type: str, payload: dict[str, object]
+    ) -> int:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    try:
+        monkeypatch.setattr(journal, "_append", fail_append)
+        with pytest.raises(sqlite3.OperationalError, match="disk is full"):
+            journal.record_intent(_intent())
+        assert journal.pending_deletion_ids() == ()
+        report = journal.verify()
+        assert report.valid is True
+        assert report.records_checked == 0
+    finally:
+        journal.close()
+
+
+def test_completion_disk_full_keeps_the_durable_intent_pending(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
+    completion = RetentionDeletionCompletion(
+        deletion_id="delete-pair-001",
+        completed_at_utc="2026-12-03T10:05:00Z",
+        deleted_segment_ids=("evidence-001", "trace-001"),
+    )
+    original_append = journal._append
+
+    def fail_completion(
+        deletion_id: str, event_type: str, payload: dict[str, object]
+    ) -> int:
+        if event_type == "completion":
+            raise sqlite3.OperationalError("database or disk is full")
+        return original_append(deletion_id, event_type, payload)
+
+    try:
+        journal.record_intent(_intent())
+        monkeypatch.setattr(journal, "_append", fail_completion)
+        with pytest.raises(sqlite3.OperationalError, match="disk is full"):
+            journal.record_completion(completion)
+        assert journal.pending_deletion_ids() == ("delete-pair-001",)
+        report = journal.verify()
+        assert report.valid is True
+        assert report.records_checked == 1
+    finally:
+        journal.close()
+
+
+def test_audit_journal_permission_denial_fails_before_creating_a_database(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import d2d.core.retention_audit as retention_audit
+
+    path = tmp_path / "unavailable" / "retention.sqlite"
+
+    def deny_open(*args: object, **kwargs: object) -> sqlite3.Connection:
+        raise PermissionError("simulated audit storage permission denial")
+
+    monkeypatch.setattr(retention_audit.sqlite3, "connect", deny_open)
+    with pytest.raises(PermissionError, match="permission denial"):
+        RetentionDeletionJournal(path)
+    assert not path.exists()
