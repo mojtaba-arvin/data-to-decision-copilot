@@ -26,6 +26,7 @@ def _intent() -> RetentionDeletionIntent:
         actor="operator-01",
         approval_reference="change-approval-2026-001",
         requested_at_utc="2026-12-03T10:00:00Z",
+        plan_expires_at_utc="2026-12-03T10:15:00Z",
         segments=(
             RetentionSegmentRef(
                 kind="evidence",
