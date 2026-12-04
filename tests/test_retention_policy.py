@@ -236,3 +236,59 @@ def test_policy_constructor_rejects_unsafe_direct_values() -> None:
             automatic_deletion_enabled=False,
             legal_hold_pair_ids=frozenset(),
         )
+
+
+
+def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -> None:
+    from d2d.core.retention_audit import RetentionSegmentRef
+    from d2d.core.retention_policy import prepare_retention_deletion_intent
+
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+    candidate = _candidate(now)
+    segments = (
+        RetentionSegmentRef(
+            kind="evidence", segment_id="evidence-1", sha256="c" * 64,
+            sequence_start=1, sequence_end=10,
+        ),
+        RetentionSegmentRef(
+            kind="decision_trace", segment_id="trace-1", sha256="d" * 64,
+            sequence_start=1, sequence_end=5,
+        ),
+    )
+    intent = prepare_retention_deletion_intent(
+        _policy(), candidate, deletion_id="delete-pair-001",
+        actor="operator-01", approval_reference="change-approval-001",
+        requested_at_utc="2026-12-02T12:00:00Z", segments=segments, now_utc=now,
+    )
+    assert intent.pair_id == candidate.pair_id
+    assert intent.approval_reference == "change-approval-001"
+    assert {item.copy_id for item in intent.surviving_copies} == {"copy-a", "copy-b"}
+
+    with pytest.raises(ValueError, match="not eligible.*legal_hold"):
+        prepare_retention_deletion_intent(
+            _policy(), _candidate(now, legal_hold=True),
+            deletion_id="delete-pair-002", actor="operator-01",
+            approval_reference="change-approval-002",
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=segments, now_utc=now,
+        )
+
+    wrong_pair = (segments[0], RetentionSegmentRef(
+        kind="decision_trace", segment_id="trace-other", sha256="e" * 64,
+        sequence_start=1, sequence_end=5,
+    ))
+    with pytest.raises(ValueError, match="complete candidate pair"):
+        prepare_retention_deletion_intent(
+            _policy(), candidate, deletion_id="delete-pair-003",
+            actor="operator-01", approval_reference="change-approval-003",
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=wrong_pair, now_utc=now,
+        )
+
+    with pytest.raises(ValueError, match="approval_reference"):
+        prepare_retention_deletion_intent(
+            _policy(), candidate, deletion_id="delete-pair-004",
+            actor="operator-01", approval_reference="",
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=segments, now_utc=now,
+        )
