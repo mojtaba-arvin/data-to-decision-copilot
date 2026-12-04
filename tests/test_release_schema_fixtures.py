@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from importlib.metadata import version
 from pathlib import Path
@@ -42,3 +43,23 @@ def test_rejects_tag_that_does_not_match_installed_package(tmp_path: Path) -> No
             tmp_path / "fixtures",
             release_tag=f"v{version('data-to-decision-copilot')}-mismatch",
         )
+
+def test_manifest_binds_fixture_capture_to_release_wheel_and_source_commit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wheel = tmp_path / "data_to_decision_copilot-0.1.0-py3-none-any.whl"
+    wheel_bytes = b"immutable-release-wheel-fixture"
+    wheel.write_bytes(wheel_bytes)
+    source_commit = "a" * 40
+    monkeypatch.setenv("GITHUB_SHA", source_commit)
+
+    manifest = capture_fixtures(
+        tmp_path / "fixtures",
+        release_tag=f"v{version('data-to-decision-copilot')}",
+        wheel_path=wheel,
+    )
+
+    assert manifest["source_commit"] == source_commit
+    assert manifest["wheel_sha256"] == hashlib.sha256(wheel_bytes).hexdigest()
+    assert manifest["fixture_kind"] == "synthetic release-owned schema and migration baseline"
