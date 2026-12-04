@@ -92,6 +92,115 @@ only from the authenticated principal. Request bodies, query parameters, and
 URLs cannot select a tenant. Each tenant has independent service objects,
 catalog connections, journals, history, and per-principal concurrency slots.
 
+## Recovery
+
+### Non-destructive migration from an existing single-tenant installation
+
+This procedure assigns one existing single-tenant runtime to one new tenant
+without moving, deleting, or overwriting the original files. Keep the original
+catalog, journals, history database, service configuration, and identity
+configuration unchanged until the tenant-mode verification is complete.
+Do not reuse one unscoped backup for multiple tenant IDs.
+
+1. Stop the existing REST/MCP/CLI service and every process that can write to
+   the catalog or SQLite stores. Create and verify a normal single-tenant
+   recovery bundle using the existing explicit source paths:
+
+   ```bash
+   d2d recovery backup \
+     --catalog ./analytics.duckdb \
+     --evidence-db ./d2d-evidence.sqlite \
+     --trace-db ./d2d-traces.sqlite \
+     --history-db ./d2d-history.sqlite \
+     --output ./backups/single-tenant-migration-001
+   ```
+
+   The bundle is unscoped and has no tenant identity. During this controlled
+   migration, it is assigned to exactly one new tenant by the administrator;
+   the restored artifacts are not copied into another tenant.
+
+2. Create a new, empty tenant directory tree. These commands assume the
+   service account is named `d2d` and that the target paths do not already
+   contain data:
+
+   ```bash
+   sudo install -d -o d2d -g d2d -m 0700 \
+     /var/lib/d2d/tenants \
+     /var/lib/d2d/tenants/tenant-a \
+     /var/lib/d2d/tenants/tenant-a/recovery \
+     /var/lib/d2d/tenants/tenant-a/journal-archives \
+     /var/lib/d2d/tenants/tenant-a/recovery/migration-001 \
+     /var/lib/d2d/tenants/tenant-a/recovery/staged-001
+   sudo cp -a ./backups/single-tenant-migration-001/. \
+     /var/lib/d2d/tenants/tenant-a/recovery/migration-001/
+   sudo chown -R d2d:d2d /var/lib/d2d/tenants
+   sudo find /var/lib/d2d/tenants -type d -exec chmod 0700 {} +
+   sudo find /var/lib/d2d/tenants -type f -exec chmod 0600 {} +
+   ```
+
+3. Restore the copied bundle into a fresh staging directory. This is
+   intentionally an unscoped restore: the tenant mapping does not exist yet,
+   and the original backup is not modified.
+
+   ```bash
+   sudo -u d2d d2d recovery restore \
+     --bundle /var/lib/d2d/tenants/tenant-a/recovery/migration-001 \
+     --output /var/lib/d2d/tenants/tenant-a/recovery/staged-001
+   ```
+
+4. Copy the four verified artifacts into the new tenant's top-level resource
+   paths. The tenant directory must still be empty apart from its
+   `recovery` and `journal-archives` directories; do not run these commands
+   over existing tenant files.
+
+   ```bash
+   sudo install -o d2d -g d2d -m 0600 \
+     /var/lib/d2d/tenants/tenant-a/recovery/staged-001/catalog.duckdb \
+     /var/lib/d2d/tenants/tenant-a/catalog.duckdb
+   sudo install -o d2d -g d2d -m 0600 \
+     /var/lib/d2d/tenants/tenant-a/recovery/staged-001/evidence.sqlite \
+     /var/lib/d2d/tenants/tenant-a/evidence.sqlite
+   sudo install -o d2d -g d2d -m 0600 \
+     /var/lib/d2d/tenants/tenant-a/recovery/staged-001/decision-traces.sqlite \
+     /var/lib/d2d/tenants/tenant-a/decision-traces.sqlite
+   sudo install -o d2d -g d2d -m 0600 \
+     /var/lib/d2d/tenants/tenant-a/recovery/staged-001/query-history.sqlite \
+     /var/lib/d2d/tenants/tenant-a/query-history.sqlite
+   ```
+
+5. Create the owner-only tenant resource map with those exact paths, then
+   create a principal registry whose tenant IDs match the map exactly. Store
+   only SHA-256 token digests in the principal registry; follow the
+   [REST principal registry guide](rest-principal-registry.md). Protect both
+   configuration files with owner-only permissions:
+
+   ```bash
+   sudo chown d2d:d2d /etc/d2d/tenants.json /etc/d2d/identities.json
+   sudo chmod 0600 /etc/d2d/tenants.json /etc/d2d/identities.json
+   ```
+
+6. Start the tenant runtime and verify readiness, schema, one representative
+   query, query history, and trace retrieval using a token belonging to
+   `tenant-a`:
+
+   ```bash
+   sudo -u d2d d2d serve \
+     --tenant-resources /etc/d2d/tenants.json \
+     --identity-file /etc/d2d/identities.json \
+     --host 127.0.0.1 --port 8765
+   ```
+
+   Confirm a request authenticated as another tenant cannot retrieve
+   `tenant-a` history, Evidence, or traces. After successful verification,
+   take a tenant-bound backup with `--tenant-resources` and `--tenant-id`
+   before enabling normal traffic.
+
+The original single-tenant data and configuration remain available for
+rollback. If verification fails, stop tenant mode and restart the original
+single-tenant service using its unchanged paths and configuration. Do not
+delete the original files or migration bundle until the operator has accepted
+the tenant-mode restore and rollback window.
+
 ## Deliberate limitations
 
 - Browser UI remains disabled in identity-registry mode until #237's secure
