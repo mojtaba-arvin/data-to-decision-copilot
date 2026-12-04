@@ -474,3 +474,72 @@ def test_concurrent_tenant_queries_keep_evidence_and_history_separate(
         assert [item["evidence_id"] for item in tenant_b.history()] == [evidence_b]
     finally:
         pool.close()
+
+
+def test_concurrent_tenant_backups_keep_restore_identity_separate(
+    tmp_path: Path,
+) -> None:
+    import duckdb
+
+    from d2d.core.runtime_recovery import backup_runtime, restore_runtime
+
+    root = _root(tmp_path)
+    for tenant_id in ("tenant-a", "tenant-b"):
+        catalog = root / tenant_id / "catalog.duckdb"
+        catalog.unlink()
+        with duckdb.connect(str(catalog)) as connection:
+            connection.execute("CREATE TABLE sales (amount DOUBLE)")
+            connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
+
+    registry = TenantResourceRegistry.from_document(_document(root))
+    pool = TenantServicePool(registry)
+    try:
+        pool.validate_all()
+        tenant_a = pool.resolve("tenant-a")
+        tenant_b = pool.resolve("tenant-b")
+        asyncio.run(tenant_a.query("count rows in sales"))
+        asyncio.run(tenant_b.query("count rows in sales"))
+    finally:
+        pool.close()
+
+    paths_a = registry.resolve("tenant-a")
+    paths_b = registry.resolve("tenant-b")
+
+    def backup(paths: object, tenant_id: str):
+        return backup_runtime(
+            catalog=paths.catalog,  # type: ignore[attr-defined]
+            evidence_db=paths.evidence,  # type: ignore[attr-defined]
+            trace_db=paths.decision_trace,  # type: ignore[attr-defined]
+            history_db=paths.query_history,  # type: ignore[attr-defined]
+            output=paths.recovery_root / "backup-001",  # type: ignore[attr-defined]
+            tenant_id=tenant_id,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future_a = executor.submit(backup, paths_a, "tenant-a")
+        future_b = executor.submit(backup, paths_b, "tenant-b")
+        report_a = future_a.result(timeout=60)
+        report_b = future_b.result(timeout=60)
+
+    bundle_a = paths_a.recovery_root / "backup-001"
+    bundle_b = paths_b.recovery_root / "backup-001"
+    manifest_a = json.loads((bundle_a / "manifest.json").read_text(encoding="utf-8"))
+    manifest_b = json.loads((bundle_b / "manifest.json").read_text(encoding="utf-8"))
+    assert report_a.tenant_id == "tenant-a"
+    assert report_b.tenant_id == "tenant-b"
+    assert manifest_a["tenant_id"] == "tenant-a"
+    assert manifest_b["tenant_id"] == "tenant-b"
+    assert manifest_a["journal_heads"]["evidence"]["records"] == 1
+    assert manifest_b["journal_heads"]["evidence"]["records"] == 1
+    assert manifest_a["journal_heads"]["query_history"]["records"] == 1
+    assert manifest_b["journal_heads"]["query_history"]["records"] == 1
+
+    with pytest.raises(
+        ValueError, match="recovery bundle tenant identity does not match"
+    ):
+        restore_runtime(bundle_a, tmp_path / "restore-as-tenant-b", tenant_id="tenant-b")
+
+    restored_a = restore_runtime(
+        bundle_a, tmp_path / "restore-as-tenant-a", tenant_id="tenant-a"
+    )
+    assert restored_a.tenant_id == "tenant-a"
