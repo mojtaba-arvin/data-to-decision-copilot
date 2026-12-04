@@ -257,11 +257,15 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
         ),
     )
     policy = _policy()
-    approved_plan_sha256 = retention_candidate_plan_sha256(policy, candidate, segments)
+    plan_expires_at_utc = "2026-12-02T12:15:00Z"
+    approved_plan_sha256 = retention_candidate_plan_sha256(
+        policy, candidate, segments, plan_expires_at_utc
+    )
     intent = prepare_retention_deletion_intent(
         policy, candidate, deletion_id="delete-pair-001",
         actor="operator-01", approval_reference="change-approval-001",
         approved_plan_sha256=approved_plan_sha256,
+        plan_expires_at_utc=plan_expires_at_utc,
         requested_at_utc="2026-12-02T12:00:00Z", segments=segments, now_utc=now,
     )
     assert intent.pair_id == candidate.pair_id
@@ -274,6 +278,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             deletion_id="delete-pair-002", actor="operator-01",
             approval_reference="change-approval-002",
             approved_plan_sha256=approved_plan_sha256,
+            plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
         )
@@ -317,7 +322,10 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
         ),
     )
     approved_policy = _policy()
-    approved_digest = retention_candidate_plan_sha256(approved_policy, candidate, segments)
+    plan_expires_at_utc = "2026-12-02T12:15:00Z"
+    approved_digest = retention_candidate_plan_sha256(
+        approved_policy, candidate, segments, plan_expires_at_utc
+    )
 
     with pytest.raises(ValueError, match="current retention plan digest"):
         prepare_retention_deletion_intent(
@@ -325,6 +333,7 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
             deletion_id="delete-stale-policy", actor="operator-01",
             approval_reference="change-approval-stale",
             approved_plan_sha256=approved_digest,
+            plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
         )
@@ -344,4 +353,45 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
             approved_plan_sha256=approved_digest,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=changed_segments, now_utc=now,
+        )
+
+def test_retention_approval_expires_and_expiry_is_bound_to_digest() -> None:
+    from d2d.core.retention_audit import RetentionSegmentRef
+    from d2d.core.retention_policy import prepare_retention_deletion_intent
+
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+    candidate = _candidate(now)
+    segments = (
+        RetentionSegmentRef(
+            kind="evidence", segment_id="evidence-1", sha256="c" * 64,
+            sequence_start=1, sequence_end=10,
+        ),
+        RetentionSegmentRef(
+            kind="decision_trace", segment_id="trace-1", sha256="d" * 64,
+            sequence_start=1, sequence_end=5,
+        ),
+    )
+    policy = _policy()
+    expires = "2026-12-02T12:15:00Z"
+    approved = retention_candidate_plan_sha256(policy, candidate, segments, expires)
+
+    with pytest.raises(ValueError, match="approval does not match"):
+        prepare_retention_deletion_intent(
+            policy, candidate, deletion_id="delete-changed-expiry",
+            actor="operator-01", approval_reference="change-approval-expiry",
+            approved_plan_sha256=approved,
+            plan_expires_at_utc="2026-12-02T12:20:00Z",
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=segments, now_utc=now,
+        )
+
+    expired_now = datetime(2026, 12, 2, 12, 16, tzinfo=UTC)
+    with pytest.raises(ValueError, match="plan has expired"):
+        prepare_retention_deletion_intent(
+            policy, candidate, deletion_id="delete-expired-plan",
+            actor="operator-01", approval_reference="change-approval-expired",
+            approved_plan_sha256=approved,
+            plan_expires_at_utc=expires,
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=segments, now_utc=expired_now,
         )
