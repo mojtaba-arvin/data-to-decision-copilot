@@ -175,6 +175,40 @@ def test_registry_rechecks_symlink_replacement_on_resolve(tmp_path: Path) -> Non
         registry.resolve("tenant-a")
 
 
+
+
+def test_registry_rechecks_hard_link_replacement_on_resolve(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    registry = TenantResourceRegistry.from_document(_document(root))
+    source = root / "tenant-a/evidence.sqlite"
+    target = root / "tenant-b/evidence.sqlite"
+    source.write_bytes(b"tenant-a-evidence")
+    os.link(source, target)
+
+    with pytest.raises(ValueError, match="hard-linked resource collision"):
+        registry.resolve("tenant-a")
+
+
+def test_registry_rechecks_missing_recovery_root_on_resolve(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    registry = TenantResourceRegistry.from_document(_document(root))
+    shutil.rmtree(root / "tenant-a/recovery")
+
+    with pytest.raises(ValueError, match="must remain an existing directory"):
+        registry.resolve("tenant-a")
+
+
+def test_registry_rechecks_storage_root_permissions_on_resolve(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    registry = TenantResourceRegistry.from_document(_document(root))
+    root.chmod(0o755)
+
+    try:
+        with pytest.raises(PermissionError, match="storage_root"):
+            registry.resolve("tenant-a")
+    finally:
+        root.chmod(0o700)
+
 def test_registry_rejects_more_than_32_tenants(tmp_path: Path) -> None:
     root = _root(tmp_path)
     tenants = cast(list[dict[str, str]], _document(root)["tenants"])
