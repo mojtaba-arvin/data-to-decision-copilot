@@ -16,6 +16,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+from d2d.core.retention_audit import (
+    RetentionDeletionIntent,
+    RetentionSegmentRef,
+    RetentionSurvivingCopy,
+)
+
 RETENTION_POLICY_SCHEMA_VERSION = 1
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -301,4 +307,67 @@ def assess_retention_candidate(
         deletion_permitted=False,
         blockers=tuple(blockers),
         execution_blockers=tuple(execution_blockers),
+    )
+
+
+
+def prepare_retention_deletion_intent(
+    policy: RetentionPolicy,
+    candidate: RetentionCandidate,
+    *,
+    deletion_id: str,
+    actor: str,
+    approval_reference: str,
+    requested_at_utc: str,
+    segments: tuple[RetentionSegmentRef, ...],
+    now_utc: datetime,
+) -> RetentionDeletionIntent:
+    """Prepare an auditable intent only after all review predicates pass.
+
+    This function does not authorize or execute deletion. Its inputs for
+    verified anchors, dependencies, and surviving copies must come from the
+    upstream verifiers. The approval reference identifies an externally
+    controlled operator approval record; this module cannot authenticate it.
+    """
+    _identifier(deletion_id, "deletion_id")
+    _identifier(actor, "actor")
+    _identifier(approval_reference, "approval_reference")
+    assessment = assess_retention_candidate(policy, candidate, now_utc=now_utc)
+    if not assessment.eligible_for_review:
+        raise ValueError(
+            "retention candidate is not eligible: " + ",".join(assessment.blockers)
+        )
+
+    expected = {
+        "evidence": set(candidate.evidence_segment_ids),
+        "decision_trace": set(candidate.decision_trace_segment_ids),
+    }
+    supplied = {
+        "evidence": {item.segment_id for item in segments if item.kind == "evidence"},
+        "decision_trace": {
+            item.segment_id for item in segments if item.kind == "decision_trace"
+        },
+    }
+    if supplied != expected or len(segments) != sum(map(len, expected.values())):
+        raise ValueError("retention segment references do not match the complete candidate pair")
+
+    copies = tuple(
+        RetentionSurvivingCopy(
+            copy_id=item.copy_id,
+            failure_domain=item.failure_domain,
+            verification_sha256=item.verification_evidence_sha256,
+        )
+        for item in candidate.surviving_copies
+    )
+    return RetentionDeletionIntent(
+        deletion_id=deletion_id,
+        pair_id=candidate.pair_id,
+        policy_id=policy.policy_id,
+        policy_revision=policy.revision,
+        policy_sha256=policy.sha256,
+        actor=actor,
+        approval_reference=approval_reference,
+        requested_at_utc=requested_at_utc,
+        segments=segments,
+        surviving_copies=copies,
     )
