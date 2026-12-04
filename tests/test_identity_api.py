@@ -235,11 +235,12 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
         def get_trace(self, trace_id: str):
             if trace_id != f"trace-{self.tenant_id}":
                 return None
+            tenant_id = self.tenant_id
 
             class TenantTrace:
                 def model_dump(self, *, mode: str) -> dict[str, object]:
                     assert mode == "json"
-                    return {"tenant_id": self.tenant_id, "trace_id": trace_id}
+                    return {"tenant_id": tenant_id, "trace_id": trace_id}
 
             return TenantTrace()
 
