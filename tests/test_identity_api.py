@@ -244,8 +244,26 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
 
             return TenantTrace()
 
+        def decide(self, **kwargs: Any) -> dict[str, object]:
+            question = cast(str, kwargs["question"])
+            evidence_id = cast(str, kwargs["evidence_id"])
+            decision = cast(dict[str, object], kwargs["decision"])
+            claims = cast(list[dict[str, object]], kwargs["claims"])
+            _ = question, decision, claims
+            if evidence_id != f"evidence-{self.tenant_id}":
+                raise ValueError("evidence is not owned by the authenticated tenant")
+            return {
+                "proposal_origin": "caller_supplied",
+                "tenant_id": self.tenant_id,
+                "evidence_id": evidence_id,
+            }
+
         async def query(self, question: str, *, max_rows: int = 1000, max_output_bytes: int = 1000000, max_execution_seconds: float = 30.0) -> dict[str, object]:
-            return {"question": question, "tenant_id": self.tenant_id}
+            return {
+                "question": question,
+                "tenant_id": self.tenant_id,
+                "evidence_id": f"evidence-{self.tenant_id}",
+            }
 
     def fake_build_service(**kwargs: object) -> TenantFakeService:
         catalog = str(kwargs["catalog_path"])
@@ -263,7 +281,7 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 "principal_id": f"analyst-{tenant_id[-1]}",
                 "tenant_id": tenant_id,
                 "token_sha256": token_sha256(token),
-                "roles": ["query:execute", "schema:read", "history:read", "trace:read"],
+                "roles": ["query:execute", "schema:read", "history:read", "trace:read", "decision:submit"],
                 "active": True,
             }
             for tenant_id, token in tokens.items()
@@ -297,6 +315,20 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 assert schema_response.status == 200
                 assert json.loads(schema_response.read())["tenant_id"] == tenant_id
 
+                query_body = json.dumps({"question": "show tenant-scoped source data"})
+                connection.request(
+                    "POST", "/v1/query", body=query_body,
+                    headers={
+                        "Authorization": "Bearer " + token,
+                        "Content-Type": "application/json",
+                    },
+                )
+                query_response = connection.getresponse()
+                assert query_response.status == 200
+                query_payload = json.loads(query_response.read())
+                assert query_payload["tenant_id"] == tenant_id
+                assert query_payload["evidence_id"] == f"evidence-{tenant_id}"
+
                 for route, collection in (("/v1/history", "items"), ("/v1/traces", "items")):
                     connection.request(
                         "GET", route,
@@ -329,9 +361,43 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 assert foreign_trace.status == 404
                 assert json.loads(foreign_trace.read())["error"] == "trace_not_found"
 
+                other_tenant = "tenant-b" if tenant_id == "tenant-a" else "tenant-a"
+                for evidence_tenant in (tenant_id, other_tenant):
+                    evidence_id = f"evidence-{evidence_tenant}"
+                    decision_body = json.dumps({
+                        "question": "should this be approved?",
+                        "evidence_id": evidence_id,
+                        "decision": {
+                            "action": "approve",
+                            "rationale": "The evidence supports the proposal.",
+                            "evidence_ids": [evidence_id],
+                            "confidence": "high",
+                        },
+                        "claims": [{
+                            "claim_id": "claim-1",
+                            "statement": "The evidence supports the proposal.",
+                            "evidence_ids": [evidence_id],
+                        }],
+                    })
+                    connection.request(
+                        "POST", "/v1/decision", body=decision_body,
+                        headers={
+                            "Authorization": "Bearer " + token,
+                            "Content-Type": "application/json",
+                        },
+                    )
+                    decision_response = connection.getresponse()
+                    decision_payload = json.loads(decision_response.read())
+                    if evidence_tenant == tenant_id:
+                        assert decision_response.status == 201
+                        assert decision_payload["tenant_id"] == tenant_id
+                    else:
+                        assert decision_response.status == 422
+                        assert decision_payload["error"] == "request_rejected_by_validation_or_policy"
+
                 forged_body = json.dumps({
                     "question": "count rows",
-                    "tenant_id": "tenant-b" if tenant_id == "tenant-a" else "tenant-a",
+                    "tenant_id": other_tenant,
                 })
                 connection.request(
                     "POST", "/v1/query", body=forged_body,
