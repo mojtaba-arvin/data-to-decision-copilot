@@ -232,6 +232,17 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
         def traces(self) -> list[dict[str, object]]:
             return [{"tenant_id": self.tenant_id, "trace_id": f"trace-{self.tenant_id}"}]
 
+        def get_trace(self, trace_id: str):
+            if trace_id != f"trace-{self.tenant_id}":
+                return None
+
+            class TenantTrace:
+                def model_dump(self, *, mode: str) -> dict[str, object]:
+                    assert mode == "json"
+                    return {"tenant_id": self.tenant_id, "trace_id": trace_id}
+
+            return TenantTrace()
+
         async def query(self, question: str, *, max_rows: int = 1000, max_output_bytes: int = 1000000, max_execution_seconds: float = 30.0) -> dict[str, object]:
             return {"question": question, "tenant_id": self.tenant_id}
 
@@ -298,6 +309,24 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                         "history_id" if route == "/v1/history" else "trace_id":
                             f"{'history' if route == '/v1/history' else 'trace'}-{tenant_id}",
                     }]
+
+                other_tenant = "tenant-b" if tenant_id == "tenant-a" else "tenant-a"
+                connection.request(
+                    "GET", f"/v1/traces/trace-{tenant_id}",
+                    headers={"Authorization": "Bearer " + token},
+                )
+                own_trace = connection.getresponse()
+                assert own_trace.status == 200
+                assert json.loads(own_trace.read()) == {
+                    "tenant_id": tenant_id, "trace_id": f"trace-{tenant_id}"
+                }
+                connection.request(
+                    "GET", f"/v1/traces/trace-{other_tenant}",
+                    headers={"Authorization": "Bearer " + token},
+                )
+                foreign_trace = connection.getresponse()
+                assert foreign_trace.status == 404
+                assert json.loads(foreign_trace.read())["error"] == "trace_not_found"
 
                 forged_body = json.dumps({
                     "question": "count rows",
