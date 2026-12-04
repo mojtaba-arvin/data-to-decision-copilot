@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import cast
@@ -284,3 +286,49 @@ def test_registry_reserves_runtime_process_lock_path(tmp_path: Path) -> None:
     tenants[0]["evidence"] = ".d2d-process-owner.lock"
     with pytest.raises(ValueError, match="resource path collision"):
         TenantResourceRegistry.from_document(_document(root, tenants))
+
+
+def test_tenant_process_lock_is_released_after_owner_process_is_killed(
+    tmp_path: Path,
+) -> None:
+    root = _root(tmp_path)
+    config = tmp_path / "tenants.json"
+    config.write_text(json.dumps(_document(root)), encoding="utf-8")
+    config.chmod(0o600)
+    registry = TenantResourceRegistry.from_file(config)
+    child = (
+        "import signal, sys; "
+        "from pathlib import Path; "
+        "from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool; "
+        "TenantServicePool(TenantResourceRegistry.from_file(Path(sys.argv[1]))); "
+        "print('acquired', flush=True); signal.pause()"
+    )
+    env = os.environ.copy()
+    import_paths = [os.getcwd(), *(item for item in sys.path if item)]
+    if env.get("PYTHONPATH"):
+        import_paths.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(import_paths)
+    process = subprocess.Popen(
+        [sys.executable, "-c", child, str(config)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    try:
+        assert process.stdout is not None
+        ready, _, _ = select.select([process.stdout], [], [], 5)
+        assert ready, "child process did not acquire the tenant owner lock"
+        assert process.stdout.readline().strip() == "acquired"
+        with pytest.raises(RuntimeError, match="another D2D process already owns"):
+            from d2d.tenant_runtime import TenantServicePool
+
+            TenantServicePool(registry)
+        process.kill()
+        process.wait(timeout=5)
+        replacement = TenantServicePool(registry)
+        replacement.close()
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
