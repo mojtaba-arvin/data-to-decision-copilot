@@ -92,7 +92,7 @@ only from the authenticated principal. Request bodies, query parameters, and
 URLs cannot select a tenant. Each tenant has independent service objects,
 catalog connections, journals, history, and per-principal concurrency slots.
 
-NaN## Deliberate limitations
+## Deliberate limitations
 
 - Browser UI remains disabled in identity-registry mode until #237's secure
   browser session lifecycle and Playwright acceptance suite are complete.
