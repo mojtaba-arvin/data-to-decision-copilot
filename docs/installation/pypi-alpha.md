@@ -1,8 +1,6 @@
-# Installing the 0.0.1 alpha package
+# Installing the 0.0.2 alpha package
 
-The first distribution is an intentionally early alpha baseline. It packages
-the current application and interfaces; it does **not** yet promise the future
-stable public Engine API described in the architecture roadmap.
+Version 0.0.2 is the current installable alpha baseline. It includes the public Python Engine facade and host-supplied ExecutionContext contract, but it does **not** claim a stable 1.0 API or production readiness.
 
 ## Requirements
 
@@ -11,23 +9,23 @@ stable public Engine API described in the architecture roadmap.
 
 ## Install the published PyPI distribution
 
-The `0.0.1` distribution was uploaded by the successful PyPI Trusted Publishing
+The `0.0.2` distribution was uploaded by the successful PyPI Trusted Publishing
 job. Install it from a clean environment:
 
 ```bash
-python -m pip install "data-to-decision-copilot==0.0.1"
+python -m pip install "data-to-decision-copilot==0.0.2"
 d2d demo --output ./analytics.duckdb
 d2d query --catalog ./analytics.duckdb --question "count rows in sales"
 ```
 
 If your package index or mirror has not propagated the release yet, install
-from a checkout of the exact `v0.0.1` tag with `python -m pip install .`.
+from a checkout of the exact `v0.0.2` tag with `python -m pip install .`.
 
 ## Optional integrations
 
 - FastAPI is an optional host dependency; install it separately with `python -m pip install "fastapi>=0.115,<1" "uvicorn>=0.30,<1"`. The executable example is in [examples/fastapi](../../examples/fastapi/); CI runs it against the built wheel.
-- The FastAPI example uses the current internal `build_service` integration and is not a stable public Engine API.
-- FastAPI does not add PostgreSQL support to D2D. The 0.0.1 query planner and executor are DuckDB-backed; PostgreSQL connections made separately by a host application are outside D2D's evidence and execution path.
+- The FastAPI example is an optional host integration; new embedding integrations should use the public Engine facade.
+- FastAPI does not add PostgreSQL support to D2D. The 0.0.2 query planner and executor are DuckDB-backed; PostgreSQL connections made separately by a host application are outside D2D's evidence and execution path.
 - Ollama is optional and is used only when explicitly selected with
   `--provider ollama`.
 - REST and MCP are optional interfaces exposed by the same installed command.
@@ -36,9 +34,9 @@ from a checkout of the exact `v0.0.1` tag with `python -m pip install .`.
 
 ## Alpha boundaries
 
-- Internal Python imports are not yet a stable public API.
-- Multi-tenant deployment is not supported.
-- Remote REST is restricted to trusted single-tenant deployments with TLS.
+- Only symbols exported from the top-level `d2d` package are supported public Engine imports; the 0.x API may still evolve.
+- Optional tenant-resource mode is Linux-only and single-process; complete adversarial acceptance remains open in #236, and multi-replica coordination remains open in #276.
+- Remote REST requires TLS and host-managed identity. Browser sessions and MCP caller authentication remain host responsibilities.
 - Autonomous decision generation remains disabled pending its independent
   verification gate.
 - Read [SECURITY.md](../../SECURITY.md) and the project README before exposing

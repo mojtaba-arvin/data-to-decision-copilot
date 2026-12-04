@@ -2,9 +2,9 @@
 
 An embeddable, evidence-first Python analytics and decision engine. Turn natural-language questions over governed data into bounded, read-only queries with verifiable evidence and explicit decision traces.
 
-> Status: functional local alpha. Version `0.0.1` is published to PyPI; the GitHub Release record is pending recovery. The public Python Engine facade was merged to main in [PR #263](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/263) as the `0.0.2` release candidate and is not yet available from the published PyPI package. This remains an alpha snapshot, not a production-ready decision platform.
+> Status: functional local alpha. Version `0.0.2` is published to PyPI and available as a GitHub pre-release. Its wheel and source distribution were built, checked, installed in an isolated environment, and published by the successful Trusted Publishing workflow. This is an alpha snapshot, not a production-ready decision platform.
 
-> **PyPI alpha:** Install the published `0.0.1` distribution using the [installation guide](docs/installation/pypi-alpha.md). The release pipeline's PyPI publish job succeeded; the separate GitHub Release creation failed and is being recovered through the manual workflow-dispatch path. The current alpha remains DuckDB-backed and does not provide PostgreSQL connectivity. Query planning/execution, evidence journaling, explicit human-authored decision submission, DecisionTrace persistence/browsing, CLI, REST, MCP query tools, and browser UI are implemented. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. Linux deployments can explicitly select the additional Docker worker backend with `--sandbox-image` and an immutable local image ID; see [the Docker sandbox operations guide](docs/operations/docker-sandbox.md). That boundary requires a trusted local Docker Engine, whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. Remote REST is limited to trusted single-tenant deployments over TLS. An optional owner-managed principal registry provides per-principal digest-only credentials and route roles, but it does not partition tenant data or provide per-principal quotas; the legacy shared-token path remains for compatibility. Browser authentication is unavailable in registry mode, and MCP stdio remains a local process interface. Multi-tenant and untrusted-network deployments are unsupported. Do not treat this as an autonomous decision system.
+> **Current alpha:** Install `data-to-decision-copilot==0.0.2` using the [installation guide](docs/installation/pypi-alpha.md). The release workflow successfully published the wheel and sdist to PyPI and attached both artifacts to the GitHub pre-release. The package remains DuckDB-backed; PostgreSQL connectivity is not included. The public Python Engine facade, bounded query execution, evidence and trace journals, host-supplied `ExecutionContext`, CLI, REST, MCP query tools, and browser UI are available. The optional tenant-resource registry provides an opt-in, Linux-only, single-process REST runtime with separate resources per authenticated tenant; see [ADR 0020](docs/adr/0020-tenant-scoped-runtime.md). It is not yet a production multi-tenant guarantee: the full adversarial acceptance suite remains open in [#236](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/236), and cross-process/multi-replica fencing is separately tracked in [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276). Browser sessions and MCP caller authentication belong to the embedding host. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. Linux deployments can explicitly select the additional Docker worker backend with `--sandbox-image` and an immutable local image ID; see [the Docker sandbox operations guide](docs/operations/docker-sandbox.md). That boundary requires a trusted local Docker Engine, whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. Autonomous decision generation remains disabled pending [#31](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/31) and [#35](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/35).
 
 ## Try it locally with Docker (no Git or Python required)
 
@@ -27,8 +27,9 @@ docker compose down --volumes  # permanently delete app data
 ```
 
 The image is published to
-`ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest`. The maintainer must
-make the GHCR package public once after its first publication. See the
+`ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest`. The GHCR package must
+be public for unauthenticated pulls; verify package visibility if Docker reports
+a registry authorization error. See the
 [no-Git Docker installation guide](docs/operations/local-docker-install.md)
 for the security boundary, update/persistence behavior, and custom-catalog
 instructions.
@@ -39,7 +40,7 @@ The package exposes the `d2d` command (Python 3.13+). Install the published
 alpha distribution in a clean environment:
 
 ```bash
-python -m pip install "data-to-decision-copilot==0.0.1"
+python -m pip install "data-to-decision-copilot==0.0.2"
 d2d demo --output ./analytics.duckdb
 d2d schema --catalog ./analytics.duckdb
 d2d query --catalog ./analytics.duckdb --question "count rows in sales"
@@ -49,16 +50,15 @@ The demo creates synthetic data and refuses to overwrite an existing catalog.
 No model or API key is required for the deterministic rules provider. If the
 PyPI index has not propagated in your region yet, use `python -m pip install .`
 from a checkout of the tagged source as a temporary fallback. See the
-[0.0.1 installation guide](docs/installation/pypi-alpha.md) and
-[alpha release scope](docs/releases/0.0.1-alpha.md).
+[0.0.2 installation guide](docs/installation/pypi-alpha.md) and
+[GitHub alpha release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.0.2).
 
-### Embed the Python Engine (0.0.2 release candidate)
+### Embed the Python Engine (0.0.2)
 
-The public facade is merged to main in PR #263 but is not yet present in the published 0.0.1 wheel.
-Until 0.0.2 is published, install the current checkout directly:
+The public facade is included in the published 0.0.2 wheel. Install the release in a clean environment:
 
 ```bash
-python -m pip install .
+python -m pip install "data-to-decision-copilot==0.0.2"
 python examples/python/quickstart.py --catalog ./demo.duckdb
 ```
 
@@ -67,8 +67,8 @@ d2d imports, persists query evidence, retrieves it, and verifies the evidence
 and trace journals. The same script is executed against the installed wheel in
 CI. See the [public Engine API guide](docs/python-engine-api.md) for sync/async
 semantics, capabilities, lifecycle, and current limitations. The 0.0.2 API is
-DuckDB-only and single-tenant; PostgreSQL and third-party adapter contracts
-remain deferred.
+DuckDB-only per public Engine instance. Structural adapter protocols are
+available, but PostgreSQL and third-party Engine backends are not supported.
 
 ### FastAPI integration example
 
@@ -99,7 +99,7 @@ source is exercised in CI against the built and installed wheel.
 ### PostgreSQL status
 
 FastAPI applications can connect to PostgreSQL independently (for example via
-SQLAlchemy or asyncpg), but **the 0.0.1 D2D engine cannot execute queries against
+SQLAlchemy or asyncpg), but **the 0.0.2 D2D engine cannot execute queries against
 PostgreSQL**. Its current schema discovery and query executor are DuckDB-backed;
 a PostgreSQL URL is not a supported D2D catalog. A route that separately reads
 PostgreSQL does not create D2D evidence or provenance for that query. Native
@@ -254,18 +254,20 @@ key are configured. The server enforces TLS 1.2 or newer. The token is read from
 each implemented REST API route. Changing the environment secret and restarting
 the service is required to rotate it.
 
-This is service-level authentication for trusted single-tenant deployments only.
-It does not identify individual callers and provides no per-user credential
-revocation, audit identity, role-based authorization, tenant scoping/isolation,
-request quotas, or rate limiting. The service-wide concurrent-query limit is a
-capacity guard, not a per-user quota. Keep remote access behind a network firewall
-and do not expose it to untrusted users or networks. Multi-user and multi-tenant
-remote deployment remains unsupported until Issue #33's identity, RBAC, tenant
-isolation, and adversarial integration-test requirements are implemented and
-verified. The MCP stdio server exposes `query_analytics` and
-`get_schema`; both call the same typed QueryPlanningRuntime and cannot execute
-arbitrary SQL. Decision submission remains REST/UI-only until a separately
-reviewed MCP proposal contract is added.
+This shared-token mode is for trusted single-tenant deployments. The optional
+principal-registry mode authenticates principals and maps them to explicit tenant
+resource sets through the Linux-only `TenantServicePool`; it is not browser-session
+or MCP authentication, and it does not provide general-purpose user management,
+OAuth/SSO, billing, or per-user quotas. Tenant mode requires an administrator-owned
+resource map and separate catalog, Evidence, DecisionTrace, history, recovery, and
+archive paths per tenant. It is an opt-in, single-process deployment boundary, not
+a claim of completed production multi-tenant acceptance: the adversarial acceptance
+work remains tracked in [#236](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/236),
+and multi-replica fencing remains [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276).
+Keep remote access behind a network firewall and do not expose it to untrusted
+networks. The MCP stdio server exposes `query_analytics` and `get_schema`; both
+call the same typed QueryPlanningRuntime and cannot execute arbitrary SQL. MCP
+caller authentication remains the responsibility of the embedding host.
 
 Serve `ui/index.html` from the same origin as the REST API (or configure a local
 reverse proxy) to use the lightweight browser interface. It displays query results,
@@ -320,4 +322,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## Experimental adapter contracts
 
-The 0.0.2 candidate exposes the first structural contracts in `d2d.protocols` and a dependency-light conformance kit in `d2d.testing.conformance`. They remain an experimental foundation; full adapter swapping and the remaining host/security contracts are tracked by #249. See [adapter contract documentation](docs/adapter-conformance.md) and [ADR 0003](docs/architecture/0003-adapter-contracts-and-conformance.md).
+The 0.0.2 release exposes structural adapter protocols in `d2d.protocols` and a dependency-light conformance testkit in `d2d.testing.conformance`. These are explicit extension contracts, not an automatic plugin-discovery system; the public Engine facade remains DuckDB-only. See [adapter contract documentation](docs/adapter-conformance.md) and [ADR 0003](docs/architecture/0003-adapter-contracts-and-conformance.md).
