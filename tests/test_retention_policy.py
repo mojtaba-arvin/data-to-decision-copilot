@@ -302,6 +302,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             _policy(), candidate, deletion_id="delete-pair-004",
             actor="operator-01", approval_reference="",
             approved_plan_sha256=approved_plan_sha256,
+            plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
         )
