@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 from d2d.cli import (
-    _tenant_object_key,
-    _tenant_resource_paths,
-    _tenant_scoped_path,
+    tenant_object_key,
+    resolve_tenant_resource_paths,
+    tenant_scoped_path,
     build_parser,
     main,
 )
@@ -62,7 +62,7 @@ def test_tenant_registry_resolves_all_recovery_sources_from_one_mapping(
     tenant_registry: tuple[Path, Path, Path, Path],
 ) -> None:
     config, _, recovery, catalog = tenant_registry
-    paths = _tenant_resource_paths(
+    paths = resolve_tenant_resource_paths(
         Namespace(tenant_resources=config, tenant_id="tenant-a")
     )
     assert paths is not None
@@ -79,11 +79,11 @@ def test_tenant_recovery_destination_must_remain_under_recovery_root(
 ) -> None:
     _, _, recovery, _ = tenant_registry
     destination = recovery / "backup-001"
-    assert _tenant_scoped_path(recovery, destination, "recovery output") == destination
+    assert tenant_scoped_path(recovery, destination, "recovery output") == destination
     with pytest.raises(ValueError, match="beneath the selected tenant recovery root"):
-        _tenant_scoped_path(recovery, tmp_path / "other-tenant", "recovery output")
+        tenant_scoped_path(recovery, tmp_path / "other-tenant", "recovery output")
     with pytest.raises(ValueError, match="parent-directory components"):
-        _tenant_scoped_path(recovery, recovery / ".." / "other-tenant", "recovery output")
+        tenant_scoped_path(recovery, recovery / ".." / "other-tenant", "recovery output")
 
 
 def test_tenant_recovery_paths_reject_symlink_components(
@@ -96,11 +96,11 @@ def test_tenant_recovery_paths_reject_symlink_components(
     link = recovery / "linked"
     link.symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError, match="symlink components"):
-        _tenant_scoped_path(recovery, link / "backup", "recovery output")
+        tenant_scoped_path(recovery, link / "backup", "recovery output")
 
 
 def test_tenant_offhost_object_key_is_confined_to_tenant_prefix() -> None:
-    assert _tenant_object_key("tenant-a/archive/backup.age", "tenant-a") == (
+    assert tenant_object_key("tenant-a/archive/backup.age", "tenant-a") == (
         "tenant-a/archive/backup.age"
     )
     for key in (
@@ -111,7 +111,7 @@ def test_tenant_offhost_object_key_is_confined_to_tenant_prefix() -> None:
         "tenant-a\\backup.age",
     ):
         with pytest.raises(ValueError, match="tenant-id-prefixed"):
-            _tenant_object_key(key, "tenant-a")
+            tenant_object_key(key, "tenant-a")
 
 
 def test_tenant_id_without_registry_is_rejected_before_recovery(
