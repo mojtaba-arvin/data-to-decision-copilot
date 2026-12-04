@@ -317,8 +317,9 @@ def retention_candidate_plan_sha256(
     policy: RetentionPolicy,
     candidate: RetentionCandidate,
     segments: tuple[RetentionSegmentRef, ...],
+    plan_expires_at_utc: str,
 ) -> str:
-    """Hash the exact reviewed candidate, policy, segment identities, and copy evidence.
+    """Hash the exact reviewed candidate, policy, segment identities, copy evidence, and expiry.
 
     An external approval must record this digest. Recomputing it immediately
     before intent creation prevents an approval for an older policy or changed
@@ -327,6 +328,7 @@ def retention_candidate_plan_sha256(
     payload: dict[str, object] = {
         "schema_version": 1,
         "policy_sha256": policy.sha256,
+        "plan_expires_at_utc": plan_expires_at_utc,
         "candidate": {
             "pair_id": candidate.pair_id,
             "created_at_utc": candidate.created_at_utc,
@@ -371,6 +373,7 @@ def prepare_retention_deletion_intent(
     actor: str,
     approval_reference: str,
     approved_plan_sha256: str,
+    plan_expires_at_utc: str,
     requested_at_utc: str,
     segments: tuple[RetentionSegmentRef, ...],
     now_utc: datetime,
@@ -387,6 +390,10 @@ def prepare_retention_deletion_intent(
     _identifier(approval_reference, "approval_reference")
     if not _SHA256.fullmatch(approved_plan_sha256):
         raise ValueError("approved_plan_sha256 must be a lowercase SHA-256 digest")
+    expires = _utc_datetime(plan_expires_at_utc, "plan_expires_at_utc")
+    current = _require_utc_now(now_utc)
+    if expires <= current:
+        raise ValueError("retention approval plan has expired")
     assessment = assess_retention_candidate(policy, candidate, now_utc=now_utc)
     if not assessment.eligible_for_review:
         raise ValueError(
@@ -406,7 +413,9 @@ def prepare_retention_deletion_intent(
     if supplied != expected or len(segments) != sum(map(len, expected.values())):
         raise ValueError("retention segment references do not match the complete candidate pair")
 
-    plan_sha256 = retention_candidate_plan_sha256(policy, candidate, segments)
+    plan_sha256 = retention_candidate_plan_sha256(
+        policy, candidate, segments, plan_expires_at_utc
+    )
     if approved_plan_sha256 != plan_sha256:
         raise ValueError("approval does not match the current retention plan digest")
 
@@ -428,6 +437,7 @@ def prepare_retention_deletion_intent(
         actor=actor,
         approval_reference=approval_reference,
         requested_at_utc=requested_at_utc,
+        plan_expires_at_utc=plan_expires_at_utc,
         segments=segments,
         surviving_copies=copies,
     )

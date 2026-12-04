@@ -26,6 +26,7 @@ def _intent() -> RetentionDeletionIntent:
         actor="operator-01",
         approval_reference="change-approval-2026-001",
         requested_at_utc="2026-12-03T10:00:00Z",
+        plan_expires_at_utc="2026-12-03T10:15:00Z",
         segments=(
             RetentionSegmentRef(
                 kind="evidence",
@@ -378,3 +379,7 @@ def test_completion_idempotency_survives_close_and_reopen(tmp_path: Path) -> Non
         assert recovered.verify().valid is True
     finally:
         recovered.close()
+
+def test_intent_rejects_expiry_not_after_request() -> None:
+    with pytest.raises(ValueError, match="expiry must be after"):
+        replace(_intent(), plan_expires_at_utc="2026-12-03T10:00:00Z")
