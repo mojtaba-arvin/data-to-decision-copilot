@@ -22,6 +22,7 @@ def _intent() -> RetentionDeletionIntent:
         policy_id="retention-policy",
         policy_revision=4,
         policy_sha256="a" * 64,
+        plan_sha256="f" * 64,
         actor="operator-01",
         approval_reference="change-approval-2026-001",
         requested_at_utc="2026-12-03T10:00:00Z",
