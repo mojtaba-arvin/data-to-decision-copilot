@@ -42,6 +42,14 @@ repository secrets.
 
 ## Installed CLI workflow
 
+The explicit-path examples below are for unscoped single-tenant deployments.
+For tenant-scoped deployments, use `--tenant-resources` and `--tenant-id` on
+off-host upload/restore. The CLI derives local source paths, requires the S3
+object key to begin with the exact tenant ID, and confines restore output to
+that tenant's recovery root. Do not use explicit source paths with a tenant
+ID; see [tenant-scoped recovery](tenant-runtime.md#recovery).
+
+
 Install the optional S3 SDK dependency and the host `age` executable:
 
 ```sh
