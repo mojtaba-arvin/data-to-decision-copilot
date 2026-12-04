@@ -215,6 +215,9 @@ class RetentionCandidate:
     def __post_init__(self) -> None:
         _identifier(self.pair_id, "pair_id")
         _utc_datetime(self.created_at_utc, "created_at_utc")
+        for field in ("anchor_verified", "dependencies_verified", "legal_hold"):
+            if not isinstance(getattr(self, field), bool):
+                raise ValueError(f"{field} must be boolean")
         for field, values in (
             ("evidence_segment_ids", self.evidence_segment_ids),
             ("decision_trace_segment_ids", self.decision_trace_segment_ids),
@@ -310,6 +313,55 @@ def assess_retention_candidate(
     )
 
 
+def retention_candidate_plan_sha256(
+    policy: RetentionPolicy,
+    candidate: RetentionCandidate,
+    segments: tuple[RetentionSegmentRef, ...],
+) -> str:
+    """Hash the exact reviewed candidate, policy, segment identities, and copy evidence.
+
+    An external approval must record this digest. Recomputing it immediately
+    before intent creation prevents an approval for an older policy or changed
+    archive/copy plan from being reused.
+    """
+    payload: dict[str, object] = {
+        "schema_version": 1,
+        "policy_sha256": policy.sha256,
+        "candidate": {
+            "pair_id": candidate.pair_id,
+            "created_at_utc": candidate.created_at_utc,
+            "evidence_segment_ids": sorted(candidate.evidence_segment_ids),
+            "decision_trace_segment_ids": sorted(candidate.decision_trace_segment_ids),
+            "anchor_verified": candidate.anchor_verified,
+            "dependencies_verified": candidate.dependencies_verified,
+            "legal_hold": candidate.legal_hold,
+        },
+        "segments": [
+            {
+                "kind": item.kind,
+                "segment_id": item.segment_id,
+                "sha256": item.sha256,
+                "sequence_start": item.sequence_start,
+                "sequence_end": item.sequence_end,
+            }
+            for item in sorted(segments, key=lambda value: (value.kind, value.segment_id))
+        ],
+        "surviving_copies": [
+            {
+                "copy_id": item.copy_id,
+                "failure_domain": item.failure_domain,
+                "verification_evidence_sha256": item.verification_evidence_sha256,
+                "verified_at_utc": item.verified_at_utc,
+            }
+            for item in sorted(candidate.surviving_copies, key=lambda value: value.copy_id)
+        ],
+    }
+    canonical = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
 
 def prepare_retention_deletion_intent(
     policy: RetentionPolicy,
@@ -318,6 +370,7 @@ def prepare_retention_deletion_intent(
     deletion_id: str,
     actor: str,
     approval_reference: str,
+    approved_plan_sha256: str,
     requested_at_utc: str,
     segments: tuple[RetentionSegmentRef, ...],
     now_utc: datetime,
@@ -332,6 +385,8 @@ def prepare_retention_deletion_intent(
     _identifier(deletion_id, "deletion_id")
     _identifier(actor, "actor")
     _identifier(approval_reference, "approval_reference")
+    if not _SHA256.fullmatch(approved_plan_sha256):
+        raise ValueError("approved_plan_sha256 must be a lowercase SHA-256 digest")
     assessment = assess_retention_candidate(policy, candidate, now_utc=now_utc)
     if not assessment.eligible_for_review:
         raise ValueError(
@@ -351,6 +406,10 @@ def prepare_retention_deletion_intent(
     if supplied != expected or len(segments) != sum(map(len, expected.values())):
         raise ValueError("retention segment references do not match the complete candidate pair")
 
+    plan_sha256 = retention_candidate_plan_sha256(policy, candidate, segments)
+    if approved_plan_sha256 != plan_sha256:
+        raise ValueError("approval does not match the current retention plan digest")
+
     copies = tuple(
         RetentionSurvivingCopy(
             copy_id=item.copy_id,
@@ -365,6 +424,7 @@ def prepare_retention_deletion_intent(
         policy_id=policy.policy_id,
         policy_revision=policy.revision,
         policy_sha256=policy.sha256,
+        plan_sha256=plan_sha256,
         actor=actor,
         approval_reference=approval_reference,
         requested_at_utc=requested_at_utc,
