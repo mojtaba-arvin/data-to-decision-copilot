@@ -262,7 +262,11 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
             }
 
         async def query(self, question: str, *, max_rows: int = 1000, max_output_bytes: int = 1000000, max_execution_seconds: float = 30.0) -> dict[str, object]:
-            return {"question": question, "tenant_id": self.tenant_id}
+            return {
+                "question": question,
+                "tenant_id": self.tenant_id,
+                "evidence_id": f"evidence-{self.tenant_id}",
+            }
 
     def fake_build_service(**kwargs: object) -> TenantFakeService:
         catalog = str(kwargs["catalog_path"])
@@ -313,6 +317,20 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 schema_response = connection.getresponse()
                 assert schema_response.status == 200
                 assert json.loads(schema_response.read())["tenant_id"] == tenant_id
+
+                query_body = json.dumps({"question": "show tenant-scoped source data"})
+                connection.request(
+                    "POST", "/v1/query", body=query_body,
+                    headers={
+                        "Authorization": "Bearer " + token,
+                        "Content-Type": "application/json",
+                    },
+                )
+                query_response = connection.getresponse()
+                assert query_response.status == 200
+                query_payload = json.loads(query_response.read())
+                assert query_payload["tenant_id"] == tenant_id
+                assert query_payload["evidence_id"] == f"evidence-{tenant_id}"
 
                 for route, collection in (("/v1/history", "items"), ("/v1/traces", "items")):
                     connection.request(
