@@ -344,3 +344,36 @@ def test_audit_journal_permission_denial_fails_before_creating_a_database(
     with pytest.raises(PermissionError, match="permission denial"):
         RetentionDeletionJournal(path)
     assert not path.exists()
+
+
+def test_completion_idempotency_survives_close_and_reopen(tmp_path: Path) -> None:
+    path = tmp_path / "retention.sqlite"
+    completion = RetentionDeletionCompletion(
+        deletion_id="delete-pair-001",
+        completed_at_utc="2026-12-03T10:05:00Z",
+        deleted_segment_ids=("evidence-001", "trace-001"),
+    )
+    first = RetentionDeletionJournal(path)
+    try:
+        first.record_intent(_intent())
+        assert first.record_completion(completion) == 2
+    finally:
+        first.close()
+
+    recovered = RetentionDeletionJournal(path)
+    try:
+        # A retry after a process restart must return the original audit sequence.
+        assert recovered.record_completion(completion) == 2
+        assert recovered.pending_deletion_ids() == ()
+        report = recovered.verify()
+        assert report.valid is True
+        assert report.records_checked == 2
+
+        # The idempotency key cannot be reused to rewrite the completion event.
+        conflicting = replace(completion, completed_at_utc="2026-12-03T10:06:00Z")
+        with pytest.raises(ValueError, match="different audit content"):
+            recovered.record_completion(conflicting)
+        assert recovered.pending_deletion_ids() == ()
+        assert recovered.verify().valid is True
+    finally:
+        recovered.close()
