@@ -148,3 +148,20 @@ test, or repository automation may fabricate customer approval or production
 guard evidence.
 
 No deletion is authorized by this proposed ADR.
+
+## Implemented read-only approval binding increment (2026-12-04)
+
+The current policy/intent preparation path computes a canonical plan digest over
+the policy digest, paired candidate identity and review flags, exact Evidence
+and DecisionTrace segment IDs/content digests/sequence ranges, and the supplied
+surviving-copy identities, failure domains, verification digests, and
+verification timestamps. The external approval record must carry that exact
+digest; intent preparation rejects a stale policy or changed segment plan.
+The digest is persisted in the append-only intent record.
+
+This is deliberately a partial plan binding, not the complete production plan
+described above. The current metadata contract does not yet include independently
+verified current/next anchor identities, a plan expiry, or a separately
+authenticated approval principal. The policy assessor still trusts its caller
+to have verified the upstream #194/#199 evidence. No destructive executor or
+external guard transition is implemented, and deletion remains disabled.
