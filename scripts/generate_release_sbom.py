@@ -117,7 +117,7 @@ def build_sbom(
         })
 
     artifact_properties: list[dict[str, str]] = []
-    for artifact in (wheels[0], sdists[0]):
+    for role, artifact in (("wheel", wheels[0]), ("sdist", sdists[0])):
         digest = _sha256(artifact)
         artifact_ref = f"file:{artifact.name}"
         components.append({
@@ -125,6 +125,7 @@ def build_sbom(
             "bom-ref": artifact_ref,
             "name": artifact.name,
             "hashes": [{"alg": "SHA-256", "content": digest}],
+            "properties": [{"name": "d2d:artifact-role", "value": role}],
         })
         artifact_properties.extend([
             {"name": f"d2d:artifact:{artifact.name}:sha256", "value": digest},
