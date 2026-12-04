@@ -252,6 +252,7 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
             decision: dict[str, object],
             claims: list[dict[str, object]],
         ) -> dict[str, object]:
+            _ = question, decision, claims
             if evidence_id != f"evidence-{self.tenant_id}":
                 raise ValueError("evidence is not owned by the authenticated tenant")
             return {
