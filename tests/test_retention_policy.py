@@ -11,6 +11,7 @@ from d2d.core.retention_policy import (
     RetentionCopyEvidence,
     RetentionPolicy,
     assess_retention_candidate,
+    retention_candidate_plan_sha256,
 )
 
 
@@ -255,9 +256,12 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             sequence_start=1, sequence_end=5,
         ),
     )
+    policy = _policy()
+    approved_plan_sha256 = retention_candidate_plan_sha256(policy, candidate, segments)
     intent = prepare_retention_deletion_intent(
-        _policy(), candidate, deletion_id="delete-pair-001",
+        policy, candidate, deletion_id="delete-pair-001",
         actor="operator-01", approval_reference="change-approval-001",
+        approved_plan_sha256=approved_plan_sha256,
         requested_at_utc="2026-12-02T12:00:00Z", segments=segments, now_utc=now,
     )
     assert intent.pair_id == candidate.pair_id
@@ -269,6 +273,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             _policy(), _candidate(now, legal_hold=True),
             deletion_id="delete-pair-002", actor="operator-01",
             approval_reference="change-approval-002",
+            approved_plan_sha256=approved_plan_sha256,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
         )
@@ -291,4 +296,50 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             actor="operator-01", approval_reference="",
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
+        )
+
+def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> None:
+    from d2d.core.retention_audit import RetentionSegmentRef
+    from d2d.core.retention_policy import prepare_retention_deletion_intent
+
+    now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+    candidate = _candidate(now)
+    segments = (
+        RetentionSegmentRef(
+            kind="evidence", segment_id="evidence-1", sha256="c" * 64,
+            sequence_start=1, sequence_end=10,
+        ),
+        RetentionSegmentRef(
+            kind="decision_trace", segment_id="trace-1", sha256="d" * 64,
+            sequence_start=1, sequence_end=5,
+        ),
+    )
+    approved_policy = _policy()
+    approved_digest = retention_candidate_plan_sha256(approved_policy, candidate, segments)
+
+    with pytest.raises(ValueError, match="current retention plan digest"):
+        prepare_retention_deletion_intent(
+            _policy(revision=2), candidate,
+            deletion_id="delete-stale-policy", actor="operator-01",
+            approval_reference="change-approval-stale",
+            approved_plan_sha256=approved_digest,
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=segments, now_utc=now,
+        )
+
+    changed_segments = (
+        segments[0],
+        RetentionSegmentRef(
+            kind="decision_trace", segment_id="trace-1", sha256="e" * 64,
+            sequence_start=1, sequence_end=5,
+        ),
+    )
+    with pytest.raises(ValueError, match="current retention plan digest"):
+        prepare_retention_deletion_intent(
+            approved_policy, candidate,
+            deletion_id="delete-stale-segment", actor="operator-01",
+            approval_reference="change-approval-stale-segment",
+            approved_plan_sha256=approved_digest,
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=changed_segments, now_utc=now,
         )
