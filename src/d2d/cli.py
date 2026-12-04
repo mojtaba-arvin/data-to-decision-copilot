@@ -296,7 +296,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _tenant_resource_paths(args: argparse.Namespace):
+def resolve_tenant_resource_paths(args: argparse.Namespace):
     """Resolve tenant-owned resources only from the protected registry."""
     registry_path = getattr(args, "tenant_resources", None)
     tenant_id = getattr(args, "tenant_id", None)
@@ -310,7 +310,7 @@ def _tenant_resource_paths(args: argparse.Namespace):
     return registry.resolve(tenant_id)
 
 
-def _tenant_scoped_path(
+def tenant_scoped_path(
     root: Path,
     supplied: Path,
     label: str,
@@ -334,7 +334,7 @@ def _tenant_scoped_path(
     return resolved
 
 
-def _tenant_object_key(object_key: str, tenant_id: str) -> str:
+def tenant_object_key(object_key: str, tenant_id: str) -> str:
     """Require a safe, tenant-prefixed S3 key for tenant-bound off-host archives."""
     parts = object_key.split("/")
     if (
@@ -351,7 +351,7 @@ def _tenant_object_key(object_key: str, tenant_id: str) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "recovery":
-        paths = _tenant_resource_paths(args)
+        paths = resolve_tenant_resource_paths(args)
         if args.recovery_action == "backup":
             if paths is not None:
                 if any(
@@ -365,7 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 evidence_db = paths.evidence
                 trace_db = paths.decision_trace
                 history_db = paths.query_history
-                output = _tenant_scoped_path(
+                output = tenant_scoped_path(
                     paths.recovery_root, args.output, "recovery output"
                 )
                 tenant_id = paths.tenant_id
@@ -398,11 +398,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             if paths is not None:
-                bundle = _tenant_scoped_path(
+                bundle = tenant_scoped_path(
                     paths.recovery_root, args.bundle, "recovery bundle",
                     must_exist=True, directory=True,
                 )
-                output = _tenant_scoped_path(
+                output = tenant_scoped_path(
                     paths.recovery_root, args.output, "recovery output"
                 )
                 tenant_id = paths.tenant_id
@@ -414,7 +414,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
     if args.command == "offhost":
-        paths = _tenant_resource_paths(args)
+        paths = resolve_tenant_resource_paths(args)
         if args.offhost_action == "upload":
             if paths is not None:
                 if any(
@@ -429,7 +429,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 trace_db = paths.decision_trace
                 history_db = paths.query_history
                 tenant_id = paths.tenant_id
-                object_key = _tenant_object_key(args.object_key, tenant_id)
+                object_key = tenant_object_key(args.object_key, tenant_id)
             else:
                 if (
                     args.catalog is None
@@ -464,8 +464,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             if paths is not None:
                 tenant_id = paths.tenant_id
-                object_key = _tenant_object_key(args.object_key, tenant_id)
-                output = _tenant_scoped_path(
+                object_key = tenant_object_key(args.object_key, tenant_id)
+                output = tenant_scoped_path(
                     paths.recovery_root, args.output, "off-host restore output"
                 )
             else:
