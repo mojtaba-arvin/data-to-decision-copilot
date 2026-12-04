@@ -226,6 +226,12 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
         def schema(self) -> dict[str, object]:
             return {"tenant_id": self.tenant_id}
 
+        def history(self) -> list[dict[str, object]]:
+            return [{"tenant_id": self.tenant_id, "history_id": f"history-{self.tenant_id}"}]
+
+        def traces(self) -> list[dict[str, object]]:
+            return [{"tenant_id": self.tenant_id, "trace_id": f"trace-{self.tenant_id}"}]
+
         async def query(self, question: str, *, max_rows: int = 1000, max_output_bytes: int = 1000000, max_execution_seconds: float = 30.0) -> dict[str, object]:
             return {"question": question, "tenant_id": self.tenant_id}
 
@@ -245,7 +251,7 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 "principal_id": f"analyst-{tenant_id[-1]}",
                 "tenant_id": tenant_id,
                 "token_sha256": token_sha256(token),
-                "roles": ["query:execute", "schema:read"],
+                "roles": ["query:execute", "schema:read", "history:read", "trace:read"],
                 "active": True,
             }
             for tenant_id, token in tokens.items()
@@ -278,6 +284,35 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 schema_response = connection.getresponse()
                 assert schema_response.status == 200
                 assert json.loads(schema_response.read())["tenant_id"] == tenant_id
+
+                for route, collection in (("/v1/history", "items"), ("/v1/traces", "items")):
+                    connection.request(
+                        "GET", route,
+                        headers={"Authorization": "Bearer " + token},
+                    )
+                    scoped_response = connection.getresponse()
+                    assert scoped_response.status == 200
+                    scoped_items = json.loads(scoped_response.read())[collection]
+                    assert scoped_items == [{
+                        "tenant_id": tenant_id,
+                        "history_id" if route == "/v1/history" else "trace_id":
+                            f"{'history' if route == '/v1/history' else 'trace'}-{tenant_id}",
+                    }]
+
+                forged_body = json.dumps({
+                    "question": "count rows",
+                    "tenant_id": "tenant-b" if tenant_id == "tenant-a" else "tenant-a",
+                })
+                connection.request(
+                    "POST", "/v1/query", body=forged_body,
+                    headers={
+                        "Authorization": "Bearer " + token,
+                        "Content-Type": "application/json",
+                    },
+                )
+                forged_response = connection.getresponse()
+                assert forged_response.status == 400
+                assert json.loads(forged_response.read())["error"] == "invalid_input"
             finally:
                 connection.close()
     finally:
