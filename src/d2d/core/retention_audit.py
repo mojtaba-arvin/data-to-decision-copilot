@@ -93,6 +93,7 @@ class RetentionDeletionIntent:
     policy_id: str
     policy_revision: int
     policy_sha256: str
+    plan_sha256: str
     actor: str
     approval_reference: str
     requested_at_utc: str
@@ -111,6 +112,7 @@ class RetentionDeletionIntent:
         if self.policy_revision < 1:
             raise ValueError("policy_revision must be positive")
         _digest(self.policy_sha256, "policy_sha256")
+        _digest(self.plan_sha256, "plan_sha256")
         _utc(self.requested_at_utc, "requested_at_utc")
         if not self.segments:
             raise ValueError("deletion intent must include complete archive segments")
@@ -264,6 +266,7 @@ class RetentionDeletionJournal:
             "policy_id": intent.policy_id,
             "policy_revision": intent.policy_revision,
             "policy_sha256": intent.policy_sha256,
+            "plan_sha256": intent.plan_sha256,
             "actor": intent.actor,
             "approval_reference": intent.approval_reference,
             "requested_at_utc": intent.requested_at_utc,
