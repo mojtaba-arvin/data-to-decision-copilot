@@ -94,6 +94,7 @@ class RetentionDeletionIntent:
     policy_revision: int
     policy_sha256: str
     actor: str
+    approval_reference: str
     requested_at_utc: str
     segments: tuple[RetentionSegmentRef, ...]
     surviving_copies: tuple[RetentionSurvivingCopy, ...]
@@ -104,6 +105,7 @@ class RetentionDeletionIntent:
             ("pair_id", self.pair_id),
             ("policy_id", self.policy_id),
             ("actor", self.actor),
+            ("approval_reference", self.approval_reference),
         ):
             _identifier(value, field)
         if self.policy_revision < 1:
@@ -263,6 +265,7 @@ class RetentionDeletionJournal:
             "policy_revision": intent.policy_revision,
             "policy_sha256": intent.policy_sha256,
             "actor": intent.actor,
+            "approval_reference": intent.approval_reference,
             "requested_at_utc": intent.requested_at_utc,
             "segments": [
                 {
