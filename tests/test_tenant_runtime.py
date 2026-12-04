@@ -451,12 +451,13 @@ def test_concurrent_tenant_queries_keep_evidence_and_history_separate(
         tenant_a = pool.resolve("tenant-a")
         tenant_b = pool.resolve("tenant-b")
 
-        def run_query(service: object) -> dict[str, object]:
-            return asyncio.run(service.query("count rows in sales"))  # type: ignore[attr-defined]
-
         with ThreadPoolExecutor(max_workers=2) as executor:
-            future_a = executor.submit(run_query, tenant_a)
-            future_b = executor.submit(run_query, tenant_b)
+            future_a = executor.submit(
+                lambda: asyncio.run(tenant_a.query("count rows in sales"))
+            )
+            future_b = executor.submit(
+                lambda: asyncio.run(tenant_b.query("count rows in sales"))
+            )
             result_a = future_a.result(timeout=30)
             result_b = future_b.result(timeout=30)
 
