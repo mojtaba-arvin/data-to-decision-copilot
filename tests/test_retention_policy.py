@@ -292,6 +292,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             _policy(), candidate, deletion_id="delete-pair-003",
             actor="operator-01", approval_reference="change-approval-003",
             approved_plan_sha256=approved_plan_sha256,
+            plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=wrong_pair, now_utc=now,
         )
@@ -351,6 +352,7 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
             deletion_id="delete-stale-segment", actor="operator-01",
             approval_reference="change-approval-stale-segment",
             approved_plan_sha256=approved_digest,
+            plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=changed_segments, now_utc=now,
         )
