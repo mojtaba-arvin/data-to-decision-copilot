@@ -11,7 +11,7 @@ from typing import cast
 
 import pytest
 
-from d2d.tenant_runtime import TenantResourceRegistry
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="tenant resource mode currently supports Linux only"
@@ -321,8 +321,6 @@ def test_tenant_process_lock_is_released_after_owner_process_is_killed(
         assert ready, "child process did not acquire the tenant owner lock"
         assert process.stdout.readline().strip() == "acquired"
         with pytest.raises(RuntimeError, match="another D2D process already owns"):
-            from d2d.tenant_runtime import TenantServicePool
-
             TenantServicePool(registry)
         process.kill()
         process.wait(timeout=5)
