@@ -36,6 +36,14 @@ do not by themselves establish one globally atomic recovery point.
 
 ## Create a bundle
 
+The explicit-path commands in this document describe unscoped single-tenant
+recovery. For tenant-scoped deployments, use the protected tenant registry
+with `--tenant-resources` and `--tenant-id`; source paths are derived from the
+registry and bundle/restore paths are confined to the tenant's recovery root.
+The CLI rejects tenant IDs supplied without the registry. See the
+[tenant-scoped recovery procedure](tenant-runtime.md#recovery).
+
+
 Run from the supported Python environment with the application stopped:
 
 ```bash
