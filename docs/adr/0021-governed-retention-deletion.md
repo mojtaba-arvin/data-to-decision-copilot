@@ -165,3 +165,18 @@ verified current/next anchor identities, a plan expiry, or a separately
 authenticated approval principal. The policy assessor still trusts its caller
 to have verified the upstream #194/#199 evidence. No destructive executor or
 external guard transition is implemented, and deletion remains disabled.
+
+
+## Expiring approval binding increment (2026-12-04)
+
+Retention intent preparation now requires an explicit UTC plan expiry. The
+expiry is included in the canonical approval digest and persisted in the
+append-only intent. Preparation rejects an already-expired plan, and changing
+the expiry invalidates the approval digest. The audit intent also rejects an
+expiry that is not later than its request timestamp.
+
+This closes the stale-approval lifetime slice only. The caller still supplies
+the external approval reference and actor; identity/authenticity are not
+verified here. The plan still lacks independently verified current/next anchor
+identities and an executor/reconciliation state machine. Destructive deletion
+remains unavailable and disabled.
