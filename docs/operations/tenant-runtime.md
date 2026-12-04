@@ -92,31 +92,7 @@ only from the authenticated principal. Request bodies, query parameters, and
 URLs cannot select a tenant. Each tenant has independent service objects,
 catalog connections, journals, history, and per-principal concurrency slots.
 
-## Recovery
-
-Create a separate runtime bundle for each tenant. Pass the same explicit
-tenant ID to backup and restore:
-
-```bash
-d2d recovery backup \\\n  --catalog /var/lib/d2d/tenants/tenant-a/catalog.duckdb \\\n  --evidence-db /var/lib/d2d/tenants/tenant-a/evidence.sqlite \\\n  --trace-db /var/lib/d2d/tenants/tenant-a/decision-traces.sqlite \\\n  --history-db /var/lib/d2d/tenants/tenant-a/query-history.sqlite \\\n  --output /var/lib/d2d/tenants/tenant-a/recovery/backup-2026-12-03 \\\n  --tenant-id tenant-a
-
-d2d recovery restore \\\n  --bundle /var/lib/d2d/tenants/tenant-a/recovery/backup-2026-12-03 \\\n  --output /var/lib/d2d/tenants/tenant-a/recovery/restore-drill \\\n  --tenant-id tenant-a
-```
-
-Tenant-bound recovery manifests use format version 2 and include the tenant
-ID in the canonical manifest digest. Restoring a tenant-bound bundle requires
-an exact tenant-ID match. A legacy unscoped v1 bundle cannot be restored into a
-tenant-scoped target by supplying a tenant ID. Always restore to a fresh,
-tenant-owned directory and verify the result before changing the active
-resource map. The recovery CLI accepts explicit file paths; the operator must
-select paths from the intended tenant mapping and keep outputs inside that
-tenant's recovery root.
-
-Paired journal archive rotation/restore also takes explicit paths. Use only the
-selected tenant's journal files and its `journal_archive_root`; never
-reuse an archive root between tenants.
-
-## Deliberate limitations
+NaN## Deliberate limitations
 
 - Browser UI remains disabled in identity-registry mode until #237's secure
   browser session lifecycle and Playwright acceptance suite are complete.

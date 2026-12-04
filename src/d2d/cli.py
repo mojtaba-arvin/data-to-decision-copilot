@@ -55,7 +55,7 @@ from d2d.operational_events import (
     validate_worker_event_log_path,
 )
 from d2d.runtime_supervisor import supervise_process
-from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool, TenantStorePaths
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -129,21 +129,23 @@ def build_parser() -> argparse.ArgumentParser:
     recovery_backup = recovery_subparsers.add_parser(
         "backup", help="Back up the stopped runtime's catalog and three SQLite databases"
     )
-    recovery_backup.add_argument("--catalog", type=Path, required=True)
-    recovery_backup.add_argument("--evidence-db", type=Path, required=True)
-    recovery_backup.add_argument("--trace-db", type=Path, required=True)
-    recovery_backup.add_argument("--history-db", type=Path, required=True)
+    recovery_backup.add_argument("--catalog", type=Path)
+    recovery_backup.add_argument("--evidence-db", type=Path)
+    recovery_backup.add_argument("--trace-db", type=Path)
+    recovery_backup.add_argument("--history-db", type=Path)
     recovery_backup.add_argument("--output", type=Path, required=True)
     recovery_backup.add_argument("--provider", choices=("rules", "ollama"), default="rules")
     recovery_backup.add_argument("--model", default="qwen3:8b")
     recovery_backup.add_argument("--history-max-records", type=int)
     recovery_backup.add_argument("--tenant-id", help="Bind this recovery bundle to one explicit tenant ID")
+    recovery_backup.add_argument("--tenant-resources", type=Path, help="Use the protected tenant registry to derive source paths and constrain the recovery destination")
     recovery_restore = recovery_subparsers.add_parser(
         "restore", help="Verify and restore a full runtime bundle to a new directory"
     )
     recovery_restore.add_argument("--bundle", type=Path, required=True)
     recovery_restore.add_argument("--output", type=Path, required=True)
     recovery_restore.add_argument("--tenant-id", help="Required to restore a tenant-bound bundle into the matching tenant")
+    recovery_restore.add_argument("--tenant-resources", type=Path, help="Use the protected tenant registry to constrain bundle and restore paths")
 
     offhost = subparsers.add_parser(
         "offhost", help="Encrypt, transfer, and restore full runtime recovery bundles"
@@ -153,7 +155,7 @@ def build_parser() -> argparse.ArgumentParser:
         "upload", help="Back up a stopped runtime, encrypt it, and upload to a versioned S3 bucket"
     )
     for option in ("catalog", "evidence-db", "trace-db", "history-db"):
-        offhost_upload.add_argument(f"--{option}", type=Path, required=True)
+        offhost_upload.add_argument(f"--{option}", type=Path)
     offhost_upload.add_argument("--bucket", required=True)
     offhost_upload.add_argument("--object-key", required=True)
     offhost_upload.add_argument("--recipient", required=True, help="Public age recipient; private keys are never accepted")
@@ -161,6 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     offhost_upload.add_argument("--model", default="qwen3:8b")
     offhost_upload.add_argument("--history-max-records", type=int)
     offhost_upload.add_argument("--tenant-id", help="Bind this encrypted archive to one explicit tenant ID")
+    offhost_upload.add_argument("--tenant-resources", type=Path, help="Derive source paths and enforce a tenant-prefixed object key")
     offhost_upload.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
     offhost_upload.add_argument("--timeout-seconds", type=float, default=300.0)
 
@@ -173,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     offhost_restore.add_argument("--identity-file", type=Path, required=True, help="Path to owner-protected age identity file")
     offhost_restore.add_argument("--output", type=Path, required=True)
     offhost_restore.add_argument("--tenant-id", help="Required to restore a tenant-bound archive into the matching tenant")
+    offhost_restore.add_argument("--tenant-resources", type=Path, help="Enforce tenant-prefixed object key and recovery-root destination")
     offhost_restore.add_argument("--endpoint-url", help="Optional S3-compatible endpoint URL")
     offhost_restore.add_argument("--timeout-seconds", type=float, default=300.0)
 
@@ -292,52 +296,191 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def resolve_tenant_resource_paths(args: argparse.Namespace) -> TenantStorePaths | None:
+    """Resolve tenant-owned resources only from the protected registry."""
+    registry_path = getattr(args, "tenant_resources", None)
+    tenant_id = getattr(args, "tenant_id", None)
+    if registry_path is None:
+        if tenant_id is not None:
+            raise ValueError("--tenant-id requires --tenant-resources for tenant-scoped recovery")
+        return None
+    if tenant_id is None:
+        raise ValueError("--tenant-resources requires --tenant-id")
+    registry = TenantResourceRegistry.from_file(registry_path)
+    return registry.resolve(tenant_id)
+
+
+def tenant_scoped_path(
+    root: Path,
+    supplied: Path,
+    label: str,
+    *,
+    must_exist: bool = False,
+    directory: bool = False,
+) -> Path:
+    """Resolve an operator path without allowing it to leave a tenant recovery root."""
+    if ".." in supplied.parts:
+        raise ValueError(f"{label} must not contain parent-directory components")
+    candidate = supplied if supplied.is_absolute() else Path.cwd() / supplied
+    for component in reversed((*candidate.parents, candidate)):
+        if component.is_symlink():
+            raise ValueError(f"{label} must not contain symlink components")
+    resolved_root = root.resolve(strict=True)
+    resolved = candidate.resolve(strict=must_exist)
+    if resolved == resolved_root or not resolved.is_relative_to(resolved_root):
+        raise ValueError(f"{label} must remain beneath the selected tenant recovery root")
+    if must_exist and (not resolved.exists() or (directory and not resolved.is_dir())):
+        raise ValueError(f"{label} must be an existing directory")
+    return resolved
+
+
+def tenant_object_key(object_key: str, tenant_id: str) -> str:
+    """Require a safe, tenant-prefixed S3 key for tenant-bound off-host archives."""
+    parts = object_key.split("/")
+    if (
+        "\\" in object_key
+        or len(parts) < 2
+        or parts[0] != tenant_id
+        or any(part in {"", ".", ".."} for part in parts)
+        or any(ord(char) < 32 for char in object_key)
+    ):
+        raise ValueError("tenant-bound off-host object key must be a safe tenant-id-prefixed path")
+    return object_key
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "recovery":
+        paths = resolve_tenant_resource_paths(args)
         if args.recovery_action == "backup":
+            if paths is not None:
+                if any(
+                    value is not None
+                    for value in (args.catalog, args.evidence_db, args.trace_db, args.history_db)
+                ):
+                    raise ValueError(
+                        "tenant-registry recovery cannot be combined with explicit source paths"
+                    )
+                catalog = paths.catalog
+                evidence_db = paths.evidence
+                trace_db = paths.decision_trace
+                history_db = paths.query_history
+                output = tenant_scoped_path(
+                    paths.recovery_root, args.output, "recovery output"
+                )
+                tenant_id = paths.tenant_id
+            else:
+                if (
+                    args.catalog is None
+                    or args.evidence_db is None
+                    or args.trace_db is None
+                    or args.history_db is None
+                ):
+                    raise ValueError(
+                        "single-tenant recovery requires catalog, Evidence, trace, and history paths"
+                    )
+                catalog = args.catalog
+                evidence_db = args.evidence_db
+                trace_db = args.trace_db
+                history_db = args.history_db
+                output = args.output
+                tenant_id = None
             report = backup_runtime(
-                catalog=args.catalog,
-                evidence_db=args.evidence_db,
-                trace_db=args.trace_db,
-                history_db=args.history_db,
-                output=args.output,
+                catalog=catalog,
+                evidence_db=evidence_db,
+                trace_db=trace_db,
+                history_db=history_db,
+                output=output,
                 provider=args.provider,
                 model=args.model,
                 history_max_records=args.history_max_records,
-                tenant_id=args.tenant_id,
+                tenant_id=tenant_id,
             )
         else:
-            report = restore_runtime(args.bundle, args.output, tenant_id=args.tenant_id)
+            if paths is not None:
+                bundle = tenant_scoped_path(
+                    paths.recovery_root, args.bundle, "recovery bundle",
+                    must_exist=True, directory=True,
+                )
+                output = tenant_scoped_path(
+                    paths.recovery_root, args.output, "recovery output"
+                )
+                tenant_id = paths.tenant_id
+            else:
+                bundle = args.bundle
+                output = args.output
+                tenant_id = None
+            report = restore_runtime(bundle, output, tenant_id=tenant_id)
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
     if args.command == "offhost":
+        paths = resolve_tenant_resource_paths(args)
         if args.offhost_action == "upload":
+            if paths is not None:
+                if any(
+                    value is not None
+                    for value in (args.catalog, args.evidence_db, args.trace_db, args.history_db)
+                ):
+                    raise ValueError(
+                        "tenant-registry off-host upload cannot be combined with explicit source paths"
+                    )
+                catalog = paths.catalog
+                evidence_db = paths.evidence
+                trace_db = paths.decision_trace
+                history_db = paths.query_history
+                tenant_id = paths.tenant_id
+                object_key = tenant_object_key(args.object_key, tenant_id)
+            else:
+                if (
+                    args.catalog is None
+                    or args.evidence_db is None
+                    or args.trace_db is None
+                    or args.history_db is None
+                ):
+                    raise ValueError(
+                        "single-tenant off-host upload requires catalog, Evidence, trace, and history paths"
+                    )
+                catalog = args.catalog
+                evidence_db = args.evidence_db
+                trace_db = args.trace_db
+                history_db = args.history_db
+                tenant_id = None
+                object_key = args.object_key
             report = upload_runtime_archive(
-                catalog=args.catalog,
-                evidence_db=args.evidence_db,
-                trace_db=args.trace_db,
-                history_db=args.history_db,
+                catalog=catalog,
+                evidence_db=evidence_db,
+                trace_db=trace_db,
+                history_db=history_db,
                 bucket=args.bucket,
-                object_key=args.object_key,
+                object_key=object_key,
                 recipient=args.recipient,
                 provider=args.provider,
                 model=args.model,
                 history_max_records=args.history_max_records,
                 endpoint_url=args.endpoint_url,
                 timeout_seconds=args.timeout_seconds,
-                tenant_id=args.tenant_id,
+                tenant_id=tenant_id,
             )
         else:
+            if paths is not None:
+                tenant_id = paths.tenant_id
+                object_key = tenant_object_key(args.object_key, tenant_id)
+                output = tenant_scoped_path(
+                    paths.recovery_root, args.output, "off-host restore output"
+                )
+            else:
+                tenant_id = None
+                object_key = args.object_key
+                output = args.output
             report = restore_offhost_archive(
                 bucket=args.bucket,
-                object_key=args.object_key,
+                object_key=object_key,
                 version_id=args.version_id,
                 identity_file=args.identity_file,
-                output=args.output,
+                output=output,
                 endpoint_url=args.endpoint_url,
                 timeout_seconds=args.timeout_seconds,
-                tenant_id=args.tenant_id,
+                tenant_id=tenant_id,
             )
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
