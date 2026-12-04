@@ -387,7 +387,8 @@ def test_tenant_services_keep_persisted_evidence_history_and_traces_separate(
                 }
             ],
         )
-        trace_id = str(decision["trace"]["trace_id"])
+        trace_payload = cast(dict[str, object], decision["trace"])
+        trace_id = str(trace_payload["trace_id"])
         assert tenant_a.trace(trace_id) is not None
         assert tenant_b.trace(trace_id) is None
         assert len(tenant_a.traces()) == 1
