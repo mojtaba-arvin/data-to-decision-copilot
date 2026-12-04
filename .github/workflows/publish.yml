@@ -85,7 +85,7 @@ jobs:
           project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
           is_alpha = "Development Status :: 3 - Alpha" in project.get("classifiers", [])
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-              output.write(f"is_alpha={'true' if is_alpha else 'false'}\\n")
+              output.write(f"is_alpha={'true' if is_alpha else 'false'}\n")
           PY
       - name: Install build tools
         run: python -m pip install --disable-pip-version-check build twine
