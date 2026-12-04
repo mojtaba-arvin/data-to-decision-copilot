@@ -234,6 +234,10 @@ def test_engine_rejects_mismatched_tenant_forged_and_over_budget_contexts(
 ) -> None:
     engine = open_engine(tmp_path)
     try:
+        own_context = full_context()
+        result = engine.query(QueryRequest("count rows in sales"), context=own_context)
+        assert engine.get_evidence(result.evidence_id, context=own_context) is not None
+
         wrong_tenant = ExecutionContext(
             subject_id="user-1",
             tenant_id="another-tenant",
@@ -241,6 +245,16 @@ def test_engine_rejects_mismatched_tenant_forged_and_over_budget_contexts(
         )
         with pytest.raises(AuthorizationError, match="tenant"):
             engine.query(QueryRequest("count rows in sales"), context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.get_evidence(result.evidence_id, context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.verify_evidence(context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.history(context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.list_traces(context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.get_trace("trace-from-local-tenant", context=wrong_tenant)
         with pytest.raises(AuthorizationError, match="host-constructed"):
             engine.query(QueryRequest("count rows in sales"), context=object())  # type: ignore[arg-type]
         with pytest.raises(AuthorizationError, match="host-constructed"):
