@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
-
-import pytest
-
-from scripts.generate_release_sbom import build_sbom
 
 
 def _metadata(name: str, version: str) -> bytes:
@@ -37,22 +35,38 @@ def _dist(directory: Path, *, sdist_version: str = "1.2.3") -> None:
         archive.addfile(info, io.BytesIO(payload))
 
 
+def _run_sbom(dist: Path, output: Path, *, release_tag: str = "v1.2.3") -> subprocess.CompletedProcess[str]:
+    script = Path(__file__).parents[1] / "scripts" / "generate_release_sbom.py"
+    return subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--dist", str(dist),
+            "--output", str(output),
+            "--release-tag", release_tag,
+            "--source-commit", "a" * 40,
+            "--repository", "mojtaba-arvin/data-to-decision-copilot",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def test_sbom_binds_exact_wheel_sdist_and_direct_dependencies(tmp_path: Path) -> None:
     dist = tmp_path / "dist"
     _dist(dist)
-    document = build_sbom(
-        dist,
-        release_tag="v1.2.3",
-        source_commit="a" * 40,
-        repository="mojtaba-arvin/data-to-decision-copilot",
-    )
+    output = tmp_path / "sbom.json"
+    result = _run_sbom(dist, output)
+    assert result.returncode == 0, result.stderr
+    document = json.loads(output.read_text(encoding="utf-8"))
     rendered = json.dumps(document)
     assert document["bomFormat"] == "CycloneDX"
     assert document["specVersion"] == "1.6"
     assert "pkg:pypi/pydantic" in rendered
     assert "pkg:pypi/duckdb" in rendered
-    assert "wheel" in rendered
-    assert "sdist" in rendered
+    assert '"d2d:artifact-role", "value": "wheel"' in rendered
+    assert '"d2d:artifact-role", "value": "sdist"' in rendered
     assert "a" * 40 in rendered
     assert "not a resolved transitive environment" in rendered
 
@@ -60,34 +74,22 @@ def test_sbom_binds_exact_wheel_sdist_and_direct_dependencies(tmp_path: Path) ->
 def test_sbom_rejects_wheel_sdist_version_mismatch(tmp_path: Path) -> None:
     dist = tmp_path / "dist"
     _dist(dist, sdist_version="1.2.2")
-    with pytest.raises(ValueError, match="versions do not match"):
-        build_sbom(
-            dist,
-            release_tag="v1.2.3",
-            source_commit="a" * 40,
-            repository="mojtaba-arvin/data-to-decision-copilot",
-        )
+    result = _run_sbom(dist, tmp_path / "sbom.json")
+    assert result.returncode != 0
+    assert "wheel and sdist package versions do not match" in result.stderr
 
 
 def test_sbom_rejects_tag_package_version_mismatch(tmp_path: Path) -> None:
     dist = tmp_path / "dist"
     _dist(dist)
-    with pytest.raises(ValueError, match="tag does not match"):
-        build_sbom(
-            dist,
-            release_tag="v1.2.4",
-            source_commit="a" * 40,
-            repository="mojtaba-arvin/data-to-decision-copilot",
-        )
+    result = _run_sbom(dist, tmp_path / "sbom.json", release_tag="v1.2.4")
+    assert result.returncode != 0
+    assert "release tag does not match built package version" in result.stderr
 
 
 def test_sbom_requires_exactly_one_wheel_and_sdist(tmp_path: Path) -> None:
     dist = tmp_path / "dist"
     dist.mkdir()
-    with pytest.raises(ValueError, match="exactly one wheel"):
-        build_sbom(
-            dist,
-            release_tag="v1.2.3",
-            source_commit="a" * 40,
-            repository="mojtaba-arvin/data-to-decision-copilot",
-        )
+    result = _run_sbom(dist, tmp_path / "sbom.json")
+    assert result.returncode != 0
+    assert "exactly one wheel and one .tar.gz sdist" in result.stderr
