@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 
 from d2d.cli import (
-    tenant_object_key,
-    resolve_tenant_resource_paths,
-    tenant_scoped_path,
     build_parser,
     main,
+    resolve_tenant_resource_paths,
+    tenant_object_key,
+    tenant_scoped_path,
 )
 
 
