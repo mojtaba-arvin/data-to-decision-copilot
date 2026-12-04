@@ -55,7 +55,7 @@ from d2d.operational_events import (
     validate_worker_event_log_path,
 )
 from d2d.runtime_supervisor import supervise_process
-from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool
+from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool, TenantStorePaths
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -296,7 +296,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def resolve_tenant_resource_paths(args: argparse.Namespace):
+def resolve_tenant_resource_paths(args: argparse.Namespace) -> TenantStorePaths | None:
     """Resolve tenant-owned resources only from the protected registry."""
     registry_path = getattr(args, "tenant_resources", None)
     tenant_id = getattr(args, "tenant_id", None)
