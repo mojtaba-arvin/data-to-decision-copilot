@@ -97,6 +97,7 @@ class RetentionDeletionIntent:
     actor: str
     approval_reference: str
     requested_at_utc: str
+    plan_expires_at_utc: str
     segments: tuple[RetentionSegmentRef, ...]
     surviving_copies: tuple[RetentionSurvivingCopy, ...]
 
@@ -113,7 +114,10 @@ class RetentionDeletionIntent:
             raise ValueError("policy_revision must be positive")
         _digest(self.policy_sha256, "policy_sha256")
         _digest(self.plan_sha256, "plan_sha256")
-        _utc(self.requested_at_utc, "requested_at_utc")
+        requested = _utc(self.requested_at_utc, "requested_at_utc")
+        expires = _utc(self.plan_expires_at_utc, "plan_expires_at_utc")
+        if expires <= requested:
+            raise ValueError("plan expiry must be after the request timestamp")
         if not self.segments:
             raise ValueError("deletion intent must include complete archive segments")
         if {item.kind for item in self.segments} != {"evidence", "decision_trace"}:
@@ -270,6 +274,7 @@ class RetentionDeletionJournal:
             "actor": intent.actor,
             "approval_reference": intent.approval_reference,
             "requested_at_utc": intent.requested_at_utc,
+            "plan_expires_at_utc": intent.plan_expires_at_utc,
             "segments": [
                 {
                     "kind": item.kind,
