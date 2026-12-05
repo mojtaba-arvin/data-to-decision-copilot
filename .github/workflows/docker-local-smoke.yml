@@ -157,8 +157,8 @@ jobs:
           docker run -d --name d2d-network-server \
             --network d2d-network-acceptance --ip 172.31.240.2 \
             -e "D2D_REST_BEARER_TOKEN=${token}" \
-            --mount "type=bind,source=${PWD}/$RUNNER_TEMP/d2d-network-test.crt,target=/tmp/server.crt,readonly" \
-            --mount "type=bind,source=${PWD}/$RUNNER_TEMP/d2d-network-test.key,target=/tmp/server.key,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/d2d-network-test.crt,target=/tmp/server.crt,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/d2d-network-test.key,target=/tmp/server.key,readonly" \
             --entrypoint d2d "${image}" serve --host 0.0.0.0 --port 8765 \
             --tls-certfile /tmp/server.crt --tls-keyfile /tmp/server.key \
             --trusted-client-cidr 172.31.240.10/32
