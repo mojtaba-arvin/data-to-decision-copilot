@@ -181,7 +181,7 @@ jobs:
             exit 1
           fi
           docker run --rm --network d2d-network-acceptance --ip 172.31.240.10 \
-            --entrypoint python "${image}" -c 'import ssl,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); p=urllib.request.urlopen(r,context=c,timeout=5); assert p.status==200; assert b"ready" in p.read()'
+            --entrypoint python "${image}" -c 'import ssl,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); p=urllib.request.urlopen(r,context=c,timeout=5); assert p.status==200; assert b"ok" in p.read()'
           docker run --rm --network d2d-network-acceptance --ip 172.31.240.11 \
             --entrypoint python "${image}" -c 'import json,ssl,urllib.error,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); 
           try: urllib.request.urlopen(r,context=c,timeout=5)
