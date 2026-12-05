@@ -159,9 +159,15 @@ jobs:
             -e "D2D_REST_BEARER_TOKEN=${token}" \
             --mount "type=bind,source=$RUNNER_TEMP/d2d-network-test.crt,target=/tmp/server.crt,readonly" \
             --mount "type=bind,source=$RUNNER_TEMP/d2d-network-test.key,target=/tmp/server.key,readonly" \
-            --entrypoint d2d "${image}" serve --host 0.0.0.0 --port 8765 \
-            --tls-certfile /tmp/server.crt --tls-keyfile /tmp/server.key \
-            --trusted-client-cidr 172.31.240.10/32
+            --entrypoint sh "${image}" -c '
+              set -eu
+              d2d demo --output /data/analytics.duckdb
+              exec d2d serve --catalog /data/analytics.duckdb \
+                --evidence-db /data/evidence.sqlite --history-db /data/history.sqlite \
+                --trace-db /data/traces.sqlite --host 0.0.0.0 --port 8765 \
+                --tls-certfile /tmp/server.crt --tls-keyfile /tmp/server.key \
+                --trusted-client-cidr 172.31.240.10/32
+            '
           ready=0
           for attempt in $(seq 1 30); do
             if docker exec d2d-network-server python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
@@ -170,7 +176,10 @@ jobs:
             fi
             sleep 1
           done
-          test "${ready}" -eq 1
+          if [ "${ready}" -ne 1 ]; then
+            docker logs d2d-network-server
+            exit 1
+          fi
           docker run --rm --network d2d-network-acceptance --ip 172.31.240.10 \
             --entrypoint python "${image}" -c 'import ssl,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); p=urllib.request.urlopen(r,context=c,timeout=5); assert p.status==200; assert b"ready" in p.read()'
           docker run --rm --network d2d-network-acceptance --ip 172.31.240.11 \
