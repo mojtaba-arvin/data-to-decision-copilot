@@ -152,6 +152,7 @@ def test_remote_bind_accepts_identity_registry_only_with_tls(
         tls_certfile="/tmp/server.crt",
         tls_keyfile="/tmp/server.key",
         identity_registry_configured=True,
+        trusted_client_cidrs=("10.20.0.0/16",),
     )
 
 
@@ -614,3 +615,62 @@ def test_concurrent_tenant_requests_keep_engine_and_store_isolation(
         server.server_close()
         pool.close()
         assert not thread.is_alive()
+
+
+
+@pytest.mark.parametrize(
+    ("trusted_cidrs", "expected_status"),
+    [
+        (("127.0.0.0/8",), 200),
+        (("192.0.2.0/24",), 403),
+    ],
+)
+def test_rest_enforces_trusted_client_cidrs(
+    trusted_cidrs: tuple[str, ...], expected_status: int
+) -> None:
+    service = _Service()
+    server = create_server(
+        cast(CopilotService, service),
+        host="127.0.0.1",
+        port=0,
+        trusted_client_cidrs=trusted_cidrs,
+    )
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=3)
+    try:
+        connection.request("GET", "/health")
+        response = connection.getresponse()
+        assert response.status == expected_status
+        payload = json.loads(response.read())
+        if expected_status == 403:
+            assert payload == {"error": "client_address_not_trusted"}
+            assert service.query_calls == 0
+        else:
+            assert payload == {"status": "ready"}
+    finally:
+        connection.close()
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+        assert not thread.is_alive()
+
+
+def test_remote_bind_requires_a_trusted_client_cidr() -> None:
+    with pytest.raises(ValueError, match="trusted client CIDR"):
+        validate_server_config(
+            host="0.0.0.0",
+            port=8443,
+            tls_certfile="/tmp/server.crt",
+            tls_keyfile="/tmp/server.key",
+            identity_registry_configured=True,
+        )
+
+
+def test_trusted_client_cidrs_reject_malformed_networks() -> None:
+    with pytest.raises(ValueError, match="valid IP networks"):
+        validate_server_config(
+            host="127.0.0.1",
+            port=8765,
+            trusted_client_cidrs=("not-a-network",),
+        )
