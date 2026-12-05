@@ -11,10 +11,10 @@ import pytest
 
 from d2d.cli import build_parser
 from d2d.core.offhost_archive import (
+    _s3_client,
     pack_runtime_bundle,
     unpack_runtime_bundle,
     validate_s3_endpoint_url,
-    _s3_client,
 )
 
 _BUNDLE_FILES = (
