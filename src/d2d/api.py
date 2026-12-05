@@ -111,6 +111,7 @@ def validate_server_config(
     tls_keyfile: str | None = None,
     identity_registry_configured: bool = False,
     allow_insecure_container_bind: bool = False,
+    trusted_client_cidrs: tuple[str, ...] = (),
 ) -> None:
     """Validate REST bind and transport settings without opening service resources."""
     if not 0 <= port <= 65_535:
@@ -137,6 +138,12 @@ def validate_server_config(
         raise ValueError(
             "insecure container bind is allowed only for an unauthenticated 0.0.0.0 listener"
         )
+    try:
+        networks = tuple(ipaddress.ip_network(item, strict=False) for item in trusted_client_cidrs)
+    except ValueError as exc:
+        raise ValueError("trusted client CIDRs must be valid IP networks") from exc
+    if not is_loopback and not local_container_bind and not networks:
+        raise ValueError("remote REST binds require at least one trusted client CIDR")
     if not is_loopback and not local_container_bind and (
         (not bearer_token and not identity_registry_configured)
         or not tls_certfile
@@ -165,6 +172,7 @@ def create_server(
     tls_keyfile: str | None = None,
     identity_registry: IdentityRegistry | None = None,
     allow_insecure_container_bind: bool = False,
+    trusted_client_cidrs: tuple[str, ...] = (),
 ) -> _DrainableThreadingHTTPServer:
     """Create a loopback or TLS-protected remote server.
 
@@ -181,6 +189,7 @@ def create_server(
         tls_keyfile=tls_keyfile,
         identity_registry_configured=identity_registry is not None,
         allow_insecure_container_bind=allow_insecure_container_bind,
+        trusted_client_cidrs=trusted_client_cidrs,
     )
     if identity_registry is not None and bearer_token is not None:
         raise ValueError("identity registry and shared bearer token are mutually exclusive")
@@ -218,6 +227,8 @@ def create_server(
     principal_query_slots = (
         PrincipalQueryLimiter(max_concurrent=2) if identity_registry is not None else None
     )
+
+    trusted_networks = tuple(ipaddress.ip_network(item, strict=False) for item in trusted_client_cidrs)
 
     class Handler(BaseHTTPRequestHandler):
         _principal_id: str | None = None
@@ -319,6 +330,18 @@ def create_server(
                 raise RuntimeError("Engine is unavailable")
             return engine
 
+        def _trusted_client(self) -> bool:
+            if not trusted_networks:
+                return True
+            try:
+                address = ipaddress.ip_address(self.client_address[0])
+            except ValueError:
+                address = None
+            if address is not None and any(address in network for network in trusted_networks):
+                return True
+            self._send(403, {"error": "client_address_not_trusted"})
+            return False
+
         def _authorized(self, required_role: str) -> bool:
             if identity_registry is not None:
                 supplied = self.headers.get("Authorization", "")
@@ -393,6 +416,8 @@ def create_server(
 
         def do_GET(self) -> None:
             self._begin_request()
+            if not self._trusted_client():
+                return
             request_path = self.path.partition("?")[0]
             if request_path in ("/", "/index.html"):
                 if identity_registry is not None:
