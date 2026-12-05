@@ -496,6 +496,8 @@ def create_server(
 
         def do_POST(self) -> None:
             self._begin_request()
+            if not self._trusted_client():
+                return
             if self.path not in ("/v1/query", "/v1/decision"):
                 if not self._authorized("service:read"):
                     return
