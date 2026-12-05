@@ -669,7 +669,14 @@ def test_rest_enforces_trusted_client_cidrs(
 
 
 def test_remote_bind_requires_a_trusted_client_cidr(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(ssl.SSLContext, "load_cert_chain", lambda *args, **kwargs: None)
+    def accept_test_certificate(
+        context: ssl.SSLContext,
+        certfile: str | bytes,
+        keyfile: str | bytes | None = None,
+    ) -> None:
+        del context, certfile, keyfile
+
+    monkeypatch.setattr(ssl.SSLContext, "load_cert_chain", accept_test_certificate)
     with pytest.raises(ValueError, match="trusted client CIDR"):
         validate_server_config(
             host="0.0.0.0",
