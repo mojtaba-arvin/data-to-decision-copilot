@@ -13,8 +13,8 @@ from d2d.cli import build_parser
 from d2d.core.offhost_archive import (
     pack_runtime_bundle,
     unpack_runtime_bundle,
-    validate_s3_endpoint_url,
     upload_runtime_archive,
+    validate_s3_endpoint_url,
 )
 
 _BUNDLE_FILES = (
