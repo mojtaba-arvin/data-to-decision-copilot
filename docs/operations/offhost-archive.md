@@ -22,6 +22,8 @@ published with no-overwrite semantics.
 
 ## S3-compatible object storage
 
+This is an optional integration, not a requirement of the Python package. A normal install, local DuckDB analytics, the CLI, REST API, MCP server, and Docker deployment do not need boto3, AWS credentials, an AWS account, an AWS region, or AWS environment variables. The S3 SDK is imported only when an off-host upload or restore operation is actually invoked. Install the SDK only on hosts that use this optional transport. LocalStack integration tests use disposable dummy credentials and do not connect to AWS.
+
 Configure a versioned bucket with server-side encryption, access logging,
 least-privilege credentials, and lifecycle/object-lock policy appropriate to
 the organization. The adapter refuses buckets without versioning and always
@@ -53,7 +55,7 @@ ID; see [tenant-scoped recovery](tenant-runtime.md#recovery).
 Install the optional S3 SDK dependency and the host `age` executable:
 
 ```sh
-python -m pip install "boto3>=1.35,<2"
+python -m pip install "boto3>=1.35,<2"  # only on hosts using the optional S3 transport
 ```
 
 With the application stopped and the catalog/journal/history paths available,
@@ -97,6 +99,8 @@ contents are never accepted as a command argument or copied into the bundle.
 
 
 ## Destination, credential rotation, and incident handling
+
+AWS credentials are needed only when the configured destination is an actual AWS account. For another S3-compatible service, use that provider's credential mechanism and endpoint. Merely installing the Python package or running its local analytics features must not require any AWS environment variable.
 
 Remote custom endpoints must use HTTPS. Plain HTTP is accepted only for
 loopback development/test endpoints (localhost, 127.0.0.1, or ::1); endpoint
