@@ -16,6 +16,62 @@ if TYPE_CHECKING:
 
 QUERY_HISTORY_SCHEMA_VERSION = 1
 
+_QUERY_HISTORY_TABLE_SCHEMA = (
+    ("sequence", "INTEGER", 0, 1),
+    ("question", "TEXT", 1, 0),
+    ("evidence_id", "TEXT", 1, 0),
+    ("evidence_sequence", "INTEGER", 1, 0),
+    ("schema_fingerprint", "TEXT", 1, 0),
+    ("planner_reference", "TEXT", 1, 0),
+    ("created_at", "TEXT", 1, 0),
+)
+_QUERY_HISTORY_META_TABLE_SCHEMA = (
+    ("key", "TEXT", 0, 1),
+    ("value", "TEXT", 1, 0),
+)
+_QUERY_HISTORY_TABLES = frozenset({"query_history", "query_history_meta"})
+
+
+def _application_table_names(connection: sqlite3.Connection) -> set[str]:
+    return {
+        str(row[0])
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+        if not str(row[0]).startswith("sqlite_")
+    }
+
+
+def _table_signature(
+    connection: sqlite3.Connection, table_name: str
+) -> tuple[tuple[str, str, int, int], ...]:
+    return tuple(
+        (str(row[1]), str(row[2]).upper(), int(row[3]), int(row[5]))
+        for row in connection.execute(f"PRAGMA table_info({table_name})")
+    )
+
+
+def _query_history_schema_error(
+    connection: sqlite3.Connection, *, allow_legacy: bool = False
+) -> str | None:
+    tables = _application_table_names(connection)
+    if "query_history" not in tables:
+        return "query-history table is missing"
+    if _table_signature(connection, "query_history") != _QUERY_HISTORY_TABLE_SCHEMA:
+        return "query-history schema mismatch"
+    if "query_history_meta" not in tables:
+        if allow_legacy and tables == {"query_history"}:
+            return None
+        return "query-history schema version metadata is missing or inconsistent"
+    if tables != _QUERY_HISTORY_TABLES:
+        return "query-history schema tables mismatch"
+    if (
+        _table_signature(connection, "query_history_meta")
+        != _QUERY_HISTORY_META_TABLE_SCHEMA
+    ):
+        return "query-history schema metadata mismatch"
+    return None
+
 
 @dataclass(frozen=True, slots=True)
 class QueryHistoryVerificationReport:
@@ -57,12 +113,15 @@ def _verify_history_database(path: Path) -> QueryHistoryVerificationReport:
                 return QueryHistoryVerificationReport(
                     False, 0, "SQLite integrity_check failed"
                 )
+            schema_error = _query_history_schema_error(connection)
+            if schema_error is not None:
+                return QueryHistoryVerificationReport(False, 0, schema_error)
             version_row = connection.execute(
                 "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
             ).fetchone()
             if version_row is None:
                 return QueryHistoryVerificationReport(
-                    False, 0, "query-history schema version metadata missing"
+                    False, 0, "query-history schema version metadata is missing"
                 )
             if str(version_row[0]) != str(QUERY_HISTORY_SCHEMA_VERSION):
                 return QueryHistoryVerificationReport(
@@ -72,17 +131,6 @@ def _verify_history_database(path: Path) -> QueryHistoryVerificationReport:
             if user_version is None or int(user_version[0]) != QUERY_HISTORY_SCHEMA_VERSION:
                 return QueryHistoryVerificationReport(
                     False, 0, "query-history SQLite user_version mismatch"
-                )
-            columns = {
-                str(row[1]) for row in connection.execute("PRAGMA table_info(query_history)")
-            }
-            expected = {
-                "sequence", "question", "evidence_id", "evidence_sequence",
-                "schema_fingerprint", "planner_reference", "created_at",
-            }
-            if columns != expected:
-                return QueryHistoryVerificationReport(
-                    False, 0, "query-history schema mismatch"
                 )
             count = connection.execute("SELECT COUNT(*) FROM query_history").fetchone()
             return QueryHistoryVerificationReport(True, int(count[0]))
@@ -104,59 +152,91 @@ class SQLiteQueryHistoryStore:
         )
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA busy_timeout = 5000")
-        self._connection.execute("PRAGMA journal_mode = WAL")
         self._connection.execute("PRAGMA synchronous = FULL")
-        metadata_table_exists = self._connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'query_history_meta'"
-        ).fetchone() is not None
-        sqlite_user_version = int(self._connection.execute("PRAGMA user_version").fetchone()[0])
-        self._connection.execute("BEGIN IMMEDIATE")
         try:
-            self._connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS query_history (
-                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                    question TEXT NOT NULL,
-                    evidence_id TEXT NOT NULL,
-                    evidence_sequence INTEGER NOT NULL,
-                    schema_fingerprint TEXT NOT NULL,
-                    planner_reference TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                tables = _application_table_names(self._connection)
+                sqlite_user_version = int(
+                    self._connection.execute("PRAGMA user_version").fetchone()[0]
                 )
-                """
-            )
-            self._connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS query_history_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                )
-                """
-            )
-            version_row = self._connection.execute(
-                "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
-            ).fetchone()
-            if version_row is None:
-                if metadata_table_exists or sqlite_user_version != 0:
-                    raise RuntimeError(
-                        "query-history schema version metadata is missing or inconsistent"
+                if not tables:
+                    if sqlite_user_version != 0:
+                        raise RuntimeError(
+                            "query-history schema version metadata is missing or inconsistent"
+                        )
+                    self._connection.execute(
+                        """
+                        CREATE TABLE query_history (
+                            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                            question TEXT NOT NULL,
+                            evidence_id TEXT NOT NULL,
+                            evidence_sequence INTEGER NOT NULL,
+                            schema_fingerprint TEXT NOT NULL,
+                            planner_reference TEXT NOT NULL,
+                            created_at TEXT NOT NULL
+                        )
+                        """
                     )
-                # Additive 0 -> 1 baseline migration; existing history rows are untouched.
-                self._connection.execute(
-                    "INSERT INTO query_history_meta(key, value) VALUES (?, ?)",
-                    ("schema_version", str(QUERY_HISTORY_SCHEMA_VERSION)),
-                )
-                self._connection.execute("PRAGMA user_version = 1")
-            elif str(version_row[0]) != str(QUERY_HISTORY_SCHEMA_VERSION):
-                raise RuntimeError(
-                    f"unsupported query-history schema version: {version_row[0]}"
-                )
-            elif sqlite_user_version != QUERY_HISTORY_SCHEMA_VERSION:
-                raise RuntimeError("query-history SQLite user_version mismatch")
-            self._connection.execute("COMMIT")
+                    self._connection.execute(
+                        """
+                        CREATE TABLE query_history_meta (
+                            key TEXT PRIMARY KEY,
+                            value TEXT NOT NULL
+                        )
+                        """
+                    )
+                    self._connection.execute(
+                        "INSERT INTO query_history_meta(key, value) VALUES (?, ?)",
+                        ("schema_version", str(QUERY_HISTORY_SCHEMA_VERSION)),
+                    )
+                    self._connection.execute("PRAGMA user_version = 1")
+                else:
+                    schema_error = _query_history_schema_error(
+                        self._connection, allow_legacy=True
+                    )
+                    if schema_error is not None:
+                        raise RuntimeError(schema_error)
+                    if "query_history_meta" not in tables:
+                        if sqlite_user_version != 0:
+                            raise RuntimeError(
+                                "query-history schema version metadata is missing or inconsistent"
+                            )
+                        # Additive 0 -> 1 baseline migration; existing history rows are untouched.
+                        self._connection.execute(
+                            """
+                            CREATE TABLE query_history_meta (
+                                key TEXT PRIMARY KEY,
+                                value TEXT NOT NULL
+                            )
+                            """
+                        )
+                        self._connection.execute(
+                            "INSERT INTO query_history_meta(key, value) VALUES (?, ?)",
+                            ("schema_version", str(QUERY_HISTORY_SCHEMA_VERSION)),
+                        )
+                        self._connection.execute("PRAGMA user_version = 1")
+                    else:
+                        version_row = self._connection.execute(
+                            "SELECT value FROM query_history_meta WHERE key = 'schema_version'"
+                        ).fetchone()
+                        if version_row is None:
+                            raise RuntimeError(
+                                "query-history schema version metadata is missing"
+                            )
+                        if str(version_row[0]) != str(QUERY_HISTORY_SCHEMA_VERSION):
+                            raise RuntimeError(
+                                f"unsupported query-history schema version: {version_row[0]}"
+                            )
+                        if sqlite_user_version != QUERY_HISTORY_SCHEMA_VERSION:
+                            raise RuntimeError("query-history SQLite user_version mismatch")
+                self._connection.execute("COMMIT")
+            except Exception:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise
+            self._connection.execute("PRAGMA journal_mode = WAL")
         except Exception:
-            if self._connection.in_transaction:
-                self._connection.execute("ROLLBACK")
             self._connection.close()
             raise
 
