@@ -135,10 +135,45 @@ jobs:
             '
           printf '%s\n' 'custom_public_engine_consumer=passed_on_restored_bundle' 'full_runtime_backup_restore=passed' >> artifacts/docker-acceptance.txt
           printf '%s\n' 'backup and restore reports are included in the Docker run logs' >> artifacts/docker-acceptance.txt
+      - name: Verify isolated Docker network ingress, TLS, token, and CIDR policy
+        run: |
+          set -euo pipefail
+          image="d2d-local-smoke:${GITHUB_SHA}"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout artifacts/network-test.key \
+            -out artifacts/network-test.crt -subj '/CN=d2d-network-test' -days 1
+          chmod 0644 artifacts/network-test.key artifacts/network-test.crt
+          docker network create --driver bridge --subnet 172.31.240.0/24 d2d-network-acceptance
+          token='d2d-ci-network-token-not-a-production-secret'
+          docker run -d --name d2d-network-server \
+            --network d2d-network-acceptance --ip 172.31.240.2 \
+            -e "D2D_REST_BEARER_TOKEN=${token}" \
+            --mount "type=bind,source=${PWD}/artifacts/network-test.crt,target=/tmp/server.crt,readonly" \
+            --mount "type=bind,source=${PWD}/artifacts/network-test.key,target=/tmp/server.key,readonly" \
+            --entrypoint d2d "${image}" serve --host 0.0.0.0 --port 8765 \
+            --tls-certfile /tmp/server.crt --tls-keyfile /tmp/server.key \
+            --trusted-client-cidr 172.31.240.10/32
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec d2d-network-server python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" -eq 1
+          docker run --rm --network d2d-network-acceptance --ip 172.31.240.10 \
+            --entrypoint python "${image}" -c 'import ssl,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); p=urllib.request.urlopen(r,context=c,timeout=5); assert p.status==200; assert b"ready" in p.read()'
+          docker run --rm --network d2d-network-acceptance --ip 172.31.240.11 \
+            --entrypoint python "${image}" -c 'import json,ssl,urllib.error,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); 
+          try: urllib.request.urlopen(r,context=c,timeout=5)
+          except urllib.error.HTTPError as e: assert e.code==403 and json.loads(e.read())=={"error":"client_address_not_trusted"}
+          else: raise SystemExit("untrusted CIDR was allowed")'
+          printf '%s\n' 'docker_network_allowed_cidr=172.31.240.10/32:passed' 'docker_network_denied_cidr=172.31.240.11/32:passed' 'docker_network_tls_and_bearer_auth=passed' >> artifacts/docker-acceptance.txt
       - name: Clean up
         if: always()
         run: |
-          docker rm --force d2d-local-smoke || true
+          docker rm --force d2d-local-smoke d2d-network-server || true
+          docker network rm d2d-network-acceptance || true
           docker volume rm d2d-local-smoke-data || true
       - name: Upload Docker acceptance report
         if: always()
