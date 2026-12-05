@@ -11,10 +11,10 @@ import pytest
 
 from d2d.cli import build_parser
 from d2d.core.offhost_archive import (
-    _s3_client,
     pack_runtime_bundle,
     unpack_runtime_bundle,
     validate_s3_endpoint_url,
+    upload_runtime_archive,
 )
 
 _BUNDLE_FILES = (
@@ -155,4 +155,12 @@ def test_offhost_sdk_is_loaded_only_when_remote_operation_is_requested(
     # The local CLI remains usable without importing the optional AWS SDK.
     assert build_parser().prog == "d2d"
     with pytest.raises(RuntimeError, match="optional S3 SDK.*AWS credentials"):
-        _s3_client(endpoint_url=None, timeout_seconds=30)
+        upload_runtime_archive(
+            catalog="unused.duckdb",
+            evidence_db="unused-evidence.sqlite",
+            trace_db="unused-traces.sqlite",
+            history_db="unused-history.sqlite",
+            bucket="archive-bucket",
+            object_key="runtime/backup.age",
+            recipient="age1publicrecipient",
+        )
