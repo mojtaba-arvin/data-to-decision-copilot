@@ -81,7 +81,7 @@ def _s3_client(
     except ImportError as error:
         raise RuntimeError(
             "off-host archive commands require the optional boto3 dependency; "
-            "install it with pip install boto3"
+            "install the optional S3 SDK with pip install 'boto3>=1.35,<2'; AWS credentials are needed only for an actual AWS destination"
         ) from error
     values = (timeout_seconds, connect_timeout_seconds, read_timeout_seconds)
     if any(not math.isfinite(value) or value <= 0 for value in values):
