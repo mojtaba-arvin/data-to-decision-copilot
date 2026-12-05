@@ -149,16 +149,16 @@ jobs:
         run: |
           set -euo pipefail
           image="d2d-local-smoke:${GITHUB_SHA}"
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout artifacts/network-test.key \
-            -out artifacts/network-test.crt -subj '/CN=d2d-network-test' -days 1
-          chmod 0644 artifacts/network-test.key artifacts/network-test.crt
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout $RUNNER_TEMP/d2d-network-test.key \
+            -out $RUNNER_TEMP/d2d-network-test.crt -subj '/CN=d2d-network-test' -days 1
+          chmod 0644 $RUNNER_TEMP/d2d-network-test.key $RUNNER_TEMP/d2d-network-test.crt
           docker network create --driver bridge --subnet 172.31.240.0/24 d2d-network-acceptance
           token='d2d-ci-network-token-not-a-production-secret'
           docker run -d --name d2d-network-server \
             --network d2d-network-acceptance --ip 172.31.240.2 \
             -e "D2D_REST_BEARER_TOKEN=${token}" \
-            --mount "type=bind,source=${PWD}/artifacts/network-test.crt,target=/tmp/server.crt,readonly" \
-            --mount "type=bind,source=${PWD}/artifacts/network-test.key,target=/tmp/server.key,readonly" \
+            --mount "type=bind,source=${PWD}/$RUNNER_TEMP/d2d-network-test.crt,target=/tmp/server.crt,readonly" \
+            --mount "type=bind,source=${PWD}/$RUNNER_TEMP/d2d-network-test.key,target=/tmp/server.key,readonly" \
             --entrypoint d2d "${image}" serve --host 0.0.0.0 --port 8765 \
             --tls-certfile /tmp/server.crt --tls-keyfile /tmp/server.key \
             --trusted-client-cidr 172.31.240.10/32
