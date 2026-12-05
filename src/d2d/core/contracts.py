@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Confidence(StrEnum):
+    """Ordinal display label only; never a calibrated probability or numeric score."""
+
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
