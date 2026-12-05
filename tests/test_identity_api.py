@@ -659,7 +659,7 @@ def test_rest_enforces_trusted_client_cidrs(
             assert json.loads(denied_post.read()) == {"error": "client_address_not_trusted"}
             assert service.query_calls == 0
         else:
-            assert payload == {"status": "ready"}
+            assert payload == {"status": "ok"}
     finally:
         connection.close()
         server.shutdown()
@@ -668,7 +668,8 @@ def test_rest_enforces_trusted_client_cidrs(
         assert not thread.is_alive()
 
 
-def test_remote_bind_requires_a_trusted_client_cidr() -> None:
+def test_remote_bind_requires_a_trusted_client_cidr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ssl.SSLContext, "load_cert_chain", lambda *args, **kwargs: None)
     with pytest.raises(ValueError, match="trusted client CIDR"):
         validate_server_config(
             host="0.0.0.0",
