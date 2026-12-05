@@ -142,8 +142,6 @@ def validate_server_config(
         networks = tuple(ipaddress.ip_network(item, strict=False) for item in trusted_client_cidrs)
     except ValueError as exc:
         raise ValueError("trusted client CIDRs must be valid IP networks") from exc
-    if not is_loopback and not local_container_bind and not networks:
-        raise ValueError("remote REST binds require at least one trusted client CIDR")
     if not is_loopback and not local_container_bind and (
         (not bearer_token and not identity_registry_configured)
         or not tls_certfile
@@ -161,6 +159,8 @@ def validate_server_config(
             context.load_cert_chain(certfile=tls_certfile, keyfile=tls_keyfile)
         except (OSError, ssl.SSLError) as exc:
             raise ValueError("REST TLS certificate/key could not be loaded") from exc
+    if not is_loopback and not local_container_bind and not networks:
+        raise ValueError("remote REST binds require at least one trusted client CIDR")
 
 
 def create_server(
