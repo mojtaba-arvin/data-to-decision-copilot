@@ -163,12 +163,16 @@ def test_remote_bind_rejects_missing_identity_or_shared_token() -> None:
             port=8443,
             tls_certfile="/tmp/server.crt",
             tls_keyfile="/tmp/server.key",
+            trusted_client_cidrs=("10.20.0.0/16",),
         )
 
 
 def test_insecure_container_bind_requires_explicit_opt_in() -> None:
     with pytest.raises(ValueError, match="principal registry"):
-        validate_server_config(host="0.0.0.0", port=8765)
+        validate_server_config(
+            host="0.0.0.0", port=8765,
+            trusted_client_cidrs=("10.20.0.0/16",),
+        )
 
     validate_server_config(
         host="0.0.0.0",
