@@ -141,6 +141,11 @@ def request() -> DecisionGenerationRequest:
     )
 
 
+def test_confidence_labels_are_ordinal_categories_not_probabilities():
+    assert tuple(item.value for item in Confidence) == ("low", "medium", "high")
+    assert all(not isinstance(item.value, (int, float)) for item in Confidence)
+
+
 def test_semantic_release_gate_is_hard_closed_by_default():
     provider = Provider(output())
     result = planner(provider).generate(request=request(), evidence_store=Journal(evidence()))

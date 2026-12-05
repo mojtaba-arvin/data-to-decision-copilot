@@ -119,26 +119,80 @@ jobs:
           set -euo pipefail
           docker stop d2d-local-smoke
           image="d2d-local-smoke:${GITHUB_SHA}"
-          docker run --rm --read-only \
+          recovery_output="$(docker run --rm --read-only \
             --mount type=volume,source=d2d-local-smoke-data,target=/data \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
             --entrypoint sh "$image" -c '
               set -eu
+              backup_start_ns="$(python -c "import time; print(time.time_ns())")"
               d2d recovery backup --catalog /data/analytics.duckdb \
                 --evidence-db /data/evidence.sqlite --trace-db /data/traces.sqlite \
                 --history-db /data/history.sqlite --output /tmp/d2d-recovery > /tmp/backup.json
+              backup_end_ns="$(python -c "import time; print(time.time_ns())")"
+              restore_start_ns="$(python -c "import time; print(time.time_ns())")"
               d2d recovery restore --bundle /tmp/d2d-recovery \
                 --output /tmp/d2d-restored > /tmp/restore.json
               python -c "import json; p=json.load(open(\"/tmp/restore.json\")); assert p[\"artifacts_verified\"] == 4, p; assert p[\"evidence_records\"] > 0, p; assert p[\"decision_trace_records\"] > 0, p; assert p[\"traces_evidence_checked\"] > 0, p"
               python -c "from d2d import Engine,EngineCapability,EngineConfig,ExecutionContext,QueryRequest; c=ExecutionContext(subject_id=\"ci-custom-consumer\",tenant_id=\"local\",capabilities=frozenset(EngineCapability)); cfg=EngineConfig(catalog_path=\"/tmp/d2d-restored/catalog.duckdb\",evidence_path=\"/tmp/d2d-restored/evidence.sqlite\",history_path=\"/tmp/d2d-restored/query-history.sqlite\",trace_path=\"/tmp/d2d-restored/decision-traces.sqlite\"); e=Engine.open(cfg); r=e.query(QueryRequest(\"count rows in sales\"),context=c); assert r.rows==((4,),),r; assert e.verify_evidence(context=c).valid; assert e.verify_traces(context=c).valid; e.close()"
+              restore_ready_ns="$(python -c "import time; print(time.time_ns())")"
+              export BACKUP_START_NS="$backup_start_ns" BACKUP_END_NS="$backup_end_ns" RESTORE_START_NS="$restore_start_ns" RESTORE_READY_NS="$restore_ready_ns"
+              python -c "import json; b=json.load(open(\"/tmp/backup.json\")); r=json.load(open(\"/tmp/restore.json\")); keys=(\"evidence_records\",\"decision_trace_records\",\"query_history_records\",\"evidence_head_sha256\",\"decision_trace_head_sha256\"); assert all(b[k]==r[k] for k in keys), (b,r)"
+              python -c "import json,os; r=json.load(open(\"/tmp/restore.json\")); backup_ms=(int(os.environ[\"BACKUP_END_NS\"])-int(os.environ[\"BACKUP_START_NS\"]))/1e6; rto_ms=(int(os.environ[\"RESTORE_READY_NS\"])-int(os.environ[\"RESTORE_START_NS\"]))/1e6; print(\"RECOVERY_ACCEPTANCE_JSON=\"+json.dumps({\"environment\":\"docker-ci\",\"backup_duration_ms\":round(backup_ms,2),\"restore_to_engine_ready_ms\":round(rto_ms,2),\"observed_rpo_lost_records\":0,\"evidence_records\":r[\"evidence_records\"],\"decision_trace_records\":r[\"decision_trace_records\"],\"query_history_records\":r[\"query_history_records\"],\"verified_artifacts\":r[\"artifacts_verified\"]},sort_keys=True))"
               cat /tmp/backup.json /tmp/restore.json
-            '
+            ' )"
+          printf '%s\\n' "$recovery_output" | tee artifacts/recovery-acceptance.log
+          printf '%s\\n' "$recovery_output" | sed -n 's/^RECOVERY_ACCEPTANCE_JSON=//p' > artifacts/recovery-acceptance.json
+          test -s artifacts/recovery-acceptance.json
           printf '%s\n' 'custom_public_engine_consumer=passed_on_restored_bundle' 'full_runtime_backup_restore=passed' >> artifacts/docker-acceptance.txt
           printf '%s\n' 'backup and restore reports are included in the Docker run logs' >> artifacts/docker-acceptance.txt
+      - name: Verify isolated Docker network ingress, TLS, token, and CIDR policy
+        run: |
+          set -euo pipefail
+          image="d2d-local-smoke:${GITHUB_SHA}"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout $RUNNER_TEMP/d2d-network-test.key \
+            -out $RUNNER_TEMP/d2d-network-test.crt -subj '/CN=d2d-network-test' -days 1
+          chmod 0644 $RUNNER_TEMP/d2d-network-test.key $RUNNER_TEMP/d2d-network-test.crt
+          docker network create --driver bridge --subnet 172.31.240.0/24 d2d-network-acceptance
+          token='d2d-ci-network-token-not-a-production-secret'
+          docker run -d --name d2d-network-server \
+            --network d2d-network-acceptance --ip 172.31.240.2 \
+            -e "D2D_REST_BEARER_TOKEN=${token}" \
+            --mount "type=bind,source=$RUNNER_TEMP/d2d-network-test.crt,target=/tmp/server.crt,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/d2d-network-test.key,target=/tmp/server.key,readonly" \
+            --entrypoint sh "${image}" -c '
+              set -eu
+              d2d demo --output /data/analytics.duckdb
+              exec d2d serve --catalog /data/analytics.duckdb \
+                --evidence-db /data/evidence.sqlite --history-db /data/history.sqlite \
+                --trace-db /data/traces.sqlite --host 0.0.0.0 --port 8765 \
+                --tls-certfile /tmp/server.crt --tls-keyfile /tmp/server.key \
+                --trusted-client-cidr 172.31.240.10/32
+            '
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec d2d-network-server python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "${ready}" -ne 1 ]; then
+            docker logs d2d-network-server
+            exit 1
+          fi
+          docker run --rm --network d2d-network-acceptance --ip 172.31.240.10 \
+            --entrypoint python "${image}" -c 'import ssl,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); p=urllib.request.urlopen(r,context=c,timeout=5); assert p.status==200; assert b"ok" in p.read()'
+          docker run --rm --network d2d-network-acceptance --ip 172.31.240.11 \
+            --entrypoint python "${image}" -c 'import json,ssl,urllib.error,urllib.request; c=ssl._create_unverified_context(); r=urllib.request.Request("https://172.31.240.2:8765/health",headers={"Authorization":"Bearer d2d-ci-network-token-not-a-production-secret"}); 
+          try: urllib.request.urlopen(r,context=c,timeout=5)
+          except urllib.error.HTTPError as e: assert e.code==403 and json.loads(e.read())=={"error":"client_address_not_trusted"}
+          else: raise SystemExit("untrusted CIDR was allowed")'
+          printf '%s\n' 'docker_network_allowed_cidr=172.31.240.10/32:passed' 'docker_network_denied_cidr=172.31.240.11/32:passed' 'docker_network_tls_and_bearer_auth=passed' >> artifacts/docker-acceptance.txt
       - name: Clean up
         if: always()
         run: |
-          docker rm --force d2d-local-smoke || true
+          docker rm --force d2d-local-smoke d2d-network-server || true
+          docker network rm d2d-network-acceptance || true
           docker volume rm d2d-local-smoke-data || true
       - name: Upload Docker acceptance report
         if: always()

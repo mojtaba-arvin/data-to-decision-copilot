@@ -293,6 +293,10 @@ def build_parser() -> argparse.ArgumentParser:
             )
             command.add_argument("--tls-certfile", help="PEM server certificate (required for remote binds)")
             command.add_argument("--tls-keyfile", help="PEM private key (required for remote binds)")
+            command.add_argument(
+                "--trusted-client-cidr", action="append", default=[],
+                help="Trusted source CIDR for remote REST access; may be repeated (remote binds require at least one)",
+            )
     return parser
 
 
@@ -721,6 +725,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             tls_keyfile=args.tls_keyfile,
             identity_registry_configured=identity_registry is not None,
             allow_insecure_container_bind=args.allow_insecure_container_bind,
+            trusted_client_cidrs=tuple(args.trusted_client_cidr),
         )
     protected_paths: list[str | Path] = []
     if args.command in {"query", "serve", "mcp"}:
@@ -862,6 +867,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 tls_certfile=args.tls_certfile, tls_keyfile=args.tls_keyfile,
                 identity_registry=identity_registry,
                 allow_insecure_container_bind=args.allow_insecure_container_bind,
+                trusted_client_cidrs=tuple(args.trusted_client_cidr),
             )
             logging.basicConfig(level=logging.INFO, format="%(message)s")
             serve_thread = Thread(
