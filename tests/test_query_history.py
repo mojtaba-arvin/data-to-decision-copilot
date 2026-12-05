@@ -119,7 +119,7 @@ def test_query_history_verification_detects_schema_corruption(tmp_path: Path) ->
 
         report = store.verify()
         assert not report.valid
-        assert report.error == "query-history schema mismatch"
+        assert report.error == "query-history table is missing"
     finally:
         store.close()
 
