@@ -5,7 +5,11 @@ from typing import Any
 
 import pytest
 
-from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
+from d2d.query_history import (
+    QueryHistoryItem,
+    SQLiteQueryHistoryStore,
+    verify_history_database,
+)
 
 
 def item(index: int) -> QueryHistoryItem:
@@ -350,6 +354,96 @@ def test_query_history_rejects_removed_version_metadata_without_repair(
         }
         assert "query_history_meta" not in tables
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+
+def test_query_history_rejects_missing_history_table_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "missing-history-table.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE query_history")
+
+    report = verify_history_database(path)
+    assert not report.valid
+    assert report.error == "query-history table is missing"
+    with pytest.raises(RuntimeError, match="query-history table is missing"):
+        SQLiteQueryHistoryStore(path)
+
+    with sqlite3.connect(path) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+    assert "query_history" not in tables
+    assert "query_history_meta" in tables
+
+
+def test_query_history_rejects_malformed_history_columns_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "malformed-history-table.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE query_history")
+        connection.execute(
+            """
+            CREATE TABLE query_history (
+                sequence INTEGER PRIMARY KEY,
+                question TEXT NOT NULL
+            )
+            """
+        )
+
+    report = verify_history_database(path)
+    assert not report.valid
+    assert report.error == "query-history schema mismatch"
+    with pytest.raises(RuntimeError, match="query-history schema mismatch"):
+        SQLiteQueryHistoryStore(path)
+
+    with sqlite3.connect(path) as connection:
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(query_history)")
+        }
+    assert columns == {"sequence", "question"}
+
+
+def test_query_history_rejects_malformed_metadata_columns_without_repair(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "malformed-history-metadata.sqlite"
+    store = SQLiteQueryHistoryStore(path)
+    store.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE query_history_meta")
+        connection.execute(
+            """
+            CREATE TABLE query_history_meta (
+                key TEXT PRIMARY KEY,
+                value INTEGER NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            "INSERT INTO query_history_meta(key, value) VALUES (?, ?)",
+            ("schema_version", 1),
+        )
+
+    report = verify_history_database(path)
+    assert not report.valid
+    assert report.error == "query-history schema metadata mismatch"
+    with pytest.raises(RuntimeError, match="query-history schema metadata mismatch"):
+        SQLiteQueryHistoryStore(path)
+
+    with sqlite3.connect(path) as connection:
+        value_type = connection.execute(
+            "PRAGMA table_info(query_history_meta)"
+        ).fetchall()[1][2]
+    assert value_type == "INTEGER"
+
 
 def test_query_history_verifier_detects_user_version_mismatch(
     tmp_path: Path,
