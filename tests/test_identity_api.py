@@ -646,6 +646,14 @@ def test_rest_enforces_trusted_client_cidrs(
         if expected_status == 403:
             assert payload == {"error": "client_address_not_trusted"}
             assert service.query_calls == 0
+            connection.request(
+                "POST", "/v1/query", body=json.dumps({"question": "count rows"}),
+                headers={"Content-Type": "application/json"},
+            )
+            denied_post = connection.getresponse()
+            assert denied_post.status == 403
+            assert json.loads(denied_post.read()) == {"error": "client_address_not_trusted"}
+            assert service.query_calls == 0
         else:
             assert payload == {"status": "ready"}
     finally:
