@@ -48,7 +48,7 @@ jobs:
       - name: Install project and disposable integration client
         run: |
           uv sync --locked --all-groups
-          uv pip install --python .venv/bin/python boto3
+          uv pip install --python .venv/bin/python 'boto3>=1.35,<2'
       - name: Exercise real age and versioned S3-compatible recovery path
         run: .venv/bin/python scripts/offhost_archive_integration.py
       - name: Exercise complete runtime backup and verified fresh restore
