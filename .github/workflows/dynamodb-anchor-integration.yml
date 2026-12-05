@@ -40,6 +40,6 @@ jobs:
       - name: Install project and disposable integration client
         run: |
           uv sync --locked --all-groups
-          uv pip install --python .venv/bin/python boto3
+          uv pip install --python .venv/bin/python 'boto3>=1.35,<2'
       - name: Exercise DynamoDB conditional head guard
         run: .venv/bin/python scripts/dynamodb_anchor_integration.py
