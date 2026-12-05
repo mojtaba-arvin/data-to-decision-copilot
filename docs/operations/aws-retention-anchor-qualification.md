@@ -84,10 +84,11 @@ PITR changes, and unexpected principals.
 
 Provision a new empty disposable table and assume the least-privilege workload
 role through the normal AWS SDK credential chain. Do not export static access
-keys. Install the project and the optional boto3 dependency in the operator
+keys. The normal D2D package install does not require AWS tooling. For this
+real-AWS DynamoDB qualification only, install the optional SDK in the operator
 environment, then run:
 
-    uv pip install boto3
+    uv pip install 'boto3>=1.35,<2'
     export AWS_REGION=us-east-1
     export D2D_AWS_GUARD_TABLE=d2d-retention-anchor-qualification
     uv run python scripts/dynamodb_anchor_aws_qualification.py

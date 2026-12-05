@@ -42,14 +42,16 @@ data-owner declaration; it does not change Object Lock or retention.
 
 ## Run
 
-Install the project, optional boto3 dependency, and age binary in the operator
-environment. From the repository root, run uv sync --locked before the
-qualification command. The script creates a synthetic DuckDB catalog containing a
+Install the project and age binary in the operator environment. The normal
+package install does not include or require AWS tooling. Install boto3 only
+for this real-AWS qualification run; AWS credentials are supplied separately
+through the named AWS SSO profiles below. From the repository root, run
+`uv sync --locked` before the qualification command. The script creates a synthetic DuckDB catalog containing a
 random 72 MiB payload, plus empty Evidence, DecisionTrace, and Query History
 journals. This forces the existing transport through multipart upload.
 
     uv sync --locked
-    uv pip install boto3
+    uv pip install 'boto3>=1.35,<2'
     aws sso login --profile archive-admin
     aws sso login --profile workload-admin
     aws sso login --profile d2d-workload
