@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import builtins
 import io
 import tarfile
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -11,6 +14,7 @@ from d2d.core.offhost_archive import (
     pack_runtime_bundle,
     unpack_runtime_bundle,
     validate_s3_endpoint_url,
+    _s3_client,
 )
 
 _BUNDLE_FILES = (
@@ -133,3 +137,22 @@ def test_offhost_endpoint_allowlist_accepts_secure_or_loopback(endpoint: str) ->
 def test_offhost_endpoint_allowlist_rejects_unsafe_destinations(endpoint: str) -> None:
     with pytest.raises(ValueError, match="S3 endpoint URL"):
         validate_s3_endpoint_url(endpoint)
+
+
+def test_offhost_sdk_is_loaded_only_when_remote_operation_is_requested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_import = builtins.__import__
+
+    def without_optional_sdk(*args: Any, **kwargs: Any) -> ModuleType:
+        name = args[0] if args else kwargs.get("name")
+        if name in {"boto3", "botocore.config"}:
+            raise ModuleNotFoundError(f"No module named '{name}'")
+        return original_import(*args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_optional_sdk)
+
+    # The local CLI remains usable without importing the optional AWS SDK.
+    assert build_parser().prog == "d2d"
+    with pytest.raises(RuntimeError, match="optional S3 SDK.*AWS credentials"):
+        _s3_client(endpoint_url=None, timeout_seconds=30)
