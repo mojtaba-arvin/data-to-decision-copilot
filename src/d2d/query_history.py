@@ -63,7 +63,7 @@ def _query_history_schema_error(
         if allow_legacy and tables == {"query_history"}:
             return None
         return "query-history schema version metadata is missing or inconsistent"
-    if tables != _QUERY_HISTORY_TABLES:
+    if frozenset(tables) != _QUERY_HISTORY_TABLES:
         return "query-history schema tables mismatch"
     if (
         _table_signature(connection, "query_history_meta")
