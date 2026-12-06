@@ -14,7 +14,7 @@ Provide an explicit, bounded CSV/Parquet adapter that can inspect local file sch
 - Input files are copied through no-follow descriptors into a private temporary snapshot before parsing.
 - The adapter enforces a total source-byte ceiling and bounds the file count and discovered columns through shared DiscoveryLimits.
 - CSV inference uses an explicit positive sample-size bound.
-- `catalog_path=m":memory:"` (the default) creates an isolated in-memory catalog; explicit file paths create a persistent DuckDB catalog by materializing relations as `source_0001`, `source_0002`, and so on.
+- `catalog_path=":memory:"` (the default) creates an isolated in-memory catalog; explicit file paths create a persistent DuckDB catalog by materializing relations as `source_0001`, `source_0002`, and so on.
 - Persistent mode closes the write connection and reopens the catalog read-only with external access and extension loading disabled before exposing the metadata protocol.
 - The adapter exposes DataSource metadata methods and no arbitrary SQL execution method. Row query execution remains a separate QueryExecutor capability.
 - The persistent adapter mode currently does not provide table-name mapping, catalog provenance sidecar, atomic publication/no-overwrite guarantee, or user-facing CLI onboarding. Those are governed by ADR 0024 / Issue #324.
