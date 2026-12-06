@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from d2d.core.retention_audit import (
+    RetentionAnchorIdentity,
     RetentionDeletionCompletion,
     RetentionDeletionIntent,
     RetentionDeletionJournal,
@@ -23,6 +24,14 @@ def _intent() -> RetentionDeletionIntent:
         policy_revision=4,
         policy_sha256="a" * 64,
         plan_sha256="f" * 64,
+        current_anchor=RetentionAnchorIdentity(
+            anchor_id="anchor-current", generation=3, sha256="1" * 64,
+            previous_anchor_sha256="0" * 64, verification_evidence_sha256="2" * 64,
+        ),
+        next_anchor=RetentionAnchorIdentity(
+            anchor_id="anchor-next", generation=4, sha256="3" * 64,
+            previous_anchor_sha256="1" * 64, verification_evidence_sha256="4" * 64,
+        ),
         actor="operator-01",
         approval_reference="change-approval-2026-001",
         requested_at_utc="2026-12-03T10:00:00Z",
@@ -58,6 +67,20 @@ def _intent() -> RetentionDeletionIntent:
     )
 
 
+
+def test_intent_requires_a_contiguous_next_anchor() -> None:
+    intent = _intent()
+    invalid_next = RetentionAnchorIdentity(
+        anchor_id="anchor-next-invalid",
+        generation=intent.current_anchor.generation + 2,
+        sha256="5" * 64,
+        previous_anchor_sha256=intent.current_anchor.sha256,
+        verification_evidence_sha256="6" * 64,
+    )
+    with pytest.raises(ValueError, match="next anchor generation"):
+        replace(intent, next_anchor=invalid_next)
+
+
 def test_intent_is_durable_idempotent_and_recoverable_as_pending(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
     try:
@@ -69,6 +92,47 @@ def test_intent_is_durable_idempotent_and_recoverable_as_pending(tmp_path: Path)
         assert report.valid is True
         assert report.records_checked == 1
         assert report.pending_deletion_ids == ("delete-pair-001",)
+    finally:
+        journal.close()
+
+
+
+def test_legacy_intent_remains_auditable_but_cannot_be_completed(tmp_path: Path) -> None:
+    journal = RetentionDeletionJournal(tmp_path / "legacy-retention.sqlite")
+    legacy_payload: dict[str, object] = {
+        "pair_id": "pair-001", "policy_id": "retention-policy", "policy_revision": 4,
+        "policy_sha256": "a" * 64, "plan_sha256": "f" * 64, "actor": "operator-01",
+        "approval_reference": "change-approval-2026-001",
+        "requested_at_utc": "2026-12-03T10:00:00Z",
+        "plan_expires_at_utc": "2026-12-03T10:15:00Z",
+        "segments": [
+            {"kind": "evidence", "segment_id": "evidence-001", "sha256": "b" * 64,
+             "sequence_start": 1, "sequence_end": 50},
+            {"kind": "decision_trace", "segment_id": "trace-001", "sha256": "c" * 64,
+             "sequence_start": 1, "sequence_end": 20},
+        ],
+        "surviving_copies": [
+            {"copy_id": "copy-a", "failure_domain": "host-a", "verification_sha256": "d" * 64},
+            {"copy_id": "copy-b", "failure_domain": "host-b", "verification_sha256": "e" * 64},
+        ],
+    }
+    try:
+        with journal._lock:
+            journal._connection.execute("BEGIN IMMEDIATE")
+            journal._append("legacy-delete-001", "intent", legacy_payload)
+            journal._connection.execute("COMMIT")
+        report = journal.verify()
+        assert report.valid
+        assert report.pending_deletion_ids == ("legacy-delete-001",)
+        with pytest.raises(ValueError, match="anchor identity binding"):
+            journal.record_completion(
+                RetentionDeletionCompletion(
+                    deletion_id="legacy-delete-001",
+                    completed_at_utc="2026-12-03T10:01:00Z",
+                    deleted_segment_ids=("evidence-001", "trace-001"),
+                )
+            )
+        assert journal.pending_deletion_ids() == ("legacy-delete-001",)
     finally:
         journal.close()
 

@@ -20,6 +20,7 @@ from typing import Literal, cast
 from d2d.core.journal_lock import journal_write_lock
 
 RETENTION_AUDIT_SCHEMA_VERSION = 1
+RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION = 2
 _GENESIS = "0" * 64
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -84,6 +85,80 @@ class RetentionSurvivingCopy:
         _digest(self.verification_sha256, "verification_sha256")
 
 
+
+@dataclass(frozen=True, slots=True)
+class RetentionAnchorIdentity:
+    """Metadata identity for an independently verified retained-prefix anchor.
+
+    This value object validates shape and chain succession only. Callers must
+    construct it from the upstream anchor verifier's evidence; it does not
+    authenticate the source evidence or read the independent guard.
+    """
+
+    anchor_id: str
+    generation: int
+    sha256: str
+    previous_anchor_sha256: str | None
+    verification_evidence_sha256: str
+
+    def __post_init__(self) -> None:
+        _identifier(self.anchor_id, "anchor_id")
+        if isinstance(self.generation, bool) or not isinstance(self.generation, int) or self.generation < 1:
+            raise ValueError("anchor generation must be a positive integer")
+        _digest(self.sha256, "anchor sha256")
+        if self.previous_anchor_sha256 is not None:
+            if not isinstance(self.previous_anchor_sha256, str):
+                raise ValueError("previous_anchor_sha256 must be a digest or null")
+            _digest(self.previous_anchor_sha256, "previous_anchor_sha256")
+        _digest(self.verification_evidence_sha256, "anchor verification evidence sha256")
+
+    def to_document(self) -> dict[str, object]:
+        return {
+            "anchor_id": self.anchor_id,
+            "generation": self.generation,
+            "sha256": self.sha256,
+            "previous_anchor_sha256": self.previous_anchor_sha256,
+            "verification_evidence_sha256": self.verification_evidence_sha256,
+        }
+
+    @classmethod
+    def from_document(cls, document: object) -> RetentionAnchorIdentity:
+        expected = {
+            "anchor_id", "generation", "sha256", "previous_anchor_sha256",
+            "verification_evidence_sha256",
+        }
+        if not isinstance(document, dict) or set(document) != expected:
+            raise ValueError("retention anchor identity fields are incomplete or unexpected")
+        if not isinstance(document["anchor_id"], str):
+            raise ValueError("anchor_id is invalid")
+        if isinstance(document["generation"], bool) or not isinstance(document["generation"], int):
+            raise ValueError("anchor generation must be a positive integer")
+        if not isinstance(document["sha256"], str):
+            raise ValueError("anchor sha256 must be a lowercase SHA-256 digest")
+        previous = document["previous_anchor_sha256"]
+        if previous is not None and not isinstance(previous, str):
+            raise ValueError("previous_anchor_sha256 must be a digest or null")
+        if not isinstance(document["verification_evidence_sha256"], str):
+            raise ValueError("anchor verification evidence sha256 is invalid")
+        return cls(
+            anchor_id=document["anchor_id"],
+            generation=document["generation"],
+            sha256=document["sha256"],
+            previous_anchor_sha256=previous,
+            verification_evidence_sha256=document["verification_evidence_sha256"],
+        )
+
+    def validate_successor(self, next_anchor: RetentionAnchorIdentity) -> None:
+        if not isinstance(next_anchor, RetentionAnchorIdentity):
+            raise ValueError("next anchor identity is required")
+        if next_anchor.generation != self.generation + 1:
+            raise ValueError("next anchor generation must advance by exactly one")
+        if next_anchor.previous_anchor_sha256 != self.sha256:
+            raise ValueError("next anchor must extend the current anchor digest")
+        if next_anchor.anchor_id == self.anchor_id:
+            raise ValueError("next anchor ID must differ from the current anchor ID")
+
+
 @dataclass(frozen=True, slots=True)
 class RetentionDeletionIntent:
     """Operator-authorized intent; recording it does not delete anything."""
@@ -94,6 +169,8 @@ class RetentionDeletionIntent:
     policy_revision: int
     policy_sha256: str
     plan_sha256: str
+    current_anchor: RetentionAnchorIdentity
+    next_anchor: RetentionAnchorIdentity
     actor: str
     approval_reference: str
     requested_at_utc: str
@@ -114,6 +191,9 @@ class RetentionDeletionIntent:
             raise ValueError("policy_revision must be positive")
         _digest(self.policy_sha256, "policy_sha256")
         _digest(self.plan_sha256, "plan_sha256")
+        if not isinstance(self.current_anchor, RetentionAnchorIdentity):
+            raise ValueError("current anchor identity is required")
+        self.current_anchor.validate_successor(self.next_anchor)
         requested = _utc(self.requested_at_utc, "requested_at_utc")
         expires = _utc(self.plan_expires_at_utc, "plan_expires_at_utc")
         if expires <= requested:
@@ -271,6 +351,9 @@ class RetentionDeletionJournal:
             "policy_revision": intent.policy_revision,
             "policy_sha256": intent.policy_sha256,
             "plan_sha256": intent.plan_sha256,
+            "payload_schema_version": RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION,
+            "current_anchor": intent.current_anchor.to_document(),
+            "next_anchor": intent.next_anchor.to_document(),
             "actor": intent.actor,
             "approval_reference": intent.approval_reference,
             "requested_at_utc": intent.requested_at_utc,
@@ -315,6 +398,13 @@ class RetentionDeletionJournal:
                 if row is None:
                     raise ValueError("deletion completion has no durable intent")
                 intent_payload = json.loads(str(row["payload_json"]))
+                payload_version = intent_payload.get("payload_schema_version", 1)
+                if (
+                    isinstance(payload_version, bool)
+                    or not isinstance(payload_version, int)
+                    or payload_version != RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION
+                ):
+                    raise ValueError("legacy retention intent lacks anchor identity binding")
                 requested_at = _utc(
                     str(intent_payload["requested_at_utc"]), "requested_at_utc"
                 )
@@ -379,6 +469,18 @@ class RetentionDeletionJournal:
                     event_type = str(row["event_type"])
                     deletion_id = str(row["deletion_id"])
                     if event_type == "intent":
+                        payload_version = payload.get("payload_schema_version", 1)
+                        if isinstance(payload_version, bool) or not isinstance(payload_version, int):
+                            raise ValueError("retention intent payload schema version is invalid")
+                        if payload_version == 1:
+                            if "current_anchor" in payload or "next_anchor" in payload:
+                                raise ValueError("legacy retention intent has partial anchor identity binding")
+                        elif payload_version == RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION:
+                            current_anchor = RetentionAnchorIdentity.from_document(payload.get("current_anchor"))
+                            next_anchor = RetentionAnchorIdentity.from_document(payload.get("next_anchor"))
+                            current_anchor.validate_successor(next_anchor)
+                        else:
+                            raise ValueError("unsupported retention intent payload schema version")
                         intents[deletion_id] = payload
                     elif event_type == "completion":
                         if deletion_id not in intents:
@@ -431,6 +533,8 @@ class RetentionDeletionJournal:
 
 __all__ = [
     "RETENTION_AUDIT_SCHEMA_VERSION",
+    "RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION",
+    "RetentionAnchorIdentity",
     "RetentionAuditReport",
     "RetentionDeletionCompletion",
     "RetentionDeletionIntent",

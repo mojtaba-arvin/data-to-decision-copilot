@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from d2d.core.retention_audit import RetentionAnchorIdentity
 from d2d.core.retention_policy import (
     RETENTION_POLICY_SCHEMA_VERSION,
     RetentionCandidate,
@@ -58,6 +59,19 @@ def _candidate(now: datetime, **overrides: object) -> RetentionCandidate:
     }
     values.update(overrides)
     return RetentionCandidate(**values)  # type: ignore[arg-type]
+
+
+
+def _anchor_pair() -> tuple[RetentionAnchorIdentity, RetentionAnchorIdentity]:
+    current = RetentionAnchorIdentity(
+        anchor_id="anchor-current", generation=3, sha256="1" * 64,
+        previous_anchor_sha256="0" * 64, verification_evidence_sha256="2" * 64,
+    )
+    next_anchor = RetentionAnchorIdentity(
+        anchor_id="anchor-next", generation=4, sha256="3" * 64,
+        previous_anchor_sha256=current.sha256, verification_evidence_sha256="4" * 64,
+    )
+    return current, next_anchor
 
 
 def test_policy_round_trips_canonically_and_hash_is_stable() -> None:
@@ -246,6 +260,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
 
     now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
     candidate = _candidate(now)
+    current_anchor, next_anchor = _anchor_pair()
     segments = (
         RetentionSegmentRef(
             kind="evidence", segment_id="evidence-1", sha256="c" * 64,
@@ -259,12 +274,14 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
     policy = _policy()
     plan_expires_at_utc = "2026-12-02T12:15:00Z"
     approved_plan_sha256 = retention_candidate_plan_sha256(
-        policy, candidate, segments, plan_expires_at_utc
+        policy, candidate, segments, plan_expires_at_utc,
+        current_anchor=current_anchor, next_anchor=next_anchor,
     )
     intent = prepare_retention_deletion_intent(
         policy, candidate, deletion_id="delete-pair-001",
         actor="operator-01", approval_reference="change-approval-001",
         approved_plan_sha256=approved_plan_sha256,
+            current_anchor=current_anchor, next_anchor=next_anchor,
         plan_expires_at_utc=plan_expires_at_utc,
         requested_at_utc="2026-12-02T12:00:00Z", segments=segments, now_utc=now,
     )
@@ -278,6 +295,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             deletion_id="delete-pair-002", actor="operator-01",
             approval_reference="change-approval-002",
             approved_plan_sha256=approved_plan_sha256,
+            current_anchor=current_anchor, next_anchor=next_anchor,
             plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
@@ -292,6 +310,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             _policy(), candidate, deletion_id="delete-pair-003",
             actor="operator-01", approval_reference="change-approval-003",
             approved_plan_sha256=approved_plan_sha256,
+            current_anchor=current_anchor, next_anchor=next_anchor,
             plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=wrong_pair, now_utc=now,
@@ -302,6 +321,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             _policy(), candidate, deletion_id="delete-pair-004",
             actor="operator-01", approval_reference="",
             approved_plan_sha256=approved_plan_sha256,
+            current_anchor=current_anchor, next_anchor=next_anchor,
             plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
@@ -313,6 +333,7 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
 
     now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
     candidate = _candidate(now)
+    current_anchor, next_anchor = _anchor_pair()
     segments = (
         RetentionSegmentRef(
             kind="evidence", segment_id="evidence-1", sha256="c" * 64,
@@ -326,7 +347,8 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
     approved_policy = _policy()
     plan_expires_at_utc = "2026-12-02T12:15:00Z"
     approved_digest = retention_candidate_plan_sha256(
-        approved_policy, candidate, segments, plan_expires_at_utc
+        approved_policy, candidate, segments, plan_expires_at_utc,
+        current_anchor=current_anchor, next_anchor=next_anchor,
     )
 
     with pytest.raises(ValueError, match="current retention plan digest"):
@@ -335,6 +357,24 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
             deletion_id="delete-stale-policy", actor="operator-01",
             approval_reference="change-approval-stale",
             approved_plan_sha256=approved_digest,
+            current_anchor=current_anchor, next_anchor=next_anchor,
+            plan_expires_at_utc=plan_expires_at_utc,
+            requested_at_utc="2026-12-02T12:00:00Z",
+            segments=segments, now_utc=now,
+        )
+
+
+    changed_next_anchor = RetentionAnchorIdentity(
+        anchor_id="anchor-next-changed", generation=4, sha256="5" * 64,
+        previous_anchor_sha256=current_anchor.sha256,
+        verification_evidence_sha256="6" * 64,
+    )
+    with pytest.raises(ValueError, match="current retention plan digest"):
+        prepare_retention_deletion_intent(
+            approved_policy, candidate, deletion_id="delete-stale-anchor",
+            actor="operator-01", approval_reference="change-approval-stale-anchor",
+            approved_plan_sha256=approved_digest,
+            current_anchor=current_anchor, next_anchor=changed_next_anchor,
             plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
@@ -353,6 +393,7 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
             deletion_id="delete-stale-segment", actor="operator-01",
             approval_reference="change-approval-stale-segment",
             approved_plan_sha256=approved_digest,
+            current_anchor=current_anchor, next_anchor=next_anchor,
             plan_expires_at_utc=plan_expires_at_utc,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=changed_segments, now_utc=now,
@@ -364,6 +405,7 @@ def test_retention_approval_expires_and_expiry_is_bound_to_digest() -> None:
 
     now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
     candidate = _candidate(now)
+    current_anchor, next_anchor = _anchor_pair()
     segments = (
         RetentionSegmentRef(
             kind="evidence", segment_id="evidence-1", sha256="c" * 64,
@@ -376,13 +418,17 @@ def test_retention_approval_expires_and_expiry_is_bound_to_digest() -> None:
     )
     policy = _policy()
     expires = "2026-12-02T12:15:00Z"
-    approved = retention_candidate_plan_sha256(policy, candidate, segments, expires)
+    approved = retention_candidate_plan_sha256(
+        policy, candidate, segments, expires,
+        current_anchor=current_anchor, next_anchor=next_anchor,
+    )
 
     with pytest.raises(ValueError, match="approval does not match"):
         prepare_retention_deletion_intent(
             policy, candidate, deletion_id="delete-changed-expiry",
             actor="operator-01", approval_reference="change-approval-expiry",
             approved_plan_sha256=approved,
+            current_anchor=current_anchor, next_anchor=next_anchor,
             plan_expires_at_utc="2026-12-02T12:20:00Z",
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=now,
@@ -394,6 +440,7 @@ def test_retention_approval_expires_and_expiry_is_bound_to_digest() -> None:
             policy, candidate, deletion_id="delete-expired-plan",
             actor="operator-01", approval_reference="change-approval-expired",
             approved_plan_sha256=approved,
+            current_anchor=current_anchor, next_anchor=next_anchor,
             plan_expires_at_utc=expires,
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=segments, now_utc=expired_now,
