@@ -104,14 +104,11 @@ class RetentionAnchorIdentity:
         _identifier(self.anchor_id, "anchor_id")
         if (
             isinstance(self.generation, bool)
-            or not isinstance(self.generation, int)
             or self.generation < 1
         ):
             raise ValueError("anchor generation must be a positive integer")
         _digest(self.sha256, "anchor sha256")
         if self.previous_anchor_sha256 is not None:
-            if not isinstance(self.previous_anchor_sha256, str):
-                raise ValueError("previous_anchor_sha256 must be a digest or null")
             _digest(self.previous_anchor_sha256, "previous_anchor_sha256")
         _digest(self.verification_evidence_sha256, "anchor verification evidence sha256")
 
@@ -132,6 +129,7 @@ class RetentionAnchorIdentity:
         }
         if not isinstance(document, dict) or set(document) != expected:
             raise ValueError("retention anchor identity fields are incomplete or unexpected")
+        document = cast(dict[str, object], document)
         if not isinstance(document["anchor_id"], str):
             raise ValueError("anchor_id is invalid")
         if (
@@ -155,8 +153,6 @@ class RetentionAnchorIdentity:
         )
 
     def validate_successor(self, next_anchor: RetentionAnchorIdentity) -> None:
-        if not isinstance(next_anchor, RetentionAnchorIdentity):
-            raise ValueError("next anchor identity is required")
         if next_anchor.generation != self.generation + 1:
             raise ValueError("next anchor generation must advance by exactly one")
         if next_anchor.previous_anchor_sha256 != self.sha256:
@@ -197,8 +193,6 @@ class RetentionDeletionIntent:
             raise ValueError("policy_revision must be positive")
         _digest(self.policy_sha256, "policy_sha256")
         _digest(self.plan_sha256, "plan_sha256")
-        if not isinstance(self.current_anchor, RetentionAnchorIdentity):
-            raise ValueError("current anchor identity is required")
         self.current_anchor.validate_successor(self.next_anchor)
         requested = _utc(self.requested_at_utc, "requested_at_utc")
         expires = _utc(self.plan_expires_at_utc, "plan_expires_at_utc")
