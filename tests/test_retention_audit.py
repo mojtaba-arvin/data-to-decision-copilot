@@ -66,8 +66,6 @@ def _intent() -> RetentionDeletionIntent:
         ),
     )
 
-
-
 def test_intent_requires_a_contiguous_next_anchor() -> None:
     intent = _intent()
     invalid_next = RetentionAnchorIdentity(
@@ -79,7 +77,6 @@ def test_intent_requires_a_contiguous_next_anchor() -> None:
     )
     with pytest.raises(ValueError, match="next anchor generation"):
         replace(intent, next_anchor=invalid_next)
-
 
 def test_intent_is_durable_idempotent_and_recoverable_as_pending(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
@@ -94,8 +91,6 @@ def test_intent_is_durable_idempotent_and_recoverable_as_pending(tmp_path: Path)
         assert report.pending_deletion_ids == ("delete-pair-001",)
     finally:
         journal.close()
-
-
 
 def test_legacy_intent_remains_auditable_but_cannot_be_completed(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "legacy-retention.sqlite")
@@ -136,7 +131,6 @@ def test_legacy_intent_remains_auditable_but_cannot_be_completed(tmp_path: Path)
     finally:
         journal.close()
 
-
 def test_completion_must_match_durable_intent_and_is_idempotent(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
     completion = RetentionDeletionCompletion(
@@ -159,7 +153,6 @@ def test_completion_must_match_durable_intent_and_is_idempotent(tmp_path: Path) 
     finally:
         journal.close()
 
-
 def test_completion_rejects_partial_or_extra_segment_sets(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
     try:
@@ -174,7 +167,6 @@ def test_completion_rejects_partial_or_extra_segment_sets(tmp_path: Path) -> Non
     finally:
         journal.close()
 
-
 def test_idempotency_key_cannot_be_reused_with_different_intent(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
     try:
@@ -184,7 +176,6 @@ def test_idempotency_key_cannot_be_reused_with_different_intent(tmp_path: Path) 
             journal.record_intent(changed)
     finally:
         journal.close()
-
 
 def test_audit_rows_are_append_only(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
@@ -203,7 +194,6 @@ def test_audit_rows_are_append_only(tmp_path: Path) -> None:
     finally:
         journal.close()
 
-
 def test_intent_requires_both_segment_kinds_and_distinct_surviving_domains() -> None:
     intent = _intent()
     with pytest.raises(ValueError, match="include evidence and decision-trace"):
@@ -221,7 +211,6 @@ def test_intent_requires_both_segment_kinds_and_distinct_surviving_domains() -> 
             ),
         )
 
-
 def test_intent_rejects_invalid_sequence_ranges_and_timestamps() -> None:
     with pytest.raises(ValueError, match="sequence range"):
         RetentionSegmentRef(
@@ -238,7 +227,6 @@ def test_intent_rejects_invalid_sequence_ranges_and_timestamps() -> None:
             deleted_segment_ids=("evidence-001",),
         )
 
-
 def test_pending_intent_survives_close_and_reopen(tmp_path: Path) -> None:
     path = tmp_path / "retention.sqlite"
     first = RetentionDeletionJournal(path)
@@ -254,7 +242,6 @@ def test_pending_intent_survives_close_and_reopen(tmp_path: Path) -> None:
         assert report.pending_deletion_ids == ("delete-pair-001",)
     finally:
         recovered.close()
-
 
 def test_verify_detects_payload_tampering_after_trigger_removal(tmp_path: Path) -> None:
     path = tmp_path / "retention.sqlite"
@@ -276,7 +263,6 @@ def test_verify_detects_payload_tampering_after_trigger_removal(tmp_path: Path) 
         assert report.error == "retention audit hash chain mismatch"
     finally:
         journal.close()
-
 
 def test_completion_audit_publication_failure_rolls_back_and_keeps_intent_pending(
     tmp_path: Path,
@@ -311,7 +297,6 @@ def test_completion_audit_publication_failure_rolls_back_and_keeps_intent_pendin
     finally:
         journal.close()
 
-
 def test_intent_audit_publication_failure_leaves_no_partial_record(tmp_path: Path) -> None:
     path = tmp_path / "retention.sqlite"
     journal = RetentionDeletionJournal(path)
@@ -337,8 +322,6 @@ def test_intent_audit_publication_failure_leaves_no_partial_record(tmp_path: Pat
     finally:
         journal.close()
 
-
-
 def test_intent_disk_full_rolls_back_without_publishing_a_pending_record(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -360,7 +343,6 @@ def test_intent_disk_full_rolls_back_without_publishing_a_pending_record(
         assert report.records_checked == 0
     finally:
         journal.close()
-
 
 def test_completion_disk_full_keeps_the_durable_intent_pending(
     tmp_path: Path,
@@ -394,7 +376,6 @@ def test_completion_disk_full_keeps_the_durable_intent_pending(
     finally:
         journal.close()
 
-
 def test_audit_journal_permission_denial_fails_before_creating_a_database(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -410,7 +391,6 @@ def test_audit_journal_permission_denial_fails_before_creating_a_database(
     with pytest.raises(PermissionError, match="permission denial"):
         RetentionDeletionJournal(path)
     assert not path.exists()
-
 
 def test_completion_idempotency_survives_close_and_reopen(tmp_path: Path) -> None:
     path = tmp_path / "retention.sqlite"

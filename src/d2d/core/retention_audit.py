@@ -85,7 +85,6 @@ class RetentionSurvivingCopy:
         _digest(self.verification_sha256, "verification_sha256")
 
 
-
 @dataclass(frozen=True, slots=True)
 class RetentionAnchorIdentity:
     """Metadata identity for an independently verified retained-prefix anchor.
@@ -135,7 +134,10 @@ class RetentionAnchorIdentity:
             raise ValueError("retention anchor identity fields are incomplete or unexpected")
         if not isinstance(document["anchor_id"], str):
             raise ValueError("anchor_id is invalid")
-        if isinstance(document["generation"], bool) or not isinstance(document["generation"], int):
+        if (
+            isinstance(document["generation"], bool)
+            or not isinstance(document["generation"], int)
+        ):
             raise ValueError("anchor generation must be a positive integer")
         if not isinstance(document["sha256"], str):
             raise ValueError("anchor sha256 must be a lowercase SHA-256 digest")

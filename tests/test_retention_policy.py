@@ -281,12 +281,14 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
         policy, candidate, deletion_id="delete-pair-001",
         actor="operator-01", approval_reference="change-approval-001",
         approved_plan_sha256=approved_plan_sha256,
-            current_anchor=current_anchor, next_anchor=next_anchor,
+        current_anchor=current_anchor, next_anchor=next_anchor,
         plan_expires_at_utc=plan_expires_at_utc,
         requested_at_utc="2026-12-02T12:00:00Z", segments=segments, now_utc=now,
     )
     assert intent.pair_id == candidate.pair_id
     assert intent.approval_reference == "change-approval-001"
+    assert intent.current_anchor == current_anchor
+    assert intent.next_anchor == next_anchor
     assert {item.copy_id for item in intent.surviving_copies} == {"copy-a", "copy-b"}
 
     with pytest.raises(ValueError, match="not eligible.*legal_hold"):
@@ -327,6 +329,7 @@ def test_prepare_retention_intent_requires_eligible_candidate_and_exact_pair() -
             segments=segments, now_utc=now,
         )
 
+
 def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> None:
     from d2d.core.retention_audit import RetentionSegmentRef
     from d2d.core.retention_policy import prepare_retention_deletion_intent
@@ -363,7 +366,6 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
             segments=segments, now_utc=now,
         )
 
-
     changed_next_anchor = RetentionAnchorIdentity(
         anchor_id="anchor-next-changed", generation=4, sha256="5" * 64,
         previous_anchor_sha256=current_anchor.sha256,
@@ -398,6 +400,7 @@ def test_retention_approval_cannot_be_reused_after_policy_or_plan_changes() -> N
             requested_at_utc="2026-12-02T12:00:00Z",
             segments=changed_segments, now_utc=now,
         )
+
 
 def test_retention_approval_expires_and_expiry_is_bound_to_digest() -> None:
     from d2d.core.retention_audit import RetentionSegmentRef
