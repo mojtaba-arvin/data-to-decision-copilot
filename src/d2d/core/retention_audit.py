@@ -127,9 +127,11 @@ class RetentionAnchorIdentity:
             "anchor_id", "generation", "sha256", "previous_anchor_sha256",
             "verification_evidence_sha256",
         }
-        if not isinstance(document, dict) or set(document) != expected:
+        if not isinstance(document, dict):
             raise ValueError("retention anchor identity fields are incomplete or unexpected")
         document = cast(dict[str, object], document)
+        if set(document) != expected:
+            raise ValueError("retention anchor identity fields are incomplete or unexpected")
         if not isinstance(document["anchor_id"], str):
             raise ValueError("anchor_id is invalid")
         if (
