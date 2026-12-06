@@ -323,7 +323,7 @@ def retention_candidate_plan_sha256(
     current_anchor: RetentionAnchorIdentity,
     next_anchor: RetentionAnchorIdentity,
 ) -> str:
-    """Hash the exact reviewed candidate, policy, segment identities, copy evidence, and expiry.
+    """Hash the reviewed candidate, policy, segment/copy evidence, anchor identities, and expiry.
 
     An external approval must record this digest. Recomputing it immediately
     before intent creation prevents an approval for an older policy or changed

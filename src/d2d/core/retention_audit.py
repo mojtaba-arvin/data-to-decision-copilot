@@ -103,7 +103,11 @@ class RetentionAnchorIdentity:
 
     def __post_init__(self) -> None:
         _identifier(self.anchor_id, "anchor_id")
-        if isinstance(self.generation, bool) or not isinstance(self.generation, int) or self.generation < 1:
+        if (
+            isinstance(self.generation, bool)
+            or not isinstance(self.generation, int)
+            or self.generation < 1
+        ):
             raise ValueError("anchor generation must be a positive integer")
         _digest(self.sha256, "anchor sha256")
         if self.previous_anchor_sha256 is not None:
@@ -470,14 +474,23 @@ class RetentionDeletionJournal:
                     deletion_id = str(row["deletion_id"])
                     if event_type == "intent":
                         payload_version = payload.get("payload_schema_version", 1)
-                        if isinstance(payload_version, bool) or not isinstance(payload_version, int):
+                        if (
+                            isinstance(payload_version, bool)
+                            or not isinstance(payload_version, int)
+                        ):
                             raise ValueError("retention intent payload schema version is invalid")
                         if payload_version == 1:
                             if "current_anchor" in payload or "next_anchor" in payload:
-                                raise ValueError("legacy retention intent has partial anchor identity binding")
+                                raise ValueError(
+                                    "legacy retention intent has partial anchor identity binding"
+                                )
                         elif payload_version == RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION:
-                            current_anchor = RetentionAnchorIdentity.from_document(payload.get("current_anchor"))
-                            next_anchor = RetentionAnchorIdentity.from_document(payload.get("next_anchor"))
+                            current_anchor = RetentionAnchorIdentity.from_document(
+                                payload.get("current_anchor")
+                            )
+                            next_anchor = RetentionAnchorIdentity.from_document(
+                                payload.get("next_anchor")
+                            )
                             current_anchor.validate_successor(next_anchor)
                         else:
                             raise ValueError("unsupported retention intent payload schema version")
