@@ -39,7 +39,7 @@ Exit: benchmarked accuracy/abstention; no unsupported claim promoted as verified
 
 - Host-supplied ExecutionContext, capabilities, budgets, and principal-to-tenant binding are implemented.
 - Opt-in Linux tenant REST runtime uses separate Engine/store sets and tenant-bound recovery resources.
-- Complete adversarial cross-tenant acceptance remains open in #236.
+- Adversarial cross-tenant acceptance for the opt-in Linux single-process tenant runtime is complete in #236; the supported topology remains one active process per tenant data root.
 - Cross-process/multi-replica fencing and crash/network-partition behavior remain open in #276.
 - Portable recovery, archive retention, and migrations remain separately gated.
 
