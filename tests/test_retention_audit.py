@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from dataclasses import replace
 from pathlib import Path
@@ -93,7 +95,8 @@ def test_intent_is_durable_idempotent_and_recoverable_as_pending(tmp_path: Path)
         journal.close()
 
 def test_legacy_intent_remains_auditable_but_cannot_be_completed(tmp_path: Path) -> None:
-    journal = RetentionDeletionJournal(tmp_path / "legacy-retention.sqlite")
+    path = tmp_path / "legacy-retention.sqlite"
+    journal = RetentionDeletionJournal(path)
     legacy_payload: dict[str, object] = {
         "pair_id": "pair-001", "policy_id": "retention-policy", "policy_revision": 4,
         "policy_sha256": "a" * 64, "plan_sha256": "f" * 64, "actor": "operator-01",
@@ -111,11 +114,39 @@ def test_legacy_intent_remains_auditable_but_cannot_be_completed(tmp_path: Path)
             {"copy_id": "copy-b", "failure_domain": "host-b", "verification_sha256": "e" * 64},
         ],
     }
+    journal.close()
+    payload_json = json.dumps(
+        legacy_payload, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    )
+    previous_hash = "0" * 64
+    digest_payload = {
+        "sequence": 1,
+        "deletion_id": "legacy-delete-001",
+        "event_type": "intent",
+        "payload": legacy_payload,
+        "previous_hash": previous_hash,
+    }
+    entry_hash = hashlib.sha256(
+        json.dumps(
+            digest_payload, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    connection = sqlite3.connect(path)
     try:
-        with journal._lock:
-            journal._connection.execute("BEGIN IMMEDIATE")
-            journal._append("legacy-delete-001", "intent", legacy_payload)
-            journal._connection.execute("COMMIT")
+        connection.execute(
+            "INSERT INTO retention_audit("
+            "sequence, deletion_id, event_type, payload_json, previous_hash, entry_hash"
+            ") VALUES (?, ?, ?, ?, ?, ?)",
+            (1, "legacy-delete-001", "intent", payload_json, previous_hash, entry_hash),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    journal = RetentionDeletionJournal(path)
+    try:
         report = journal.verify()
         assert report.valid
         assert report.pending_deletion_ids == ("legacy-delete-001",)
