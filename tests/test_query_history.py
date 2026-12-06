@@ -295,6 +295,57 @@ def test_query_history_additive_baseline_migrates_unversioned_database(
         store.close()
 
 
+def test_query_history_rejects_reserved_schema_view_without_migration(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "reserved-schema-view.sqlite"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE query_history (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                question TEXT NOT NULL,
+                evidence_id TEXT NOT NULL,
+                evidence_sequence INTEGER NOT NULL,
+                schema_fingerprint TEXT NOT NULL,
+                planner_reference TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """INSERT INTO query_history (
+                question, evidence_id, evidence_sequence, schema_fingerprint,
+                planner_reference, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?)""",
+            ("count rows", "evidence-1", 1, "a" * 64, "planner@1", "2026-11-30T00:00:00Z"),
+        )
+        connection.execute(
+            "CREATE VIEW query_history_meta AS SELECT 'sentinel' AS key, 'preserve' AS value"
+        )
+
+    report = verify_history_database(path)
+    assert not report.valid
+    assert report.error == "query-history schema object type mismatch: query_history_meta"
+    with pytest.raises(
+        RuntimeError,
+        match="query-history schema object type mismatch: query_history_meta",
+    ):
+        SQLiteQueryHistoryStore(path)
+
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT evidence_id FROM query_history ORDER BY sequence"
+        ).fetchall() == [("evidence-1",)]
+        assert connection.execute(
+            "SELECT type FROM sqlite_master WHERE name = 'query_history_meta'"
+        ).fetchone()[0] == "view"
+        assert connection.execute("SELECT key, value FROM query_history_meta").fetchone() == (
+            "sentinel", "preserve"
+        )
+
+
 def test_query_history_rejects_unsupported_future_schema_without_repair(
     tmp_path: Path,
 ) -> None:

@@ -54,6 +54,12 @@ def _table_signature(
 def _query_history_schema_error(
     connection: sqlite3.Connection, *, allow_legacy: bool = False
 ) -> str | None:
+    reserved_objects = connection.execute(
+        "SELECT name FROM sqlite_master WHERE name IN (?, ?) AND type != 'table'",
+        tuple(sorted(_QUERY_HISTORY_TABLES)),
+    ).fetchall()
+    if reserved_objects:
+        return f"query-history schema object type mismatch: {reserved_objects[0][0]}"
     tables = _application_table_names(connection)
     if "query_history" not in tables:
         return "query-history table is missing"
