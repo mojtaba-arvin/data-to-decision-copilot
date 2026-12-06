@@ -3,13 +3,15 @@
 A release is blocked until every applicable item below is verified against the
 exact candidate commit. A green check on an earlier head SHA is not sufficient.
 
-The current first publication is the intentionally lightweight `0.0.1` PyPI
-alpha described in [the 0.0.1 alpha release scope](releases/0.0.1-alpha.md).
-Issue #234 tracks this alpha and the later supported production release. The
-legacy first-supported-release checklist below is retained as a future
-production-readiness reference; it is not the gate for publishing 0.0.1.
-The alpha tag and publication still require exact-head CI evidence and explicit
-maintainer setup; this document does not imply that a release has been published.
+The currently published PyPI/GitHub alpha baseline is `0.0.2`, released on
+2026-12-03; see the [v0.0.2 GitHub pre-release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.0.2).
+The historical [0.0.1 alpha scope](releases/0.0.1-alpha.md) is retained for
+provenance and is not the current release reference. Issue #234 tracks the
+published 0.0.2 alpha and subsequent supported production release.
+The first-supported-release checklist below is a future production-readiness
+reference, not a retrospective gate for the already-published alpha. This
+document does not authorize or imply a new release; every future release still
+requires exact-candidate CI and its applicable authorization.
 
 ## Source and integration
 
@@ -34,7 +36,7 @@ maintainer setup; this document does not imply that a release has been published
 - [ ] Prompt-injection regression tests fail closed at the model-to-QueryPlan boundary.
 - [ ] CSV/Parquet path, symlink, file-size, and malformed-input tests pass.
 - [ ] Evidence and DecisionTrace tamper-detection tests pass.
-- [x] Application-level remote REST binding is permitted only for a trusted single-tenant deployment using TLS and the shared bearer token; the installed drill rejects an unsafe wildcard bind before store creation and verifies the loopback-only listener (PR #164). Per-user identity, RBAC, quotas, and tenant isolation remain unavailable. Do not expose the service to untrusted users or networks. Multi-user or multi-tenant deployment remains blocked on Issues #236 and #252.
+- [x] The shared-bearer remote REST profile is limited to a trusted single-tenant deployment using TLS; the installed drill rejects an unsafe wildcard bind before store creation and verifies the loopback-only listener (PR #164). A separate opt-in Linux single-process tenant REST profile binds host-authenticated principals to tenant-specific Engine/store resources; its adversarial cross-tenant acceptance is complete in #236, with the Engine identity/capability/budget contract in #252 and REST principal mapping in #273. This does not provide multi-replica/active-active support: the supported topology remains one active process per tenant data root until #276 is complete. Browser sessions, MCP caller authentication, and credential lifecycle remain embedding-host responsibilities. Do not expose the service to untrusted users or networks without the embedding host's identity/session controls.
   - [ ] Customer firewall/routing policy and external trusted-source probes require real environment evidence (Issue #166); CI does not simulate customer approval. Use the [customer network-perimeter acceptance record](operations/customer-network-perimeter-acceptance.md) for each deployment.
 - [ ] Query-history retention and sensitive-question storage are documented for the deployment.
 - [ ] Dependency vulnerability audit has no unreviewed findings.

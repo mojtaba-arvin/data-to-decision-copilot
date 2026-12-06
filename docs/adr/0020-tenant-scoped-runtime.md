@@ -1,6 +1,6 @@
 # ADR 0020: tenant-scoped runtime and persistence boundaries
 
-- Status: Accepted for staged implementation (production acceptance remains open)
+- Status: Accepted for opt-in Linux single-process tenant deployment; multi-replica acceptance remains open
 - Date: 2026-12-02
 - Related: Issues #33, #236; ADR 0016, ADR 0018
 
@@ -51,8 +51,9 @@ separate `CopilotService` for each tenant, and REST routes resolve the runtime
 only from the authenticated principal. The CLI validates and opens all mapped
 runtimes before accepting requests. Tenant-bound recovery bundles use a v2
 manifest containing the tenant ID in the manifest digest and require an exact
-ID match at restore. This is the first operational runtime boundary, not the
-completion of the entire #236 acceptance suite.
+ID match at restore. The complete adversarial acceptance suite for this opt-in
+Linux single-process runtime is recorded as complete in #236; multi-replica
+coordination remains separate in #276.
 
 - Replace the process-wide single-store assumption with an explicit tenant
   runtime resolver/factory. It must return a context whose catalog and stores
@@ -106,10 +107,12 @@ completion of the entire #236 acceptance suite.
   trusted-operator interface and is not tenant-routed.
 - Tenant-bound runtime recovery requires an explicit tenant ID; legacy v1
   unscoped bundles cannot be restored into a tenant-scoped target.
-- Multi-tenant organizational production acceptance remains blocked on the
-  complete adversarial backup/restore/archive/concurrency suite. Native Windows
+- The complete adversarial backup/restore/archive/concurrency suite for the
+  opt-in Linux single-process tenant runtime is complete in #236. Native Windows
   ACL support remains unsupported and must fail closed. Customer deployment
   evidence remains in #160, #166, and #215; multi-replica coordination is #276.
+  Do not infer active/active, shared-network-filesystem, Windows ACL, or
+  customer-specific production acceptance from the #236 result.
 - If any resource mapping is absent, ambiguous, shared unexpectedly, or fails
   validation, reject startup/request handling. Never fall back to a shared
   single-tenant store.
@@ -118,7 +121,7 @@ completion of the entire #236 acceptance suite.
 
 ## Required validation
 
-The implementation in #236 must prove, with adversarial tests:
+The #236 implementation and acceptance suite proved, with adversarial tests:
 
 1. Tenant A cannot read, write, infer, or enumerate Tenant B's catalog,
    Evidence, DecisionTrace, query history, backup, restore, cache, or metadata.
@@ -147,7 +150,7 @@ The implementation above enables opt-in multi-tenant REST routing on supported
 Linux hosts. It binds each authenticated principal to a separate Engine and
 independent persistent resources. It does not authorize browser sessions or
 MCP authentication (host responsibilities), Windows ACL claims, multi-replica
-shared-filesystem claims, or customer-specific production claims. Issue #236
-remains open until the complete adversarial acceptance suite and
-recovery/archive controls are verified. Multi-replica coordination is tracked
+shared-filesystem claims, or customer-specific production claims. Issue #236 was closed on 2026-12-04 after the complete adversarial acceptance
+suite and recovery/archive controls were verified for the opt-in Linux
+single-process contract. Multi-replica coordination is tracked
 separately in #276.
