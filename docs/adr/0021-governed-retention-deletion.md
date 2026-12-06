@@ -180,3 +180,22 @@ the external approval reference and actor; identity/authenticity are not
 verified here. The plan still lacks independently verified current/next anchor
 identities and an executor/reconciliation state machine. Destructive deletion
 remains unavailable and disabled.
+
+
+## Read-only current/next anchor identity binding increment (2026-12-06)
+
+New retention intents now bind both the independently verified current anchor
+identity and the planned next retained-prefix anchor identity (anchor ID,
+generation, digest, previous digest, and verification-evidence digest) into the
+canonical approval plan digest and append-only intent payload. The next anchor
+must advance exactly one generation and extend the current anchor digest.
+
+This remains a metadata-only binding: the caller must supply these identities
+from the upstream verification evidence; the policy/audit modules do not
+authenticate the source evidence, read the independent guard, or perform a
+compare-and-swap. New intents use payload schema version 2. Existing version-1
+intents remain verifiable as historical audit records, but they cannot receive
+a new completion record because they lack the required anchor binding. No
+executor or deletion path is introduced; `deletion_permitted` remains false. Any previously issued plan-digest v1 approval is
+invalid for a new v2 intent and must be reissued against the anchor-bound digest;
+no automatic approval migration or fallback is permitted.

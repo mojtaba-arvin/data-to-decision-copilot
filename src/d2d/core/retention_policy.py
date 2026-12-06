@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from d2d.core.retention_audit import (
+    RetentionAnchorIdentity,
     RetentionDeletionIntent,
     RetentionSegmentRef,
     RetentionSurvivingCopy,
@@ -318,16 +319,24 @@ def retention_candidate_plan_sha256(
     candidate: RetentionCandidate,
     segments: tuple[RetentionSegmentRef, ...],
     plan_expires_at_utc: str,
+    *,
+    current_anchor: RetentionAnchorIdentity,
+    next_anchor: RetentionAnchorIdentity,
 ) -> str:
-    """Hash the exact reviewed candidate, policy, segment identities, copy evidence, and expiry.
+    """Hash the reviewed candidate, policy, segment/copy evidence, anchor identities, and expiry.
 
     An external approval must record this digest. Recomputing it immediately
     before intent creation prevents an approval for an older policy or changed
     archive/copy plan from being reused.
     """
+    current_anchor.validate_successor(next_anchor)
     payload: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "policy_sha256": policy.sha256,
+        "anchors": {
+            "current": current_anchor.to_document(),
+            "next": next_anchor.to_document(),
+        },
         "plan_expires_at_utc": plan_expires_at_utc,
         "candidate": {
             "pair_id": candidate.pair_id,
@@ -376,6 +385,8 @@ def prepare_retention_deletion_intent(
     plan_expires_at_utc: str,
     requested_at_utc: str,
     segments: tuple[RetentionSegmentRef, ...],
+    current_anchor: RetentionAnchorIdentity,
+    next_anchor: RetentionAnchorIdentity,
     now_utc: datetime,
 ) -> RetentionDeletionIntent:
     """Prepare an auditable intent only after all review predicates pass.
@@ -414,7 +425,8 @@ def prepare_retention_deletion_intent(
         raise ValueError("retention segment references do not match the complete candidate pair")
 
     plan_sha256 = retention_candidate_plan_sha256(
-        policy, candidate, segments, plan_expires_at_utc
+        policy, candidate, segments, plan_expires_at_utc,
+        current_anchor=current_anchor, next_anchor=next_anchor,
     )
     if approved_plan_sha256 != plan_sha256:
         raise ValueError("approval does not match the current retention plan digest")
@@ -434,6 +446,8 @@ def prepare_retention_deletion_intent(
         policy_revision=policy.revision,
         policy_sha256=policy.sha256,
         plan_sha256=plan_sha256,
+        current_anchor=current_anchor,
+        next_anchor=next_anchor,
         actor=actor,
         approval_reference=approval_reference,
         requested_at_utc=requested_at_utc,
