@@ -196,4 +196,6 @@ authenticate the source evidence, read the independent guard, or perform a
 compare-and-swap. New intents use payload schema version 2. Existing version-1
 intents remain verifiable as historical audit records, but they cannot receive
 a new completion record because they lack the required anchor binding. No
-executor or deletion path is introduced; `deletion_permitted` remains false. Any previously issued plan-digest v1 approval is invalid for a new v2 intent and must be reissued against the anchor-bound digest; no automatic approval migration or fallback is permitted.
+executor or deletion path is introduced; `deletion_permitted` remains false. Any previously issued plan-digest v1 approval is
+invalid for a new v2 intent and must be reissued against the anchor-bound digest;
+no automatic approval migration or fallback is permitted.
