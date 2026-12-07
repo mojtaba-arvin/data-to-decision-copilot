@@ -64,6 +64,12 @@ def build_parser() -> argparse.ArgumentParser:
     ingest = subparsers.add_parser(
         "ingest",
         help="Build a private DuckDB catalog from explicitly selected local files",
+        epilog=(
+            "Limits: 64 MiB per file, 256 MiB total input, 500 files, "
+            "500 columns per table, and 20,480 CSV inference rows. "
+            "Tables are named source_0001, source_0002, and so on. "
+            "The catalog and provenance sidecar are published without overwriting existing files."
+        ),
     )
     ingest.add_argument("--root", type=Path, required=True, help="Trusted root; every --file must be a relative, non-symlink path beneath it")
     ingest.add_argument(
