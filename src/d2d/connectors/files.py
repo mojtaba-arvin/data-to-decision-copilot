@@ -24,6 +24,7 @@ from d2d.connectors.base import (
 class FileSourceError(RuntimeError):
     """Raised when a file source violates policy or cannot be inspected."""
 
+
 @dataclass(frozen=True, slots=True)
 class FileResourceMetadata:
     """Safe metadata for one exact byte snapshot; no source path is retained."""
