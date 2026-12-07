@@ -1,6 +1,5 @@
 import os
 from pathlib import Path
-from typing import BinaryIO, Self
 
 import duckdb
 import pytest
@@ -138,37 +137,23 @@ def test_rejects_source_changed_during_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source_path = file_root / "orders.csv"
-    original_fdopen = os.fdopen
+    original_fstat = os.fstat
+    source_descriptor: int | None = None
     changed = False
 
-    class MutatingReader:
-        def __init__(self, stream: BinaryIO) -> None:
-            self._stream = stream
+    def mutate_before_final_stat(descriptor: int) -> os.stat_result:
+        nonlocal source_descriptor, changed
+        if source_descriptor is None:
+            source_descriptor = descriptor
+        elif descriptor == source_descriptor and not changed:
+            changed = True
+            source_path.write_text(
+                source_path.read_text(encoding="utf-8") + "3,30.0\\n",
+                encoding="utf-8",
+            )
+        return original_fstat(descriptor)
 
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_: object) -> None:
-            self._stream.close()
-
-        def read(self, size: int = -1) -> bytes:
-            nonlocal changed
-            chunk = self._stream.read(size)
-            if chunk and not changed:
-                changed = True
-                source_path.write_text(
-                    source_path.read_text(encoding="utf-8") + "3,30.0\\n",
-                    encoding="utf-8",
-                )
-            return chunk
-
-        def fileno(self) -> int:
-            return self._stream.fileno()
-
-    def mutating_fdopen(descriptor: int, mode: str) -> MutatingReader:
-        return MutatingReader(original_fdopen(descriptor, mode))
-
-    monkeypatch.setattr(os, "fdopen", mutating_fdopen)
+    monkeypatch.setattr(os, "fstat", mutate_before_final_stat)
     with pytest.raises(FileSourceError, match="changed while creating its snapshot"):
         FileDataSource(file_root, ["orders.csv"]).open()
 
