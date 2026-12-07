@@ -106,3 +106,25 @@ def test_rejects_malformed_csv_input(file_root: Path) -> None:
     (file_root / "broken.csv").write_bytes(b"")
     with pytest.raises(FileSourceError, match="must not be empty"):
         FileDataSource(file_root, ["broken.csv"]).open()
+
+
+def test_rejects_existing_catalog_destination_without_mutating_it(
+    file_root: Path, tmp_path: Path
+) -> None:
+    catalog = tmp_path / "existing.duckdb"
+    connection = duckdb.connect(str(catalog))
+    connection.execute("CREATE TABLE protected (value VARCHAR)")
+    connection.execute("INSERT INTO protected VALUES ('keep')")
+    connection.close()
+
+    with pytest.raises(
+        FileSourceError, match="catalog database destination already exists"
+    ):
+        FileDataSource(file_root, ["orders.csv"], catalog_path=catalog).open()
+
+    connection = duckdb.connect(str(catalog), read_only=True)
+    try:
+        assert connection.execute("SELECT value FROM protected").fetchall() == [("keep",)]
+        assert connection.execute("SHOW TABLES").fetchall() == [("protected",)]
+    finally:
+        connection.close()
