@@ -39,7 +39,7 @@ The CLI is orchestration and user-facing contract. It must not move file parsing
 - Publish the sidecar first with an atomic no-overwrite link, then publish the catalog with a second atomic no-overwrite link as the final commit marker. A catalog is never visible before its provenance sidecar. On ordinary failure, remove any file published by that attempt and clean staging files. An abrupt termination between the links can leave only an orphan sidecar, never a catalog without provenance; inspect/remove that orphan before retrying. The CLI verifies the staged catalog by reopening it read-only and running bounded table-count queries before publication.
 - Do not let import run while an Engine process is actively serving that catalog. Document a stop → import → verify → restart lifecycle for the first release.
 
-If an atomic two-file publish cannot be guaranteed on the supported filesystem, use a small staged-directory/package layout with one atomic directory rename rather than publishing an ambiguous catalog/manifest pair.
+The catalog is the final publication marker: the sidecar is linked first and the catalog second, each with no-overwrite atomic filesystem operations on the same destination filesystem. A catalog therefore cannot become visible without its sidecar. A process crash between those operations may leave only an orphan sidecar; the importer never treats that sidecar as a usable catalog and the operator must inspect/remove it before retrying.
 
 ### 4. Keep provenance useful and private
 
