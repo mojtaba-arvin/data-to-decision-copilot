@@ -65,20 +65,20 @@ def build_parser() -> argparse.ArgumentParser:
         "ingest",
         help="Build a private DuckDB catalog from explicitly selected local files",
     )
-    ingest.add_argument("--root", type=Path, required=True, help="Root directory containing source files")
+    ingest.add_argument("--root", type=Path, required=True, help="Trusted root; every --file must be a relative, non-symlink path beneath it")
     ingest.add_argument(
         "--file",
         dest="files",
         type=Path,
         action="append",
         required=True,
-        help="Explicit relative CSV or Parquet path beneath --root; may be repeated",
+        help="One explicit relative CSV or Parquet file beneath --root; no glob expansion; may be repeated",
     )
     ingest.add_argument(
         "--output",
         type=Path,
         required=True,
-        help="New DuckDB catalog path; an adjacent provenance sidecar is created",
+        help="New DuckDB catalog path; catalog and adjacent provenance sidecar must not exist",
     )
     ingest.add_argument(
         "--i-am-authorized-to-process-inputs",
