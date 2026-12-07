@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import duckdb
@@ -128,3 +129,46 @@ def test_rejects_existing_catalog_destination_without_mutating_it(
         assert connection.execute("SHOW TABLES").fetchall() == [("protected",)]
     finally:
         connection.close()
+
+
+
+def test_rejects_source_changed_during_snapshot(
+    file_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_path = file_root / "orders.csv"
+    original_fdopen = os.fdopen
+    changed = False
+
+    class MutatingReader:
+        def __init__(self, stream: object) -> None:
+            self._stream = stream
+
+        def __enter__(self) -> MutatingReader:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            self._stream.close()  # type: ignore[attr-defined]
+
+        def read(self, size: int = -1) -> bytes:
+            nonlocal changed
+            chunk = self._stream.read(size)  # type: ignore[attr-defined]
+            if chunk and not changed:
+                changed = True
+                source_path.write_text(
+                    source_path.read_text(encoding="utf-8") + "3,30.0\\n",
+                    encoding="utf-8",
+                )
+            return chunk
+
+        def fileno(self) -> int:
+            return self._stream.fileno()  # type: ignore[attr-defined]
+
+    def mutating_fdopen(descriptor: int, mode: str) -> MutatingReader:
+        return MutatingReader(original_fdopen(descriptor, mode))
+
+    monkeypatch.setattr(os, "fdopen", mutating_fdopen)
+    with pytest.raises(FileSourceError, match="changed while creating its snapshot"):
+        FileDataSource(file_root, ["orders.csv"]).open()
+
+    assert changed
