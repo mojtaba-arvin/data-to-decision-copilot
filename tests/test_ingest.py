@@ -1,4 +1,5 @@
 import hashlib
+import os
 import json
 import stat
 from pathlib import Path
@@ -186,3 +187,69 @@ def test_import_rejects_duplicate_source_selections(tmp_path: Path) -> None:
             output=tmp_path / "analytics.duckdb",
             authorized=True,
         )
+
+
+def test_import_refuses_symlink_catalog_destination(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    existing = tmp_path / "existing.duckdb"
+    existing.write_bytes(b"keep")
+    output = tmp_path / "analytics.duckdb"
+    output.symlink_to(existing)
+
+    with pytest.raises(FileExistsError, match="catalog destination already exists"):
+        import_local_catalog(
+            root=root,
+            files=["orders.csv"],
+            output=output,
+            authorized=True,
+        )
+
+    assert existing.read_bytes() == b"keep"
+    assert output.is_symlink()
+    assert not output.with_name(output.name + ".provenance.json").exists()
+
+
+def test_import_cleans_up_manifest_when_catalog_publish_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    output = tmp_path / "analytics.duckdb"
+    original_link = os.link
+    calls = 0
+
+    def fail_catalog_link(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("injected catalog publication failure")
+        original_link(source, destination)
+
+    monkeypatch.setattr(os, "link", fail_catalog_link)
+    with pytest.raises(OSError, match="injected catalog publication failure"):
+        import_local_catalog(
+            root=root,
+            files=["orders.csv"],
+            output=output,
+            authorized=True,
+        )
+
+    assert calls == 2
+    assert not output.exists()
+    assert not output.with_name(output.name + ".provenance.json").exists()
+
+
+def test_ingest_help_documents_limits_and_no_overwrite(capsys: pytest.CaptureFixture[str]) -> None:
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["ingest", "--help"])
+    help_text = capsys.readouterr().out
+    assert "relative, non-symlink path" in help_text
+    assert "no glob expansion" in help_text
+    assert "64 MiB per file" in help_text
+    assert "provenance sidecar" in help_text
+    assert "without overwriting existing files" in help_text
