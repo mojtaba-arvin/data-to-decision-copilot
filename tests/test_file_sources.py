@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import BinaryIO
 
 import duckdb
 import pytest
@@ -141,18 +142,18 @@ def test_rejects_source_changed_during_snapshot(
     changed = False
 
     class MutatingReader:
-        def __init__(self, stream: object) -> None:
+        def __init__(self, stream: BinaryIO) -> None:
             self._stream = stream
 
         def __enter__(self) -> MutatingReader:
             return self
 
         def __exit__(self, *_: object) -> None:
-            self._stream.close()  # type: ignore[attr-defined]
+            self._stream.close()
 
         def read(self, size: int = -1) -> bytes:
             nonlocal changed
-            chunk = self._stream.read(size)  # type: ignore[attr-defined]
+            chunk = self._stream.read(size)
             if chunk and not changed:
                 changed = True
                 source_path.write_text(
@@ -162,7 +163,7 @@ def test_rejects_source_changed_during_snapshot(
             return chunk
 
         def fileno(self) -> int:
-            return self._stream.fileno()  # type: ignore[attr-defined]
+            return self._stream.fileno()
 
     def mutating_fdopen(descriptor: int, mode: str) -> MutatingReader:
         return MutatingReader(original_fdopen(descriptor, mode))
