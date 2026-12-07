@@ -13,6 +13,7 @@ from typing import Any
 
 import duckdb
 
+from d2d.connectors.base import SchemaSnapshot
 from d2d.connectors.files import FileDataSource, FileResourceMetadata
 
 
@@ -50,7 +51,7 @@ def _quote_identifier(value: str) -> str:
 def _verify_catalog(
     catalog: Path,
     resources: tuple[FileResourceMetadata, ...],
-    schema: Any,
+    schema: SchemaSnapshot,
 ) -> list[dict[str, Any]]:
     connection = duckdb.connect(
         str(catalog),
@@ -70,9 +71,12 @@ def _verify_catalog(
         schemas = {item.table.name: item for item in schema.tables}
         for resource in resources:
             table = _quote_identifier(resource.table_name)
-            row_count = int(
-                connection.execute(f"SELECT COUNT(*) FROM main.{table}").fetchone()[0]
-            )
+            result = connection.execute(
+                f"SELECT COUNT(*) FROM main.{table}"
+            ).fetchone()
+            if result is None:
+                raise RuntimeError("read-only catalog smoke query returned no result")
+            row_count = int(result[0])
             table_schema = schemas[resource.table_name]
             reports.append(
                 {
@@ -149,6 +153,8 @@ def import_local_catalog(
             manifest = {
                 "schema_version": "1.0.0",
                 "kind": "d2d-local-catalog",
+                "package_id": catalog_digest,
+                "intended_use": "local analytical query; not semantic qualification",
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "tool_version": _tool_version(),
                 "authorization": {
