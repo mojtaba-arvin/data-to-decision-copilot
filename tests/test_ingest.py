@@ -248,7 +248,7 @@ def test_ingest_help_documents_limits_and_no_overwrite(capsys: pytest.CaptureFix
     with pytest.raises(SystemExit):
         parser.parse_args(["ingest", "--help"])
     help_text = " ".join(capsys.readouterr().out.split())
-    assert "relative, non-symlink path" in help_text
+    assert "Trusted root" in help_text and "beneath it" in help_text
     assert "no glob expansion" in help_text
     assert "64 MiB per file" in help_text
     assert "provenance sidecar" in help_text
