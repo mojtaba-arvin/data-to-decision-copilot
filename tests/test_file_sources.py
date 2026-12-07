@@ -108,7 +108,6 @@ def test_rejects_malformed_csv_input(file_root: Path) -> None:
         FileDataSource(file_root, ["broken.csv"]).open()
 
 
-
 def test_rejects_existing_catalog_destination_without_mutating_it(
     file_root: Path, tmp_path: Path
 ) -> None:
