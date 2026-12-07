@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -158,7 +158,7 @@ def import_local_catalog(
                 "kind": "d2d-local-catalog",
                 "package_id": catalog_digest,
                 "intended_use": "local analytical query; not semantic qualification",
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
                 "tool_version": _tool_version(),
                 "authorization": {
                     "operator_attested": True,
