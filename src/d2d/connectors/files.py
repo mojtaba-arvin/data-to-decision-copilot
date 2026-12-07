@@ -91,8 +91,8 @@ class FileDataSource:
                 catalog = Path(self._catalog_path)
                 if catalog.is_symlink():
                     raise FileSourceError("catalog database must not be a symlink")
-                if catalog.exists() and not catalog.is_file():
-                    raise FileSourceError("catalog database must be a regular file")
+                if catalog.exists():
+                    raise FileSourceError("catalog database destination already exists")
                 if catalog.resolve() in validated_files:
                     raise FileSourceError("catalog database must not overwrite a source file")
 
