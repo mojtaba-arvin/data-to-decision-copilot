@@ -1,12 +1,12 @@
 import hashlib
 import json
-import os
 import stat
 from pathlib import Path
 
 import duckdb
 import pytest
 
+from d2d.connectors.files import FileSourceError
 from d2d.ingest import import_local_catalog
 
 
@@ -131,7 +131,7 @@ def test_import_rejects_traversal_and_leaves_no_partial_catalog(
     make_sources(root)
     output = tmp_path / "analytics.duckdb"
 
-    with pytest.raises(Exception, match="relative paths"):
+    with pytest.raises(FileSourceError, match="relative paths"):
         import_local_catalog(
             root=root,
             files=["../outside.csv"],
