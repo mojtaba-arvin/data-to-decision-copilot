@@ -1,6 +1,6 @@
 # ADR 0024: local user-file catalog onboarding
 
-- **Status:** Accepted; initial Level 1 implementation in progress
+- **Status:** Accepted; Level 1 importer implemented, final acceptance verification in progress
 - **Date:** 2026-12-06
 - **Tracking:** [Issue #324](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/324)
 - **Related:** ADR 0003 (bounded DataSource), ADR 0004 (bounded file sources), ADR 0020 (tenant-scoped runtime), ADR 0022 (Python-first Engine), ADR 0023 (host-owned identity and trust boundaries), #236, #276.
@@ -63,7 +63,7 @@ Import validation covers bounded parsing, file/package integrity, schema discove
 - completeness, representativeness, bias, provenance truthfulness or label quality;
 - that a resulting answer is correct or a recommendation is safe.
 
-The user must explicitly map source files to unique table names. The Engine's semantic/planning/evidence boundaries remain unchanged. Semantic definitions and query-derived evidence are separate capabilities; imported data alone is not evidence that a business decision is correct.
+The first release maps files in explicit argument order to unique generated names (`source_0001`, `source_0002`, ...); user-defined table mapping is deferred. The Engine's semantic/planning/evidence boundaries remain unchanged. Semantic definitions and query-derived evidence are separate capabilities; imported data alone is not evidence that a business decision is correct.
 
 ### 6. Keep the public Engine and host boundaries intact
 

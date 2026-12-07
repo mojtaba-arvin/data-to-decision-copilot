@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import duckdb
@@ -128,3 +129,32 @@ def test_rejects_existing_catalog_destination_without_mutating_it(
         assert connection.execute("SHOW TABLES").fetchall() == [("protected",)]
     finally:
         connection.close()
+
+
+
+def test_rejects_source_changed_during_snapshot(
+    file_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_path = file_root / "orders.csv"
+    original_fstat = os.fstat
+    source_descriptor: int | None = None
+    changed = False
+
+    def mutate_before_final_stat(descriptor: int) -> os.stat_result:
+        nonlocal source_descriptor, changed
+        if source_descriptor is None:
+            source_descriptor = descriptor
+        elif descriptor == source_descriptor and not changed:
+            changed = True
+            source_path.write_text(
+                source_path.read_text(encoding="utf-8") + "3,30.0\\n",
+                encoding="utf-8",
+            )
+        return original_fstat(descriptor)
+
+    monkeypatch.setattr(os, "fstat", mutate_before_final_stat)
+    with pytest.raises(FileSourceError, match="changed while creating its snapshot"):
+        FileDataSource(file_root, ["orders.csv"]).open()
+
+    assert changed

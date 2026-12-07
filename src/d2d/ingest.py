@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -11,10 +12,10 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
 from d2d.connectors.base import SchemaSnapshot
+from d2d.connectors.duckdb import DuckDBConnector
 from d2d.connectors.files import FileDataSource, FileResourceMetadata
+from d2d.core.sql_executor import DuckDBQueryExecutor, ExecutionLimits
 
 
 def _tool_version() -> str:
@@ -53,36 +54,52 @@ def _verify_catalog(
     resources: tuple[FileResourceMetadata, ...],
     schema: SchemaSnapshot,
 ) -> list[dict[str, Any]]:
-    connection = duckdb.connect(
-        str(catalog),
-        read_only=True,
-        config={
-            "enable_external_access": "false",
-            "allow_unsigned_extensions": "false",
-            "autoinstall_known_extensions": "false",
-            "autoload_known_extensions": "false",
-            "threads": "1",
-            "memory_limit": "256MB",
-            "max_temp_directory_size": "0B",
-        },
+    """Verify the staged catalog through the same read-only runtime adapters."""
+    with DuckDBConnector(catalog) as connector:
+        discovered = connector.snapshot()
+    actual_schemas = {item.table.name: item for item in discovered.tables}
+    expected_schemas = {item.table.name: item for item in schema.tables}
+    if set(actual_schemas) != set(expected_schemas):
+        raise RuntimeError("staged catalog table set differs from the imported schema")
+
+    for table_name, expected in expected_schemas.items():
+        actual = actual_schemas[table_name]
+        expected_columns = tuple(
+            (item.name, item.data_type, item.nullable, item.ordinal_position)
+            for item in expected.columns
+        )
+        actual_columns = tuple(
+            (item.name, item.data_type, item.nullable, item.ordinal_position)
+            for item in actual.columns
+        )
+        if actual_columns != expected_columns:
+            raise RuntimeError(f"staged catalog schema mismatch for {table_name}")
+
+    executor = DuckDBQueryExecutor(
+        catalog,
+        limits=ExecutionLimits(
+            timeout_seconds=5.0,
+            max_rows=1,
+            max_bytes=1024,
+            memory_limit="256MB",
+        ),
     )
-    try:
+
+    async def count_rows() -> list[dict[str, Any]]:
         reports: list[dict[str, Any]] = []
-        schemas = {item.table.name: item for item in schema.tables}
         for resource in resources:
             table = _quote_identifier(resource.table_name)
-            result = connection.execute(
-                f"SELECT COUNT(*) FROM main.{table}"
-            ).fetchone()
-            if result is None:
-                raise RuntimeError("read-only catalog smoke query returned no result")
-            row_count = int(result[0])
-            table_schema = schemas[resource.table_name]
+            result = await executor.execute(
+                f"SELECT COUNT(*) AS row_count FROM main.{table}"
+            )
+            if len(result.rows) != 1 or len(result.rows[0]) != 1:
+                raise RuntimeError("read-only catalog smoke query returned an invalid result")
+            table_schema = expected_schemas[resource.table_name]
             reports.append(
                 {
                     "resource_id": resource.resource_id,
                     "table_name": resource.table_name,
-                    "row_count": row_count,
+                    "row_count": int(result.rows[0][0]),
                     "columns": [
                         {
                             "name": column.name,
@@ -95,8 +112,8 @@ def _verify_catalog(
                 }
             )
         return reports
-    finally:
-        connection.close()
+
+    return asyncio.run(count_rows())
 
 
 def import_local_catalog(

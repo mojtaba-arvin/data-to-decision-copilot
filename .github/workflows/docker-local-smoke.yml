@@ -39,6 +39,55 @@ jobs:
           printf 'image_id=%s\n' "$image_id" >> artifacts/docker-acceptance.txt
           printf 'image_unpacked_bytes=%s\n' "$unpacked_bytes" >> artifacts/docker-acceptance.txt
           printf 'image_compressed_bytes=%s\n' "$compressed_bytes" >> artifacts/docker-acceptance.txt
+      - name: Verify offline BYOD ingest through the image entrypoint
+        run: |
+          set -euo pipefail
+          image="d2d-local-smoke:${GITHUB_SHA}"
+          input_dir="$RUNNER_TEMP/d2d-ingest-input"
+          output_dir="$RUNNER_TEMP/d2d-ingest-output"
+          mkdir -p "$input_dir" "$output_dir"
+          printf 'order_id,amount\n1,12.5\n2,20.0\n' > "$input_dir/orders.csv"
+          docker run --rm --network none --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$input_dir,target=/input,readonly" \
+            --mount "type=bind,source=$output_dir,target=/output" \
+            "$image" ingest --root /input --file orders.csv \
+            --output /output/analytics.duckdb \
+            --i-am-authorized-to-process-inputs
+          test -f "$output_dir/analytics.duckdb"
+          test -f "$output_dir/analytics.duckdb.provenance.json"
+          test "$(stat -c '%a' "$output_dir/analytics.duckdb")" = "600"
+          test "$(stat -c '%a' "$output_dir/analytics.duckdb.provenance.json")" = "600"
+          python3 - "$input_dir/orders.csv" "$output_dir/analytics.duckdb.provenance.json" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import sys
+
+          source = pathlib.Path(sys.argv[1])
+          sidecar = pathlib.Path(sys.argv[2])
+          raw = sidecar.read_text(encoding="utf-8")
+          manifest = json.loads(raw)
+          assert manifest["authorization"]["operator_attested"] is True
+          assert manifest["resources"][0]["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+          assert "orders.csv" not in raw
+          assert str(source.parent.resolve()) not in raw
+          assert "12.5" not in raw and "20.0" not in raw
+          PY
+          query_response="$(docker run --rm --network none --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$output_dir,target=/output" \
+            "$image" query --catalog /output/analytics.duckdb \
+            --evidence-db /output/evidence.sqlite \
+            --history-db /output/history.sqlite \
+            --trace-db /output/traces.sqlite \
+            --question 'count rows in source_0001')"
+          printf '%s' "$query_response" | python3 -c \
+            'import json,sys; p=json.load(sys.stdin); assert p["rows"] == [[2]], p'
+          printf '%s\n' 'docker_byod_ingest=passed' 'docker_byod_read_only_query=passed' \
+            >> artifacts/docker-acceptance.txt
       - name: Start with the same loopback-only boundary as Compose
         run: |
           set -euo pipefail
