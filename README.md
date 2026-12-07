@@ -323,3 +323,8 @@ MIT. See [LICENSE](LICENSE).
 ## Experimental adapter contracts
 
 The 0.0.2 release exposes structural adapter protocols in `d2d.protocols` and a dependency-light conformance testkit in `d2d.testing.conformance`. These are explicit extension contracts, not an automatic plugin-discovery system; the public Engine facade remains DuckDB-only. See [adapter contract documentation](docs/adapter-conformance.md) and [ADR 0003](docs/architecture/0003-adapter-contracts-and-conformance.md).
+
+
+## Data enablement roadmap
+
+This repository's BYOD, self-hosted data intake, qualification, provenance, and evaluation decisions are recorded in the [data enablement adoption roadmap](docs/data-enablement-roadmap.md). The shared architecture principles are maintained in [commands](https://github.com/mojtaba-arvin/commands/blob/main/docs/data-enablement-architecture.md); implementation remains repository-owned.
