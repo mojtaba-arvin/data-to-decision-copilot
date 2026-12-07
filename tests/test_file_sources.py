@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Self
 
 import duckdb
 import pytest
@@ -145,7 +145,7 @@ def test_rejects_source_changed_during_snapshot(
         def __init__(self, stream: BinaryIO) -> None:
             self._stream = stream
 
-        def __enter__(self) -> MutatingReader:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *_: object) -> None:
