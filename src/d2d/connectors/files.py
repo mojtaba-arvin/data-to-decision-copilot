@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Self
 
@@ -22,6 +23,17 @@ from d2d.connectors.base import (
 
 class FileSourceError(RuntimeError):
     """Raised when a file source violates policy or cannot be inspected."""
+
+@dataclass(frozen=True, slots=True)
+class FileResourceMetadata:
+    """Safe metadata for one exact byte snapshot; no source path is retained."""
+
+    resource_id: str
+    media_type: str
+    size_bytes: int
+    sha256: str
+    table_name: str
+
 
 class FileDataSource:
     """Metadata adapter for explicitly listed CSV/Parquet files under one root.
@@ -60,6 +72,7 @@ class FileDataSource:
         self._connection: duckdb.DuckDBPyConnection | None = None
         self._tables: tuple[TableInfo, ...] = ()
         self._snapshot_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._resource_metadata: tuple[FileResourceMetadata, ...] = ()
 
     def __enter__(self) -> Self:
         return self.open()
@@ -71,6 +84,7 @@ class FileDataSource:
         if self._connection is not None:
             return self
         snapshot_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._resource_metadata = ()
         try:
             if self._root_input.is_symlink():
                 raise FileSourceError("source root must not be a symlink")
@@ -100,10 +114,24 @@ class FileDataSource:
             snapshot_dir = tempfile.TemporaryDirectory(prefix="d2d-file-snapshot-")
             snapshot_root = Path(snapshot_dir.name)
             snapshot_files: list[Path] = []
+            resource_metadata: list[FileResourceMetadata] = []
             for index, relative in enumerate(self._files, start=1):
                 target = snapshot_root / f"source_{index:04d}{relative.suffix.lower()}"
-                self._copy_snapshot(root, relative, target)
+                copied, digest = self._copy_snapshot(root, relative, target)
                 snapshot_files.append(target)
+                resource_metadata.append(
+                    FileResourceMetadata(
+                        resource_id=f"resource-{index:04d}",
+                        media_type=(
+                            "text/csv"
+                            if relative.suffix.lower() == ".csv"
+                            else "application/vnd.apache.parquet"
+                        ),
+                        size_bytes=copied,
+                        sha256=digest,
+                        table_name=f"source_{index:04d}",
+                    )
+                )
             snapshot_bytes = sum(path.stat().st_size for path in snapshot_files)
             if snapshot_bytes > self._max_total_bytes:
                 raise FileSourceError(
@@ -151,6 +179,7 @@ class FileDataSource:
                 )
             self._connection = connection
             self._tables = tuple(tables)
+            self._resource_metadata = tuple(resource_metadata)
             self._snapshot_dir = snapshot_dir
             return self
         except FileSourceError:
@@ -166,6 +195,11 @@ class FileDataSource:
     def catalog_path(self) -> str:
         """DuckDB catalog used by a matching DuckDBQueryExecutor."""
         return self._catalog_path
+
+    @property
+    def resource_metadata(self) -> tuple[FileResourceMetadata, ...]:
+        """Return hashes and safe identifiers for the exact source snapshots."""
+        return self._resource_metadata
 
     def close(self) -> None:
         if self._connection is not None:
@@ -238,7 +272,7 @@ class FileDataSource:
             raise FileSourceError(f"file exceeds max_file_bytes={self._max_file_bytes}")
         return resolved
 
-    def _copy_snapshot(self, root: Path, relative: Path, destination: Path) -> None:
+    def _copy_snapshot(self, root: Path, relative: Path, destination: Path) -> tuple[int, str]:
         """Copy one validated input through no-follow descriptors into private storage."""
         nofollow = getattr(os, "O_NOFOLLOW", None)
         directory = getattr(os, "O_DIRECTORY", None)
@@ -265,6 +299,7 @@ class FileDataSource:
                     f"file exceeds max_file_bytes={self._max_file_bytes}"
                 )
             copied = 0
+            digest = hashlib.sha256()
             with os.fdopen(file_fd, "rb") as source:
                 file_fd = None
                 with destination.open("xb") as target:
@@ -275,6 +310,7 @@ class FileDataSource:
                                 f"file exceeds max_file_bytes={self._max_file_bytes}"
                             )
                         target.write(chunk)
+                        digest.update(chunk)
                 after = os.fstat(source.fileno())
             before_identity = (
                 before.st_dev, before.st_ino, before.st_size,
@@ -286,6 +322,7 @@ class FileDataSource:
             )
             if copied != before.st_size or before_identity != after_identity:
                 raise FileSourceError("source file changed while creating its snapshot")
+            return copied, digest.hexdigest()
         finally:
             if file_fd is not None:
                 os.close(file_fd)
