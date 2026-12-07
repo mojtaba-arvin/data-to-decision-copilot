@@ -42,7 +42,7 @@ jobs:
       - name: Verify offline BYOD ingest through the image entrypoint
         run: |
           set -euo pipefail
-          image="d2d-local-smoke:\${GITHUB_SHA}"
+          image="d2d-local-smoke:${GITHUB_SHA}"
           input_dir="$RUNNER_TEMP/d2d-ingest-input"
           output_dir="$RUNNER_TEMP/d2d-ingest-output"
           mkdir -p "$input_dir" "$output_dir"
