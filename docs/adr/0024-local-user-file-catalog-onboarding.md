@@ -1,6 +1,6 @@
 # ADR 0024: local user-file catalog onboarding
 
-- **Status:** Accepted; Level 1 importer implemented, final acceptance verification in progress
+- **Status:** Accepted; Level 1 importer implemented and acceptance verified
 - **Date:** 2026-12-06
 - **Tracking:** [Issue #324](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/324)
 - **Related:** ADR 0003 (bounded DataSource), ADR 0004 (bounded file sources), ADR 0020 (tenant-scoped runtime), ADR 0022 (Python-first Engine), ADR 0023 (host-owned identity and trust boundaries), #236, #276.
