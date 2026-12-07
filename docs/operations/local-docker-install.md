@@ -78,13 +78,67 @@ The default provider is deterministic rules; no model download, API key, or
 Ollama installation is required. Ollama can be configured separately by an
 operator, but it is not part of this one-command quick start.
 
-## Use your own data
+## Import your own CSV or Parquet data
 
-The default database is synthetic demo data. To use a prepared DuckDB catalog,
-copy it into the Docker volume as `analytics.duckdb` before first startup, or
-adapt the Compose volume and `D2D_CATALOG` environment setting for an
-operator-managed mount. The application does not currently provide a
-non-technical CSV/Excel import wizard.
+The local CLI accepts only explicitly selected relative paths. It does not
+crawl directories, expand globs, fetch URLs, or upload source data. The import
+requires an explicit operator authorization attestation; this is an assertion,
+not legal verification or a redistribution license.
+
+For a no-Git, no-Python workstation workflow, put source files in an `input`
+folder and create an `output` folder. Run the official image as a one-shot
+container; the source mount is read-only, network access is disabled, and only
+the selected output directory is writable:
+
+```sh
+mkdir -p input output
+docker pull ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest
+docker run --rm --network none --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+  --user "$(id -u):$(id -g)" \
+  -v "$PWD/input:/input:ro" \
+  -v "$PWD/output:/data" \
+  ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest \
+  ingest --root /input \
+  --file orders.csv \
+  --output /data/analytics.duckdb \
+  --i-am-authorized-to-process-inputs
+```
+
+Repeat `--file` for each explicitly selected CSV or Parquet file. The first
+import uses deterministic table names `source_0001`, `source_0002`, and so
+on. The command creates a private catalog and an adjacent
+`analytics.duckdb.provenance.json` sidecar. Both refuse overwrite. The sidecar
+contains resource hashes, byte sizes, media types, schema fingerprint, table
+metadata, catalog digest, and the operator attestation; it contains no source
+rows, sample values, or source paths. CSV schema inference is bounded and may
+not represent rare values.
+
+To query the imported catalog with the local application, start the image
+against the same output directory:
+
+```sh
+docker run --rm --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+  --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:8765:8765 \
+  -v "$PWD/output:/data" \
+  ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest \
+  serve --catalog /data/analytics.duckdb \
+  --evidence-db /data/evidence.sqlite \
+  --history-db /data/history.sqlite \
+  --trace-db /data/traces.sqlite \
+  --host 0.0.0.0 --port 8765 --allow-insecure-container-bind
+```
+
+Open [http://localhost:8765](http://localhost:8765). The host port is bound to
+loopback only. Stop the container with Ctrl-C. Do not run import concurrently
+with a live Engine using the same catalog; stop the application, import, verify,
+then restart it.
+
+Technical import validity and queryability do not establish semantic meaning,
+business correctness, representativeness, or decision quality. No automatic
+cleaning, coercion, imputation, or semantic mapping is performed.
 
 ## Registry visibility (maintainer setup)
 

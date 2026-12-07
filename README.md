@@ -31,8 +31,8 @@ The image is published to
 be public for unauthenticated pulls; verify package visibility if Docker reports
 a registry authorization error. See the
 [no-Git Docker installation guide](docs/operations/local-docker-install.md)
-for the security boundary, update/persistence behavior, and custom-catalog
-instructions.
+for the security boundary, update/persistence behavior, and the private
+CSV/Parquet import workflow.
 
 ## Use the Python package
 

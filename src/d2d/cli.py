@@ -61,6 +61,31 @@ from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool, Tenant
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="d2d", description="Evidence-backed read-only analytics")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    ingest = subparsers.add_parser(
+        "ingest",
+        help="Build a private DuckDB catalog from explicitly selected local files",
+    )
+    ingest.add_argument("--root", type=Path, required=True, help="Root directory containing source files")
+    ingest.add_argument(
+        "--file",
+        dest="files",
+        type=Path,
+        action="append",
+        required=True,
+        help="Explicit relative CSV or Parquet path beneath --root; may be repeated",
+    )
+    ingest.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="New DuckDB catalog path; an adjacent provenance sidecar is created",
+    )
+    ingest.add_argument(
+        "--i-am-authorized-to-process-inputs",
+        action="store_true",
+        required=True,
+        help="Attest that you are authorized to process the selected source files",
+    )
     journal = subparsers.add_parser(
         "journal", help="Verify and restore paired Evidence and DecisionTrace archives"
     )
@@ -354,6 +379,17 @@ def tenant_object_key(object_key: str, tenant_id: str) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "ingest":
+        from d2d.ingest import import_local_catalog
+
+        report = import_local_catalog(
+            root=args.root,
+            files=args.files,
+            output=args.output,
+            authorized=args.i_am_authorized_to_process_inputs,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "recovery":
         paths = resolve_tenant_resource_paths(args)
         if args.recovery_action == "backup":

@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 
+# Explicit commands bypass the default long-running server startup.
+if [ "$#" -gt 0 ]; then
+  exec d2d "$@"
+fi
+
 DATA_DIR="${D2D_DATA_DIR:-/data}"
 CATALOG="${D2D_CATALOG:-${DATA_DIR}/analytics.duckdb}"
 EVIDENCE_DB="${D2D_EVIDENCE_DB:-${DATA_DIR}/evidence.sqlite}"

@@ -1,0 +1,188 @@
+import hashlib
+import json
+import stat
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from d2d.cli import build_parser
+from d2d.connectors.files import FileSourceError
+from d2d.ingest import import_local_catalog
+
+
+def make_sources(root: Path) -> None:
+    root.mkdir()
+    (root / "orders.csv").write_text(
+        "order_id,amount\n1,10.5\n2,20.0\n",
+        encoding="utf-8",
+    )
+    connection = duckdb.connect(":memory:")
+    connection.execute("CREATE TABLE products (sku VARCHAR, quantity INTEGER)")
+    connection.execute("INSERT INTO products VALUES ('A-1', 4), ('B-2', 8)")
+    output = (root / "products.parquet").as_posix().replace("'", "''")
+    connection.execute(f"COPY products TO '{output}' (FORMAT PARQUET)")
+    connection.close()
+
+
+def test_import_publishes_private_catalog_and_safe_provenance(tmp_path: Path) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    output = tmp_path / "output" / "analytics.duckdb"
+
+    report = import_local_catalog(
+        root=root,
+        files=["orders.csv", "products.parquet"],
+        output=output,
+        authorized=True,
+    )
+
+    manifest_path = output.with_name(output.name + ".provenance.json")
+    manifest_text = manifest_path.read_text(encoding="utf-8")
+    manifest = json.loads(manifest_text)
+    assert report["status"] == "imported"
+    assert report["resource_count"] == 2
+    assert [item["table_name"] for item in report["tables"]] == [
+        "source_0001",
+        "source_0002",
+    ]
+    assert [item["row_count"] for item in report["tables"]] == [2, 2]
+    assert manifest["authorization"]["operator_attested"] is True
+    assert manifest["schema_fingerprint"] == report["schema_fingerprint"]
+    assert manifest["catalog"]["sha256"] == report["catalog_sha256"]
+    assert [item["resource_id"] for item in manifest["resources"]] == [
+        "resource-0001",
+        "resource-0002",
+    ]
+    assert manifest["resources"][0]["sha256"] == hashlib.sha256(
+        (root / "orders.csv").read_bytes()
+    ).hexdigest()
+    assert "orders.csv" not in manifest_text
+    assert str(root.resolve()) not in manifest_text
+    assert stat.S_IMODE(output.stat().st_mode) == 0o600
+    assert stat.S_IMODE(manifest_path.stat().st_mode) == 0o600
+
+    connection = duckdb.connect(str(output), read_only=True)
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM source_0001").fetchone() == (2,)
+        assert connection.execute("SELECT COUNT(*) FROM source_0002").fetchone() == (2,)
+    finally:
+        connection.close()
+
+
+def test_import_refuses_existing_catalog_without_mutating_it(tmp_path: Path) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    output = tmp_path / "analytics.duckdb"
+    output.write_bytes(b"existing-catalog")
+
+    with pytest.raises(FileExistsError, match="catalog destination already exists"):
+        import_local_catalog(
+            root=root,
+            files=["orders.csv"],
+            output=output,
+            authorized=True,
+        )
+
+    assert output.read_bytes() == b"existing-catalog"
+    assert not output.with_name(output.name + ".provenance.json").exists()
+
+
+def test_import_refuses_existing_provenance_sidecar(tmp_path: Path) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    output = tmp_path / "analytics.duckdb"
+    manifest = output.with_name(output.name + ".provenance.json")
+    manifest.write_text("keep", encoding="utf-8")
+
+    with pytest.raises(FileExistsError, match="provenance destination already exists"):
+        import_local_catalog(
+            root=root,
+            files=["orders.csv"],
+            output=output,
+            authorized=True,
+        )
+
+    assert manifest.read_text(encoding="utf-8") == "keep"
+    assert not output.exists()
+
+
+def test_import_requires_explicit_authorization_before_creating_output(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    output = tmp_path / "output" / "analytics.duckdb"
+
+    with pytest.raises(ValueError, match="authorization attestation"):
+        import_local_catalog(
+            root=root,
+            files=["orders.csv"],
+            output=output,
+            authorized=False,
+        )
+
+    assert not output.parent.exists()
+
+
+def test_import_rejects_traversal_and_leaves_no_partial_catalog(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    output = tmp_path / "analytics.duckdb"
+
+    with pytest.raises(FileSourceError, match="relative paths"):
+        import_local_catalog(
+            root=root,
+            files=["../outside.csv"],
+            output=output,
+            authorized=True,
+        )
+
+    assert not output.exists()
+    assert not output.with_name(output.name + ".provenance.json").exists()
+
+
+def test_ingest_cli_requires_explicit_file_and_authorization() -> None:
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(
+            [
+                "ingest",
+                "--root",
+                "./input",
+                "--file",
+                "orders.csv",
+                "--output",
+                "./output/analytics.duckdb",
+            ]
+        )
+
+    args = parser.parse_args(
+        [
+            "ingest",
+            "--root",
+            "./input",
+            "--file",
+            "orders.csv",
+            "--output",
+            "./output/analytics.duckdb",
+            "--i-am-authorized-to-process-inputs",
+        ]
+    )
+    assert args.command == "ingest"
+    assert args.files == [Path("orders.csv")]
+    assert args.i_am_authorized_to_process_inputs is True
+
+
+def test_import_rejects_duplicate_source_selections(tmp_path: Path) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    with pytest.raises(ValueError, match="duplicate source file paths"):
+        import_local_catalog(
+            root=root,
+            files=["orders.csv", Path("orders.csv")],
+            output=tmp_path / "analytics.duckdb",
+            authorized=True,
+        )
