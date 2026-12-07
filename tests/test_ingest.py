@@ -6,6 +6,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from d2d.cli import build_parser
 from d2d.connectors.files import FileSourceError
 from d2d.ingest import import_local_catalog
 
@@ -141,3 +142,47 @@ def test_import_rejects_traversal_and_leaves_no_partial_catalog(
 
     assert not output.exists()
     assert not output.with_name(output.name + ".provenance.json").exists()
+
+
+def test_ingest_cli_requires_explicit_file_and_authorization() -> None:
+    parser = build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(
+            [
+                "ingest",
+                "--root",
+                "./input",
+                "--file",
+                "orders.csv",
+                "--output",
+                "./output/analytics.duckdb",
+            ]
+        )
+
+    args = parser.parse_args(
+        [
+            "ingest",
+            "--root",
+            "./input",
+            "--file",
+            "orders.csv",
+            "--output",
+            "./output/analytics.duckdb",
+            "--i-am-authorized-to-process-inputs",
+        ]
+    )
+    assert args.command == "ingest"
+    assert args.files == [Path("orders.csv")]
+    assert args.i_am_authorized_to_process_inputs is True
+
+
+def test_import_rejects_duplicate_source_selections(tmp_path: Path) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    with pytest.raises(ValueError, match="duplicate source file paths"):
+        import_local_catalog(
+            root=root,
+            files=["orders.csv", Path("orders.csv")],
+            output=tmp_path / "analytics.duckdb",
+            authorized=True,
+        )
