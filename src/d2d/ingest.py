@@ -117,6 +117,9 @@ def import_local_catalog(
         )
     if not files:
         raise ValueError("at least one explicit --file is required")
+    normalized_files = tuple(Path(item) for item in files)
+    if len(set(normalized_files)) != len(normalized_files):
+        raise ValueError("duplicate source file paths are not allowed")
 
     requested = Path(output).expanduser()
     if not requested.name or requested.name in {".", ".."}:
