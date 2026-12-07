@@ -253,3 +253,15 @@ def test_ingest_help_documents_limits_and_no_overwrite(capsys: pytest.CaptureFix
     assert "64 MiB per file" in help_text
     assert "provenance sidecar" in help_text
     assert "without overwriting existing files" in help_text
+
+
+def test_import_does_not_expand_glob_patterns(tmp_path: Path) -> None:
+    root = tmp_path / "input"
+    make_sources(root)
+    with pytest.raises(FileSourceError, match="file path is missing"):
+        import_local_catalog(
+            root=root,
+            files=["*.csv"],
+            output=tmp_path / "analytics.duckdb",
+            authorized=True,
+        )
