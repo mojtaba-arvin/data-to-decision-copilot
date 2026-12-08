@@ -36,3 +36,9 @@ Follow the canonical [commit message policy](docs/governance/commit-message-poli
 ## Evidence-gated PR review and merge
 
 The implementer may perform and document a complete self-review and merge their own PR when all required status checks pass on the exact head SHA, targeted and relevant regression tests pass, the complete diff and security/data-integrity implications are recorded, material review threads are resolved, and the branch is up to date and mergeable. A formal GitHub approval from the PR author is not possible and is not required by repository policy; never fabricate an approval or describe self-review as independent peer review. Independent specialist review may be requested for high-risk changes but is not a universal merge gate. Never bypass branch protection, rulesets, required checks, or merge queues. Merge does not imply feature acceptance, release readiness, multi-tenant safety, or external deployment acceptance.
+
+## Shared Engineering Baseline v1
+
+This repository pins the public Engineering Baseline v1 under `.github/policies/engineering/v1/`, with its source commit and Git blob fingerprints recorded in `.github/policies/engineering/manifest.json`. Read `STANDARD.md` for non-trivial engineering changes.
+
+This is a minimum engineering contract, not a replacement for this repository's `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, architecture decisions, branch/commit policies, CI, or product-specific trust boundaries. Preserve stronger controls for read-only execution, tenant isolation, identity/authorization, browser/MCP integration, privacy, retention, and recovery. Dataset readiness is disabled and advisory; it is never a product merge gate or commercial data-use authorization.
