@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "policy_id": "engineering-baseline",
+  "policy_version": "1.0.0",
+  "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+  "source_commit": "f98bd1ba56c83ae046c239d3019965420575b523",
+  "files": [
+    {
+      "path": ".github/policies/engineering/v1/README.md",
+      "source_blob_sha1": "e1a3208ffe217be22b6c56d5ff17dd1195e4d595"
+    },
+    {
+      "path": ".github/policies/engineering/v1/engineering-policy.json",
+      "source_blob_sha1": "b820abaadb97da93f53fccb1d82e47b2a262dacb"
+    },
+    {
+      "path": ".github/policies/engineering/v1/engineering-policy.schema.json",
+      "source_blob_sha1": "0cad407d6b9e8a5af736e11e1bc38064439e40c4"
+    },
+    {
+      "path": ".github/policies/engineering/v1/STANDARD.md",
+      "source_blob_sha1": "05a7a099dbb18578e9e5faef89b62ad94f33ad5c"
+    }
+  ],
+  "local_configuration": {
+    "path": ".github/engineering-policy.json",
+    "owner": "repository-owned",
+    "seeded_from_source_blob_sha1": "b820abaadb97da93f53fccb1d82e47b2a262dacb"
+  }
+}
