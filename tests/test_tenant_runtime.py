@@ -316,6 +316,21 @@ def test_tenant_service_pool_rejects_symlinked_process_lock(tmp_path: Path) -> N
         TenantServicePool(registry)
 
 
+
+def test_tenant_service_pool_rejects_hardlinked_process_lock(tmp_path: Path) -> None:
+    from d2d.tenant_runtime import TenantServicePool
+
+    root = _root(tmp_path)
+    outside = tmp_path / "outside-process-lock"
+    outside.write_text("", encoding="utf-8")
+    outside.chmod(0o600)
+    os.link(outside, root / ".d2d-process-owner.lock")
+
+    registry = TenantResourceRegistry.from_document(_document(root))
+    with pytest.raises(PermissionError, match="mode-0600 regular file"):
+        TenantServicePool(registry)
+
+
 def test_registry_reserves_runtime_process_lock_path(tmp_path: Path) -> None:
     root = _root(tmp_path)
     tenants = cast(list[dict[str, str]], _document(root)["tenants"])
