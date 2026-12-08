@@ -20,14 +20,11 @@
     {
       "path": ".github/policies/engineering/v1/STANDARD.md",
       "source_blob_sha1": "05a7a099dbb18578e9e5faef89b62ad94f33ad5c"
-    },
-    {
-      "path": ".github/engineering-policy.json",
-      "source_blob_sha1": "b820abaadb97da93f53fccb1d82e47b2a262dacb"
     }
   ],
   "local_configuration": {
     "path": ".github/engineering-policy.json",
-    "owner": "repository-owned"
+    "owner": "repository-owned",
+    "seeded_from_source_blob_sha1": "b820abaadb97da93f53fccb1d82e47b2a262dacb"
   }
 }

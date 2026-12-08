@@ -22,6 +22,7 @@ class EngineeringBaselineInstallTests(unittest.TestCase):
         self.assertEqual(lock["policy_version"], "1.0.0")
         self.assertEqual(lock["source_repository"], "mojtaba-arvin/github-repository-bootstrap")
         self.assertEqual(lock["source_commit"], "f98bd1ba56c83ae046c239d3019965420575b523")
+        self.assertEqual(lock["local_configuration"]["owner"], "repository-owned")
         for entry in lock["files"]:
             with self.subTest(path=entry["path"]):
                 content = (ROOT / entry["path"]).read_bytes()
@@ -32,7 +33,6 @@ class EngineeringBaselineInstallTests(unittest.TestCase):
         schema = json.loads((POLICY_ROOT / "engineering-policy.schema.json").read_text(encoding="utf-8"))
         self.assertEqual(config["policy_id"], "engineering-baseline")
         self.assertEqual(config["policy_version"], "1.0.0")
-        self.assertFalse(config["dataset_readiness"]["enabled"])
         self.assertFalse(config["dataset_readiness"]["merge_gate"])
         self.assertTrue(config["dataset_readiness"]["commercial_export_requires_explicit_authorization"])
         self.assertEqual(schema["properties"]["dataset_readiness"]["properties"]["merge_gate"]["const"], False)
