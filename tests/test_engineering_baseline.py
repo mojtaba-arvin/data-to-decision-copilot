@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_ROOT = ROOT / ".github" / "policies" / "engineering" / "v1"
@@ -13,7 +13,7 @@ LOCAL_CONFIG = ROOT / ".github" / "engineering-policy.json"
 
 def git_blob_sha1(content: bytes) -> str:
     header = b"blob " + str(len(content)).encode("ascii") + b"\0"
-    return hashlib.sha1(header + content).hexdigest()
+    return hashlib.sha1(header + content, usedforsecurity=False).hexdigest()
 
 
 class EngineeringBaselineInstallTests(unittest.TestCase):
