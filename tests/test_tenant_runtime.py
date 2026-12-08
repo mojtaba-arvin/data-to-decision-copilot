@@ -19,7 +19,6 @@ pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="tenant resource mode currently supports Linux only"
 )
 
-
 def _document(root: Path, tenants: list[dict[str, str]] | None = None) -> dict[str, object]:
     return {
         "schema_version": 1,
@@ -47,7 +46,6 @@ def _document(root: Path, tenants: list[dict[str, str]] | None = None) -> dict[s
         ],
     }
 
-
 def _root(tmp_path: Path) -> Path:
     root = tmp_path.resolve() / "tenant-data"
     root.mkdir(mode=0o700)
@@ -60,7 +58,6 @@ def _root(tmp_path: Path) -> Path:
         (tenant_root / "journal-archives").mkdir(mode=0o700)
         (tenant_root / "catalog.duckdb").write_bytes(b"catalog-fixture")
     return root
-
 
 def test_registry_resolves_explicit_immutable_tenant_paths(tmp_path: Path) -> None:
     root = _root(tmp_path)
@@ -78,13 +75,11 @@ def test_registry_resolves_explicit_immutable_tenant_paths(tmp_path: Path) -> No
     with pytest.raises(AttributeError):
         registry.storage_root = tmp_path  # type: ignore[misc]
 
-
 def test_registry_has_no_default_tenant_fallback(tmp_path: Path) -> None:
     registry = TenantResourceRegistry.from_document(_document(_root(tmp_path)))
 
     with pytest.raises(ValueError, match="no explicit resource mapping"):
         registry.resolve("tenant-unknown")
-
 
 @pytest.mark.parametrize(
     ("field", "value"),
@@ -100,7 +95,6 @@ def test_registry_rejects_unsupported_schema(tmp_path: Path, field: str, value: 
     with pytest.raises(ValueError):
         TenantResourceRegistry.from_document(document)
 
-
 def test_registry_rejects_path_traversal(tmp_path: Path) -> None:
     root = _root(tmp_path)
     tenants = cast(list[dict[str, str]], _document(root)["tenants"])
@@ -108,7 +102,6 @@ def test_registry_rejects_path_traversal(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="safe relative path"):
         TenantResourceRegistry.from_document(_document(root, tenants))
-
 
 def test_registry_rejects_shared_store_paths_between_tenants(tmp_path: Path) -> None:
     root = _root(tmp_path)
@@ -118,7 +111,6 @@ def test_registry_rejects_shared_store_paths_between_tenants(tmp_path: Path) -> 
     with pytest.raises(ValueError, match="resource path collision"):
         TenantResourceRegistry.from_document(_document(root, tenants))
 
-
 def test_registry_rejects_overlapping_resource_paths(tmp_path: Path) -> None:
     root = _root(tmp_path)
     tenants = cast(list[dict[str, str]], _document(root)["tenants"])
@@ -126,7 +118,6 @@ def test_registry_rejects_overlapping_resource_paths(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="overlapping resource paths"):
         TenantResourceRegistry.from_document(_document(root, tenants))
-
 
 def test_registry_rejects_symlink_components(tmp_path: Path) -> None:
     root = _root(tmp_path)
@@ -138,7 +129,6 @@ def test_registry_rejects_symlink_components(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="symlink"):
         TenantResourceRegistry.from_document(_document(root))
 
-
 def test_registry_rejects_duplicate_json_keys(tmp_path: Path) -> None:
     root = _root(tmp_path)
     raw = json.dumps(_document(root))
@@ -147,11 +137,9 @@ def test_registry_rejects_duplicate_json_keys(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="duplicate JSON key"):
         TenantResourceRegistry.from_json(raw)
 
-
 def test_registry_rejects_oversized_json(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="64 KiB"):
         TenantResourceRegistry.from_json(" " * 65_537)
-
 
 
 def test_registry_file_requires_owner_only_regular_file(tmp_path: Path) -> None:
@@ -162,7 +150,6 @@ def test_registry_file_requires_owner_only_regular_file(tmp_path: Path) -> None:
         config.chmod(0o600)
     registry = TenantResourceRegistry.from_file(config)
     assert registry.tenant_ids == ("tenant-a", "tenant-b")
-
 
 def test_registry_rechecks_symlink_replacement_on_resolve(tmp_path: Path) -> None:
     root = _root(tmp_path)
@@ -177,7 +164,6 @@ def test_registry_rechecks_symlink_replacement_on_resolve(tmp_path: Path) -> Non
 
 
 
-
 def test_registry_rechecks_hard_link_replacement_on_resolve(tmp_path: Path) -> None:
     root = _root(tmp_path)
     registry = TenantResourceRegistry.from_document(_document(root))
@@ -189,7 +175,6 @@ def test_registry_rechecks_hard_link_replacement_on_resolve(tmp_path: Path) -> N
     with pytest.raises(ValueError, match="hard-linked resource collision"):
         registry.resolve("tenant-a")
 
-
 def test_registry_rechecks_missing_recovery_root_on_resolve(tmp_path: Path) -> None:
     root = _root(tmp_path)
     registry = TenantResourceRegistry.from_document(_document(root))
@@ -197,7 +182,6 @@ def test_registry_rechecks_missing_recovery_root_on_resolve(tmp_path: Path) -> N
 
     with pytest.raises(ValueError, match="must remain an existing directory"):
         registry.resolve("tenant-a")
-
 
 def test_registry_rechecks_storage_root_permissions_on_resolve(tmp_path: Path) -> None:
     root = _root(tmp_path)
@@ -227,7 +211,6 @@ def test_registry_rejects_more_than_32_tenants(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="32"):
         TenantResourceRegistry.from_document(_document(root, tenants))
-
 
 def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -272,7 +255,6 @@ def test_tenant_service_pool_uses_distinct_store_paths_and_closes_all(
     with pytest.raises(RuntimeError, match="closed"):
         pool.resolve("tenant-a")
 
-
 def test_registry_rejects_hard_linked_store_files(tmp_path: Path) -> None:
     root = _root(tmp_path)
     source = root / "tenant-a/evidence.sqlite"
@@ -281,7 +263,6 @@ def test_registry_rejects_hard_linked_store_files(tmp_path: Path) -> None:
     tenants = cast(list[dict[str, str]], _document(root)["tenants"])
     with pytest.raises(ValueError, match="hard-linked resource collision"):
         TenantResourceRegistry.from_document(_document(root, tenants))
-
 
 def test_tenant_service_pool_excludes_a_second_local_process_owner(tmp_path: Path) -> None:
     from d2d.tenant_runtime import TenantServicePool
@@ -302,7 +283,6 @@ def test_tenant_service_pool_excludes_a_second_local_process_owner(tmp_path: Pat
     second = TenantServicePool(registry)
     second.close()
 
-
 def test_tenant_service_pool_rejects_symlinked_process_lock(tmp_path: Path) -> None:
     from d2d.tenant_runtime import TenantServicePool
 
@@ -316,13 +296,25 @@ def test_tenant_service_pool_rejects_symlinked_process_lock(tmp_path: Path) -> N
         TenantServicePool(registry)
 
 
+def test_tenant_service_pool_rejects_hardlinked_process_lock(tmp_path: Path) -> None:
+    from d2d.tenant_runtime import TenantServicePool
+
+    root = _root(tmp_path)
+    outside = tmp_path / "outside-process-lock"
+    outside.write_text("", encoding="utf-8")
+    outside.chmod(0o600)
+    os.link(outside, root / ".d2d-process-owner.lock")
+
+    registry = TenantResourceRegistry.from_document(_document(root))
+    with pytest.raises(PermissionError, match="mode-0600 regular file"):
+        TenantServicePool(registry)
+
 def test_registry_reserves_runtime_process_lock_path(tmp_path: Path) -> None:
     root = _root(tmp_path)
     tenants = cast(list[dict[str, str]], _document(root)["tenants"])
     tenants[0]["evidence"] = ".d2d-process-owner.lock"
     with pytest.raises(ValueError, match="resource path collision"):
         TenantResourceRegistry.from_document(_document(root, tenants))
-
 
 def test_tenant_process_lock_is_released_after_owner_process_is_killed(
     tmp_path: Path,
@@ -366,7 +358,6 @@ def test_tenant_process_lock_is_released_after_owner_process_is_killed(
         if process.poll() is None:
             process.kill()
         process.wait(timeout=5)
-
 
 
 def test_tenant_services_keep_persisted_evidence_history_and_traces_separate(
@@ -431,7 +422,6 @@ def test_tenant_services_keep_persisted_evidence_history_and_traces_separate(
     finally:
         pool.close()
 
-
 def test_concurrent_tenant_queries_keep_evidence_and_history_separate(
     tmp_path: Path,
 ) -> None:
@@ -474,7 +464,6 @@ def test_concurrent_tenant_queries_keep_evidence_and_history_separate(
         assert [item["evidence_id"] for item in tenant_b.history()] == [evidence_b]
     finally:
         pool.close()
-
 
 def test_concurrent_tenant_backups_keep_restore_identity_separate(
     tmp_path: Path,
@@ -545,7 +534,6 @@ def test_concurrent_tenant_backups_keep_restore_identity_separate(
         tenant_id="tenant-a",
     )
     assert restored_a.tenant_id == "tenant-a"
-
 
 def test_concurrent_tenant_archives_preserve_restore_identity(tmp_path: Path) -> None:
     import duckdb
