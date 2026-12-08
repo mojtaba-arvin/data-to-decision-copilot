@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a reproducible defect in Data-to-Decision Copilot.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and impact
+      description: What is broken and who or what is affected?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and environment
+      description: Runtime, version, catalog type, and relevant configuration. Do not include real customer data or secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction and expected behavior
+      description: Exact steps, expected behavior, and actual behavior. Use synthetic data.
+    validations:
+      required: true
+  - type: textarea
+    id: boundary
+    attributes:
+      label: Data, security, and tenant impact
+      description: Does this affect read-only execution, tenant isolation, identity, browser/MCP trust, retention, or recovery?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable conditions that demonstrate the defect is fixed.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation method
+      description: Tests or checks that will establish acceptance.
+    validations:
+      required: true
