@@ -12,8 +12,8 @@ from scripts.validate_gateway_installation import (
     GATEWAY_REPOSITORY,
     GATEWAY_REPOSITORY_ID,
     GATEWAY_VISIBILITY,
-    SKILL_LOCK,
     GatewayInstallationError,
+    SKILL_LOCK,
     validate_gateway_installation,
 )
 
