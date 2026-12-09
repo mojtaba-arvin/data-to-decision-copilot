@@ -33,9 +33,17 @@ Read `COMMIT_IDENTITY.md` before creating, amending, or reviewing commits. Maint
 
 Follow the canonical [commit message policy](docs/governance/commit-message-policy.md) for every new commit subject and PR title. Run `python3 scripts/check_commit_message.py --self-test` when changing the validator. Install the local `commit-msg` hook with `uvx pre-commit install --hook-type commit-msg`. The trusted Commit identity workflow's Commit governance gate validates the PR title and every PR commit; historical messages are documented in [the baseline audit](docs/governance/commit-message-legacy-audit.md) and must not be rewritten. Commit-message syntax is separate from the author/committer identity policy above.
 
-## Evidence-gated PR review and merge
+## Independent PR review and merge
 
-The implementer may perform and document a complete self-review and merge their own PR when all required status checks pass on the exact head SHA, targeted and relevant regression tests pass, the complete diff and security/data-integrity implications are recorded, material review threads are resolved, and the branch is up to date and mergeable. A formal GitHub approval from the PR author is not possible and is not required by repository policy; never fabricate an approval or describe self-review as independent peer review. Independent specialist review may be requested for high-risk changes but is not a universal merge gate. Never bypass branch protection, rulesets, required checks, or merge queues. Merge does not imply feature acceptance, release readiness, multi-tenant safety, or external deployment acceptance.
+Every pull request targeting `main` requires at least one approving review from an eligible human reviewer other than the pull request author. The author must not approve their own PR, count self-review as approval, or merge before the independent approval is recorded. Self-review remains required as an engineering activity, but it does not replace peer review.
+
+The approval must apply to the latest pushed commit. Configure the `Protect main` ruleset to require one approving review, require approval of the latest push (or dismiss stale approvals whenever new commits are pushed), and retain required status checks and review-thread resolution. No bypass actor or author exception is permitted.
+
+For changes affecting tenant isolation, identity/authorization, browser or MCP integration, data access boundaries, privacy, retention, recovery, cryptography, or deployment security, the reviewer must have relevant expertise and explicitly examine the security and data-integrity implications. The PR description must identify these boundaries and the evidence reviewed.
+
+If no eligible independent reviewer is available, the PR remains open and blocked. Do not waive the requirement, fabricate an approval, merge it yourself, or treat a successful CI run as a substitute. Maintainers are responsible for ensuring the repository has at least two eligible human maintainers/reviewers so this policy is operationally usable.
+
+Never bypass branch protection, rulesets, required checks, or merge queues. Merge does not imply feature acceptance, release readiness, multi-tenant safety, or external deployment acceptance.
 
 ## Shared Engineering Baseline v1
 
