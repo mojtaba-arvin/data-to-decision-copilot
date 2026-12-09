@@ -47,6 +47,22 @@ docker compose up -d
 The `latest` image tracks the main branch. For repeatable deployments, change
 the image tag in compose.yaml to a published `sha-<commit>` or release tag.
 
+## Inspect storage usage
+
+The read-only usage report measures logical file lengths for the catalog,
+Evidence journal, query history, DecisionTrace journal, journal archives, and
+recovery bundles. Run it from the Compose project directory:
+
+```sh
+docker compose run --rm copilot usage --root /data
+```
+
+The report is scoped to the tenant root and refuses symlinks, path traversal,
+special files, or incomplete directory scans. It reports logical bytes, not
+allocated filesystem blocks; it is a point-in-time measurement, not a quota,
+reservation, or prediction of future growth. Missing artifact paths are shown
+as zero/absent. Keep backup headroom beyond the reported total.
+
 ## Remove
 
 This permanently deletes the application data as well as the container:
