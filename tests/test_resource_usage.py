@@ -57,8 +57,10 @@ def test_usage_refuses_symlinked_artifact_and_nested_symlink(tmp_path):
 def test_usage_rejects_non_regular_entries(tmp_path):
     root = tmp_path / "tenant"
     root.mkdir()
-    fifo = root / "pipe"
+    artifacts = root / "artifacts"
+    artifacts.mkdir()
+    fifo = artifacts / "pipe"
     import os
     os.mkfifo(fifo)
     with pytest.raises(ValueError, match="non-regular"):
-        inspect_tenant_usage(root, {"artifacts": "."})
+        inspect_tenant_usage(root, {"artifacts": "artifacts"})
