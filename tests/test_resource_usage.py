@@ -64,3 +64,21 @@ def test_usage_rejects_non_regular_entries(tmp_path):
     os.mkfifo(fifo)
     with pytest.raises(ValueError, match="non-regular"):
         inspect_tenant_usage(root, {"artifacts": "artifacts"})
+
+
+
+def test_usage_cli_emits_machine_readable_report(tmp_path, capsys):
+    import json
+
+    from d2d.cli import main
+
+    root = tmp_path / "tenant"
+    root.mkdir()
+    (root / "analytics.duckdb").write_bytes(b"demo")
+    assert main(["usage", "--root", str(root)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["total_logical_bytes"] == 4
+    assert {item["artifact"] for item in report["artifacts"]} == {
+        "catalog", "evidence_journal", "query_history",
+        "decision_trace_journal", "journal_archives", "recovery_bundles",
+    }
