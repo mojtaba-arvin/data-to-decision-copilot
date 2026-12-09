@@ -5,18 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.validate_gateway_installation import (
-    CAPABILITY_CATALOG,
-    GATEWAY_APP_ID,
-    GATEWAY_CONFIG,
-    GATEWAY_REPOSITORY,
-    GATEWAY_REPOSITORY_ID,
-    GATEWAY_VISIBILITY,
-    SKILL_LOCK,
-    GatewayInstallationError,
-    validate_gateway_installation,
-)
-
+import scripts.validate_gateway_installation as gateway_installation
 
 PIN = "a" * 40
 VERSION = "0.1.0-dev.9"
