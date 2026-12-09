@@ -38,3 +38,11 @@ Do not use agent, bot, session, command, date, or phase identifiers in branch na
 - Include a concise summary, tests/CI evidence, and relevant security/data-integrity boundaries.
 - Disclose maintainer-directed AI assistance in the PR description and follow [COMMIT_IDENTITY.md](COMMIT_IDENTITY.md).
 - Never claim independent review, passing CI, merge, or release without exact evidence.
+## Independent review is mandatory
+
+- Every pull request targeting `main` must receive at least one approving review from an eligible human other than its author.
+- The author must not approve or merge their own pull request. Self-review and passing CI do not satisfy the independent-approval requirement.
+- Approval must cover the latest pushed commit; new commits require a fresh approval or dismissal of stale approvals.
+- For tenant isolation, identity/authorization, browser/MCP, data access, privacy, retention, recovery, cryptography, and deployment-security changes, request a reviewer with relevant expertise and document the security/data-integrity review.
+- If no eligible reviewer is available, leave the pull request open and blocked. Never bypass the rule or manufacture an approval.
+- Repository maintainers must keep at least two eligible human reviewers available; otherwise the repository cannot safely process mergeable PRs under this policy.
