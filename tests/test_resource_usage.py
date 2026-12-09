@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
+
 import pytest
 
 from d2d.resource_usage import inspect_tenant_usage
 
 
-def test_usage_reports_file_and_directory_bytes_without_mutating_data(tmp_path):
+def test_usage_reports_file_and_directory_bytes_without_mutating_data(tmp_path: Path) -> None:
     root = tmp_path / "tenant"
     root.mkdir()
     catalog = root / "catalog.duckdb"
@@ -29,14 +33,16 @@ def test_usage_reports_file_and_directory_bytes_without_mutating_data(tmp_path):
 
 
 @pytest.mark.parametrize("relative", ["../outside", "/etc/passwd", ".", ""])
-def test_usage_rejects_paths_outside_or_equal_to_tenant_root(tmp_path, relative):
+def test_usage_rejects_paths_outside_or_equal_to_tenant_root(
+    tmp_path: Path, relative: str
+) -> None:
     root = tmp_path / "tenant"
     root.mkdir()
     with pytest.raises(ValueError):
         inspect_tenant_usage(root, {"catalog": relative})
 
 
-def test_usage_refuses_symlinked_artifact_and_nested_symlink(tmp_path):
+def test_usage_refuses_symlinked_artifact_and_nested_symlink(tmp_path: Path) -> None:
     root = tmp_path / "tenant"
     root.mkdir()
     outside = tmp_path / "outside"
@@ -54,22 +60,19 @@ def test_usage_refuses_symlinked_artifact_and_nested_symlink(tmp_path):
         inspect_tenant_usage(root, {"archives": "archives"})
 
 
-def test_usage_rejects_non_regular_entries(tmp_path):
+def test_usage_rejects_non_regular_entries(tmp_path: Path) -> None:
     root = tmp_path / "tenant"
     root.mkdir()
     artifacts = root / "artifacts"
     artifacts.mkdir()
-    fifo = artifacts / "pipe"
-    import os
-    os.mkfifo(fifo)
+    os.mkfifo(artifacts / "pipe")
     with pytest.raises(ValueError, match="non-regular"):
         inspect_tenant_usage(root, {"artifacts": "artifacts"})
 
 
-
-def test_usage_cli_emits_machine_readable_report(tmp_path, capsys):
-    import json
-
+def test_usage_cli_emits_machine_readable_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     from d2d.cli import main
 
     root = tmp_path / "tenant"
