@@ -48,7 +48,8 @@ def _measure(path: Path, label: str) -> tuple[int, int, bool]:
     while pending:
         directory = pending.pop()
         try:
-            entries = sorted(os.scandir(directory), key=lambda entry: entry.name)
+            with os.scandir(directory) as scan:
+                entries = sorted(scan, key=lambda entry: entry.name)
             for entry in entries:
                 entry_path = Path(entry.path)
                 item = entry.stat(follow_symlinks=False)
@@ -80,7 +81,9 @@ def inspect_tenant_usage(
     supplied_root = Path(root).expanduser()
     if not supplied_root.is_absolute():
         raise ValueError("tenant root must be an absolute directory")
-    if supplied_root.is_symlink() or not supplied_root.exists() or not supplied_root.is_dir():
+    if any(component.is_symlink() for component in reversed((*supplied_root.parents, supplied_root))):
+        raise ValueError("tenant root must not contain symlink components")
+    if not supplied_root.exists() or not supplied_root.is_dir():
         raise ValueError("tenant root must be an existing non-symlink directory")
     tenant_root = supplied_root.resolve(strict=True)
 
