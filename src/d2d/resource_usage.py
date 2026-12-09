@@ -91,7 +91,7 @@ def inspect_tenant_usage(
     total_bytes = 0
     total_files = 0
     for name, raw_path in artifacts.items():
-        if not name or not isinstance(name, str):
+        if not name:
             raise ValueError("artifact names must be non-empty strings")
         path = _safe_relative(tenant_root, raw_path, name)
         size, count, exists = _measure(path, name)
