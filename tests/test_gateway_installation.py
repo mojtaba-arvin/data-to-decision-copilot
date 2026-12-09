@@ -3,9 +3,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import importlib.util
+from pathlib import Path
+
 import pytest
 
-import scripts.validate_gateway_installation as gateway_installation
+_validator_spec = importlib.util.spec_from_file_location(
+    "gateway_installation",
+    Path(__file__).resolve().parents[1] / "scripts" / "validate_gateway_installation.py",
+)
+if _validator_spec is None or _validator_spec.loader is None:
+    raise RuntimeError("unable to load the Gateway installation validator")
+gateway_installation = importlib.util.module_from_spec(_validator_spec)
+_validator_spec.loader.exec_module(gateway_installation)
 
 PIN = "a" * 40
 VERSION = "0.1.0-dev.9"
