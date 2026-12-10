@@ -1,0 +1,28 @@
+name: Gateway installation acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-installation-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-applied-installation:
+    name: Verify the applied Gateway files on the selected commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the selected target commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Validate Gateway configuration, immutable Skill lock, and capability catalog
+        run: python scripts/validate_gateway_installation.py --require-installed
