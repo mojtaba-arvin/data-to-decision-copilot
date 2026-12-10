@@ -42,3 +42,11 @@ The implementer may perform and document a complete self-review and merge their 
 This repository pins the public Engineering Baseline v1 under `.github/policies/engineering/v1/`, with its source commit and Git blob fingerprints recorded in `.github/policies/engineering/manifest.json`. Read `STANDARD.md` for non-trivial engineering changes.
 
 This is a minimum engineering contract, not a replacement for this repository's `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, architecture decisions, branch/commit policies, CI, or product-specific trust boundaries. Preserve stronger controls for read-only execution, tenant isolation, identity/authorization, browser/MCP integration, privacy, retention, and recovery. Dataset readiness is disabled and advisory; it is never a product merge gate or commercial data-use authorization.
+
+<!-- github-repository-bootstrap:skill-catalog:start -->
+## Bootstrap Agent Skills
+
+The public Bootstrap Agent Skills catalog is at `.agents/skills/README.md`. Load only Skills whose explicit triggers match the current task. This catalog is additive guidance: repository-local instructions, security requirements, privacy rules, and stronger governance always take precedence. Shared Bootstrap updates arrive through reviewed pull requests; never overwrite local customizations.
+
+GitHub operation routing is documented in `.github/agent-capabilities.md`. Keep the complete Gateway routing contract there rather than duplicating it in this file.
+<!-- github-repository-bootstrap:skill-catalog:end -->
