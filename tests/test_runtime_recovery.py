@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
+import d2d.core.runtime_recovery as runtime_recovery
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.demo import create_demo_catalog
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
@@ -352,4 +354,39 @@ def test_recovery_backup_rejects_bundle_larger_than_reservation_before_publish(
 
     assert not destination.exists()
     assert inspect_tenant_usage(usage_root, artifacts)["total_logical_bytes"] == before
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+
+def test_recovery_backup_disk_full_before_publish_releases_quota(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sources = _runtime(tmp_path)
+    controller, artifacts, recovery_root = _tenant_quota_context(
+        tmp_path, 64 * 1024 * 1024
+    )
+    before = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    requested = sum(path.stat().st_size for path in sources.values()) + (1 << 20)
+    reservation = controller.reserve("tenant-a", tmp_path, artifacts, requested)
+    destination = recovery_root / "disk-full"
+
+    def fail_publish(source: Path, target: Path) -> None:
+        raise OSError(errno.ENOSPC, "simulated recovery disk full")
+
+    monkeypatch.setattr(runtime_recovery, "rename_directory_no_replace", fail_publish)
+    with pytest.raises(OSError, match="simulated recovery disk full"), reservation:
+        backup_runtime(
+            catalog=sources["catalog"],
+            evidence_db=sources["evidence"],
+            trace_db=sources["trace"],
+            history_db=sources["history"],
+            output=destination,
+            tenant_id="tenant-a",
+            storage_reservation=reservation,
+        )
+
+    assert not destination.exists()
+    assert list(recovery_root.iterdir()) == []
+    assert inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"] == before
     assert controller.reserved_bytes("tenant-a") == 0
