@@ -482,11 +482,12 @@ def _rotation_quota(
         "default_limit_bytes": limit,
         "tenant_limits": {},
     })
-    return StorageAdmissionController(policy), {
+    artifacts: dict[str, str | Path] = {
         "evidence_journal": "evidence.sqlite",
         "decision_trace_journal": "traces.sqlite",
         "journal_archives": "archive",
     }
+    return StorageAdmissionController(policy), artifacts
 
 
 def test_paired_rotation_reserves_and_verifies_archive_bytes(tmp_path: Path) -> None:
