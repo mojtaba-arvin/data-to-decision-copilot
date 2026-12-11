@@ -68,11 +68,11 @@ class StorageQuotaPolicy:
         if not isinstance(raw_limits, dict):
             raise ValueError("tenant_limits must be an object")
         limits: dict[str, int] = {}
-        for tenant_id, limit in cast(dict[str, object], raw_limits).items():
-            if not _TENANT_ID.fullmatch(tenant_id):
+        for raw_tenant_id, limit in cast(dict[object, object], raw_limits).items():
+            if not isinstance(raw_tenant_id, str) or not _TENANT_ID.fullmatch(raw_tenant_id):
                 raise ValueError("tenant_limits contains an invalid tenant ID")
-            limits[tenant_id] = _positive_bytes(
-                limit, f"tenant_limits.{tenant_id}"
+            limits[raw_tenant_id] = _positive_bytes(
+                limit, f"tenant_limits.{raw_tenant_id}"
             )
         return cls(default_limit_bytes=default_limit, tenant_limits=limits)
 
