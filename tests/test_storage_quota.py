@@ -161,3 +161,17 @@ def test_quota_policy_file_requires_owner_only_bounded_unique_json(
     )
     with pytest.raises(ValueError, match="duplicate quota policy JSON key"):
         StorageQuotaPolicy.from_file(policy_path)
+
+
+
+def test_admission_accepts_requests_below_the_tenant_limit(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "tenant"
+    root.mkdir()
+    controller = StorageAdmissionController(policy(10))
+
+    reservation = controller.reserve("tenant-a", root, {}, 9)
+    assert controller.reserved_bytes("tenant-a") == 9
+    reservation.release()
+    assert controller.reserved_bytes("tenant-a") == 0

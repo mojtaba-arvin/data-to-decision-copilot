@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+import d2d.ingest
 from d2d.cli import build_parser
 from d2d.connectors.files import FileSourceError
 from d2d.ingest import import_local_catalog
@@ -372,4 +374,43 @@ def test_import_rejects_under_reserved_staged_bytes_and_rolls_back(
 
     assert not output.exists()
     assert not output.with_name(output.name + ".provenance.json").exists()
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+
+def test_import_disk_full_after_manifest_link_rolls_back_and_releases_quota(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_root = tmp_path / "input"
+    make_sources(source_root)
+    controller, storage_root, artifacts = _tenant_quota_context(
+        tmp_path, 64 * 1024 * 1024
+    )
+    output = storage_root / "catalog.duckdb"
+    manifest = output.with_name(output.name + ".provenance.json")
+    original_link = os.link
+
+    def fail_catalog_link(source: str | Path, destination: str | Path) -> None:
+        if Path(destination) == output:
+            raise OSError(errno.ENOSPC, "simulated disk full during catalog commit")
+        original_link(source, destination)
+
+    monkeypatch.setattr(d2d.ingest.os, "link", fail_catalog_link)
+    with pytest.raises(OSError, match="simulated disk full"), controller.reserve(
+        "tenant-a", storage_root, artifacts, 1 << 20
+    ) as reservation:
+        reservation.ensure_covers(1, "catalog ingestion")
+        import_local_catalog(
+            root=source_root,
+            files=["orders.csv"],
+            output=output,
+            authorized=True,
+            storage_admission=lambda requested: controller.reserve(
+                "tenant-a", storage_root, artifacts, requested
+            ),
+        )
+
+    assert not output.exists()
+    assert not manifest.exists()
     assert controller.reserved_bytes("tenant-a") == 0
