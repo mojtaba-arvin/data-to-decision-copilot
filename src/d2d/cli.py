@@ -453,8 +453,7 @@ def reserve_recovery_storage(
         # manifest and format overhead. The staged bundle is checked against this
         # reservation again before its atomic publication.
         requested_bytes = sum(path.stat().st_size for path in source_paths) + (1 << 20)
-        document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
-        policy = StorageQuotaPolicy.from_document(document)
+        policy = StorageQuotaPolicy.from_file(quota_policy_path)
         controller = StorageAdmissionController(policy)
         reservation = controller.reserve(paths.tenant_id, root, artifacts, requested_bytes)
         return reservation, lock
@@ -488,8 +487,7 @@ def reserve_journal_storage(
             "recovery_bundles": paths.recovery_root.relative_to(root),
             "journal_archives": paths.journal_archive_root.relative_to(root),
         }
-        document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
-        policy = StorageQuotaPolicy.from_document(document)
+        policy = StorageQuotaPolicy.from_file(quota_policy_path)
         controller = StorageAdmissionController(policy)
         reservation = controller.reserve(paths.tenant_id, root, artifacts, 0)
         return reservation, lock
@@ -553,11 +551,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "recovery_bundles": paths.recovery_root.relative_to(root),
                     "journal_archives": paths.journal_archive_root.relative_to(root),
                 }
-                policy_document = json.loads(
-                    args.quota_policy.read_text(encoding="utf-8")
-                )
                 controller = StorageAdmissionController(
-                    StorageQuotaPolicy.from_document(policy_document)
+                    StorageQuotaPolicy.from_file(args.quota_policy)
                 )
 
                 def reserve_staged_storage(requested_bytes: int) -> StorageReservation:
