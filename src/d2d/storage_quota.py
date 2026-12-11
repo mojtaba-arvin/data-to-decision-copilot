@@ -16,12 +16,18 @@ from typing import Any
 
 from d2d.resource_usage import inspect_tenant_usage
 
+_MAX_BYTES = (1 << 63) - 1
 _TENANT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
 
 def _positive_bytes(value: object, field: str, *, allow_zero: bool = False) -> int:
     minimum = 0 if allow_zero else 1
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value < minimum
+        or value > _MAX_BYTES
+    ):
         qualifier = "non-negative" if allow_zero else "positive"
         raise ValueError(f"{field} must be a {qualifier} integer")
     return value
@@ -38,6 +44,9 @@ class StorageQuotaPolicy:
         _positive_bytes(self.default_limit_bytes, "default_limit_bytes")
         normalized: dict[str, int] = {}
         for tenant_id, limit in self.tenant_limits.items():
+            if not isinstance(self.tenant_limits, Mapping):
+            raise ValueError("tenant_limits must be a mapping")
+        for tenant_id, limit in self.tenant_limits.items():
             if not isinstance(tenant_id, str) or not _TENANT_ID.fullmatch(tenant_id):
                 raise ValueError("tenant_limits contains an invalid tenant ID")
             normalized[tenant_id] = _positive_bytes(
@@ -52,7 +61,7 @@ class StorageQuotaPolicy:
         if set(document) != {"schema_version", "default_limit_bytes", "tenant_limits"}:
             raise ValueError("storage quota policy fields are incomplete or unexpected")
         version = document["schema_version"]
-        if isinstance(version, bool) or version != 1:
+        if isinstance(version, bool) or not isinstance(version, int) or version != 1:
             raise ValueError("unsupported storage quota policy schema_version")
         default_limit = _positive_bytes(
             document["default_limit_bytes"], "default_limit_bytes"
