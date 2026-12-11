@@ -190,3 +190,68 @@ No bot-generated branch ref was present in the inventory. No existing branch or 
 - All four open PR heads are already compliant. Preserve PR #99's stacked base on PR #98.
 - Protection/ruleset status could not be verified through the available branch inventory interface. No protection settings were changed.
 - This is a baseline snapshot; future refs and PRs must be checked against the live repository, not inferred from this static audit.
+
+
+---
+
+# Live branch lifecycle reconciliation — 2026-12-11 (post-PR #352)
+
+Repository: `mojtaba-arvin/data-to-decision-copilot`.
+Default branch: `main`.
+Default-branch HEAD at the start of this reconciliation: `9bf04b6a4362c7c2d82c99fb17725da96d790a81`.
+Repository visibility: public.
+Default branch protection: GitHub's branch inventory reports `main` as protected.
+Complete live branch inventory: 1 ref (`main)); branch search page 1 returned one result and its continuation page returned zero results with no further cursor.
+Open PR inventory: 0. The independent open-PR search returned no matches.
+Current non-default branch count: 0.
+
+## Exact ref read-back
+
+The previous #225 ledger listed 24 terminal non-main refs: 23 historical/superseded work and integration refs plus `feat/tenant-resource-usage-report`, the closed PR #341 branch. Each exact `refs/heads/<name>` was looked up directly in the target repository. All 24 returned authoritative GitHub 404 / not-found responses:
+
+- `work/phase-0-foundation`
+- `work/phase-1-duckdb-schema`
+- `work/phase-2-query-engine`
+- `work/phase-3-query-planner`
+- `work/phase-4-bounded-sql-execution`
+- `work/phase-5-execution-evidence`
+- `work/phase-6-evidence-persistence`
+- `work/phase-7-decision-traceability`
+- `work/phase-8-decision-trace-persistence`
+- `work/phase-9-planner-runtime-policy`
+- `work/phase-10-semantic-query-planning`
+- `work/phase-11-model-backed-planner`
+- `work/phase-12-model-planner-boundary`
+- `work/phase-13-ollama-provider`
+- `work/phase-14-bilingual-semantic-planner`
+- `work/phase-15-file-executor-snapshot`
+- `work/phase-16-decision-entailment`
+- `work/phase-17-product-interfaces`
+- `work/phase-18-quality-security-release`
+- `integration/complete`
+- `integration/phase-0-13`
+- `integration/phase-18-release`
+- `architecture/python-engine-core`
+- `feat/tenant-resource-usage-report`
+
+This records current authoritative absence, not an attribution of who deleted the refs or which mechanism executed the earlier queued requests. No missing ref is described as deleted by this reconciliation. The original closed PRs, prior exact-SHA ledger, and historical snapshots remain intact above.
+
+## PR and successor evidence
+
+- PR #352 merged as `9bf04b6a4362c7c2d82c99fb17725da96d790a81`; its source branch was automatically absent after merge.
+- PR #341 was closed as superseded by #352. Its source branch `feat/tenant-resource-usage-report` is now authoritatively absent by exact-ref lookup.
+- PR #352's exact head was `b760cfc9fb68d2e8c0a612c0afe10fd85deecdc6`. Its CI, Docker local-install smoke, Docker sandbox integration, and off-host archive integration all passed on that exact head. The Commit identity workflow had a startup failure and did not produce a job result; do not report that workflow as passing.
+- The merged #352 implementation is the first read-only storage-usage slice of #337. Quota enforcement, admission control, runtime resource metrics, and measured sizing/benchmark evidence remain open; the branch merge does not close #337.
+
+## Current validation state
+
+At reconciliation time, main's CI and Docker local-install smoke passed on `9bf04b6a4362c7c2d82c99fb17725da96d790a81`. The Docker image publication job built and pushed the image and generated its SBOM, but the provenance attestation failed twice with an external Sigstore transparency-log HTTP 500. The failed job was explicitly rerun once; attempt 2 was queued/in progress at the last read-back. Do not treat image publication/attestation as successful until that attempt reaches a terminal success and the immutable digest/attestations are independently verified.
+
+## Disposition
+
+- `main`: PRESERVE; default and protected.
+- All 24 previously listed non-main refs: absent by exact direct-ref read-back; no active PR depends on them.
+- No non-default ref remains to merge, preserve, archive, or delete.
+- No force-push, history rewrite, direct protected-main write, or required-check bypass was performed.
+
+This section supersedes the earlier "current" branch counts in this file. Older sections are retained as historical audit records.
