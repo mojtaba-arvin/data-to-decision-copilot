@@ -487,7 +487,14 @@ class TenantServicePool:
         with self._lock:
             if self._closed:
                 raise RuntimeError("tenant service pool is closed")
-            paths = self._registry.resolve(_tenant_id(tenant_id))
+            try:
+                paths = self._registry.resolve(_tenant_id(tenant_id))
+            except (OSError, ValueError):
+                return {
+                    "status": "unavailable",
+                    "measurement": "logical_file_bytes",
+                    "reason": "tenant_resource_mapping_unavailable",
+                }
             root = self._registry.storage_root
         from d2d.resource_usage import inspect_tenant_usage
 
