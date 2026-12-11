@@ -148,9 +148,13 @@ def build_parser() -> argparse.ArgumentParser:
         ("recover", "Resume an interrupted paired journal rotation"),
     ):
         rotation = journal_subparsers.add_parser(action, help=description)
-        rotation.add_argument("--evidence-db", type=Path, default=Path("d2d-evidence.sqlite"))
-        rotation.add_argument("--trace-db", type=Path, default=Path("d2d-traces.sqlite"))
-        rotation.add_argument("--archive-dir", type=Path, required=True)
+        rotation.add_argument("--evidence-db", type=Path)
+        rotation.add_argument("--trace-db", type=Path)
+        rotation.add_argument("--archive-dir", type=Path)
+        rotation.add_argument("--tenant-id", help="Select one tenant from the protected resource registry")
+        rotation.add_argument("--tenant-resources", type=Path, help="Derive journal and archive paths from the protected tenant registry")
+        if action == "rotate":
+            rotation.add_argument("--quota-policy", type=Path, help="Optional versioned tenant storage quota policy")
         rotation.add_argument("--acknowledgement", type=Path, required=True)
         rotation.add_argument(
             "--ack-reader-sid",
@@ -451,6 +455,41 @@ def reserve_recovery_storage(
         policy = StorageQuotaPolicy.from_document(document)
         controller = StorageAdmissionController(policy)
         reservation = controller.reserve(paths.tenant_id, root, artifacts, requested_bytes)
+        return reservation, lock
+    except Exception:
+        lock.close()
+        raise
+
+
+
+def reserve_journal_storage(
+    quota_policy_path: Path,
+    registry_path: Path | None,
+    paths: TenantStorePaths | None,
+) -> tuple[StorageReservation, TenantProcessLock]:
+    """Acquire the tenant process lock and a zero-byte reservation for a possible rotation."""
+    if registry_path is None or paths is None:
+        raise ValueError("--quota-policy requires --tenant-resources and --tenant-id")
+    if quota_policy_path.is_symlink() or not quota_policy_path.is_file():
+        raise ValueError("quota policy must be an existing non-symlink regular file")
+    registry = TenantResourceRegistry.from_file(registry_path)
+    root = registry.storage_root
+    lock = TenantProcessLock(root)
+    try:
+        if registry.resolve(paths.tenant_id) != paths:
+            raise ValueError("tenant resource mapping changed during quota admission")
+        artifacts: dict[str, str | Path] = {
+            "catalog": paths.catalog.relative_to(root),
+            "evidence_journal": paths.evidence.relative_to(root),
+            "decision_trace_journal": paths.decision_trace.relative_to(root),
+            "query_history": paths.query_history.relative_to(root),
+            "recovery_bundles": paths.recovery_root.relative_to(root),
+            "journal_archives": paths.journal_archive_root.relative_to(root),
+        }
+        document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
+        policy = StorageQuotaPolicy.from_document(document)
+        controller = StorageAdmissionController(policy)
+        reservation = controller.reserve(paths.tenant_id, root, artifacts, 0)
         return reservation, lock
     except Exception:
         lock.close()
@@ -787,7 +826,91 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Created synthetic demo catalog: {destination}")
         return 0
     if args.command == "journal":
-        if args.journal_action == "preflight":
+        if args.journal_action in {"rotate", "recover"}:
+            paths = resolve_tenant_resource_paths(args)
+            if paths is not None:
+                if args.evidence_db is not None or args.trace_db is not None:
+                    raise ValueError(
+                        "tenant-registry journal operations cannot be combined "
+                        "with explicit source paths"
+                    )
+                evidence_db = paths.evidence
+                trace_db = paths.decision_trace
+                archive_dir = paths.journal_archive_root
+                if (
+                    args.archive_dir is not None
+                    and args.archive_dir.resolve(strict=False)
+                    != archive_dir.resolve(strict=False)
+                ):
+                    raise ValueError(
+                        "--archive-dir must match the selected tenant archive root"
+                    )
+            else:
+                evidence_db = args.evidence_db or Path("d2d-evidence.sqlite")
+                trace_db = args.trace_db or Path("d2d-traces.sqlite")
+                if args.archive_dir is None:
+                    raise ValueError("--archive-dir is required without --tenant-resources")
+                archive_dir = args.archive_dir
+
+            if args.journal_action == "rotate":
+                if args.quota_policy is not None:
+                    reservation, tenant_lock = reserve_journal_storage(
+                        args.quota_policy,
+                        args.tenant_resources,
+                        paths,
+                    )
+                    try:
+                        with reservation:
+                            report = rotate_paired_journals(
+                                evidence_db,
+                                trace_db,
+                                archive_dir,
+                                args.acknowledgement,
+                                acknowledgement_reader_sids=args.ack_reader_sid,
+                                storage_reservation=reservation,
+                            )
+                    finally:
+                        tenant_lock.close()
+                elif paths is not None:
+                    registry = TenantResourceRegistry.from_file(args.tenant_resources)
+                    with TenantProcessLock(registry.storage_root):
+                        report = rotate_paired_journals(
+                            evidence_db,
+                            trace_db,
+                            archive_dir,
+                            args.acknowledgement,
+                            acknowledgement_reader_sids=args.ack_reader_sid,
+                        )
+                else:
+                    report = rotate_paired_journals(
+                        evidence_db,
+                        trace_db,
+                        archive_dir,
+                        args.acknowledgement,
+                        acknowledgement_reader_sids=args.ack_reader_sid,
+                    )
+            else:
+                if paths is not None:
+                    registry = TenantResourceRegistry.from_file(args.tenant_resources)
+                    with TenantProcessLock(registry.storage_root):
+                        reports = recover_paired_journal_rotations(
+                            evidence_db,
+                            trace_db,
+                            archive_dir,
+                            args.acknowledgement,
+                            acknowledgement_reader_sids=args.ack_reader_sid,
+                        )
+                else:
+                    reports = recover_paired_journal_rotations(
+                        evidence_db,
+                        trace_db,
+                        archive_dir,
+                        args.acknowledgement,
+                        acknowledgement_reader_sids=args.ack_reader_sid,
+                    )
+                print(json.dumps([asdict(item) for item in reports], ensure_ascii=False, indent=2))
+                return 0
+        elif args.journal_action == "preflight":
             report = validate_journal_quiescence(
                 args.acknowledgement,
                 args.evidence_db,
@@ -806,29 +929,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.trace_archive,
                 args.output,
             )
-        elif args.journal_action == "rotate":
-            report = rotate_paired_journals(
-                args.evidence_db,
-                args.trace_db,
-                args.archive_dir,
-                args.acknowledgement,
-                acknowledgement_reader_sids=args.ack_reader_sid,
-            )
         elif args.journal_action == "copies":
             if args.copy_action != "verify":
                 raise ValueError("unsupported archive copies action")
             report = verify_archive_copies(args.registry, args.evidence_dir)
             print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
-            return 0
-        elif args.journal_action == "recover":
-            reports = recover_paired_journal_rotations(
-                args.evidence_db,
-                args.trace_db,
-                args.archive_dir,
-                args.acknowledgement,
-                acknowledgement_reader_sids=args.ack_reader_sid,
-            )
-            print(json.dumps([asdict(item) for item in reports], ensure_ascii=False, indent=2))
             return 0
         else:
             report = verify_paired_journal_archives(
