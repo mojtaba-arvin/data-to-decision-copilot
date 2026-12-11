@@ -86,9 +86,12 @@ before creating the rotation directory. Staged segment/replacement files and
 the intent log are measured before the segments directory is atomically
 published; a quota rejection removes the unpublished rotation directory and
 leaves active journals untouched. The reservation and tenant process lock are
-held until the paired rotation completes or fails.
+held until the paired rotation completes or fails. The `journal recover`
+command accepts the same `--quota-policy` option: when the durable intent has
+not yet published its segments, recovery re-admits and verifies the staged
+archive before publication. If segments were already published, recovery only
+finishes the durable intent and active-journal replacement.
 
-This covers paired journal rotation only. Recovery of an already-pending
-rotation remains available to finish its durable intent; it does not create a
-second archive payload. Off-host object storage has an independent quota domain
-and is not covered by local tenant byte ceilings.
+This covers paired journal rotation and quota-aware recovery of its unpublished
+segment stage. Off-host object storage has an independent quota domain and is
+not covered by local tenant byte ceilings.
