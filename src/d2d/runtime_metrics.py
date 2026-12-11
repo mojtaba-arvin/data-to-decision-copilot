@@ -233,6 +233,7 @@ class TenantRuntimeMetrics:
             )
             return {
                 "schema_version": 1,
+                "status": "measured",
                 "tenant_id": self._tenant_id,
                 "active_requests": self._active_requests,
                 "queued_requests": 0,
@@ -250,4 +251,4 @@ class TenantRuntimeMetrics:
             }
 
 
-__all__ = ["TenantRuntimeMetrics", "collect_process_metrics"]
+__all__ = ["Outcome", "TenantRuntimeMetrics", "collect_process_metrics"]
