@@ -153,8 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
         rotation.add_argument("--archive-dir", type=Path)
         rotation.add_argument("--tenant-id", help="Select one tenant from the protected resource registry")
         rotation.add_argument("--tenant-resources", type=Path, help="Derive journal and archive paths from the protected tenant registry")
-        if action == "rotate":
-            rotation.add_argument("--quota-policy", type=Path, help="Optional versioned tenant storage quota policy")
+        rotation.add_argument("--quota-policy", type=Path, help="Optional versioned tenant storage quota policy for rotation or pending recovery")
         rotation.add_argument("--acknowledgement", type=Path, required=True)
         rotation.add_argument(
             "--ack-reader-sid",
@@ -890,7 +889,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                         acknowledgement_reader_sids=args.ack_reader_sid,
                     )
             else:
-                if paths is not None:
+                if args.quota_policy is not None:
+                    reservation, tenant_lock = reserve_journal_storage(
+                        args.quota_policy,
+                        args.tenant_resources,
+                        paths,
+                    )
+                    try:
+                        with reservation:
+                            reports = recover_paired_journal_rotations(
+                                evidence_db,
+                                trace_db,
+                                archive_dir,
+                                args.acknowledgement,
+                                acknowledgement_reader_sids=args.ack_reader_sid,
+                                storage_reservation=reservation,
+                            )
+                    finally:
+                        tenant_lock.close()
+                elif paths is not None:
                     registry = TenantResourceRegistry.from_file(args.tenant_resources)
                     with TenantProcessLock(registry.storage_root):
                         reports = recover_paired_journal_rotations(
