@@ -64,3 +64,34 @@ This integration covers tenant-bound recovery backup only. Generic local ingest,
 journal rotation/archive publication, and off-host remote object quotas are not
 claimed as enforced by this change. Each needs its own destination-aware
 reservation and publication-boundary verification.
+
+
+## Paired journal archive rotation
+
+Tenant-bound journal rotation can opt into the same policy and tenant lock:
+
+```sh
+d2d journal rotate \
+  --tenant-id tenant-a \
+  --tenant-resources /etc/d2d/tenants.json \
+  --quota-policy /etc/d2d/storage-quotas.json \
+  --acknowledgement /run/d2d/maintenance-ack.json
+```
+
+The archive directory and active journal paths are derived from the protected
+tenant registry. A zero-byte reservation is created first so a no-op rotation
+does not fail merely because the tenant is already at its ceiling. Once the
+rotation determines that new segments are required, it extends the reservation
+before creating the rotation directory. Staged segment/replacement files and
+the intent log are measured before the segments directory is atomically
+published; a quota rejection removes the unpublished rotation directory and
+leaves active journals untouched. The reservation and tenant process lock are
+held until the paired rotation completes or fails. The `journal recover`
+command accepts the same `--quota-policy` option: when the durable intent has
+not yet published its segments, recovery re-admits and verifies the staged
+archive before publication. If segments were already published, recovery only
+finishes the durable intent and active-journal replacement.
+
+This covers paired journal rotation and quota-aware recovery of its unpublished
+segment stage. Off-host object storage has an independent quota domain and is
+not covered by local tenant byte ceilings.

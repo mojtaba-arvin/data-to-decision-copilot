@@ -36,6 +36,7 @@ from d2d.core.journal_restore import (
     write_genesis_segment_manifest,
 )
 from d2d.core.journal_rotation import RotationIntentLog, RotationIntentReport
+from d2d.storage_quota import StorageQuotaExceededError, StorageReservation
 
 StoreCheckpoint = tuple[int, str]
 FaultInjector = Callable[[str], None] | None
@@ -453,6 +454,7 @@ def _create_segments_and_replacements(
     prepared: dict[str, Any],
     *,
     fault_injector: FaultInjector,
+    storage_reservation: StorageReservation | None = None,
 ) -> Path:
     rotation_directory = Path(str(prepared["archive_directory"]))
     published_directory = rotation_directory / "segments"
@@ -463,12 +465,19 @@ def _create_segments_and_replacements(
         if staging_directory.is_symlink() or not staging_directory.is_dir():
             raise RuntimeError("unexpected rotation staging path")
         shutil.rmtree(staging_directory)
-    staging_directory.mkdir(mode=0o700)
 
     sources = {
         "evidence": Path(str(prepared["evidence_database"])),
         "trace": Path(str(prepared["trace_database"])),
     }
+    if storage_reservation is not None:
+        requested_bytes = (
+            sources["evidence"].stat().st_size
+            + sources["trace"].stat().st_size
+            + (1 << 20)
+        )
+        storage_reservation.extend(requested_bytes)
+    staging_directory.mkdir(mode=0o700)
     active_checkpoints = {
         "evidence": _read_persisted_checkpoint("evidence", sources["evidence"]),
         "trace": _read_persisted_checkpoint("trace", sources["trace"]),
@@ -560,6 +569,23 @@ def _create_segments_and_replacements(
         if path.is_file():
             fsync_file(path)
     fsync_directory(staging_directory)
+    if storage_reservation is not None:
+        staged_bytes = sum(
+            item.stat().st_size
+            for item in staging_directory.iterdir()
+            if item.is_file() and not item.is_symlink()
+        )
+        intent_path = rotation_directory / "rotation-intent.jsonl"
+        intent_bytes = intent_path.stat().st_size
+        # The intent log grows by a few bounded phase records after publication.
+        try:
+            storage_reservation.ensure_covers(
+                staged_bytes + intent_bytes + (64 * 1024),
+                "paired journal archive",
+            )
+        except StorageQuotaExceededError:
+            shutil.rmtree(staging_directory)
+            raise
     _inject(fault_injector, "after_snapshot")
     rename_directory_no_replace(staging_directory, published_directory)
     fsync_directory(rotation_directory)
@@ -705,15 +731,21 @@ def _resume_intent_unlocked(
     intent_path: Path,
     *,
     fault_injector: FaultInjector = None,
+    storage_reservation: StorageReservation | None = None,
 ) -> RotationIntentReport:
     report = RotationIntentLog.read(intent_path)
+    prepared = report.prepared_payload
+    published_directory = Path(str(prepared["archive_directory"])) / "segments"
+    if storage_reservation is not None and published_directory.exists():
+        # A published segment set is already included in measured usage; reserve
+        # only bounded growth of the durable intent log during completion.
+        storage_reservation.extend(64 * 1024)
     if report.phase == "prepared":
-        prepared = report.prepared_payload
-        published_directory = Path(str(prepared["archive_directory"])) / "segments"
         if not published_directory.exists():
             _create_segments_and_replacements(
                 prepared,
                 fault_injector=fault_injector,
+                storage_reservation=storage_reservation,
             )
         payload = _published_payload(prepared, published_directory)
         report = RotationIntentLog.append(intent_path, "segments_published", payload)
@@ -842,6 +874,7 @@ def rotate_paired_journals(
     process_provider: Callable[[], Any] | None = None,
     acknowledgement_reader_sids: Sequence[str] = (),
     fault_injector: FaultInjector = None,
+    storage_reservation: StorageReservation | None = None,
 ) -> PairedRotationReport:
     """Snapshot, publish, and atomically replace both active journals under quiescence."""
     evidence_path = _ensure_database(evidence_database)
@@ -938,10 +971,16 @@ def rotate_paired_journals(
             now=now,
         )
         _inject(fault_injector, "after_prepared")
-        report = _resume_intent_unlocked(
-            intent_path,
-            fault_injector=fault_injector,
-        )
+        try:
+            report = _resume_intent_unlocked(
+                intent_path,
+                fault_injector=fault_injector,
+                storage_reservation=storage_reservation,
+            )
+        except StorageQuotaExceededError:
+            shutil.rmtree(rotation_directory)
+            fsync_directory(archive_root)
+            raise
         _load_archive_state(evidence_path, trace_path, archive_root)
         return _rotation_report(report)
 
@@ -956,6 +995,7 @@ def recover_paired_journal_rotations(
     process_provider: Callable[[], Any] | None = None,
     acknowledgement_reader_sids: Sequence[str] = (),
     fault_injector: FaultInjector = None,
+    storage_reservation: StorageReservation | None = None,
 ) -> tuple[PairedRotationReport, ...]:
     """Idempotently finish every pending rotation after operator-confirmed quiescence."""
     evidence_path = _ensure_database(evidence_database)
@@ -983,6 +1023,7 @@ def recover_paired_journal_rotations(
             resumed = _resume_intent_unlocked(
                 intent_path,
                 fault_injector=fault_injector,
+                storage_reservation=storage_reservation,
             )
             _load_archive_state(evidence_path, trace_path, archive_root)
             completed.append(_rotation_report(resumed))

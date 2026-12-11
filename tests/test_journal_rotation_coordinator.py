@@ -23,6 +23,8 @@ from d2d.core.journal_rotation_coordinator import (
     rotate_paired_journals,
 )
 from d2d.core.sql_executor import QueryResult
+from d2d.resource_usage import inspect_tenant_usage
+from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy
 
 
 def _journal_pair(directory: Path) -> tuple[Path, Path]:
@@ -469,3 +471,190 @@ def test_paired_rotation_is_noop_when_both_journals_are_at_verified_genesis(
         acknowledgement,
         now=now,
     ) == ()
+
+
+
+def _rotation_quota(
+    limit: int,
+) -> tuple[StorageAdmissionController, dict[str, str | Path]]:
+    policy = StorageQuotaPolicy.from_document({
+        "schema_version": 1,
+        "default_limit_bytes": limit,
+        "tenant_limits": {},
+    })
+    artifacts: dict[str, str | Path] = {
+        "evidence_journal": "evidence.sqlite",
+        "decision_trace_journal": "traces.sqlite",
+        "journal_archives": "archive",
+    }
+    return StorageAdmissionController(policy), artifacts
+
+
+def test_paired_rotation_reserves_and_verifies_archive_bytes(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    controller, artifacts = _rotation_quota(64 * 1024 * 1024)
+    before = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
+
+    with reservation:
+        report = rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=reservation,
+        )
+
+    after = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    assert report.rotated
+    assert after > before
+    assert after <= 64 * 1024 * 1024
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+def test_paired_rotation_quota_denial_leaves_no_partial_rotation(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    _, artifacts = _rotation_quota(64 * 1024 * 1024)
+    used = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    requested = evidence.stat().st_size + traces.stat().st_size + (1 << 20)
+    controller, artifacts = _rotation_quota(used + requested - 1)
+    reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
+
+    with pytest.raises(ValueError, match="tenant storage quota exceeded"), reservation:
+        rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=reservation,
+        )
+
+    assert list(archive.iterdir()) == []
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+def test_paired_rotation_without_changes_does_not_consume_quota(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    controller, artifacts = _rotation_quota(1)
+    reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
+
+    with reservation:
+        report = rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=reservation,
+        )
+
+    assert not report.rotated
+    assert report.phase == "no_changes"
+    assert list(archive.iterdir()) == []
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+
+def test_pending_rotation_recovery_rechecks_quota_before_unpublished_segments(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    injected = False
+
+    def stop_after_intent(point: str) -> None:
+        nonlocal injected
+        if point == "after_prepared" and not injected:
+            injected = True
+            raise RuntimeError("simulated stop after durable intent")
+
+    with pytest.raises(RuntimeError, match="simulated stop"):
+        rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            fault_injector=stop_after_intent,
+        )
+    assert injected
+    rotation_directories = list(archive.glob("rotation-*"))
+    assert len(rotation_directories) == 1
+    rotation_directory = rotation_directories[0]
+    assert (rotation_directory / "rotation-intent.jsonl").is_file()
+
+    _, artifacts = _rotation_quota(64 * 1024 * 1024)
+    used = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    requested = evidence.stat().st_size + traces.stat().st_size + (1 << 20)
+    denied_controller, artifacts = _rotation_quota(used + requested - 1)
+    denied_reservation = denied_controller.reserve(
+        "tenant-a", tmp_path, artifacts, 0
+    )
+    with pytest.raises(ValueError, match="tenant storage quota exceeded"), denied_reservation:
+        recover_paired_journal_rotations(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=denied_reservation,
+        )
+    assert not (rotation_directory / "segments").exists()
+    assert not (rotation_directory / ".segments-staging").exists()
+    assert denied_controller.reserved_bytes("tenant-a") == 0
+
+    allowed_controller, artifacts = _rotation_quota(64 * 1024 * 1024)
+    allowed_reservation = allowed_controller.reserve(
+        "tenant-a", tmp_path, artifacts, 0
+    )
+    with allowed_reservation:
+        recovered = recover_paired_journal_rotations(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=allowed_reservation,
+        )
+    assert len(recovered) == 1
+    assert recovered[0].phase == "completed"
+    assert (rotation_directory / "segments").is_dir()
+    assert allowed_controller.reserved_bytes("tenant-a") == 0

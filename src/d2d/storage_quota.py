@@ -82,17 +82,51 @@ class StorageQuotaPolicy:
         return self.tenant_limits.get(tenant_id, self.default_limit_bytes)
 
 
+class StorageQuotaExceededError(ValueError):
+    """A requested write or staged artifact exceeds its tenant storage reservation."""
+
+
 class StorageReservation:
     """One idempotently releasable reservation held by an admission controller."""
 
     def __init__(
-        self, controller: StorageAdmissionController, tenant_id: str, amount: int
+        self,
+        controller: StorageAdmissionController,
+        tenant_id: str,
+        root: str | Path,
+        artifacts: dict[str, str | Path],
+        amount: int,
     ) -> None:
         self._controller = controller
         self._tenant_id = tenant_id
+        self._root = root
+        self._artifacts = dict(artifacts)
         self.amount_bytes = amount
         self._released = False
         self._lock = Lock()
+
+    def extend(self, additional_bytes: int) -> None:
+        """Atomically increase this reservation after a write is proven necessary."""
+        amount = _positive_bytes(additional_bytes, "additional_bytes", allow_zero=True)
+        with self._lock:
+            if self._released:
+                raise RuntimeError("cannot extend a released storage reservation")
+            self._controller.extend_reservation(
+                self._tenant_id, self._root, self._artifacts, amount
+            )
+            self.amount_bytes += amount
+
+    def ensure_covers(self, actual_bytes: int, operation: str) -> None:
+        """Fail before publication when staged bytes exceed this reservation."""
+        actual = _positive_bytes(actual_bytes, "actual_bytes", allow_zero=True)
+        with self._lock:
+            if self._released:
+                raise RuntimeError("cannot verify a released storage reservation")
+            if actual > self.amount_bytes:
+                raise StorageQuotaExceededError(
+                    f"{operation} exceeded its reserved tenant storage "
+                    f"(reserved_bytes={self.amount_bytes}, actual_bytes={actual})"
+                )
 
     def release(self) -> None:
         """Release capacity after a failed or completed publication."""
@@ -133,18 +167,42 @@ class StorageAdmissionController:
         amount = _positive_bytes(requested_bytes, "requested_bytes", allow_zero=True)
         limit = self._policy.limit_for(tenant_id)
         with self._lock:
+            reserved = self._reserved.get(tenant_id, 0)
+            if amount:
+                report: dict[str, Any] = inspect_tenant_usage(root, artifacts)
+                used = report["total_logical_bytes"]
+                remaining = limit - used - reserved
+                if amount > remaining:
+                    raise StorageQuotaExceededError(
+                        "tenant storage quota exceeded "
+                        f"(limit_bytes={limit}, used_bytes={used}, "
+                        f"reserved_bytes={reserved}, requested_bytes={amount})"
+                    )
+            self._reserved[tenant_id] = reserved + amount
+        return StorageReservation(self, tenant_id, root, artifacts, amount)
+
+    def extend_reservation(
+        self,
+        tenant_id: str,
+        root: str | Path,
+        artifacts: dict[str, str | Path],
+        amount: int,
+    ) -> None:
+        if amount == 0:
+            return
+        limit = self._policy.limit_for(tenant_id)
+        with self._lock:
             report: dict[str, Any] = inspect_tenant_usage(root, artifacts)
             used = report["total_logical_bytes"]
             reserved = self._reserved.get(tenant_id, 0)
             remaining = limit - used - reserved
             if amount > remaining:
-                raise ValueError(
+                raise StorageQuotaExceededError(
                     "tenant storage quota exceeded "
                     f"(limit_bytes={limit}, used_bytes={used}, "
                     f"reserved_bytes={reserved}, requested_bytes={amount})"
                 )
             self._reserved[tenant_id] = reserved + amount
-        return StorageReservation(self, tenant_id, amount)
 
     def release_reservation(self, tenant_id: str, amount: int) -> None:
         with self._lock:
@@ -167,5 +225,6 @@ class StorageAdmissionController:
 __all__ = [
     "StorageAdmissionController",
     "StorageQuotaPolicy",
+    "StorageQuotaExceededError",
     "StorageReservation",
 ]
