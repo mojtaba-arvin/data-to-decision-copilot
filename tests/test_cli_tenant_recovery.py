@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from d2d.tenant_runtime import TenantProcessLock
+
 from d2d.cli import (
     build_parser,
     main,
@@ -486,8 +488,6 @@ def test_tenant_quota_report_requires_exclusive_tenant_process_lock(
     tenant_registry: tuple[Path, Path, Path, Path],
     tmp_path: Path,
 ) -> None:
-    from d2d.tenant_runtime import TenantProcessLock
-
     config, root, _, _ = tenant_registry
     policy = tmp_path / "quota.json"
     policy.write_text(
