@@ -532,7 +532,7 @@ def test_paired_rotation_quota_denial_leaves_no_partial_rotation(
     )
     archive = tmp_path / "archive"
     archive.mkdir()
-    controller, artifacts = _rotation_quota(tmp_path, 64 * 1024 * 1024)
+    _, artifacts = _rotation_quota(64 * 1024 * 1024)
     used = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
     requested = evidence.stat().st_size + traces.stat().st_size + (1 << 20)
     controller, artifacts = _rotation_quota(used + requested - 1)
