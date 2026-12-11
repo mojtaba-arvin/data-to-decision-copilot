@@ -733,9 +733,13 @@ def _resume_intent_unlocked(
     storage_reservation: StorageReservation | None = None,
 ) -> RotationIntentReport:
     report = RotationIntentLog.read(intent_path)
+    prepared = report.prepared_payload
+    published_directory = Path(str(prepared["archive_directory"])) / "segments"
+    if storage_reservation is not None and published_directory.exists():
+        # A published segment set is already included in measured usage; reserve
+        # only bounded growth of the durable intent log during completion.
+        storage_reservation.extend(64 * 1024)
     if report.phase == "prepared":
-        prepared = report.prepared_payload
-        published_directory = Path(str(prepared["archive_directory"])) / "segments"
         if not published_directory.exists():
             _create_segments_and_replacements(
                 prepared,
