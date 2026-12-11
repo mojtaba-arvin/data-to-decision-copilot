@@ -50,6 +50,12 @@ def test_quota_policy_rejects_unknown_fields_and_invalid_tenant_ids() -> None:
             "default_limit_bytes": 10,
             "tenant_limits": {"../outside": 5},
         })
+    with pytest.raises(ValueError, match="tenant ID"):
+        StorageQuotaPolicy.from_document({
+            "schema_version": 1,
+            "default_limit_bytes": 10,
+            "tenant_limits": {1: 5},
+        })
 
 
 def test_admission_accepts_at_limit_and_denies_above_limit(tmp_path: Path) -> None:
