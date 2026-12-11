@@ -1,5 +1,7 @@
 name: Branch patch-equivalence audit
 
+run-name: Branch patch-equivalence audit / ${{ inputs.gateway_request_id }}
+
 on:
   push:
     branches:
@@ -8,6 +10,12 @@ on:
       - ".github/workflows/branch-patch-equivalence-audit.yml"
       - "scripts/audit_branch_equivalence.py"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID supplied by the central Gateway.
+        required: false
+        default: manual
+        type: string
 
 permissions:
   contents: read
