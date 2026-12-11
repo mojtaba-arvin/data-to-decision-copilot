@@ -285,7 +285,7 @@ class TenantResourceRegistry:
                         raise ValueError(f"{owner_tenant}.{field} must remain an existing directory")
                 elif field == "catalog":
                     if not resolved.is_file() and not (
-                        allow_missing_catalog and owner_tenant == key and not resolved.exists()
+                        allow_missing_catalog and not resolved.exists()
                     ):
                         raise ValueError(f"{owner_tenant}.catalog must remain an existing regular file")
                 elif resolved.exists() and not resolved.is_file():
