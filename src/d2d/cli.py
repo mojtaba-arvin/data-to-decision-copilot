@@ -56,7 +56,12 @@ from d2d.operational_events import (
 )
 from d2d.runtime_supervisor import supervise_process
 from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy, StorageReservation
-from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool, TenantStorePaths
+from d2d.tenant_runtime import (
+    TenantResourceRegistry,
+    TenantServicePool,
+    TenantStorePaths,
+    _LocalTenantProcessLock,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -401,7 +406,7 @@ def reserve_recovery_storage(
     quota_policy_path: Path | None,
     registry_path: Path | None,
     paths: TenantStorePaths | None,
-) -> StorageReservation | None:
+) -> tuple[StorageReservation, _LocalTenantProcessLock] | None:
     """Reserve tenant storage before a recovery bundle is staged or published."""
     if quota_policy_path is None:
         return None
@@ -411,7 +416,11 @@ def reserve_recovery_storage(
         raise ValueError("quota policy must be an existing non-symlink regular file")
     registry = TenantResourceRegistry.from_file(registry_path)
     root = registry.storage_root
-    artifacts = {
+    lock = _LocalTenantProcessLock(root)
+    try:
+        if registry.resolve(paths.tenant_id) != paths:
+            raise ValueError("tenant resource mapping changed during quota admission")
+        artifacts = {
         "catalog": paths.catalog.relative_to(root),
         "evidence_journal": paths.evidence.relative_to(root),
         "decision_trace_journal": paths.decision_trace.relative_to(root),
@@ -426,11 +435,15 @@ def reserve_recovery_storage(
     # catalog is copied byte-for-byte. One MiB covers the bounded metadata
     # manifest and format overhead. The staged bundle is checked against this
     # reservation again before its atomic publication.
-    requested_bytes = sum(path.stat().st_size for path in source_paths) + (1 << 20)
-    document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
-    policy = StorageQuotaPolicy.from_document(document)
-    controller = StorageAdmissionController(policy)
-    return controller.reserve(paths.tenant_id, root, artifacts, requested_bytes)
+        requested_bytes = sum(path.stat().st_size for path in source_paths) + (1 << 20)
+        document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
+        policy = StorageQuotaPolicy.from_document(document)
+        controller = StorageAdmissionController(policy)
+        reservation = controller.reserve(paths.tenant_id, root, artifacts, requested_bytes)
+        return reservation, lock
+    except Exception:
+        lock.close()
+        raise
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -512,19 +525,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                     tenant_id=tenant_id,
                 )
             else:
-                with reservation:
-                    report = backup_runtime(
-                        catalog=catalog,
-                        evidence_db=evidence_db,
-                        trace_db=trace_db,
-                        history_db=history_db,
-                        output=output,
-                        provider=args.provider,
-                        model=args.model,
-                        history_max_records=args.history_max_records,
-                        tenant_id=tenant_id,
-                        storage_reservation=reservation,
-                    )
+                reservation, tenant_lock = reservation
+                try:
+                    with reservation:
+                        report = backup_runtime(
+                            catalog=catalog,
+                            evidence_db=evidence_db,
+                            trace_db=trace_db,
+                            history_db=history_db,
+                            output=output,
+                            provider=args.provider,
+                            model=args.model,
+                            history_max_records=args.history_max_records,
+                            tenant_id=tenant_id,
+                            storage_reservation=reservation,
+                        )
+                finally:
+                    tenant_lock.close()
         else:
             if paths is not None:
                 bundle = tenant_scoped_path(
