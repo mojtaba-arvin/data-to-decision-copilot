@@ -411,7 +411,10 @@ def reserve_recovery_storage(
     if quota_policy_path is None:
         return None
     if registry_path is None or paths is None:
-        raise ValueError("--quota-policy requires tenant-registry recovery via --tenant-resources and --tenant-id")
+        raise ValueError(
+            "--quota-policy requires tenant-registry recovery via "
+            "--tenant-resources and --tenant-id"
+        )
     if quota_policy_path.is_symlink() or not quota_policy_path.is_file():
         raise ValueError("quota policy must be an existing non-symlink regular file")
     registry = TenantResourceRegistry.from_file(registry_path)
@@ -421,20 +424,28 @@ def reserve_recovery_storage(
         if registry.resolve(paths.tenant_id) != paths:
             raise ValueError("tenant resource mapping changed during quota admission")
         artifacts = {
-        "catalog": paths.catalog.relative_to(root),
-        "evidence_journal": paths.evidence.relative_to(root),
-        "decision_trace_journal": paths.decision_trace.relative_to(root),
-        "query_history": paths.query_history.relative_to(root),
-        "recovery_bundles": paths.recovery_root.relative_to(root),
-        "journal_archives": paths.journal_archive_root.relative_to(root),
-    }
-    source_paths = (paths.catalog, paths.evidence, paths.decision_trace, paths.query_history)
-    if any(path.is_symlink() or not path.is_file() for path in source_paths):
-        raise ValueError("all tenant runtime source artifacts must be regular files before quota admission")
-    # SQLite online backups cannot exceed their source database page image;
-    # catalog is copied byte-for-byte. One MiB covers the bounded metadata
-    # manifest and format overhead. The staged bundle is checked against this
-    # reservation again before its atomic publication.
+            "catalog": paths.catalog.relative_to(root),
+            "evidence_journal": paths.evidence.relative_to(root),
+            "decision_trace_journal": paths.decision_trace.relative_to(root),
+            "query_history": paths.query_history.relative_to(root),
+            "recovery_bundles": paths.recovery_root.relative_to(root),
+            "journal_archives": paths.journal_archive_root.relative_to(root),
+        }
+        source_paths = (
+            paths.catalog,
+            paths.evidence,
+            paths.decision_trace,
+            paths.query_history,
+        )
+        if any(path.is_symlink() or not path.is_file() for path in source_paths):
+            raise ValueError(
+                "all tenant runtime source artifacts must be regular files "
+                "before quota admission"
+            )
+        # SQLite online backups cannot exceed their source database page image;
+        # catalog is copied byte-for-byte. One MiB covers the bounded metadata
+        # manifest and format overhead. The staged bundle is checked against this
+        # reservation again before its atomic publication.
         requested_bytes = sum(path.stat().st_size for path in source_paths) + (1 << 20)
         document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
         policy = StorageQuotaPolicy.from_document(document)
@@ -507,12 +518,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 history_db = args.history_db
                 output = args.output
                 tenant_id = None
-            reservation = reserve_recovery_storage(
+            admission = reserve_recovery_storage(
                 args.quota_policy,
                 args.tenant_resources,
                 paths,
             )
-            if reservation is None:
+            if admission is None:
                 report = backup_runtime(
                     catalog=catalog,
                     evidence_db=evidence_db,
@@ -525,7 +536,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     tenant_id=tenant_id,
                 )
             else:
-                reservation, tenant_lock = reservation
+                reservation, tenant_lock = admission
                 try:
                     with reservation:
                         report = backup_runtime(
