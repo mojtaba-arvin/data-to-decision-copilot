@@ -6,7 +6,7 @@ from threading import Barrier
 
 import pytest
 
-from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy
+from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy, StorageReservation
 
 
 def policy(limit: int = 10) -> StorageQuotaPolicy:
@@ -87,9 +87,9 @@ def test_concurrent_reservations_never_exceed_limit(tmp_path: Path) -> None:
     root.mkdir()
     controller = StorageAdmissionController(policy(10))
     barrier = Barrier(8)
-    reservations = []
+    reservations: list[StorageReservation] = []
 
-    def attempt() -> bool:
+    def attempt(_: int) -> bool:
         barrier.wait()
         try:
             reservation = controller.reserve("tenant-a", root, {}, 2)
@@ -99,7 +99,7 @@ def test_concurrent_reservations_never_exceed_limit(tmp_path: Path) -> None:
         return True
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        accepted = list(pool.map(lambda _: attempt(), range(8)))
+        accepted = list(pool.map(attempt, range(8)))
     assert sum(accepted) == 5
     assert controller.reserved_bytes("tenant-a") == 10
     for reservation in reservations:
