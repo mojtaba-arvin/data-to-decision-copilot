@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -19,6 +20,7 @@ from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
 from d2d.core.query_planning import QueryBudgetExceededError
 from d2d.protocols import EventSink
 from d2d.runtime_services import LoggingEventSink, SystemClock
+from d2d.runtime_metrics import TenantRuntimeMetrics, collect_process_metrics
 
 if TYPE_CHECKING:
     from d2d.application import CopilotService
@@ -231,6 +233,7 @@ class Engine:
         self._active_by_subject: dict[str, int] = {}
         self._limits_by_subject: dict[str, int] = {}
         self._closed = False
+        self._runtime_metrics = TenantRuntimeMetrics(tenant_id)
 
     @classmethod
     def open(cls, config: EngineConfig, *, event_sink: EventSink | None = None) -> Engine:
@@ -294,7 +297,15 @@ class Engine:
         """Return the complete, budget-enforced response for trusted transport adapters."""
         self._ensure_open()
         self._require(context, EngineCapability.QUERY_EXECUTE)
-        self._acquire_subject_slot(context)
+        try:
+            self._acquire_subject_slot(context)
+        except ResourceLimitError:
+            self._runtime_metrics.record_budget_denial()
+            raise
+
+        self._runtime_metrics.begin_request()
+        outcome = "failed"
+        started = time.perf_counter()
         try:
             try:
                 payload = await self._service.query(
@@ -304,10 +315,15 @@ class Engine:
                     max_execution_seconds=context.budget.max_execution_seconds,
                 )
             except QueryBudgetExceededError:
+                outcome = "budget_denied"
                 raise ResourceLimitError("execution budget exceeded") from None
+            outcome = "completed"
+            return payload
         finally:
+            self._runtime_metrics.finish_request(
+                outcome, (time.perf_counter() - started) * 1_000
+            )
             self._release_subject_slot(context)
-        return payload
 
     async def aquery(
         self, request: QueryRequest, *, context: ExecutionContext
@@ -343,6 +359,21 @@ class Engine:
         raise RuntimeError(
             "Engine.query() cannot run inside an event loop; use await Engine.aquery()"
         )
+
+    def runtime_metrics(self) -> dict[str, object]:
+        """Return redacted per-tenant counters and process-wide OS measurements."""
+        self._ensure_open()
+        return {
+            "schema_version": 1,
+            "tenant_id": self._tenant_id,
+            "requests": self._runtime_metrics.snapshot(),
+            "process": collect_process_metrics(),
+        }
+
+    def record_admission_denial(self) -> None:
+        """Count a trusted transport's non-blocking admission rejection."""
+        self._ensure_open()
+        self._runtime_metrics.record_budget_denial()
 
     def get_evidence(
         self, evidence_id: str, *, context: ExecutionContext
