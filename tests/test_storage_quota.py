@@ -83,7 +83,7 @@ def test_admission_counts_existing_usage_and_reservations(tmp_path: Path) -> Non
     controller = StorageAdmissionController(policy(10))
     first = controller.reserve("tenant-a", root, {"catalog": "catalog.duckdb"}, 4)
     second = controller.reserve("tenant-a", root, {"catalog": "catalog.duckdb"}, 3)
-    with pytest.raises(ValueError, match="quota exceeded"):
+    with pytest.raises(ValueError, match="remaining_bytes=0"):
         controller.reserve("tenant-a", root, {"catalog": "catalog.duckdb"}, 1)
     first.release()
     second.release()
