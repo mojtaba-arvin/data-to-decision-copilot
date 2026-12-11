@@ -55,6 +55,7 @@ from d2d.operational_events import (
     validate_worker_event_log_path,
 )
 from d2d.runtime_supervisor import supervise_process
+from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy, StorageReservation
 from d2d.tenant_runtime import TenantResourceRegistry, TenantServicePool, TenantStorePaths
 
 
@@ -170,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     recovery_backup.add_argument("--history-max-records", type=int)
     recovery_backup.add_argument("--tenant-id", help="Bind this recovery bundle to one explicit tenant ID")
     recovery_backup.add_argument("--tenant-resources", type=Path, help="Use the protected tenant registry to derive source paths and constrain the recovery destination")
+    recovery_backup.add_argument("--quota-policy", type=Path, help="Optional versioned tenant storage quota policy; requires --tenant-resources and --tenant-id")
     recovery_restore = recovery_subparsers.add_parser(
         "restore", help="Verify and restore a full runtime bundle to a new directory"
     )
@@ -394,6 +396,43 @@ def tenant_object_key(object_key: str, tenant_id: str) -> str:
     return object_key
 
 
+
+def reserve_recovery_storage(
+    quota_policy_path: Path | None,
+    registry_path: Path | None,
+    paths: TenantStorePaths | None,
+) -> StorageReservation | None:
+    """Reserve tenant storage before a recovery bundle is staged or published."""
+    if quota_policy_path is None:
+        return None
+    if registry_path is None or paths is None:
+        raise ValueError("--quota-policy requires tenant-registry recovery via --tenant-resources and --tenant-id")
+    if quota_policy_path.is_symlink() or not quota_policy_path.is_file():
+        raise ValueError("quota policy must be an existing non-symlink regular file")
+    registry = TenantResourceRegistry.from_file(registry_path)
+    root = registry.storage_root
+    artifacts = {
+        "catalog": paths.catalog.relative_to(root),
+        "evidence_journal": paths.evidence.relative_to(root),
+        "decision_trace_journal": paths.decision_trace.relative_to(root),
+        "query_history": paths.query_history.relative_to(root),
+        "recovery_bundles": paths.recovery_root.relative_to(root),
+        "journal_archives": paths.journal_archive_root.relative_to(root),
+    }
+    source_paths = (paths.catalog, paths.evidence, paths.decision_trace, paths.query_history)
+    if any(path.is_symlink() or not path.is_file() for path in source_paths):
+        raise ValueError("all tenant runtime source artifacts must be regular files before quota admission")
+    # SQLite online backups cannot exceed their source database page image;
+    # catalog is copied byte-for-byte. One MiB covers the bounded metadata
+    # manifest and format overhead. The staged bundle is checked against this
+    # reservation again before its atomic publication.
+    requested_bytes = sum(path.stat().st_size for path in source_paths) + (1 << 20)
+    document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
+    policy = StorageQuotaPolicy.from_document(document)
+    controller = StorageAdmissionController(policy)
+    return controller.reserve(paths.tenant_id, root, artifacts, requested_bytes)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "usage":
@@ -455,17 +494,37 @@ def main(argv: Sequence[str] | None = None) -> int:
                 history_db = args.history_db
                 output = args.output
                 tenant_id = None
-            report = backup_runtime(
-                catalog=catalog,
-                evidence_db=evidence_db,
-                trace_db=trace_db,
-                history_db=history_db,
-                output=output,
-                provider=args.provider,
-                model=args.model,
-                history_max_records=args.history_max_records,
-                tenant_id=tenant_id,
+            reservation = reserve_recovery_storage(
+                args.quota_policy,
+                args.tenant_resources,
+                paths,
             )
+            if reservation is None:
+                report = backup_runtime(
+                    catalog=catalog,
+                    evidence_db=evidence_db,
+                    trace_db=trace_db,
+                    history_db=history_db,
+                    output=output,
+                    provider=args.provider,
+                    model=args.model,
+                    history_max_records=args.history_max_records,
+                    tenant_id=tenant_id,
+                )
+            else:
+                with reservation:
+                    report = backup_runtime(
+                        catalog=catalog,
+                        evidence_db=evidence_db,
+                        trace_db=trace_db,
+                        history_db=history_db,
+                        output=output,
+                        provider=args.provider,
+                        model=args.model,
+                        history_max_records=args.history_max_records,
+                        tenant_id=tenant_id,
+                        storage_reservation=reservation,
+                    )
         else:
             if paths is not None:
                 bundle = tenant_scoped_path(
