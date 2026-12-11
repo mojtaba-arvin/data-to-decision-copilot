@@ -65,12 +65,37 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Attest immutable image build provenance in GHCR
+        id: provenance_attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ghcr.io/mojtaba-arvin/data-to-decision-copilot
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Wait before retrying provenance attestation
+        if: steps.provenance_attest.outcome == 'failure'
+        run: sleep 10
+      - name: Retry image build provenance attestation once
+        if: steps.provenance_attest.outcome == 'failure'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ghcr.io/mojtaba-arvin/data-to-decision-copilot
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
       - name: Attest image SBOM in GHCR
+        id: sbom_attest
+        continue-on-error: true
+        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
+        with:
+          subject-name: ghcr.io/mojtaba-arvin/data-to-decision-copilot
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: image-sbom.cdx.json
+          push-to-registry: true
+      - name: Wait before retrying SBOM attestation
+        if: steps.sbom_attest.outcome == 'failure'
+        run: sleep 10
+      - name: Retry image SBOM attestation once
+        if: steps.sbom_attest.outcome == 'failure'
         uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
         with:
           subject-name: ghcr.io/mojtaba-arvin/data-to-decision-copilot
