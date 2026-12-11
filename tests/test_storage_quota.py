@@ -134,3 +134,28 @@ def test_tenants_have_independent_reservations(tmp_path: Path) -> None:
     assert controller.reserved_bytes("tenant-b") == 5
     a.release()
     b.release()
+
+
+
+def test_quota_policy_file_requires_owner_only_bounded_unique_json(
+    tmp_path: Path,
+) -> None:
+    policy_path = tmp_path / "quota.json"
+    policy_path.write_text(
+        '{"schema_version":1,"default_limit_bytes":10,"tenant_limits":{}}',
+        encoding="utf-8",
+    )
+    policy_path.chmod(0o644)
+    with pytest.raises(ValueError, match="owner-only"):
+        StorageQuotaPolicy.from_file(policy_path)
+
+    policy_path.chmod(0o600)
+    assert StorageQuotaPolicy.from_file(policy_path).default_limit_bytes == 10
+
+    policy_path.write_text(
+        '{"schema_version":1,"default_limit_bytes":10,'
+        '"default_limit_bytes":20,"tenant_limits":{}}',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate quota policy JSON key"):
+        StorageQuotaPolicy.from_file(policy_path)
