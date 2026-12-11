@@ -42,10 +42,9 @@ class StorageQuotaPolicy:
 
     def __post_init__(self) -> None:
         _positive_bytes(self.default_limit_bytes, "default_limit_bytes")
-        normalized: dict[str, int] = {}
-        for tenant_id, limit in self.tenant_limits.items():
-            if not isinstance(self.tenant_limits, Mapping):
+        if not isinstance(self.tenant_limits, Mapping):
             raise ValueError("tenant_limits must be a mapping")
+        normalized: dict[str, int] = {}
         for tenant_id, limit in self.tenant_limits.items():
             if not isinstance(tenant_id, str) or not _TENANT_ID.fullmatch(tenant_id):
                 raise ValueError("tenant_limits contains an invalid tenant ID")
