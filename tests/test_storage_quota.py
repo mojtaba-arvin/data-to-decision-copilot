@@ -78,6 +78,7 @@ def test_concurrent_reservations_never_exceed_limit(tmp_path: Path) -> None:
     root.mkdir()
     controller = StorageAdmissionController(policy(10))
     barrier = Barrier(8)
+    reservations = []
 
     def attempt() -> bool:
         barrier.wait()
@@ -85,12 +86,16 @@ def test_concurrent_reservations_never_exceed_limit(tmp_path: Path) -> None:
             reservation = controller.reserve("tenant-a", root, {}, 2)
         except ValueError:
             return False
+        reservations.append(reservation)
         return True
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         accepted = list(pool.map(lambda _: attempt(), range(8)))
     assert sum(accepted) == 5
     assert controller.reserved_bytes("tenant-a") == 10
+    for reservation in reservations:
+        reservation.release()
+    assert controller.reserved_bytes("tenant-a") == 0
 
 
 def test_measurement_failure_fails_closed(tmp_path: Path) -> None:
