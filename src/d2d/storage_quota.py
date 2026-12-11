@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from d2d.resource_usage import inspect_tenant_usage
 
@@ -46,7 +46,7 @@ class StorageQuotaPolicy:
             raise ValueError("tenant_limits must be a mapping")
         normalized: dict[str, int] = {}
         for tenant_id, limit in self.tenant_limits.items():
-            if not isinstance(tenant_id, str) or not _TENANT_ID.fullmatch(tenant_id):
+            if not _TENANT_ID.fullmatch(tenant_id):
                 raise ValueError("tenant_limits contains an invalid tenant ID")
             normalized[tenant_id] = _positive_bytes(
                 limit, f"tenant_limits.{tenant_id}"
@@ -57,20 +57,21 @@ class StorageQuotaPolicy:
     def from_document(cls, document: object) -> StorageQuotaPolicy:
         if not isinstance(document, dict):
             raise ValueError("storage quota policy must be an object")
-        if set(document) != {"schema_version", "default_limit_bytes", "tenant_limits"}:
+        fields = cast(dict[str, object], document)
+        if set(fields) != {"schema_version", "default_limit_bytes", "tenant_limits"}:
             raise ValueError("storage quota policy fields are incomplete or unexpected")
-        version = document["schema_version"]
+        version = fields["schema_version"]
         if isinstance(version, bool) or not isinstance(version, int) or version != 1:
             raise ValueError("unsupported storage quota policy schema_version")
         default_limit = _positive_bytes(
-            document["default_limit_bytes"], "default_limit_bytes"
+            fields["default_limit_bytes"], "default_limit_bytes"
         )
-        raw_limits = document["tenant_limits"]
+        raw_limits = fields["tenant_limits"]
         if not isinstance(raw_limits, dict):
             raise ValueError("tenant_limits must be an object")
         limits: dict[str, int] = {}
-        for tenant_id, limit in raw_limits.items():
-            if not isinstance(tenant_id, str) or not _TENANT_ID.fullmatch(tenant_id):
+        for tenant_id, limit in cast(dict[str, object], raw_limits).items():
+            if not _TENANT_ID.fullmatch(tenant_id):
                 raise ValueError("tenant_limits contains an invalid tenant ID")
             limits[tenant_id] = _positive_bytes(
                 limit, f"tenant_limits.{tenant_id}"
@@ -100,7 +101,7 @@ class StorageReservation:
         with self._lock:
             if self._released:
                 return
-            self._controller._release(self._tenant_id, self.amount_bytes)
+            self._controller.release_reservation(self._tenant_id, self.amount_bytes)
             self._released = True
 
     def __enter__(self) -> StorageReservation:
@@ -147,7 +148,7 @@ class StorageAdmissionController:
             self._reserved[tenant_id] = reserved + amount
         return StorageReservation(self, tenant_id, amount)
 
-    def _release(self, tenant_id: str, amount: int) -> None:
+    def release_reservation(self, tenant_id: str, amount: int) -> None:
         with self._lock:
             current = self._reserved.get(tenant_id, 0)
             if amount > current:
