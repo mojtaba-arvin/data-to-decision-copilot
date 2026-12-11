@@ -339,17 +339,16 @@ def test_recovery_backup_rejects_bundle_larger_than_reservation_before_publish(
     reservation = controller.reserve("tenant-a", usage_root, artifacts, 1)
     destination = recovery_root / "must-not-publish"
 
-    with pytest.raises(ValueError, match="exceeded its reserved tenant storage"):
-        with reservation:
-            backup_runtime(
-                catalog=sources["catalog"],
-                evidence_db=sources["evidence"],
-                trace_db=sources["trace"],
-                history_db=sources["history"],
-                output=destination,
-                tenant_id="tenant-a",
-                storage_reservation=reservation,
-            )
+    with pytest.raises(ValueError, match="exceeded its reserved tenant storage"), reservation:
+        backup_runtime(
+            catalog=sources["catalog"],
+            evidence_db=sources["evidence"],
+            trace_db=sources["trace"],
+            history_db=sources["history"],
+            output=destination,
+            tenant_id="tenant-a",
+            storage_reservation=reservation,
+        )
 
     assert not destination.exists()
     assert inspect_tenant_usage(usage_root, artifacts)["total_logical_bytes"] == before
