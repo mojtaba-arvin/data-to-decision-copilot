@@ -167,16 +167,17 @@ class StorageAdmissionController:
         amount = _positive_bytes(requested_bytes, "requested_bytes", allow_zero=True)
         limit = self._policy.limit_for(tenant_id)
         with self._lock:
-            report: dict[str, Any] = inspect_tenant_usage(root, artifacts)
-            used = report["total_logical_bytes"]
             reserved = self._reserved.get(tenant_id, 0)
-            remaining = limit - used - reserved
-            if amount > remaining:
-                raise StorageQuotaExceededError(
-                    "tenant storage quota exceeded "
-                    f"(limit_bytes={limit}, used_bytes={used}, "
-                    f"reserved_bytes={reserved}, requested_bytes={amount})"
-                )
+            if amount:
+                report: dict[str, Any] = inspect_tenant_usage(root, artifacts)
+                used = report["total_logical_bytes"]
+                remaining = limit - used - reserved
+                if amount > remaining:
+                    raise StorageQuotaExceededError(
+                        "tenant storage quota exceeded "
+                        f"(limit_bytes={limit}, used_bytes={used}, "
+                        f"reserved_bytes={reserved}, requested_bytes={amount})"
+                    )
             self._reserved[tenant_id] = reserved + amount
         return StorageReservation(self, tenant_id, root, artifacts, amount)
 
