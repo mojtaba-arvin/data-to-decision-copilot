@@ -33,6 +33,7 @@ from d2d.core.journal_restore import (
     validate_source_database,
 )
 from d2d.query_history import SQLiteQueryHistoryStore, verify_history_database
+from d2d.storage_quota import StorageReservation
 
 FORMAT_VERSION = 2
 _LEGACY_FORMAT_VERSION = 1
