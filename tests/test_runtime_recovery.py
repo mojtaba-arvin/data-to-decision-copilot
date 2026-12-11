@@ -274,7 +274,9 @@ def test_legacy_unscoped_bundle_cannot_be_restored_into_tenant_target(
 
 
 
-def _tenant_quota_context(tmp_path: Path, sources: dict[str, Path], limit: int):
+def _tenant_quota_context(
+    tmp_path: Path, sources: dict[str, Path], limit: int
+) -> tuple[StorageAdmissionController, dict[str, str], Path]:
     recovery_root = tmp_path / "recovery"
     archive_root = tmp_path / "archives"
     recovery_root.mkdir()
