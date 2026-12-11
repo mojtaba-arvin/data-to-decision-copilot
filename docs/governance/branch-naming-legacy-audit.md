@@ -201,7 +201,7 @@ Default branch: `main`.
 Default-branch HEAD at the start of this reconciliation: `9bf04b6a4362c7c2d82c99fb17725da96d790a81`.
 Repository visibility: public.
 Default branch protection: GitHub's branch inventory reports `main` as protected.
-Complete live branch inventory: 1 ref (`main)); branch search page 1 returned one result and its continuation page returned zero results with no further cursor.
+Complete live branch inventory: 1 ref (`main`); branch search page 1 returned one result and its continuation page returned zero results with no further cursor.
 Open PR inventory: 0. The independent open-PR search returned no matches.
 Current non-default branch count: 0.
 
