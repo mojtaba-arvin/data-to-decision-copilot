@@ -644,3 +644,14 @@ def test_registry_can_resolve_missing_catalog_only_for_provisioning(
     )
     with pytest.raises(ValueError, match="symlink"):
         registry.resolve("tenant-a", allow_missing_catalog=True)
+
+
+
+def test_registry_reserves_catalog_provenance_sidecar_path(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    tenants = cast(list[dict[str, str]], _document(root)["tenants"])
+    tenants[1]["evidence"] = "tenant-a/catalog.duckdb.provenance.json"
+    registry = TenantResourceRegistry.from_document(_document(root, tenants))
+
+    with pytest.raises(ValueError, match="provenance path collides"):
+        registry.resolve("tenant-a")
