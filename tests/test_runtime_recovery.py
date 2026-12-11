@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from d2d.connectors.duckdb import DuckDBConnector
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 import d2d.core.runtime_recovery as runtime_recovery
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.demo import create_demo_catalog
