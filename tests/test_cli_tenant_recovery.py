@@ -439,3 +439,72 @@ def test_tenant_ingest_rejects_output_outside_registered_catalog(
             "--quota-policy", str(policy),
         ])
     assert catalog.is_file()
+
+
+
+def test_tenant_quota_report_exposes_limit_usage_reservations_and_remaining(
+    tenant_registry: tuple[Path, Path, Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config, root, _, catalog = tenant_registry
+    policy = tmp_path / "quota.json"
+    policy.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "default_limit_bytes": 1024,
+            "tenant_limits": {},
+        }),
+        encoding="utf-8",
+    )
+    policy.chmod(0o600)
+
+    assert main([
+        "quota",
+        "--tenant-resources", str(config),
+        "--tenant-id", "tenant-a",
+        "--quota-policy", str(policy),
+    ]) == 0
+
+    output = capsys.readouterr()
+    report = json.loads(output.out)
+    used = catalog.stat().st_size
+    assert output.err == ""
+    assert report["tenant_id"] == "tenant-a"
+    assert report["limit_bytes"] == 1024
+    assert report["used_bytes"] == used
+    assert report["reserved_bytes"] == 0
+    assert report["remaining_bytes"] == 1024 - used
+    assert report["over_quota"] is False
+    assert "tenant_root" not in report
+    assert "artifacts" not in report
+    with TenantProcessLock(root):
+        pass
+
+
+def test_tenant_quota_report_requires_exclusive_tenant_process_lock(
+    tenant_registry: tuple[Path, Path, Path, Path],
+    tmp_path: Path,
+) -> None:
+    from d2d.tenant_runtime import TenantProcessLock
+
+    config, root, _, _ = tenant_registry
+    policy = tmp_path / "quota.json"
+    policy.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "default_limit_bytes": 1024,
+            "tenant_limits": {},
+        }),
+        encoding="utf-8",
+    )
+    policy.chmod(0o600)
+
+    with TenantProcessLock(root):
+        with pytest.raises(RuntimeError, match="another D2D process"):
+            main([
+                "quota",
+                "--tenant-resources", str(config),
+                "--tenant-id", "tenant-a",
+                "--quota-policy", str(policy),
+            ])
