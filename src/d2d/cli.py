@@ -60,7 +60,7 @@ from d2d.tenant_runtime import (
     TenantResourceRegistry,
     TenantServicePool,
     TenantStorePaths,
-    _LocalTenantProcessLock,
+    TenantProcessLock,
 )
 
 
@@ -406,7 +406,7 @@ def reserve_recovery_storage(
     quota_policy_path: Path | None,
     registry_path: Path | None,
     paths: TenantStorePaths | None,
-) -> tuple[StorageReservation, _LocalTenantProcessLock] | None:
+) -> tuple[StorageReservation, TenantProcessLock] | None:
     """Reserve tenant storage before a recovery bundle is staged or published."""
     if quota_policy_path is None:
         return None
@@ -419,11 +419,11 @@ def reserve_recovery_storage(
         raise ValueError("quota policy must be an existing non-symlink regular file")
     registry = TenantResourceRegistry.from_file(registry_path)
     root = registry.storage_root
-    lock = _LocalTenantProcessLock(root)
+    lock = TenantProcessLock(root)
     try:
         if registry.resolve(paths.tenant_id) != paths:
             raise ValueError("tenant resource mapping changed during quota admission")
-        artifacts = {
+        artifacts: dict[str, str | Path] = {
             "catalog": paths.catalog.relative_to(root),
             "evidence_journal": paths.evidence.relative_to(root),
             "decision_trace_journal": paths.decision_trace.relative_to(root),
