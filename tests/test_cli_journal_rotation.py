@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -117,8 +117,7 @@ def test_cli_journal_rotate_uses_tenant_registry_quota_and_process_lock(
     root.mkdir(mode=0o700)
     tenant_dir = root / "tenant-a"
     tenant_dir.mkdir(mode=0o700)
-    recovery = tenant_dir / "recovery"
-    recovery.mkdir(mode=0o700)
+    (tenant_dir / "recovery").mkdir(mode=0o700)
     archive = tenant_dir / "archives"
     archive.mkdir(mode=0o700)
     catalog = tenant_dir / "catalog.duckdb"
@@ -184,8 +183,7 @@ def test_cli_journal_rotate_uses_tenant_registry_quota_and_process_lock(
         archive,
         tmp_path / "maintenance-ack.json",
     )
-    kwargs = captured["kwargs"]
-    assert isinstance(kwargs, dict)
+    kwargs = cast(dict[str, Any], captured["kwargs"])
     assert kwargs["acknowledgement_reader_sids"] == []
     assert isinstance(kwargs["storage_reservation"], d2d.cli.StorageReservation)
     from d2d.tenant_runtime import TenantProcessLock
