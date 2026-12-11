@@ -23,6 +23,8 @@ from d2d.core.journal_rotation_coordinator import (
     rotate_paired_journals,
 )
 from d2d.core.sql_executor import QueryResult
+from d2d.resource_usage import inspect_tenant_usage
+from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy
 
 
 def _journal_pair(directory: Path) -> tuple[Path, Path]:
@@ -469,3 +471,113 @@ def test_paired_rotation_is_noop_when_both_journals_are_at_verified_genesis(
         acknowledgement,
         now=now,
     ) == ()
+
+
+
+def _rotation_quota(
+    root: Path,
+    limit: int,
+) -> tuple[StorageAdmissionController, dict[str, str | Path]]:
+    policy = StorageQuotaPolicy.from_document({
+        "schema_version": 1,
+        "default_limit_bytes": limit,
+        "tenant_limits": {},
+    })
+    return StorageAdmissionController(policy), {
+        "evidence_journal": "evidence.sqlite",
+        "decision_trace_journal": "traces.sqlite",
+        "journal_archives": "archive",
+    }
+
+
+def test_paired_rotation_reserves_and_verifies_archive_bytes(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    controller, artifacts = _rotation_quota(tmp_path, 64 * 1024 * 1024)
+    before = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
+
+    with reservation:
+        report = rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=reservation,
+        )
+
+    after = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    assert report.rotated
+    assert after > before
+    assert after <= 64 * 1024 * 1024
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+def test_paired_rotation_quota_denial_leaves_no_partial_rotation(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    _append_evidence(evidence)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    controller, artifacts = _rotation_quota(tmp_path, 64 * 1024 * 1024)
+    used = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
+    requested = evidence.stat().st_size + traces.stat().st_size + (1 << 20)
+    controller, artifacts = _rotation_quota(tmp_path, used + requested - 1)
+    reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
+
+    with pytest.raises(ValueError, match="tenant storage quota exceeded"), reservation:
+        rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=reservation,
+        )
+
+    assert list(archive.iterdir()) == []
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+def test_paired_rotation_without_changes_does_not_consume_quota(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    controller, artifacts = _rotation_quota(tmp_path, 1)
+    reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
+
+    with reservation:
+        report = rotate_paired_journals(
+            evidence,
+            traces,
+            archive,
+            acknowledgement,
+            now=now,
+            process_provider=lambda: [],
+            storage_reservation=reservation,
+        )
+
+    assert not report.rotated
+    assert report.phase == "no_changes"
+    assert list(archive.iterdir()) == []
+    assert controller.reserved_bytes("tenant-a") == 0
