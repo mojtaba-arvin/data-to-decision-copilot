@@ -47,7 +47,7 @@ class StorageQuotaPolicy:
         _positive_bytes(self.default_limit_bytes, "default_limit_bytes")
         normalized: dict[str, int] = {}
         for tenant_id, limit in self.tenant_limits.items():
-            if not isinstance(tenant_id, str) or not _TENANT_ID.fullmatch(tenant_id):
+            if not _TENANT_ID.fullmatch(tenant_id):
                 raise ValueError("tenant_limits contains an invalid tenant ID")
             normalized[tenant_id] = _positive_bytes(
                 limit, f"tenant_limits.{tenant_id}"
@@ -108,7 +108,7 @@ class StorageQuotaPolicy:
         return cls(default_limit_bytes=default_limit, tenant_limits=limits)
 
     def limit_for(self, tenant_id: str) -> int:
-        if not isinstance(tenant_id, str) or not _TENANT_ID.fullmatch(tenant_id):
+        if not _TENANT_ID.fullmatch(tenant_id):
             raise ValueError("tenant_id is invalid")
         return self.tenant_limits.get(tenant_id, self.default_limit_bytes)
 
