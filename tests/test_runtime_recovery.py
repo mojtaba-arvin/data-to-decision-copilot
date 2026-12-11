@@ -12,6 +12,8 @@ from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.runtime_recovery import backup_runtime, restore_runtime
 from d2d.demo import create_demo_catalog
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
+from d2d.resource_usage import inspect_tenant_usage
+from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy
 
 
 def _runtime(tmp_path: Path) -> dict[str, Path]:
@@ -269,3 +271,85 @@ def test_legacy_unscoped_bundle_cannot_be_restored_into_tenant_target(
     assert "tenant_id" not in manifest
     with pytest.raises(ValueError, match="legacy unscoped"):
         restore_runtime(bundle, tmp_path / "tenant-restore", tenant_id="tenant-a")
+
+
+
+def _tenant_quota_context(
+    tmp_path: Path, sources: dict[str, Path], limit: int
+) -> tuple[StorageAdmissionController, dict[str, str | Path], Path]:
+    recovery_root = tmp_path / "recovery"
+    archive_root = tmp_path / "archives"
+    recovery_root.mkdir()
+    archive_root.mkdir()
+    artifacts: dict[str, str | Path] = {
+        "catalog": sources["catalog"].name,
+        "evidence_journal": sources["evidence"].name,
+        "decision_trace_journal": sources["trace"].name,
+        "query_history": sources["history"].name,
+        "recovery_bundles": recovery_root.name,
+        "journal_archives": archive_root.name,
+    }
+    policy = StorageQuotaPolicy.from_document({
+        "schema_version": 1,
+        "default_limit_bytes": limit,
+        "tenant_limits": {},
+    })
+    return StorageAdmissionController(policy), artifacts, recovery_root
+
+
+def test_recovery_backup_reserves_and_accounts_for_published_bundle(tmp_path: Path) -> None:
+    sources = _runtime(tmp_path)
+    usage_root = tmp_path
+    controller, artifacts, recovery_root = _tenant_quota_context(
+        tmp_path, sources, 64 * 1024 * 1024
+    )
+    before = inspect_tenant_usage(usage_root, artifacts)["total_logical_bytes"]
+    requested = sum(path.stat().st_size for path in sources.values()) + (1 << 20)
+    reservation = controller.reserve("tenant-a", usage_root, artifacts, requested)
+    destination = recovery_root / "backup-001"
+
+    with reservation:
+        report = backup_runtime(
+            catalog=sources["catalog"],
+            evidence_db=sources["evidence"],
+            trace_db=sources["trace"],
+            history_db=sources["history"],
+            output=destination,
+            tenant_id="tenant-a",
+            storage_reservation=reservation,
+        )
+
+    after = inspect_tenant_usage(usage_root, artifacts)["total_logical_bytes"]
+    assert report.destination == str(destination)
+    assert destination.is_dir()
+    assert after > before
+    assert after <= 64 * 1024 * 1024
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+def test_recovery_backup_rejects_bundle_larger_than_reservation_before_publish(
+    tmp_path: Path,
+) -> None:
+    sources = _runtime(tmp_path)
+    usage_root = tmp_path
+    controller, artifacts, recovery_root = _tenant_quota_context(
+        tmp_path, sources, 64 * 1024 * 1024
+    )
+    before = inspect_tenant_usage(usage_root, artifacts)["total_logical_bytes"]
+    reservation = controller.reserve("tenant-a", usage_root, artifacts, 1)
+    destination = recovery_root / "must-not-publish"
+
+    with pytest.raises(ValueError, match="exceeded its reserved tenant storage"), reservation:
+        backup_runtime(
+            catalog=sources["catalog"],
+            evidence_db=sources["evidence"],
+            trace_db=sources["trace"],
+            history_db=sources["history"],
+            output=destination,
+            tenant_id="tenant-a",
+            storage_reservation=reservation,
+        )
+
+    assert not destination.exists()
+    assert inspect_tenant_usage(usage_root, artifacts)["total_logical_bytes"] == before
+    assert controller.reserved_bytes("tenant-a") == 0

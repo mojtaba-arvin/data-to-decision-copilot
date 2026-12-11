@@ -299,7 +299,7 @@ class TenantResourceRegistry:
         return paths
 
 
-class _LocalTenantProcessLock:
+class TenantProcessLock:
     """Hold one Linux-kernel advisory lock for a tenant storage root.
 
     This rejects a second local process on filesystems with working flock
@@ -348,6 +348,12 @@ class _LocalTenantProcessLock:
         finally:
             os.close(descriptor)
 
+    def __enter__(self) -> TenantProcessLock:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        self.close()
+
 
 class TenantServicePool:
     """Own one independent CopilotService and store set per configured tenant.
@@ -378,7 +384,7 @@ class TenantServicePool:
         self._services: dict[str, CopilotService] = {}
         self._closed = False
         root = _absolute_storage_root(str(registry.storage_root))
-        self._process_lock = _LocalTenantProcessLock(root)
+        self._process_lock = TenantProcessLock(root)
 
     @property
     def tenant_ids(self) -> tuple[str, ...]:

@@ -33,6 +33,7 @@ from d2d.core.journal_restore import (
     validate_source_database,
 )
 from d2d.query_history import SQLiteQueryHistoryStore, verify_history_database
+from d2d.storage_quota import StorageReservation
 
 FORMAT_VERSION = 2
 _LEGACY_FORMAT_VERSION = 1
@@ -219,6 +220,7 @@ def backup_runtime(
     model: str = "qwen3:8b",
     history_max_records: int | None = None,
     tenant_id: str | None = None,
+    storage_reservation: StorageReservation | None = None,
 ) -> RuntimeRecoveryReport:
     """Create a verified full runtime bundle. The serving process must be stopped.
 
@@ -335,6 +337,18 @@ def backup_runtime(
         manifest_path = staged / MANIFEST_NAME
         manifest_path.write_bytes(_canonical(manifest) + b"\n")
         fsync_file(manifest_path)
+        if storage_reservation is not None:
+            actual_bundle_bytes = sum(
+                item.stat().st_size
+                for item in staged.iterdir()
+                if item.is_file() and not item.is_symlink()
+            )
+            if actual_bundle_bytes > storage_reservation.amount_bytes:
+                raise ValueError(
+                    "recovery bundle exceeded its reserved tenant storage "
+                    f"(reserved_bytes={storage_reservation.amount_bytes}, "
+                    f"actual_bytes={actual_bundle_bytes})"
+                )
         fsync_directory(staged)
         rename_directory_no_replace(staged, target)
         fsync_directory(target.parent)

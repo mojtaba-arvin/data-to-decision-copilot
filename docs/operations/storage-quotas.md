@@ -37,3 +37,30 @@ Actual archive deletion remains disabled pending #149/#207.
 The API is a building block. It must not be described as enforcing ingest,
 backup, or archive quotas until each write path has integrated reservations and
 its failure/rollback tests pass.
+
+
+## Recovery-backup integration
+
+Tenant-bound recovery backup can opt into this policy through the CLI:
+
+```sh
+d2d recovery backup \
+  --tenant-id tenant-a \
+  --tenant-resources /etc/d2d/tenants.json \
+  --quota-policy /etc/d2d/storage-quotas.json \
+  --output recovery/backup-2026-12-11
+```
+
+The quota policy is optional for backward compatibility. When supplied, both
+tenant registry and tenant ID are mandatory. The command acquires the same
+tenant process-owner lock used by the serving runtime, measures the configured
+tenant artifacts, and reserves source database sizes plus a bounded metadata
+allowance before staging. The staged bundle's exact logical byte size is checked
+against the reservation before atomic publication. Any failure releases the
+reservation and leaves the target unpublished. The lock serializes this
+admission with other cooperating D2D processes for that tenant root.
+
+This integration covers tenant-bound recovery backup only. Generic local ingest,
+journal rotation/archive publication, and off-host remote object quotas are not
+claimed as enforced by this change. Each needs its own destination-aware
+reservation and publication-boundary verification.

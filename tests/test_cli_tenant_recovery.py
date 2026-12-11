@@ -252,3 +252,111 @@ def test_recovery_and_offhost_parsers_expose_tenant_registry_flag() -> None:
     ])
     assert backup.tenant_resources == Path("/etc/d2d/tenants.json")
     assert upload.tenant_resources == Path("/etc/d2d/tenants.json")
+
+
+
+def test_recovery_quota_policy_requires_tenant_registry(
+    tmp_path: Path,
+) -> None:
+    policy = tmp_path / "quota.json"
+    policy.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "default_limit_bytes": 1024,
+            "tenant_limits": {},
+        }),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="requires tenant-registry recovery"):
+        main([
+            "recovery", "backup",
+            "--catalog", str(tmp_path / "catalog.duckdb"),
+            "--evidence-db", str(tmp_path / "evidence.sqlite"),
+            "--trace-db", str(tmp_path / "trace.sqlite"),
+            "--history-db", str(tmp_path / "history.sqlite"),
+            "--output", str(tmp_path / "backup"),
+            "--quota-policy", str(policy),
+        ])
+
+
+def test_tenant_recovery_quota_holds_process_lock_until_publication(
+    tenant_registry: tuple[Path, Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    import d2d.cli
+    from d2d.tenant_runtime import TenantProcessLock
+
+    config, root, recovery, catalog = tenant_registry
+    for name in ("evidence.sqlite", "decision-traces.sqlite", "query-history.sqlite"):
+        (catalog.parent / name).write_bytes(b"database")
+    policy = tmp_path / "quota.json"
+    policy.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "default_limit_bytes": 8 * 1024 * 1024,
+            "tenant_limits": {},
+        }),
+        encoding="utf-8",
+    )
+    policy.chmod(0o600)
+    captured: dict[str, object] = {}
+
+    def fake_backup(**kwargs: object) -> _Report:
+        captured.update(kwargs)
+        with pytest.raises(RuntimeError, match="another D2D process"):
+            TenantProcessLock(root)
+        return _Report()
+
+    monkeypatch.setattr(d2d.cli, "backup_runtime", fake_backup)
+    assert main([
+        "recovery", "backup",
+        "--tenant-resources", str(config),
+        "--tenant-id", "tenant-a",
+        "--quota-policy", str(policy),
+        "--output", str(recovery / "backup-locked"),
+    ]) == 0
+    capsys.readouterr()
+    assert isinstance(captured["storage_reservation"], d2d.cli.StorageReservation)
+    with TenantProcessLock(root):
+        pass
+
+
+def test_tenant_recovery_quota_denial_happens_before_backup(
+    tenant_registry: tuple[Path, Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import d2d.cli
+
+    config, _, recovery, catalog = tenant_registry
+    for name in ("evidence.sqlite", "decision-traces.sqlite", "query-history.sqlite"):
+        (catalog.parent / name).write_bytes(b"database")
+    policy = tmp_path / "quota-too-small.json"
+    policy.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "default_limit_bytes": 1024,
+            "tenant_limits": {},
+        }),
+        encoding="utf-8",
+    )
+    policy.chmod(0o600)
+    called = False
+
+    def fake_backup(**kwargs: object) -> _Report:
+        nonlocal called
+        called = True
+        return _Report()
+
+    monkeypatch.setattr(d2d.cli, "backup_runtime", fake_backup)
+    with pytest.raises(ValueError, match="quota exceeded"):
+        main([
+            "recovery", "backup",
+            "--tenant-resources", str(config),
+            "--tenant-id", "tenant-a",
+            "--quota-policy", str(policy),
+            "--output", str(recovery / "backup-denied"),
+        ])
+    assert not called
