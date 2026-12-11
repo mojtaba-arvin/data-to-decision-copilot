@@ -364,7 +364,7 @@ def test_recovery_backup_disk_full_before_publish_releases_quota(
 ) -> None:
     sources = _runtime(tmp_path)
     controller, artifacts, recovery_root = _tenant_quota_context(
-        tmp_path, 64 * 1024 * 1024
+        tmp_path, sources, 64 * 1024 * 1024
     )
     before = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
     requested = sum(path.stat().st_size for path in sources.values()) + (1 << 20)
