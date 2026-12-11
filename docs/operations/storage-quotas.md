@@ -27,12 +27,17 @@ or the failed operation has fully rolled back, then release it. Every new
 admission measures committed logical bytes again and includes outstanding
 reservations. Measurement errors fail closed.
 
-This primitive does not enforce a filesystem-wide hard quota. It cannot account
-for unrelated processes, other hosts, hard-link allocation semantics, allocated
-blocks, filesystem metadata, or bytes written outside the controlled
-application. Do not claim NFS/multi-process guarantees; those remain outside
-the supported topology and require #276. It never deletes or prunes data.
-Actual archive deletion remains disabled pending #149/#207.
+A quota is an admission ceiling for cooperating D2D writers, not a reservation
+of physical filesystem capacity and not a hard filesystem quota. The measured
+value is the sum of logical file lengths; it is not allocated filesystem blocks
+or actual device consumption. The controller cannot account for unrelated
+processes writing to the same filesystem, other hosts, hard-link allocation
+semantics, filesystem metadata, or bytes written outside the controlled
+application. Such writers can consume free space after a successful admission,
+so operating-system/filesystem capacity controls remain independently necessary.
+Do not claim NFS/multi-process guarantees; those remain outside the supported
+topology and require #276. It never deletes or prunes data. Actual archive
+deletion remains disabled pending #149/#207.
 
 The API is a building block. It must not be described as enforcing ingest,
 backup, or archive quotas until each write path has integrated reservations and

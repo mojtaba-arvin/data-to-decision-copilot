@@ -207,7 +207,8 @@ class StorageAdmissionController:
                     raise StorageQuotaExceededError(
                         "tenant storage quota exceeded "
                         f"(limit_bytes={limit}, used_bytes={used}, "
-                        f"reserved_bytes={reserved}, requested_bytes={amount})"
+                        f"reserved_bytes={reserved}, requested_bytes={amount}, "
+                        f"remaining_bytes={max(0, remaining)})"
                     )
             self._reserved[tenant_id] = reserved + amount
         return StorageReservation(self, tenant_id, root, artifacts, amount)
@@ -231,7 +232,8 @@ class StorageAdmissionController:
                 raise StorageQuotaExceededError(
                     "tenant storage quota exceeded "
                     f"(limit_bytes={limit}, used_bytes={used}, "
-                    f"reserved_bytes={reserved}, requested_bytes={amount})"
+                    f"reserved_bytes={reserved}, requested_bytes={amount}, "
+                    f"remaining_bytes={max(0, remaining)})"
                 )
             self._reserved[tenant_id] = reserved + amount
 
