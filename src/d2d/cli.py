@@ -57,10 +57,10 @@ from d2d.operational_events import (
 from d2d.runtime_supervisor import supervise_process
 from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy, StorageReservation
 from d2d.tenant_runtime import (
+    TenantProcessLock,
     TenantResourceRegistry,
     TenantServicePool,
     TenantStorePaths,
-    TenantProcessLock,
 )
 
 
