@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -145,9 +146,10 @@ def test_quota_policy_file_requires_owner_only_bounded_unique_json(
         '{"schema_version":1,"default_limit_bytes":10,"tenant_limits":{}}',
         encoding="utf-8",
     )
-    policy_path.chmod(0o644)
-    with pytest.raises(ValueError, match="owner-only"):
-        StorageQuotaPolicy.from_file(policy_path)
+    if os.name == "posix":
+        policy_path.chmod(0o644)
+        with pytest.raises(ValueError, match="owner-only"):
+            StorageQuotaPolicy.from_file(policy_path)
 
     policy_path.chmod(0o600)
     assert StorageQuotaPolicy.from_file(policy_path).default_limit_bytes == 10
