@@ -348,6 +348,12 @@ class _LocalTenantProcessLock:
         finally:
             os.close(descriptor)
 
+    def __enter__(self) -> _LocalTenantProcessLock:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        self.close()
+
 
 class TenantServicePool:
     """Own one independent CopilotService and store set per configured tenant.
