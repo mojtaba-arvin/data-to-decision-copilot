@@ -271,6 +271,13 @@ def build_parser() -> argparse.ArgumentParser:
     usage.add_argument("--archive-dir", default="archives")
     usage.add_argument("--recovery-dir", default="recovery")
 
+    quota = subparsers.add_parser(
+        "quota", help="Report one registered tenant's quota, usage, reservations, and remaining capacity"
+    )
+    quota.add_argument("--tenant-resources", type=Path, required=True)
+    quota.add_argument("--tenant-id", required=True)
+    quota.add_argument("--quota-policy", type=Path, required=True)
+
     for name in ("query", "serve", "mcp", "schema", "demo"):
         command = subparsers.add_parser(name)
         if name == "demo":
@@ -498,6 +505,52 @@ def reserve_journal_storage(
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "quota":
+        from d2d.resource_usage import inspect_tenant_usage
+
+        registry = TenantResourceRegistry.from_file(args.tenant_resources)
+        paths = registry.resolve(args.tenant_id)
+        lock = TenantProcessLock(registry.storage_root)
+        try:
+            if registry.resolve(args.tenant_id) != paths:
+                raise ValueError("tenant resource mapping changed during quota reporting")
+            root = registry.storage_root
+            artifacts: dict[str, str | Path] = {
+                "catalog": paths.catalog.relative_to(root),
+                "catalog_provenance": paths.catalog.with_name(
+                    paths.catalog.name + ".provenance.json"
+                ).relative_to(root),
+                "evidence_journal": paths.evidence.relative_to(root),
+                "decision_trace_journal": paths.decision_trace.relative_to(root),
+                "query_history": paths.query_history.relative_to(root),
+                "recovery_bundles": paths.recovery_root.relative_to(root),
+                "journal_archives": paths.journal_archive_root.relative_to(root),
+            }
+            policy = StorageQuotaPolicy.from_file(args.quota_policy)
+            controller = StorageAdmissionController(policy)
+            usage = inspect_tenant_usage(root, artifacts)
+            limit_bytes = policy.limit_for(args.tenant_id)
+            used_bytes = usage["total_logical_bytes"]
+            reserved_bytes = controller.reserved_bytes(args.tenant_id)
+            remaining_bytes = max(0, limit_bytes - used_bytes - reserved_bytes)
+            report = {
+                "schema_version": 1,
+                "tenant_id": args.tenant_id,
+                "measurement": "logical_file_bytes",
+                "limit_bytes": limit_bytes,
+                "used_bytes": used_bytes,
+                "reserved_bytes": reserved_bytes,
+                "remaining_bytes": remaining_bytes,
+                "over_quota": used_bytes + reserved_bytes > limit_bytes,
+                "reservation_scope": (
+                    "zero while the tenant process-owner lock is held; "
+                    "all cooperating D2D writers are excluded"
+                ),
+            }
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0
+        finally:
+            lock.close()
     if args.command == "usage":
         from d2d.resource_usage import inspect_tenant_usage
 

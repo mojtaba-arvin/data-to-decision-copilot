@@ -126,3 +126,28 @@ protocol, and the reservation is released on every exit path.
 The generic ingest command remains backward-compatible when no tenant quota
 flags are supplied. Supplying tenant identity/registry without a quota policy
 is rejected so tenant ownership is never implied without admission.
+
+
+## Quota status report
+
+Inspect the configured ceiling and current tenant usage with:
+
+```sh
+d2d quota \
+  --tenant-id tenant-a \
+  --tenant-resources /etc/d2d/tenants.json \
+  --quota-policy /etc/d2d/storage-quotas.json
+```
+
+The report returns `limit_bytes`, `used_bytes`, `reserved_bytes`,
+`remaining_bytes`, and `over_quota` without exposing filesystem paths.
+It takes the tenant process-owner lock, so the serving process and other
+cooperating writers must be stopped while the snapshot is collected. Because
+the lock excludes all supported D2D writers, `reserved_bytes` is zero in this
+quiescent report; the in-process reservation counter is used during active
+admission operations. The command does not claim visibility into unrelated
+processes or external filesystem writers.
+
+Quota policy files must be regular, non-symlink JSON files, no larger than
+64 KiB, with duplicate keys rejected. On POSIX, protect them with
+`chmod 600 /etc/d2d/storage-quotas.json`.
