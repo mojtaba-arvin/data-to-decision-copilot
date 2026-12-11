@@ -247,6 +247,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     doctor.add_argument("--worker-event-interval-seconds", type=float, default=1.0)
 
+    usage = subparsers.add_parser(
+        "usage", help="Measure logical storage usage for one tenant root"
+    )
+    usage.add_argument("--root", type=Path, required=True, help="Absolute tenant data root")
+    usage.add_argument("--catalog", default="analytics.duckdb")
+    usage.add_argument("--evidence-db", default="evidence.sqlite")
+    usage.add_argument("--history-db", default="history.sqlite")
+    usage.add_argument("--trace-db", default="traces.sqlite")
+    usage.add_argument("--archive-dir", default="archives")
+    usage.add_argument("--recovery-dir", default="recovery")
+
     for name in ("query", "serve", "mcp", "schema", "demo"):
         command = subparsers.add_parser(name)
         if name == "demo":
@@ -385,6 +396,19 @@ def tenant_object_key(object_key: str, tenant_id: str) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "usage":
+        from d2d.resource_usage import inspect_tenant_usage
+
+        report = inspect_tenant_usage(args.root, {
+            "catalog": args.catalog,
+            "evidence_journal": args.evidence_db,
+            "query_history": args.history_db,
+            "decision_trace_journal": args.trace_db,
+            "journal_archives": args.archive_dir,
+            "recovery_bundles": args.recovery_dir,
+        })
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "ingest":
         from d2d.ingest import import_local_catalog
 
