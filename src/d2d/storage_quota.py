@@ -7,9 +7,11 @@ storage topology.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
+from types import MappingProxyType
 from typing import Any
 
 from d2d.resource_usage import inspect_tenant_usage
@@ -30,7 +32,18 @@ class StorageQuotaPolicy:
     """Versioned logical-byte ceilings, with an optional per-tenant override."""
 
     default_limit_bytes: int
-    tenant_limits: dict[str, int]
+    tenant_limits: Mapping[str, int]
+
+    def __post_init__(self) -> None:
+        _positive_bytes(self.default_limit_bytes, "default_limit_bytes")
+        normalized: dict[str, int] = {}
+        for tenant_id, limit in self.tenant_limits.items():
+            if not isinstance(tenant_id, str) or not _TENANT_ID.fullmatch(tenant_id):
+                raise ValueError("tenant_limits contains an invalid tenant ID")
+            normalized[tenant_id] = _positive_bytes(
+                limit, f"tenant_limits.{tenant_id}"
+            )
+        object.__setattr__(self, "tenant_limits", MappingProxyType(normalized))
 
     @classmethod
     def from_document(cls, document: object) -> StorageQuotaPolicy:
