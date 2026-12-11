@@ -286,7 +286,7 @@ def test_tenant_recovery_quota_holds_process_lock_until_publication(
     tmp_path: Path,
 ) -> None:
     import d2d.cli
-    from d2d.tenant_runtime import _LocalTenantProcessLock
+    from d2d.tenant_runtime import TenantProcessLock
 
     config, root, recovery, catalog = tenant_registry
     for name in ("evidence.sqlite", "decision-traces.sqlite", "query-history.sqlite"):
@@ -306,7 +306,7 @@ def test_tenant_recovery_quota_holds_process_lock_until_publication(
     def fake_backup(**kwargs: object) -> _Report:
         captured.update(kwargs)
         with pytest.raises(RuntimeError, match="another D2D process"):
-            _LocalTenantProcessLock(root)
+            TenantProcessLock(root)
         return _Report()
 
     monkeypatch.setattr(d2d.cli, "backup_runtime", fake_backup)
@@ -319,7 +319,7 @@ def test_tenant_recovery_quota_holds_process_lock_until_publication(
     ]) == 0
     capsys.readouterr()
     assert isinstance(captured["storage_reservation"], d2d.cli.StorageReservation)
-    with _LocalTenantProcessLock(root):
+    with TenantProcessLock(root):
         pass
 
 
