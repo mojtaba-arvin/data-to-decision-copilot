@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -16,6 +18,7 @@ from d2d.connectors.base import SchemaSnapshot
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.connectors.files import FileDataSource, FileResourceMetadata
 from d2d.core.sql_executor import DuckDBQueryExecutor, ExecutionLimits
+from d2d.storage_quota import StorageReservation
 
 
 def _tool_version() -> str:
@@ -122,6 +125,7 @@ def import_local_catalog(
     files: tuple[str | Path, ...] | list[str | Path],
     output: str | Path,
     authorized: bool,
+    storage_admission: Callable[[int], StorageReservation] | None = None,
 ) -> dict[str, Any]:
     """Build and atomically publish a private catalog from explicit local files.
 
@@ -224,24 +228,31 @@ def import_local_catalog(
             finally:
                 os.close(catalog_descriptor)
 
-            # Publish the manifest first. The catalog link is the final commit
-            # marker, so interruption cannot leave a catalog without provenance.
-            os.link(staged_manifest, manifest_target)
-            published_manifest = True
-            _sync_directory(parent)
-            os.link(staged_catalog, target)
-            published_catalog = True
-            _sync_directory(parent)
+            staged_bytes = staged_catalog.stat().st_size + staged_manifest.stat().st_size
+            with ExitStack() as stack:
+                if storage_admission is not None:
+                    reservation = storage_admission(staged_bytes)
+                    stack.enter_context(reservation)
+                    reservation.ensure_covers(staged_bytes, "catalog ingestion")
 
-            return {
-                "status": "imported",
-                "resource_count": len(resources),
-                "schema_fingerprint": schema.fingerprint,
-                "catalog_sha256": catalog_digest,
-                "catalog_size_bytes": catalog_size,
-                "manifest_schema_version": manifest["schema_version"],
-                "tables": table_reports,
-            }
+                # Publish the manifest first. The catalog link is the final commit
+                # marker, so interruption cannot leave a catalog without provenance.
+                os.link(staged_manifest, manifest_target)
+                published_manifest = True
+                _sync_directory(parent)
+                os.link(staged_catalog, target)
+                published_catalog = True
+                _sync_directory(parent)
+
+                return {
+                    "status": "imported",
+                    "resource_count": len(resources),
+                    "schema_fingerprint": schema.fingerprint,
+                    "catalog_sha256": catalog_digest,
+                    "catalog_size_bytes": catalog_size,
+                    "manifest_schema_version": manifest["schema_version"],
+                    "tables": table_reports,
+                }
     except Exception:
         if published_catalog:
             target.unlink(missing_ok=True)
