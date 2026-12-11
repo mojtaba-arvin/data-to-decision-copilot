@@ -281,7 +281,7 @@ def _tenant_quota_context(
     archive_root = tmp_path / "archives"
     recovery_root.mkdir()
     archive_root.mkdir()
-    artifacts = {
+    artifacts: dict[str, str | Path] = {
         "catalog": sources["catalog"].name,
         "evidence_journal": sources["evidence"].name,
         "decision_trace_journal": sources["trace"].name,
