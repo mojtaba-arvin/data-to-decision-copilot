@@ -475,7 +475,6 @@ def test_paired_rotation_is_noop_when_both_journals_are_at_verified_genesis(
 
 
 def _rotation_quota(
-    root: Path,
     limit: int,
 ) -> tuple[StorageAdmissionController, dict[str, str | Path]]:
     policy = StorageQuotaPolicy.from_document({
@@ -499,7 +498,7 @@ def test_paired_rotation_reserves_and_verifies_archive_bytes(tmp_path: Path) -> 
     )
     archive = tmp_path / "archive"
     archive.mkdir()
-    controller, artifacts = _rotation_quota(tmp_path, 64 * 1024 * 1024)
+    controller, artifacts = _rotation_quota(64 * 1024 * 1024)
     before = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
     reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
 
@@ -535,7 +534,7 @@ def test_paired_rotation_quota_denial_leaves_no_partial_rotation(
     controller, artifacts = _rotation_quota(tmp_path, 64 * 1024 * 1024)
     used = inspect_tenant_usage(tmp_path, artifacts)["total_logical_bytes"]
     requested = evidence.stat().st_size + traces.stat().st_size + (1 << 20)
-    controller, artifacts = _rotation_quota(tmp_path, used + requested - 1)
+    controller, artifacts = _rotation_quota(used + requested - 1)
     reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
 
     with pytest.raises(ValueError, match="tenant storage quota exceeded"), reservation:
@@ -563,7 +562,7 @@ def test_paired_rotation_without_changes_does_not_consume_quota(
     )
     archive = tmp_path / "archive"
     archive.mkdir()
-    controller, artifacts = _rotation_quota(tmp_path, 1)
+    controller, artifacts = _rotation_quota(1)
     reservation = controller.reserve("tenant-a", tmp_path, artifacts, 0)
 
     with reservation:
