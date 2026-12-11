@@ -36,6 +36,7 @@ from d2d.core.journal_restore import (
     write_genesis_segment_manifest,
 )
 from d2d.core.journal_rotation import RotationIntentLog, RotationIntentReport
+from d2d.storage_quota import StorageQuotaExceededError, StorageReservation
 
 StoreCheckpoint = tuple[int, str]
 FaultInjector = Callable[[str], None] | None
