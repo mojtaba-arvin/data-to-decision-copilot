@@ -111,7 +111,7 @@ class StorageReservation:
         with self._lock:
             if self._released:
                 raise RuntimeError("cannot extend a released storage reservation")
-            self._controller._extend(
+            self._controller.extend_reservation(
                 self._tenant_id, self._root, self._artifacts, amount
             )
             self.amount_bytes += amount
@@ -181,7 +181,7 @@ class StorageAdmissionController:
             self._reserved[tenant_id] = reserved + amount
         return StorageReservation(self, tenant_id, root, artifacts, amount)
 
-    def _extend(
+    def extend_reservation(
         self,
         tenant_id: str,
         root: str | Path,
