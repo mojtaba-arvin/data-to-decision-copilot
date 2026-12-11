@@ -69,7 +69,7 @@ def test_admission_accepts_at_limit_and_denies_above_limit(tmp_path: Path) -> No
         "tenant-a", root, {"catalog": "catalog.duckdb"}, 6
     )
     assert controller.reserved_bytes("tenant-a") == 6
-    with pytest.raises(ValueError, match="quota exceeded"):
+    with pytest.raises(ValueError, match="remaining_bytes=0"):
         controller.reserve("tenant-a", root, {"catalog": "catalog.duckdb"}, 1)
     reservation.release()
     reservation.release()
