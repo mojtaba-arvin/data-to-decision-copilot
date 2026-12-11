@@ -6,7 +6,10 @@ storage topology.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +53,34 @@ class StorageQuotaPolicy:
                 limit, f"tenant_limits.{tenant_id}"
             )
         object.__setattr__(self, "tenant_limits", MappingProxyType(normalized))
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> StorageQuotaPolicy:
+        """Load a bounded owner-controlled JSON policy with duplicate-key rejection."""
+        policy_path = Path(path).expanduser()
+        if policy_path.is_symlink() or not policy_path.is_file():
+            raise ValueError("quota policy must be an existing non-symlink regular file")
+        metadata = policy_path.stat()
+        if os.name == "posix" and stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise ValueError("quota policy file must be owner-only (mode 0600)")
+        if metadata.st_size > 64 * 1024:
+            raise ValueError("quota policy file must not exceed 64 KiB")
+
+        def reject_duplicate_keys(
+            pairs: list[tuple[str, object]],
+        ) -> dict[str, object]:
+            document: dict[str, object] = {}
+            for key, value in pairs:
+                if key in document:
+                    raise ValueError(f"duplicate quota policy JSON key: {key}")
+                document[key] = value
+            return document
+
+        document = json.loads(
+            policy_path.read_text(encoding="utf-8"),
+            object_pairs_hook=reject_duplicate_keys,
+        )
+        return cls.from_document(document)
 
     @classmethod
     def from_document(cls, document: object) -> StorageQuotaPolicy:

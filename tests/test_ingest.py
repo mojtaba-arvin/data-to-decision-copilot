@@ -10,6 +10,8 @@ import pytest
 from d2d.cli import build_parser
 from d2d.connectors.files import FileSourceError
 from d2d.ingest import import_local_catalog
+from d2d.resource_usage import inspect_tenant_usage
+from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy
 
 
 def make_sources(root: Path) -> None:
@@ -265,3 +267,109 @@ def test_import_does_not_expand_glob_patterns(tmp_path: Path) -> None:
             output=tmp_path / "analytics.duckdb",
             authorized=True,
         )
+
+
+
+def _tenant_quota_context(
+    tmp_path: Path, limit: int
+) -> tuple[StorageAdmissionController, Path, dict[str, str | Path]]:
+    storage_root = tmp_path / "tenant-storage"
+    storage_root.mkdir(mode=0o700)
+    (storage_root / "recovery").mkdir(mode=0o700)
+    (storage_root / "archives").mkdir(mode=0o700)
+    policy = StorageQuotaPolicy.from_document({
+        "schema_version": 1,
+        "default_limit_bytes": limit,
+        "tenant_limits": {},
+    })
+    artifacts: dict[str, str | Path] = {
+        "catalog": "catalog.duckdb",
+        "catalog_provenance": "catalog.duckdb.provenance.json",
+        "evidence_journal": "evidence.sqlite",
+        "decision_trace_journal": "decision-trace.sqlite",
+        "query_history": "query-history.sqlite",
+        "recovery_bundles": "recovery",
+        "journal_archives": "archives",
+    }
+    return StorageAdmissionController(policy), storage_root, artifacts
+
+
+def test_import_reserves_exact_staged_bytes_before_catalog_publication(
+    tmp_path: Path,
+) -> None:
+    source_root = tmp_path / "input"
+    make_sources(source_root)
+    controller, storage_root, artifacts = _tenant_quota_context(
+        tmp_path, 64 * 1024 * 1024
+    )
+    output = storage_root / "catalog.duckdb"
+
+    report = import_local_catalog(
+        root=source_root,
+        files=["orders.csv", "products.parquet"],
+        output=output,
+        authorized=True,
+        storage_admission=lambda requested: controller.reserve(
+            "tenant-a", storage_root, artifacts, requested
+        ),
+    )
+
+    usage = inspect_tenant_usage(storage_root, artifacts)
+    assert report["status"] == "imported"
+    assert output.is_file()
+    assert output.with_name(output.name + ".provenance.json").is_file()
+    assert usage["total_logical_bytes"] >= (
+        output.stat().st_size
+        + output.with_name(output.name + ".provenance.json").stat().st_size
+    )
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+def test_import_quota_denial_leaves_no_catalog_or_provenance(
+    tmp_path: Path,
+) -> None:
+    source_root = tmp_path / "input"
+    make_sources(source_root)
+    controller, storage_root, artifacts = _tenant_quota_context(tmp_path, 1)
+    output = storage_root / "catalog.duckdb"
+
+    with pytest.raises(ValueError, match="tenant storage quota exceeded"):
+        import_local_catalog(
+            root=source_root,
+            files=["orders.csv", "products.parquet"],
+            output=output,
+            authorized=True,
+            storage_admission=lambda requested: controller.reserve(
+                "tenant-a", storage_root, artifacts, requested
+            ),
+        )
+
+    assert not output.exists()
+    assert not output.with_name(output.name + ".provenance.json").exists()
+    assert controller.reserved_bytes("tenant-a") == 0
+
+
+def test_import_rejects_under_reserved_staged_bytes_and_rolls_back(
+    tmp_path: Path,
+) -> None:
+    source_root = tmp_path / "input"
+    make_sources(source_root)
+    controller, storage_root, artifacts = _tenant_quota_context(
+        tmp_path, 64 * 1024 * 1024
+    )
+    output = storage_root / "catalog.duckdb"
+
+    with pytest.raises(ValueError, match="catalog ingestion exceeded its reserved"):
+        import_local_catalog(
+            root=source_root,
+            files=["orders.csv"],
+            output=output,
+            authorized=True,
+            storage_admission=lambda requested: controller.reserve(
+                "tenant-a", storage_root, artifacts, 1
+            ),
+        )
+
+    assert not output.exists()
+    assert not output.with_name(output.name + ".provenance.json").exists()
+    assert controller.reserved_bytes("tenant-a") == 0

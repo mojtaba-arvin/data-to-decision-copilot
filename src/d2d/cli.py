@@ -98,6 +98,9 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Attest that you are authorized to process the selected source files",
     )
+    ingest.add_argument("--tenant-id", help="Tenant ID from the protected resource registry")
+    ingest.add_argument("--tenant-resources", type=Path, help="Protected tenant resource registry")
+    ingest.add_argument("--quota-policy", type=Path, help="Optional versioned tenant storage quota policy")
     journal = subparsers.add_parser(
         "journal", help="Verify and restore paired Evidence and DecisionTrace archives"
     )
@@ -450,8 +453,7 @@ def reserve_recovery_storage(
         # manifest and format overhead. The staged bundle is checked against this
         # reservation again before its atomic publication.
         requested_bytes = sum(path.stat().st_size for path in source_paths) + (1 << 20)
-        document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
-        policy = StorageQuotaPolicy.from_document(document)
+        policy = StorageQuotaPolicy.from_file(quota_policy_path)
         controller = StorageAdmissionController(policy)
         reservation = controller.reserve(paths.tenant_id, root, artifacts, requested_bytes)
         return reservation, lock
@@ -485,8 +487,7 @@ def reserve_journal_storage(
             "recovery_bundles": paths.recovery_root.relative_to(root),
             "journal_archives": paths.journal_archive_root.relative_to(root),
         }
-        document = json.loads(quota_policy_path.read_text(encoding="utf-8"))
-        policy = StorageQuotaPolicy.from_document(document)
+        policy = StorageQuotaPolicy.from_file(quota_policy_path)
         controller = StorageAdmissionController(policy)
         reservation = controller.reserve(paths.tenant_id, root, artifacts, 0)
         return reservation, lock
@@ -513,12 +514,61 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ingest":
         from d2d.ingest import import_local_catalog
 
-        report = import_local_catalog(
-            root=args.root,
-            files=args.files,
-            output=args.output,
-            authorized=args.i_am_authorized_to_process_inputs,
-        )
+        if args.quota_policy is None:
+            if args.tenant_id is not None or args.tenant_resources is not None:
+                raise ValueError("--tenant-id and --tenant-resources require --quota-policy")
+            report = import_local_catalog(
+                root=args.root,
+                files=args.files,
+                output=args.output,
+                authorized=args.i_am_authorized_to_process_inputs,
+            )
+        else:
+            if args.tenant_id is None or args.tenant_resources is None:
+                raise ValueError("--quota-policy requires --tenant-resources and --tenant-id")
+            if args.quota_policy.is_symlink() or not args.quota_policy.is_file():
+                raise ValueError("quota policy must be an existing non-symlink regular file")
+            registry = TenantResourceRegistry.from_file(args.tenant_resources)
+            paths = registry.resolve(args.tenant_id, allow_missing_catalog=True)
+            output_path = args.output.expanduser().resolve(strict=False)
+            if output_path != paths.catalog:
+                raise ValueError(
+                    "--output must exactly match the selected tenant catalog path"
+                )
+            lock = TenantProcessLock(registry.storage_root)
+            try:
+                if registry.resolve(args.tenant_id, allow_missing_catalog=True) != paths:
+                    raise ValueError("tenant resource mapping changed during ingestion admission")
+                root = registry.storage_root
+                artifacts: dict[str, str | Path] = {
+                    "catalog": paths.catalog.relative_to(root),
+                    "catalog_provenance": paths.catalog.with_name(
+                        paths.catalog.name + ".provenance.json"
+                    ).relative_to(root),
+                    "evidence_journal": paths.evidence.relative_to(root),
+                    "decision_trace_journal": paths.decision_trace.relative_to(root),
+                    "query_history": paths.query_history.relative_to(root),
+                    "recovery_bundles": paths.recovery_root.relative_to(root),
+                    "journal_archives": paths.journal_archive_root.relative_to(root),
+                }
+                controller = StorageAdmissionController(
+                    StorageQuotaPolicy.from_file(args.quota_policy)
+                )
+
+                def reserve_staged_storage(requested_bytes: int) -> StorageReservation:
+                    return controller.reserve(
+                        paths.tenant_id, root, artifacts, requested_bytes
+                    )
+
+                report = import_local_catalog(
+                    root=args.root,
+                    files=args.files,
+                    output=paths.catalog,
+                    authorized=args.i_am_authorized_to_process_inputs,
+                    storage_admission=reserve_staged_storage,
+                )
+            finally:
+                lock.close()
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     if args.command == "recovery":

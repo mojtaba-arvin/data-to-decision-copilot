@@ -259,8 +259,10 @@ class TenantResourceRegistry:
     def tenant_ids(self) -> tuple[str, ...]:
         return tuple(sorted(self._tenants))
 
-    def resolve(self, tenant_id: str) -> TenantStorePaths:
-        """Resolve an explicitly mapped tenant and re-check path safety on every use."""
+    def resolve(
+        self, tenant_id: str, *, allow_missing_catalog: bool = False
+    ) -> TenantStorePaths:
+        """Resolve a tenant and re-check path safety; provisioning may allow a missing catalog."""
         key = _tenant_id(tenant_id)
         try:
             paths = self._tenants[key]
@@ -282,7 +284,9 @@ class TenantResourceRegistry:
                     if not resolved.is_dir():
                         raise ValueError(f"{owner_tenant}.{field} must remain an existing directory")
                 elif field == "catalog":
-                    if not resolved.is_file():
+                    if not resolved.is_file() and not (
+                        allow_missing_catalog and not resolved.exists()
+                    ):
                         raise ValueError(f"{owner_tenant}.catalog must remain an existing regular file")
                 elif resolved.exists() and not resolved.is_file():
                     raise ValueError(f"{owner_tenant}.{field} must resolve to a regular file")
@@ -296,6 +300,51 @@ class TenantResourceRegistry:
                             f"hard-linked resource collision between {previous_owner} and {current_owner}"
                         )
                     inode_owners[inode] = current_owner
+
+            provenance_path = owner_paths.catalog.with_name(
+                owner_paths.catalog.name + ".provenance.json"
+            )
+            for component in reversed((*provenance_path.parents, provenance_path)):
+                if component.is_symlink():
+                    raise ValueError(
+                        f"{owner_tenant}.catalog provenance path became a symlink"
+                    )
+            resolved_provenance = provenance_path.resolve(strict=False)
+            if not resolved_provenance.is_relative_to(root):
+                raise ValueError(
+                    f"{owner_tenant}.catalog provenance path escapes storage_root"
+                )
+            for other_tenant, other_paths in self._tenants.items():
+                for field in (
+                    "catalog",
+                    "evidence",
+                    "decision_trace",
+                    "query_history",
+                    "recovery_root",
+                    "journal_archive_root",
+                ):
+                    if resolved_provenance == getattr(other_paths, field).resolve(
+                        strict=False
+                    ):
+                        raise ValueError(
+                            f"{owner_tenant}.catalog provenance path collides with "
+                            f"{other_tenant}.{field}"
+                        )
+            if resolved_provenance.exists():
+                if not resolved_provenance.is_file():
+                    raise ValueError(
+                        f"{owner_tenant}.catalog provenance must be a regular file"
+                    )
+                metadata = resolved_provenance.stat()
+                inode = (metadata.st_dev, metadata.st_ino)
+                previous_owner = inode_owners.get(inode)
+                current_owner = f"{owner_tenant}.catalog_provenance"
+                if previous_owner is not None and previous_owner != current_owner:
+                    raise ValueError(
+                        f"hard-linked resource collision between {previous_owner} "
+                        f"and {current_owner}"
+                    )
+                inode_owners[inode] = current_owner
         return paths
 
 

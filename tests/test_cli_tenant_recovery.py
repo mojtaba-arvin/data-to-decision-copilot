@@ -360,3 +360,82 @@ def test_tenant_recovery_quota_denial_happens_before_backup(
             "--output", str(recovery / "backup-denied"),
         ])
     assert not called
+
+
+
+def test_tenant_ingest_uses_registered_catalog_and_quota_policy(
+    tenant_registry: tuple[Path, Path, Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config, _, _, catalog = tenant_registry
+    catalog.unlink()
+    source_root = tmp_path / "input"
+    source_root.mkdir()
+    (source_root / "orders.csv").write_text(
+        "order_id,amount\n1,10.5\n2,20.0\n",
+        encoding="utf-8",
+    )
+    policy = tmp_path / "quota.json"
+    policy.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "default_limit_bytes": 64 * 1024 * 1024,
+            "tenant_limits": {},
+        }),
+        encoding="utf-8",
+    )
+    policy.chmod(0o600)
+
+    assert main([
+        "ingest",
+        "--root", str(source_root),
+        "--file", "orders.csv",
+        "--output", str(catalog),
+        "--i-am-authorized-to-process-inputs",
+        "--tenant-resources", str(config),
+        "--tenant-id", "tenant-a",
+        "--quota-policy", str(policy),
+    ]) == 0
+
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert json.loads(output.out)["status"] == "imported"
+    assert catalog.is_file()
+    assert catalog.with_name(catalog.name + ".provenance.json").is_file()
+
+
+def test_tenant_ingest_rejects_output_outside_registered_catalog(
+    tenant_registry: tuple[Path, Path, Path, Path],
+    tmp_path: Path,
+) -> None:
+    config, _, _, catalog = tenant_registry
+    source_root = tmp_path / "input"
+    source_root.mkdir()
+    (source_root / "orders.csv").write_text(
+        "order_id,amount\n1,10.5\n",
+        encoding="utf-8",
+    )
+    policy = tmp_path / "quota.json"
+    policy.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "default_limit_bytes": 64 * 1024 * 1024,
+            "tenant_limits": {},
+        }),
+        encoding="utf-8",
+    )
+    policy.chmod(0o600)
+
+    with pytest.raises(ValueError, match="exactly match the selected tenant catalog"):
+        main([
+            "ingest",
+            "--root", str(source_root),
+            "--file", "orders.csv",
+            "--output", str(tmp_path / "unregistered.duckdb"),
+            "--i-am-authorized-to-process-inputs",
+            "--tenant-resources", str(config),
+            "--tenant-id", "tenant-a",
+            "--quota-policy", str(policy),
+        ])
+    assert catalog.is_file()
