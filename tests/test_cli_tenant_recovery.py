@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from d2d.tenant_runtime import TenantProcessLock
-
 from d2d.cli import (
     build_parser,
     main,
@@ -17,6 +15,7 @@ from d2d.cli import (
     tenant_object_key,
     tenant_scoped_path,
 )
+from d2d.tenant_runtime import TenantProcessLock
 
 
 @dataclass
@@ -500,11 +499,10 @@ def test_tenant_quota_report_requires_exclusive_tenant_process_lock(
     )
     policy.chmod(0o600)
 
-    with TenantProcessLock(root):
-        with pytest.raises(RuntimeError, match="another D2D process"):
-            main([
-                "quota",
-                "--tenant-resources", str(config),
-                "--tenant-id", "tenant-a",
-                "--quota-policy", str(policy),
-            ])
+    with TenantProcessLock(root), pytest.raises(RuntimeError, match="another D2D process"):
+        main([
+            "quota",
+            "--tenant-resources", str(config),
+            "--tenant-id", "tenant-a",
+            "--quota-policy", str(policy),
+        ])
