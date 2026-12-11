@@ -343,12 +343,9 @@ def backup_runtime(
                 for item in staged.iterdir()
                 if item.is_file() and not item.is_symlink()
             )
-            if actual_bundle_bytes > storage_reservation.amount_bytes:
-                raise ValueError(
-                    "recovery bundle exceeded its reserved tenant storage "
-                    f"(reserved_bytes={storage_reservation.amount_bytes}, "
-                    f"actual_bytes={actual_bundle_bytes})"
-                )
+            storage_reservation.ensure_covers(
+                actual_bundle_bytes, "recovery bundle"
+            )
         fsync_directory(staged)
         rename_directory_no_replace(staged, target)
         fsync_directory(target.parent)
