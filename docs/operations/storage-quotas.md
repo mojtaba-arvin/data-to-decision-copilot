@@ -95,3 +95,34 @@ finishes the durable intent and active-journal replacement.
 This covers paired journal rotation and quota-aware recovery of its unpublished
 segment stage. Off-host object storage has an independent quota domain and is
 not covered by local tenant byte ceilings.
+
+
+## Tenant catalog ingestion
+
+The local ingest command can publish a new tenant catalog under the exact
+catalog path registered for that tenant:
+
+```sh
+d2d ingest \
+  --root /srv/import-source \
+  --file orders.csv \
+  --output /var/lib/d2d/tenant-data/tenant-a/catalog.duckdb \
+  --i-am-authorized-to-process-inputs \
+  --tenant-id tenant-a \
+  --tenant-resources /etc/d2d/tenants.json \
+  --quota-policy /etc/d2d/storage-quotas.json
+```
+
+With quota mode enabled, the catalog destination must exactly match the
+registry's catalog path. Provisioning may resolve a missing catalog path, but
+still rejects symlink components, path escape, shared resource paths, and
+provenance-sidecar collisions. The tenant process-owner lock is held while the
+catalog is staged and published. After the catalog and provenance manifest are
+fully staged and fsynced, their exact combined logical bytes are admitted
+against current tenant usage; a quota rejection publishes neither file.
+Successful publication uses the existing manifest-first/catalog-last commit
+protocol, and the reservation is released on every exit path.
+
+The generic ingest command remains backward-compatible when no tenant quota
+flags are supplied. Supplying tenant identity/registry without a quota policy
+is rejected so tenant ownership is never implied without admission.
