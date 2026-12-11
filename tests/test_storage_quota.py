@@ -17,12 +17,21 @@ def policy(limit: int = 10) -> StorageQuotaPolicy:
     })
 
 
-@pytest.mark.parametrize("value", [True, 0, -1, 1.5, "10"])
+@pytest.mark.parametrize("value", [True, 0, -1, 1.5, "10", 1 << 64])
 def test_quota_policy_rejects_invalid_limits(value: object) -> None:
     with pytest.raises(ValueError):
         StorageQuotaPolicy.from_document({
             "schema_version": 1,
             "default_limit_bytes": value,
+            "tenant_limits": {},
+        })
+
+
+def test_quota_policy_rejects_non_integer_schema_version() -> None:
+    with pytest.raises(ValueError, match="schema_version"):
+        StorageQuotaPolicy.from_document({
+            "schema_version": 1.0,
+            "default_limit_bytes": 10,
             "tenant_limits": {},
         })
 
