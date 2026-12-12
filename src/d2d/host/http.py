@@ -25,6 +25,7 @@ from d2d.engine import (
     ResourceLimitError,
 )
 from d2d.host.auth import (
+    capabilities_for_roles,
     AuthenticatedSession,
     BootstrapAlreadyCompletedError,
     HostAuthConfigurationError,
@@ -35,7 +36,6 @@ from d2d.host.auth import (
     PasswordPolicyError,
     UserAlreadyExistsError,
     UserNotFoundError,
-    capabilities_for_roles,
 )
 
 
