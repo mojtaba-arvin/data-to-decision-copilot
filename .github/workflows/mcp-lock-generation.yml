@@ -1,0 +1,26 @@
+name: MCP dependency lock generation
+
+on:
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/mcp-lock-generation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Resolve the optional MCP extra
+        run: uv lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcp-uv-lock
+          path: uv.lock
+          if-no-files-found: error
+          retention-days: 1
