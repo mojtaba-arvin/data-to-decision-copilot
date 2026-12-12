@@ -226,8 +226,8 @@ docker volume create data-to-decision-copilot_d2d-data
 docker volume create data-to-decision-copilot_d2d-auth
 
 docker run --rm --user 0:0 --read-only \
-  --mount type=volume,source=data-to-decision-copilot-data,target=/data \
-  --mount type=volume,source=data-to-decision-copilot-auth,target=/auth \
+  --mount type=volume,source=data-to-decision-copilot_d2d-data,target=/data \
+  --mount type=volume,source=data-to-decision-copilot_d2d-auth,target=/auth \
   --mount type=bind,source="$PWD/backups",target=/backup,readonly \
   --entrypoint sh ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest -c '
     set -eu
