@@ -153,7 +153,7 @@ jobs:
           package_version="$(python -c 'import tomllib; print(tomllib.loads(open("pyproject.toml", "rb").read().decode())["project"]["version"])')"
           archive="$release_assets/data_to_decision_copilot-$package_version-offline-linux-x86_64-cp313.tar.gz"
           tar -czf "$archive" -C "$bundle" .
-          sha256sum "$archive" > "$archive.sha256"
+          (cd "$release_assets" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
       - name: Upload exact-release offline bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
