@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import socket
 from dataclasses import dataclass
@@ -542,3 +543,24 @@ def test_host_cli_parser_and_interactive_bootstrap(
     store = LocalAuthStore(tmp_path / "bootstrap.sqlite", tenant_id="local")
     assert store.is_bootstrapped()
     assert any(user.username == "first-admin" for user in store.list_users())
+
+    monkeypatch.setattr(
+        host_cli.sys,
+        "stdin",
+        io.StringIO("stdin-bootstrap-password-42\\nstdin-bootstrap-password-42\\n"),
+    )
+    stdin_args = SimpleNamespace(
+        host_action="bootstrap",
+        tenant_root=tmp_path,
+        auth_db=Path("stdin-bootstrap.sqlite"),
+        tenant_id="local",
+        username="stdin-admin",
+        password_stdin=True,
+    )
+    assert host_cli.run_host_command(stdin_args) == 0
+    stdin_store = LocalAuthStore(tmp_path / "stdin-bootstrap.sqlite", tenant_id="local")
+    assert stdin_store.authenticate_password(
+        "stdin-admin",
+        "stdin-bootstrap-password-42",
+        client_key="127.0.0.1",
+    ) is not None
