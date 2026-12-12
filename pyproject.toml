@@ -48,7 +48,7 @@ d2d = "d2d.cli:main"
 
 [project.optional-dependencies]
 mcp = [
-    "mcp>=2.2.0,<3.0.0",
+    "mcp>=2.3.0,<3.0.0",
     "uvicorn>=0.35.0,<1.0.0",
 ]
 
