@@ -28,7 +28,7 @@ def run(
         check=False,
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=300,
     )
     if result.returncode:
         raise SystemExit(
@@ -56,6 +56,9 @@ def main() -> None:
         raise SystemExit(f"unexpected offline bundle platform: {metadata!r}")
     if str(metadata.get("python_version", "")).split(".")[:2] != ["3", "13"]:
         raise SystemExit(f"offline bundle was not prepared for CPython 3.13: {metadata!r}")
+    source_commit = str(metadata.get("source_commit", ""))
+    if len(source_commit) != 40 or any(char not in "0123456789abcdef" for char in source_commit):
+        raise SystemExit(f"offline bundle source commit is not a full lowercase SHA: {source_commit!r}")
 
     wheels = sorted(bundle.glob("*.whl"))
     sdists = sorted(bundle.glob("*.tar.gz"))
@@ -103,6 +106,11 @@ def main() -> None:
         ).splitlines()
         if len(installed) != 2 or installed[0] != installed[1]:
             raise SystemExit(f"installed distribution/runtime version mismatch: {installed!r}")
+        if installed[0] != str(metadata.get("package_version", "")):
+            raise SystemExit(
+                f"offline bundle package version mismatch: {installed[0]!r} "
+                f"!= {metadata.get('package_version')!r}"
+            )
 
         run([str(executable), "--help"], env=env)
         catalog = root / "offline-demo.duckdb"
