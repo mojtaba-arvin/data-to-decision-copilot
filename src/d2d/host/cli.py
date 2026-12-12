@@ -30,8 +30,8 @@ def _bootstrap(args: Any) -> int:
     auth_db = _resolve_tenant_path(root, Path(args.auth_db))
     store = LocalAuthStore(auth_db, tenant_id=args.tenant_id)
     if getattr(args, "password_stdin", False):
-        password = sys.stdin.readline().rstrip("\\r\\n")
-        confirmation = sys.stdin.readline().rstrip("\\r\\n")
+        password = sys.stdin.readline().rstrip("\r\n")
+        confirmation = sys.stdin.readline().rstrip("\r\n")
         if not password or not confirmation:
             raise ValueError("password and confirmation must each be supplied on stdin")
     else:
