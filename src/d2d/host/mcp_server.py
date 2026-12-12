@@ -142,6 +142,17 @@ class BrowserHostClient:
     ) -> None:
         internal = urlsplit(browser_origin)
         public = urlsplit(browser_public_origin or browser_origin)
+        internal_host = internal.hostname or ""
+        is_loopback = internal_host in {"127.0.0.1", "localhost", "::1"}
+        is_service_name = (
+            "." not in internal_host
+            and ":" not in internal_host
+            and internal_host != "0.0.0.0"
+            and bool(internal_host)
+            and internal_host[0].isalnum()
+            and internal_host[-1].isalnum()
+            and all(char.isalnum() or char == "-" for char in internal_host)
+        )
         if (
             internal.scheme != "http"
             or not internal.hostname
@@ -151,8 +162,11 @@ class BrowserHostClient:
             or internal.path not in ("", "/")
             or internal.query
             or internal.fragment
+            or not (is_loopback or is_service_name)
         ):
-            raise ValueError("browser host internal origin must be an explicit HTTP origin")
+            raise ValueError(
+                "browser host internal origin must use loopback or a single-label service name"
+            )
         if (
             public.scheme != "http"
             or public.hostname not in {"127.0.0.1", "localhost"}
