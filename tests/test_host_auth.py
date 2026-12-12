@@ -78,7 +78,7 @@ def test_passwords_are_scrypt_hashed_and_database_file_is_private(
     assert store.authenticate_password("owner", "incorrect-password", client_key="127.0.0.1") is None
     assert store.authenticate_password("owner", "x" * 1025, client_key="127.0.0.1") is None
     with pytest.raises(PasswordPolicyError):
-        store.create_user("NulPassword", "valid-prefix-\\x00-suffix")
+        store.create_user("NulPassword", "valid-prefix-\x00-suffix")
 
 
 def test_username_normalization_prevents_duplicate_accounts(tmp_path: Path) -> None:
