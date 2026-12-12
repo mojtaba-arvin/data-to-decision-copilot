@@ -536,15 +536,15 @@ class MCPAuthStore:
         with self._connect() as connection:
             cursor = connection.execute(
                 """
-                UPDATE mcp_access_tokens SET revoked_at = ?
-                WHERE token_sha256 = ? AND client_id = ? AND revoked_at IS NULL
+                DELETE FROM mcp_access_tokens
+                WHERE token_sha256 = ? AND client_id = ?
                   AND EXISTS (
                       SELECT 1 FROM mcp_clients
                       WHERE mcp_clients.client_id = mcp_access_tokens.client_id
                         AND mcp_clients.tenant_id = ?
                   )
                 """,
-                (self._now(), _digest(token), client_id, self.tenant_id),
+                (_digest(token), client_id, self.tenant_id),
             )
         return cursor.rowcount == 1
 
@@ -562,11 +562,8 @@ class MCPAuthStore:
                 (now, client_id, self.tenant_id),
             )
             connection.execute(
-                """
-                UPDATE mcp_access_tokens SET revoked_at = ?
-                WHERE client_id = ? AND revoked_at IS NULL
-                """,
-                (now, client_id),
+                "DELETE FROM mcp_access_tokens WHERE client_id = ?",
+                (client_id,),
             )
             connection.commit()
         return cursor.rowcount == 1
@@ -610,11 +607,8 @@ class MCPAuthStore:
                 connection.rollback()
                 raise MCPAuthError("active MCP client does not exist")
             connection.execute(
-                """
-                UPDATE mcp_access_tokens SET revoked_at = ?
-                WHERE client_id = ? AND revoked_at IS NULL
-                """,
-                (now, client_id),
+                "DELETE FROM mcp_access_tokens WHERE client_id = ?",
+                (client_id,),
             )
             connection.commit()
         return MCPClientCredentials(
