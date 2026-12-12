@@ -236,7 +236,13 @@ def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, ca
                     "SELECT COUNT(*) FROM sessions WHERE revoked_at IS NULL"
                 ).fetchone()[0]
             )
+            internal_sessions = connection.execute(
+                "SELECT expires_at - created_at, revoked_at FROM sessions"
+            ).fetchall()
         assert active_sessions == 0
+        assert len(internal_sessions) == 1
+        assert internal_sessions[0][0] == 120
+        assert internal_sessions[0][1] is not None
         assert "mcp.tool.completed" in caplog.text
         assert "d2d_query" in caplog.text
         assert "How many orders were placed?" not in caplog.text
