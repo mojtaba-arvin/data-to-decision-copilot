@@ -119,6 +119,23 @@ storage figures are logical file lengths, not allocated blocks or physical
 capacity; configured storage quotas are reported separately by `d2d quota`.
 Keep the existing single-process-per-tenant-root deployment boundary.
 
+## Reproducible sizing evidence
+
+The repository's small, moderate, and large synthetic sizing profiles are
+defined in [benchmarks/README.md](../../benchmarks/README.md) and executed by
+the Docker local-install acceptance workflow. Each profile records the actual
+dataset shape, package/image identity, cgroup CPU/memory/PID limits, process
+CPU time and peak RSS, query-stage latency, evidence-journal size, and logical
+disk growth.
+
+The current reference container envelope is 2 CPUs, 2 GiB memory, and 64 PIDs,
+with DuckDB limited to 256 MiB and one thread. Treat the captured JSON as
+reproducible regression evidence for that envelope, not as a universal
+per-tenant capacity promise. The process-level resource measurements are
+shared by every tenant in that process; deployment sizing must preserve the
+single-process-per-tenant-root boundary unless a separate isolation design is
+reviewed and accepted.
+
 ## Recovery
 
 ### Non-destructive migration from an existing single-tenant installation
