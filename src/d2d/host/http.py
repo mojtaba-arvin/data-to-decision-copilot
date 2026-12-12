@@ -809,19 +809,19 @@ def create_reference_server(
             or parsed_origin.path not in ("", "/")
             or parsed_origin.query
             or parsed_origin.fragment
-            or parsed_origin.port != port
         ):
-            raise ValueError("public origin must be an HTTP(S) origin on the configured listener port")
+            raise ValueError("public origin must be an HTTP(S) origin without path, query, or fragment")
         if host == "0.0.0.0" and (
             parsed_origin.scheme != "http"
             or parsed_origin.hostname not in {"127.0.0.1", "localhost"}
+            or parsed_origin.port != port
         ):
-            raise ValueError("container binds require an explicit loopback HTTP public origin")
-        if parsed_origin.scheme == "http" and parsed_origin.hostname not in {
-            "127.0.0.1",
-            "localhost",
-        }:
-            raise ValueError("non-loopback public origins require HTTPS")
+            raise ValueError("container binds require a matching loopback HTTP public origin")
+        if parsed_origin.scheme == "http" and (
+            parsed_origin.hostname not in {"127.0.0.1", "localhost"}
+            or parsed_origin.port != port
+        ):
+            raise ValueError("HTTP public origins must be loopback and match the listener port")
 
     if not auth_store.is_bootstrapped():
         raise HostAuthConfigurationError(
