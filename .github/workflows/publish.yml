@@ -152,6 +152,7 @@ jobs:
               encoding="utf-8",
           )
           PY
+          rm -f "$bundle/.gitignore"
           (cd "$bundle" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           python scripts/smoke_offline_bundle.py --bundle "$bundle"
           package_version="$(python -c 'import tomllib; print(tomllib.loads(open("pyproject.toml", "rb").read().decode())["project"]["version"])')"
