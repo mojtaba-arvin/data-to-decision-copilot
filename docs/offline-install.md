@@ -22,7 +22,8 @@ python3.13 offline-bundle/smoke_offline_bundle.py --bundle offline-bundle
 
 The smoke verifier checks the inner `SHA256SUMS`, validates the recorded
 platform/build metadata, installs the wheel into a fresh virtual environment
-with package indexes disabled, and exercises the installed CLI demo, schema,
+with package indexes disabled, runs the bundled public Engine quickstart to
+verify Evidence/DecisionTrace, and exercises the installed CLI demo, schema,
 and query paths. Then use the bundle's `wheelhouse/` and
 `requirements-runtime.txt` for the offline host installation below.
 
