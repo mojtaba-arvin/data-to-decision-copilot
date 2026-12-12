@@ -371,6 +371,11 @@ def build_parser() -> argparse.ArgumentParser:
     host_bootstrap.add_argument("--auth-db", type=Path, required=True)
     host_bootstrap.add_argument("--tenant-id", required=True)
     host_bootstrap.add_argument("--username", required=True)
+    host_bootstrap.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read password and confirmation from two stdin lines without echo; intended for controlled automation",
+    )
 
     host_serve = host_subparsers.add_parser(
         "serve", help="Serve the authenticated browser application on loopback"
