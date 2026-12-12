@@ -122,7 +122,7 @@ jobs:
           echo "::add-mask::${restricted_secret}"
           echo "D2D_MCP_CLIENT_ID=${client_id}" >> "${GITHUB_ENV}"
           printf '%s' "${client_secret}" > "${RUNNER_TEMP}/d2d-mcp-client-secret"
-          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
+          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
           chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
           echo "D2D_MCP_RESTRICTED_CLIENT_ID=${restricted_id}" >> "${GITHUB_ENV}"
           docker compose --profile mcp up -d
@@ -146,6 +146,20 @@ jobs:
           done
           test "${healthy}" -eq 1
           docker cp tests/docker/mcp-compose-client.py data-to-decision-copilot-mcp:/tmp/mcp-compose-client.py
+          foreign_json="$(docker compose exec -T copilot d2d host mcp client-create \
+            --tenant-root /tmp/d2d-tenant-b --auth-db /tmp/d2d-tenant-b/auth.sqlite \
+            --mcp-auth-db /tmp/d2d-tenant-b/mcp-auth.sqlite --tenant-id tenant-b \
+            --owner tenant-b-admin --scope mcp:connect --scope query:execute)"
+          foreign_id="$(printf '%s' "${foreign_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_id"])')"
+          foreign_secret="$(printf '%s' "${foreign_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_secret"])')"
+          echo "::add-mask::${foreign_secret}"
+          printf '%s' "${foreign_secret}" > "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
+          chmod 600 "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
+          docker compose exec -T \
+            -e D2D_MCP_CLIENT_ID="${foreign_id}" \
+            -e D2D_MCP_CLIENT_SECRET="${foreign_secret}" \
+            -e D2D_MCP_EXPECTATION=foreign \
+            mcp python /tmp/mcp-compose-client.py
           docker compose exec -T \
             -e D2D_MCP_CLIENT_ID="${client_id}" \
             -e D2D_MCP_CLIENT_SECRET="${client_secret}" \
@@ -171,7 +185,7 @@ jobs:
           docker inspect --format '{{json .Mounts}}' data-to-decision-copilot-mcp | \
             python3 -c 'import json,os,sys; m=json.load(sys.stdin); assert any(x["Name"]==os.environ["D2D_AUTH_VOLUME"] for x in m), m; assert all(x["Name"]!=os.environ["D2D_DATA_VOLUME"] for x in m), m'
           logs="$(docker compose logs --no-color copilot mcp)"
-          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}"; do
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
             if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
               echo "ERROR: a test secret appeared in container logs" >&2
               exit 1
@@ -181,7 +195,7 @@ jobs:
               exit 1
             fi
           done
-          printf '%s\n' 'mcp_profile=opt-in' 'mcp_client_credentials=passed' 'mcp_scope_denial=passed' 'mcp_client_revocation=passed' 'mcp_browser_host_forwarding=passed' 'mcp_loopback_port_binding=passed' 'mcp_auth_volume_isolated_from_data=passed' 'container_logs_and_artifacts_secret_scan=passed' >> artifacts/docker-acceptance.txt
+          printf '%s\n' 'mcp_profile=opt-in' 'mcp_client_credentials=passed' 'mcp_scope_denial=passed' 'mcp_cross_tenant_client_denial=passed' 'mcp_client_revocation=passed' 'mcp_browser_host_forwarding=passed' 'mcp_loopback_port_binding=passed' 'mcp_auth_volume_isolated_from_data=passed' 'container_logs_and_artifacts_secret_scan=passed' >> artifacts/docker-acceptance.txt
       - name: Verify full tenant-volume backup and restore
         env:
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
@@ -190,6 +204,7 @@ jobs:
           docker compose --profile mcp down
           client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
           restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
+          foreign_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret")"
           image="${D2D_IMAGE}"
           backup_dir="${RUNNER_TEMP}/d2d-volume-backup"
           scan_dir="${RUNNER_TEMP}/d2d-volume-backup-scan"
@@ -211,7 +226,7 @@ jobs:
           tar -tzf "${backup_dir}/auth.tar.gz" | grep -q 'mcp-auth.sqlite'
           tar -xzf "${backup_dir}/data.tar.gz" -C "${scan_dir}/data"
           tar -xzf "${backup_dir}/auth.tar.gz" -C "${scan_dir}/auth"
-          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}"; do
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
             if grep -R -a -Fq -- "${secret}" "${scan_dir}"; then
               echo "ERROR: a plaintext secret appeared in the tenant-volume backup" >&2
               exit 1
@@ -266,7 +281,8 @@ jobs:
           logs="$(docker compose logs --no-color copilot mcp)"
           client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
           restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
-          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}"; do
+          foreign_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret")"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
             if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
               echo "ERROR: a test secret appeared in restored service logs" >&2
               exit 1
