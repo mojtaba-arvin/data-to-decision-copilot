@@ -28,6 +28,7 @@ httpx2 = pytest.importorskip("httpx2")
 mcp = pytest.importorskip("mcp")
 mcp_server = importlib.import_module("d2d.host.mcp_server")
 _ClientAuthLimiter = mcp_server._ClientAuthLimiter
+_reject_untrusted_custom_request = mcp_server._reject_untrusted_custom_request
 _parse_public_url = mcp_server._parse_public_url
 create_mcp_app = mcp_server.create_mcp_app
 ClientSession = mcp.ClientSession
