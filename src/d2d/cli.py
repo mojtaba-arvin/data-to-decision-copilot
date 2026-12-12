@@ -448,7 +448,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_serve.add_argument(
         "--allow-container-bind",
         action="store_true",
-        help="Allow 0.0.0.0 only inside an isolated container with an explicit loopback HTTP or HTTPS public URL",
+        help="Allow 0.0.0.0 only inside an isolated container with an explicit loopback HTTP URL or HTTPS proxy origin",
     )
 
     mcp_client_create = mcp_subparsers.add_parser(
