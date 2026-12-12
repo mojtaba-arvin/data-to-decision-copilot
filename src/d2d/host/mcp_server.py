@@ -8,8 +8,8 @@ import logging
 import sqlite3
 import time
 from collections import deque
-from threading import Lock
 from collections.abc import Awaitable
+from threading import Lock
 from typing import Any
 from urllib.parse import parse_qs, unquote_plus, urlsplit
 
@@ -24,7 +24,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from d2d.host.auth import LocalAuthStore, SessionCredentials
+from d2d.host.auth import (
+    LocalAuthStore,
+    SessionCredentials,
+)
 from d2d.host.mcp_auth import (
     MCPAccessTokenCredentials,
     MCPAuthError,
