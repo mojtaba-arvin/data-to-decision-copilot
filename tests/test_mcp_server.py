@@ -34,6 +34,10 @@ streamable_http_client = importlib.import_module(
 ).streamable_http_client
 
 
+def _run_async_test(coroutine: Any) -> None:
+    asyncio.run(asyncio.wait_for(coroutine, timeout=60.0))
+
+
 @dataclass
 class FakeQueryResult:
     question: str
@@ -296,7 +300,7 @@ def test_authenticated_streamable_http_uses_server_derived_identity(
         assert storage.tokens is not None
         assert storage.tokens.access_token not in caplog.text
 
-    asyncio.run(run())
+    _run_async_test(run())
 
 
 def test_mcp_2026_discovery_protocol_is_supported(mcp_host: dict[str, Any]) -> None:
@@ -336,7 +340,7 @@ def test_mcp_2026_discovery_protocol_is_supported(mcp_host: dict[str, Any]) -> N
                 tools = await session.list_tools()
                 assert any(tool.name == "d2d_query" for tool in tools.tools)
 
-    asyncio.run(run())
+    _run_async_test(run())
 
 
 def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str, Any]) -> None:
@@ -390,7 +394,7 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str
         assert mcp_host["engine"].query_contexts == []
         assert mcp_host["engine"].decision_contexts == []
 
-    asyncio.run(run())
+    _run_async_test(run())
 
 
 def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any]) -> None:
@@ -480,7 +484,7 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any
                 )
                 assert oversized.status_code == HTTPStatus.BAD_REQUEST
 
-    asyncio.run(run())
+    _run_async_test(run())
 
 
 def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str, Any]) -> None:
@@ -558,4 +562,4 @@ def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str,
                 )
                 assert bad_host.status_code in {400, 403, 421}
 
-    asyncio.run(run())
+    _run_async_test(run())
