@@ -69,9 +69,6 @@ class _ClientAuthLimiter:
         with self._lock:
             while self._global_attempts and now - self._global_attempts[0] >= self._window_seconds:
                 self._global_attempts.popleft()
-            if len(self._global_attempts) >= self._global_max_attempts:
-                return False
-            self._global_attempts.append(now)
 
             attempts = self._attempts.get(key)
             if attempts is None:
@@ -85,6 +82,10 @@ class _ClientAuthLimiter:
                 attempts.popleft()
             if len(attempts) >= self._max_attempts:
                 return False
+            if len(self._global_attempts) >= self._global_max_attempts:
+                return False
+
+            self._global_attempts.append(now)
             attempts.append(now)
             return True
 
@@ -261,13 +262,15 @@ def _reject_untrusted_custom_request(
     allowed_hosts: list[str],
     allowed_origins: list[str],
 ) -> Response | None:
-    host = request.headers.get("host", "").lower()
-    if host not in {value.lower() for value in allowed_hosts}:
-        return Response(status_code=421)
-    origin = request.headers.get("origin")
-    if origin is not None and origin.lower() not in {
-        value.lower() for value in allowed_origins
+    hosts = request.headers.getlist("host")
+    if len(hosts) != 1 or hosts[0].lower() not in {
+        value.lower() for value in allowed_hosts
     }:
+        return Response(status_code=421)
+    origins = request.headers.getlist("origin")
+    if len(origins) > 1 or (
+        origins and origins[0].lower() not in {value.lower() for value in allowed_origins}
+    ):
         return Response(status_code=403)
     return None
 
@@ -319,7 +322,10 @@ async def _read_oauth_form(request: Request) -> dict[str, str]:
 
 
 def _basic_credentials(request: Request) -> tuple[str, str]:
-    header = request.headers.get("authorization", "")
+    authorization_headers = request.headers.getlist("authorization")
+    if len(authorization_headers) != 1 or len(authorization_headers[0]) > 1024:
+        raise MCPClientAuthenticationError("OAuth client authentication failed")
+    header = authorization_headers[0]
     try:
         scheme, encoded = header.split(" ", 1)
         if scheme.lower() != "basic":
