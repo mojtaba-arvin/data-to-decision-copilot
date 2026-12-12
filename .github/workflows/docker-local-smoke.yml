@@ -41,7 +41,7 @@ jobs:
             docker compose run --rm -T -i --entrypoint d2d copilot \
               host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
               --tenant-id local --username admin --password-stdin
-          if printf '%s\\n%s\\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
+          if printf '%s\n%s\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
             docker compose run --rm -T -i --entrypoint d2d copilot \
               host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
               --tenant-id local --username second-admin --password-stdin; then
