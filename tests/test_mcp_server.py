@@ -30,6 +30,9 @@ streamable_http_client = importlib.import_module(
     "mcp.client.streamable_http"
 ).streamable_http_client
 OAuthToken = importlib.import_module("mcp.shared.auth").OAuthToken
+OAuthClientInformationFull = importlib.import_module(
+    "mcp.shared.auth"
+).OAuthClientInformationFull
 
 
 @dataclass
@@ -112,7 +115,7 @@ class FakeEngine:
 class InMemoryTokenStorage(TokenStorage):
     def __init__(self) -> None:
         self.tokens: OAuthToken | None = None
-        self.client_info = None
+        self.client_info: OAuthClientInformationFull | None = None
 
     async def get_tokens(self) -> OAuthToken | None:
         return self.tokens
@@ -120,10 +123,10 @@ class InMemoryTokenStorage(TokenStorage):
     async def set_tokens(self, tokens: OAuthToken) -> None:
         self.tokens = tokens
 
-    async def get_client_info(self):
+    async def get_client_info(self) -> OAuthClientInformationFull | None:
         return self.client_info
 
-    async def set_client_info(self, client_info) -> None:
+    async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
         self.client_info = client_info
 
 
