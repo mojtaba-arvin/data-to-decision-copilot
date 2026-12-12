@@ -29,8 +29,14 @@ def _bootstrap(args: Any) -> int:
     root = _validate_tenant_root(args.tenant_root, (Path(args.auth_db),))
     auth_db = _resolve_tenant_path(root, Path(args.auth_db))
     store = LocalAuthStore(auth_db, tenant_id=args.tenant_id)
-    password = getpass.getpass("Initial administrator password: ")
-    confirmation = getpass.getpass("Confirm administrator password: ")
+    if getattr(args, "password_stdin", False):
+        password = sys.stdin.readline().rstrip("\\r\\n")
+        confirmation = sys.stdin.readline().rstrip("\\r\\n")
+        if not password or not confirmation:
+            raise ValueError("password and confirmation must each be supplied on stdin")
+    else:
+        password = getpass.getpass("Initial administrator password: ")
+        confirmation = getpass.getpass("Confirm administrator password: ")
     if password != confirmation:
         raise ValueError("password confirmation does not match")
     user = store.create_first_admin(args.username, password)
