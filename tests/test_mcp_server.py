@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import logging
 import sqlite3
@@ -10,19 +11,25 @@ from pathlib import Path
 from threading import Thread
 from typing import Any, cast
 
-import httpx2
 import pytest
-from mcp import ClientSession
-from mcp.client.auth import TokenStorage
-from mcp.client.auth.extensions.client_credentials import ClientCredentialsOAuthProvider
-from mcp.client.streamable_http import streamable_http_client
-from mcp.shared.auth import OAuthToken
 
 from d2d.engine import AuthorizationError, Engine, ExecutionContext
 from d2d.host.auth import LocalAuthStore
 from d2d.host.http import create_reference_server
 from d2d.host.mcp_auth import MCPAuthStore
 from d2d.host.mcp_server import create_mcp_app
+
+httpx2 = pytest.importorskip("httpx2")
+mcp = pytest.importorskip("mcp")
+ClientSession = mcp.ClientSession
+TokenStorage = importlib.import_module("mcp.client.auth").TokenStorage
+ClientCredentialsOAuthProvider = importlib.import_module(
+    "mcp.client.auth.extensions.client_credentials"
+).ClientCredentialsOAuthProvider
+streamable_http_client = importlib.import_module(
+    "mcp.client.streamable_http"
+).streamable_http_client
+OAuthToken = importlib.import_module("mcp.shared.auth").OAuthToken
 
 
 @dataclass
