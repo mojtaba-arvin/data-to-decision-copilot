@@ -38,7 +38,6 @@ from d2d.host.auth import (
     UserNotFoundError,
 )
 
-
 SESSION_COOKIE_NAME = "d2d_session"
 _MAX_REQUEST_BODY_BYTES = 1_048_576
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
