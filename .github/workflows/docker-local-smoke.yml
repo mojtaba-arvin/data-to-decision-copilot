@@ -407,7 +407,7 @@ jobs:
             sleep 1
           done
           test "${ready}" -eq 1
-          browser_output="$(D2D_E2E_CONTAINER=data-to-decision-copilot node tests/browser/host-auth.spec.mjs)"
+          browser_output="$(D2D_E2E_CONTAINER=data-to-decision-copilot D2D_E2E_AUTH_DB=/data/auth.sqlite node tests/browser/host-auth.spec.mjs)"
           printf '%s\n' "${browser_output}"
           evidence_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_EVIDENCE_ID=//p')"
           trace_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_DECISION_TRACE_ID=//p')"
