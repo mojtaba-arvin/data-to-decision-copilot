@@ -44,7 +44,7 @@ jobs:
               host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
               --tenant-id local --username admin
           docker run -d --name d2d-secure-host \
-            --publish 127.0.0.1:18766:8765 \
+            --publish 127.0.0.1:8765:8765 \
             --mount type=volume,source=d2d-secure-host-data,target=/data \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
@@ -76,7 +76,7 @@ jobs:
       - name: Verify authenticated browser host end to end
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/d2d-playwright/node_modules/playwright/index.mjs
-          D2D_HOST_BASE_URL: http://127.0.0.1:18766
+          D2D_HOST_BASE_URL: http://127.0.0.1:8765
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
           D2D_E2E_CONTAINER: d2d-secure-host
         run: node tests/browser/host-auth.spec.mjs
