@@ -211,6 +211,10 @@ def test_oauth_rate_limiter_bounds_global_traffic_and_client_keys() -> None:
     assert not limiter.allow("client-c")
     assert len(limiter._attempts) <= 1
 
+    per_client = _ClientAuthLimiter(max_attempts=1, global_max_attempts=10)
+    assert per_client.allow("same-client")
+    assert not per_client.allow("same-client")
+
 
 def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, caplog) -> None:
     caplog.set_level(logging.INFO, logger="d2d.host.mcp")
@@ -444,6 +448,13 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host) -> None:
                     token=access_token,
                     resource=mcp_host["resource_url"],
                 ) is None
+                with sqlite3.connect(mcp_host["mcp_auth_store"].path) as connection:
+                    token_rows = int(
+                        connection.execute(
+                            "SELECT COUNT(*) FROM mcp_access_tokens"
+                        ).fetchone()[0]
+                    )
+                assert token_rows == 0
 
                 oversized = await client.post(
                     "/token",
