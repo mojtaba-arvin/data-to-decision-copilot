@@ -21,6 +21,7 @@ httpx2 = pytest.importorskip("httpx2")
 mcp = pytest.importorskip("mcp")
 mcp_server = importlib.import_module("d2d.host.mcp_server")
 _ClientAuthLimiter = mcp_server._ClientAuthLimiter
+_parse_public_url = mcp_server._parse_public_url
 create_mcp_app = mcp_server.create_mcp_app
 ClientSession = mcp.ClientSession
 TokenStorage = importlib.import_module("mcp.client.auth").TokenStorage
@@ -172,6 +173,31 @@ def mcp_host(tmp_path: Path):
         browser_server.shutdown()
         browser_server.server_close()
         thread.join(timeout=5)
+
+
+def test_public_mcp_url_requires_https_outside_loopback() -> None:
+    with pytest.raises(ValueError, match="HTTPS"):
+        _parse_public_url(
+            "http://mcp.example.test:8766",
+            bind_host="127.0.0.1",
+            port=8766,
+        )
+    with pytest.raises(ValueError, match="loopback listener and port"):
+        _parse_public_url(
+            "http://127.0.0.1:9000",
+            bind_host="127.0.0.1",
+            port=8766,
+        )
+
+    issuer, resource, allowed_hosts, allowed_origins = _parse_public_url(
+        "https://mcp.example.test",
+        bind_host="127.0.0.1",
+        port=8766,
+    )
+    assert issuer == "https://mcp.example.test"
+    assert resource == "https://mcp.example.test/mcp"
+    assert "mcp.example.test" in allowed_hosts
+    assert "https://mcp.example.test" in allowed_origins
 
 
 def test_oauth_rate_limiter_bounds_global_traffic_and_client_keys() -> None:
