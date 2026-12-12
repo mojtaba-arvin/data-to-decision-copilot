@@ -9,7 +9,7 @@ import time
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from typing import Any, Literal
 
 try:
     import resource
@@ -19,11 +19,11 @@ except ImportError:  # pragma: no cover - resource is unavailable on some platfo
 Outcome = Literal["completed", "failed", "budget_denied"]
 
 
-def _measured(value: object, source: str, *, scope: str = "process") -> dict[str, object]:
+def _measured(value: object, source: str, *, scope: str = "process") -> dict[str, Any]:
     return {"value": value, "status": "measured", "source": source, "scope": scope}
 
 
-def _unavailable(reason: str, *, scope: str = "process") -> dict[str, object]:
+def _unavailable(reason: str, *, scope: str = "process") -> dict[str, Any]:
     return {"value": None, "status": "unavailable", "reason": reason, "scope": scope}
 
 
@@ -37,7 +37,7 @@ def _read_integer(path: Path) -> int | None:
         return None
 
 
-def _cgroup_limits() -> dict[str, object]:
+def _cgroup_limits() -> dict[str, Any]:
     root = Path("/sys/fs/cgroup")
     cpu_limit: dict[str, object]
     memory_limit: dict[str, object]
@@ -74,7 +74,7 @@ def _cgroup_limits() -> dict[str, object]:
     }
 
 
-def collect_process_metrics() -> dict[str, object]:
+def collect_process_metrics() -> dict[str, Any]:
     """Collect a point-in-time process snapshot; never inspect command lines or environment secrets."""
     pid = os.getpid()
     cpu_time = time.process_time()
@@ -224,7 +224,7 @@ class TenantRuntimeMetrics:
             self._duration_total_ms += duration_ms
             self._duration_max_ms = max(self._duration_max_ms, duration_ms)
 
-    def snapshot(self) -> dict[str, object]:
+    def snapshot(self) -> dict[str, Any]:
         with self._lock:
             mean = (
                 self._duration_total_ms / self._duration_count
