@@ -1,10 +1,10 @@
 # Authenticated MCP host
 
-Status: implementation in progress under #336.
+Status: core implementation merged in PR #368; Compose integration and clean-machine acceptance are tracked by #338.
 
 ## Transport and protocol
 
-The optional remote transport uses the maintained MCP Python SDK 2.x and Streamable HTTP. The dependency is isolated behind the `mcp` extra; the base application remains usable without the SDK. The server accepts the SDK-supported modern `2026-07-28` protocol and compatible legacy Streamable HTTP clients. JSON-RPC and transport framing are owned by the SDK, not reimplemented in this repository.
+The optional remote transport uses the maintained MCP Python SDK 2.x and Streamable HTTP. The Python package keeps the dependency behind the `mcp` extra; the published Docker image includes that extra so the opt-in Compose profile can start without a separate image. The browser-only Compose profile does not start the MCP process. The server accepts the SDK-supported modern `2026-07-28` protocol and compatible legacy Streamable HTTP clients. JSON-RPC and transport framing are owned by the SDK, not reimplemented in this repository.
 
 The MCP endpoint is a resource server. A small self-hosted OAuth authorization-server surface issues resource-bound bearer tokens using the OAuth 2.1 `client_credentials` grant. This is intended for provisioned service clients and does not require an external identity provider. Client credentials are created by a trusted local operator and are not dynamically self-registered by unauthenticated callers. Interactive authorization-code grants are deliberately unsupported; the advertised authorization endpoint returns `unsupported_response_type`.
 
@@ -34,7 +34,8 @@ Tool schemas do not accept tenant IDs, user IDs, roles, capabilities, budgets, o
 
 ## Network and resource controls
 
-- The MCP listener binds to loopback by default. Remote use requires an explicitly configured TLS-terminating reverse proxy and exact public resource URL, Host allowlist, and Origin allowlist.
+- The MCP listener binds to loopback by default. A non-loopback container bind requires the explicit `--allow-container-bind` flag and an exact public URL; plain HTTP public URLs must be loopback and match the listener port. Remote use requires a TLS-terminating reverse proxy and an exact HTTPS public resource URL, Host allowlist, and Origin allowlist.
+- Container deployments may route the MCP process to the browser host through a single-label internal service name (for example `copilot:8765`). The MCP adapter connects to that internal URL but sends the browser host's configured public Host and Origin; the public browser origin remains loopback in the local Compose profile. External DNS names are rejected as internal browser targets.
 - The SDK's DNS-rebinding/Host/Origin checks remain enabled for MCP transport requests. The same Host/Origin allowlists are applied to the public OAuth metadata, token, authorization, and revocation routes. Do not disable these checks to make a proxy work; configure the public host/origin instead.
 - Forwarded identity headers are ignored. The reverse proxy is responsible only for TLS and routing, not identity.
 - Request bodies are bounded to 1 MiB. Legacy Streamable HTTP sessions have a bounded idle lifetime and a maximum concurrent-session count.
@@ -46,9 +47,9 @@ Tool schemas do not accept tenant IDs, user IDs, roles, capabilities, budgets, o
 
 ## Deployment boundary
 
-One MCP endpoint is bound to one tenant identity, one fixed resource URL, and one protected auth-store root; multi-tenant deployments run one MCP service per tenant rather than multiplexing tenants inside a process. The auth-store root needs only the shared local-user database and the MCP credential database. A deployment can mount that auth volume into the MCP process at a separate root and leave catalog, evidence, history, archive, and Engine data volumes unmounted. The browser and MCP processes share a host/network namespace so the MCP adapter can reach the browser host over loopback. The MCP process does not open the Engine or acquire the tenant process lock. Docker Compose wiring, health dependencies, shared-volume permissions, and a clean-machine browser-to-MCP acceptance run are tracked by #338.
+One MCP endpoint is bound to one tenant identity, one fixed resource URL, and one protected auth-store root; multi-tenant deployments run one MCP service per tenant rather than multiplexing tenants inside a process. The auth-store root needs only the shared local-user database and the MCP credential database. A deployment can mount that auth volume into the MCP process at a separate root and leave catalog, evidence, history, archive, and Engine data volumes unmounted. The browser and MCP processes use the private Compose network and the fixed `copilot` service name; they do not need a shared host/network namespace. They share only the auth volume. The MCP container does not mount the catalog/evidence data volume, does not open the Engine, and does not acquire the tenant process lock. The browser host remains the sole Engine owner. Docker Compose wiring, health dependencies, separate data/auth volume permissions, full-volume backup/restore, and a clean-machine browser-to-MCP acceptance run are tracked by #338.
 
-The optional MCP SDK is installed with `pip install '.[mcp]'`. The base install and browser-only host do not require it.
+The optional MCP SDK is installed for Python deployments with `pip install '.[mcp]'`. The published Docker image includes the extra for the opt-in MCP profile; the default browser-only Compose deployment does not start the MCP process.
 
 ## Operator commands
 
@@ -76,8 +77,27 @@ d2d host mcp serve \
   --mcp-auth-db mcp-auth.sqlite \
   --tenant-id tenant-a \
   --browser-origin http://127.0.0.1:8765 \
+  --browser-public-origin http://127.0.0.1:8765 \
   --public-url http://127.0.0.1:8766
 ```
+
+For a Compose deployment, the MCP service mounts only the shared auth volume and uses the browser service name for internal routing:
+
+```sh
+d2d host mcp serve \
+  --tenant-root /data/auth \
+  --auth-db /data/auth/auth.sqlite \
+  --mcp-auth-db /data/auth/mcp-auth.sqlite \
+  --tenant-id local \
+  --browser-origin http://copilot:8765 \
+  --browser-public-origin http://127.0.0.1:8765 \
+  --public-url http://127.0.0.1:8766 \
+  --host 0.0.0.0 --port 8766 --allow-container-bind
+```
+
+The published Compose profile keeps host port 8766 bound to 127.0.0.1. The
+container bind is not permission to publish the MCP listener on a LAN
+interface.
 
 For remote clients, keep the listener on loopback and set `--public-url` to the external HTTPS origin terminated by a reverse proxy. The proxy must preserve the public Host, Origin, and Authorization headers, must not inject identity headers, and must not log Authorization headers or token request bodies. The configured `--public-url` must exactly match the external HTTPS origin clients use.
 
