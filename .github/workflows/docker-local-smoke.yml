@@ -38,9 +38,9 @@ jobs:
           export D2D_PULL_POLICY=never
           echo "::add-mask::${D2D_E2E_PASSWORD}"
           printf '%s\\n%s\\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
-            docker compose run --rm -T --entrypoint d2d copilot \
+            docker compose run --rm -T -i --entrypoint d2d copilot \
               host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
-              --tenant-id local --username admin
+              --tenant-id local --username admin --password-stdin
           docker compose up -d
           ready=0
           for attempt in $(seq 1 30); do
