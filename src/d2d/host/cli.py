@@ -67,40 +67,39 @@ def _serve(args: Any) -> int:
         ),
     )
     process_lock = TenantProcessLock(root)
-    auth_store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
-    if not auth_store.is_bootstrapped():
-        process_lock.close()
-        raise HostAuthConfigurationError(
-            "run d2d host bootstrap before starting the reference host"
-        )
-
-    budget = ExecutionBudget(
-        max_execution_seconds=args.max_execution_seconds,
-        max_rows=args.max_rows,
-        max_output_bytes=args.max_output_bytes,
-    )
-    config = EngineConfig(
-        catalog_path=str(args.catalog),
-        evidence_path=str(args.evidence_db) if args.evidence_db is not None else None,
-        history_path=str(args.history_db) if args.history_db is not None else None,
-        trace_path=str(args.trace_db) if args.trace_db is not None else None,
-        journal_archive_dir=(
-            str(args.journal_archive_dir)
-            if args.journal_archive_dir is not None
-            else None
-        ),
-        history_max_records=args.history_max_records,
-        provider=args.provider,
-        model=args.model,
-        ollama_timeout_seconds=args.ollama_timeout_seconds,
-        isolated_worker=args.isolated_worker,
-        sandbox_image=args.sandbox_image,
-        tenant_id=args.tenant_id,
-        max_budget=budget,
-    )
     engine: Engine | None = None
     server = None
     try:
+        auth_store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
+        if not auth_store.is_bootstrapped():
+            raise HostAuthConfigurationError(
+                "run d2d host bootstrap before starting the reference host"
+            )
+
+        budget = ExecutionBudget(
+            max_execution_seconds=args.max_execution_seconds,
+            max_rows=args.max_rows,
+            max_output_bytes=args.max_output_bytes,
+        )
+        config = EngineConfig(
+            catalog_path=str(args.catalog),
+            evidence_path=str(args.evidence_db) if args.evidence_db is not None else None,
+            history_path=str(args.history_db) if args.history_db is not None else None,
+            trace_path=str(args.trace_db) if args.trace_db is not None else None,
+            journal_archive_dir=(
+                str(args.journal_archive_dir)
+                if args.journal_archive_dir is not None
+                else None
+            ),
+            history_max_records=args.history_max_records,
+            provider=args.provider,
+            model=args.model,
+            ollama_timeout_seconds=args.ollama_timeout_seconds,
+            isolated_worker=args.isolated_worker,
+            sandbox_image=args.sandbox_image,
+            tenant_id=args.tenant_id,
+            max_budget=budget,
+        )
         engine = Engine.open(config)
         server = create_reference_server(
             engine,
