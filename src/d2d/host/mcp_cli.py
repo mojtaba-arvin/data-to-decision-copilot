@@ -144,9 +144,11 @@ def _serve(args: Any) -> int:
         raise ValueError("port must be between 1 and 65535")
     auth_store, mcp_auth_store = _open_stores(args)
     try:
-        from d2d.host.mcp_server import run_mcp_server
+        import mcp  # noqa: F401
     except ImportError as exc:
         raise RuntimeError("install the optional MCP dependencies with pip install '.[mcp]'") from exc
+    from d2d.host.mcp_server import run_mcp_server
+
     run_mcp_server(
         auth_store=auth_store,
         mcp_auth_store=mcp_auth_store,
