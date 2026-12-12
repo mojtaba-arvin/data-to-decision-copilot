@@ -30,11 +30,11 @@ from d2d.host.auth import (
     SessionCredentials,
 )
 from d2d.host.mcp_auth import (
+    MCP_SCOPES,
     MCPAccessTokenCredentials,
     MCPAuthError,
     MCPAuthStore,
     MCPClientAuthenticationError,
-    MCP_SCOPES,
 )
 
 
