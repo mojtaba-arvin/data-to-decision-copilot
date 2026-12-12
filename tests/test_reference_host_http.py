@@ -462,6 +462,7 @@ def test_host_cli_parser_and_interactive_bootstrap(
     monkeypatch.setattr(host_cli.getpass, "getpass", lambda _prompt: next(values))
     bootstrap_args = SimpleNamespace(
         host_action="bootstrap",
+        tenant_root=tmp_path,
         auth_db=tmp_path / "bootstrap.sqlite",
         tenant_id="local",
         username="first-admin",
