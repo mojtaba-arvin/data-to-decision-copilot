@@ -1,45 +1,53 @@
-# First supported release scope (proposal)
+# First supported release scope — v0.1.0
 
-- Proposed package version: `0.1.0` (the package metadata currently declares this version).
+- Candidate package version: `0.1.0` (Beta; non-alpha release).
 - Decision owner: repository maintainer, tracked by Issue #234.
-- Status: proposed scope only. No release tag or GitHub release has been published.
+- Status: **proposal pending maintainer approval**. No `v0.1.0` tag or release has been published.
+- Current integration baseline before this candidate: `3e27f743ee86d33376fd34b8c6337fdfd7003da7`.
 
-This is a deliberately narrow single-tenant release boundary. It is not a
-multi-tenant, autonomous-decision, customer-SLA, or all-platform release.
+This is a deliberately bounded, self-hosted reference release. It does not claim
+multi-replica availability, customer SLA acceptance, autonomous decisions,
+automatic archive deletion, or support for every operating system and
+architecture.
 
 ## Proposed support matrix
 
-| Area | Included in proposed v0.1.0 | Explicit exclusion / gate |
+| Area | Included in proposed v0.1.0 | Explicit boundary |
 |---|---|---|
-| Deployment model | Local or trusted single-tenant deployment | Multi-tenant and untrusted public-network deployment are unsupported; Issue #33 remains open |
-| Runtime platform | Linux x86_64, CPython 3.13; CI is pinned to Ubuntu 24.04 | macOS, Windows, Linux ARM64, other Python versions, and other distributions are not claimed as supported |
-| Analytics execution | Bounded, read-only DuckDB execution with provenance and evidence | Do not treat SQL/DuckDB limits or process-only worker isolation as an OS sandbox |
-| Untrusted catalog execution | Explicit opt-in Linux Docker worker using a pinned local image and trusted Docker Engine (#34) | No process-only fallback; no macOS/Windows sandbox guarantee until #219/#220 and #233 pass |
-| Remote REST | Trusted single-tenant TLS deployment; optional owner-managed principal registry with digest-only per-principal credentials and route roles; legacy shared-token compatibility | No tenant partitioning, per-principal quotas, secure browser sessions, or public/untrusted access; Windows registry mode fails closed pending native ACL verification |
-| Browser UI | Installed browser UI and tested query/decision/trace flows | Browser authentication with principal-registry mode is disabled until #237 |
-| MCP | Local stdio interface for a trusted local operator | No remote or per-user MCP identity/authorization until #238 |
-| Decision workflow | Deterministic query/evidence flow and explicit human-authored decision proposals | Autonomous/model-backed decision generation remains disabled until #31 passes; #35 remains gated |
-| Evidence and recovery | Append-only Evidence/DecisionTrace journals, verified recovery bundles, immutable archives, signed anchors, redundant-copy verification | Retention deletion/pruning remains disabled until #149 and independent guard qualification #207 pass |
-| Database compatibility | Versioned pre-release schema baseline under ADR 0018 | No backward-compatibility claim or prior-release fixture until the published artifact and #136 tests exist |
-| External deployment | Operator-run installation and synthetic CI drills | No customer AWS/IAM acceptance (#215), firewall acceptance (#166), or customer RPO/RTO approval (#160) is implied |
+| Package/runtime | Python package, CPython 3.13, Linux x86_64 release validation | Other Python versions, OSes, and architectures are not claimed as supported until separately qualified. |
+| Engine | Embeddable Python Engine; bounded read-only DuckDB execution; typed query/evidence/trace APIs | No write SQL, autonomous recommendations, or guarantee that DuckDB limits are an OS sandbox. |
+| Deployment | No-Git Docker Compose reference host; clean install requires Docker Engine and Compose, not host Python/Node/package managers | The reference Compose profile is the supported packaged deployment path; it is not a general Kubernetes or active/active deployment contract. |
+| Browser identity | Optional first-party browser host; explicit first-admin bootstrap, login/logout, secure server-side sessions, local user lifecycle, role checks, CSRF and Host/Origin protections | One tenant identity per reference-host deployment. No default credentials, anonymous admin mode, or mandatory external identity provider. |
+| Remote MCP | Optional Streamable HTTP MCP host; OAuth 2.1 client-credentials flow, resource-bound tokens, tenant/principal derived by the host, scoped tools, credential rotation/revocation | MCP remains opt-in and loopback-bound by default. Remote use requires an explicitly configured TLS-terminating proxy and exact Host/Origin/resource allowlists. No interactive OAuth authorization-code flow. |
+| Local MCP | Existing local stdio interface for a trusted local operator | Local stdio is not an authenticated remote-user boundary. |
+| Tenant data | Tenant-bound catalog, evidence, trace, history, archive, recovery, and restore paths; per-principal execution budgets and fail-closed storage quotas | One active process per tenant storage root. Cross-host/shared-filesystem active-active operation remains disabled until #276 passes. |
+| Runtime operations | Health/readiness, runtime CPU/RSS/concurrency metrics, measured sizing profiles, operator-facing quota/usage reports | Measurements are workload/platform-specific; benchmark values are not customer capacity guarantees. |
+| Backup/restore | Verified tenant-volume backup/restore, separate data/auth state, legacy-volume migration and rollback | Customer RPO/RTO, off-host encryption, and restore acceptance remain deployment-owner responsibilities unless separately evidenced. |
+| Archive integrity | Append-only journals, paired archive/recovery, signed retained-prefix anchors, independently located redundant-copy verification | Archive-prefix deletion/pruning remains disabled until #149 and independent guard qualification #207 pass. |
+| Decision workflow | Read-only analytics, evidence-backed traces, explicit human-authored decision proposals | Autonomous/model-generated recommendations remain excluded; #31 and #35 were closed as not planned. |
+| Off-host storage | Optional adapter path; local operation has no AWS dependency | Do not claim AWS S3 production qualification or cross-account retention protection until #207/#215 evidence exists. |
+| Supply chain | Exact wheel/sdist SBOM and provenance plus immutable GHCR image digest, SBOM, and provenance for this supported release | No retroactive attestation claim for the published 0.0.2 alpha; attestations do not prove bit-for-bit reproducible builds. |
 
-## Release authorization gates
+## Explicitly unsupported in v0.1.0
 
-Before publishing the tag or artifacts, Issue #234 must record and verify:
+- Multi-replica or active/active tenant storage; keep the one-process-per-tenant-root guard enabled until #276 is complete.
+- Automatic journal/archive prefix deletion, pruning, or retention execution; keep deletion disabled until #149 and #207 are complete.
+- Autonomous/model-generated decisions or recommendations.
+- Public, untrusted-network exposure without the documented TLS proxy and allowlist boundary.
+- Customer-specific RPO/RTO, firewall, AWS/IAM, or other deployment acceptance claims without their own evidence.
+- General third-party adapter/plugin compatibility beyond the documented experimental contracts.
 
-1. Maintainer approval of this exact support matrix and the release notes.
-2. One exact candidate commit based on `main`, with the complete applicable
-   release checklist and required CI/dependency-audit evidence green on that SHA.
-3. Wheel, source distribution, and offline bundle built from that exact SHA,
-   with retained SHA-256 hashes and provenance.
-4. Supported Linux x86_64 / CPython 3.13 installation, demo, browser, recovery,
-   and Docker sandbox drills completed against the candidate.
-5. A signed or annotated version tag pointing to the exact tested commit and
-   GitHub release artifacts whose hashes match the retained build evidence.
-6. Release-schema fixture capture from the published artifact, then handoff to
-   Issue #136 for immutable fixture-based upgrade/open/backup/restore tests.
+## Release authorization and evidence gates
 
-Do not convert exclusions into passed evidence. Do not claim that a software
-release represents customer deployment approval, multi-tenant security,
-autonomous recommendations, automatic retention deletion, or unqualified
-platform support.
+Before creating the annotated `v0.1.0` tag (which triggers PyPI publication), Issue #234 must record maintainer approval of this exact support matrix and release notes. Then:
+
+1. Merge one reviewed candidate PR based on `main`; run all required checks on its exact final head SHA.
+2. Complete the applicable release checklist, dependency audit, clean-machine Docker/browser/MCP acceptance, recovery/migration/rollback, and supported-platform checks on that candidate.
+3. Tag the exact merged commit with an annotated `v0.1.0` tag. The tag must match `pyproject.toml` and be an ancestor of `main`.
+4. Verify the wheel and sdist, their SHA-256 digests, CycloneDX SBOM, GitHub build-provenance/SBOM attestations, and immutable GHCR image digest/attestations independently.
+5. Verify the published install instructions and artifact hashes. Do not equate PR merge or a queued workflow with release acceptance.
+6. After publication, capture immutable schema fixtures from the exact published wheel and hand the resulting artifact and hashes to Issue #136 for fixture-based open/upgrade/backup/restore and malformed/future-schema rejection tests.
+
+The release workflow publishes to PyPI when the annotated version tag is pushed.
+Do not create that tag until the maintainer has approved this exact proposal and
+the candidate evidence is complete.
