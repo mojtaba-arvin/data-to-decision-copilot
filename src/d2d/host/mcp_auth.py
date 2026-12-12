@@ -15,10 +15,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from d2d.host.auth import (
+    capabilities_for_roles,
     LocalAuthStore,
     LocalUser,
     UserNotFoundError,
-    capabilities_for_roles,
 )
 
 
