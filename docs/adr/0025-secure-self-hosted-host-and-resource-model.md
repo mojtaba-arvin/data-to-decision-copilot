@@ -97,3 +97,19 @@ Sizing guidance must be based on reproducible benchmarks that record dataset dim
 - #234: final supported-release classification and publication.
 
 No implementation issue is complete from this ADR alone. Each issue requires exact-head tests and Docker acceptance evidence.
+
+
+## Implementation status (2026-12-12)
+
+The first framework-independent authentication slice is implemented on
+`feat/issue-335-secure-reference-host`: scrypt-backed local credentials,
+one-time first-admin creation, single-tenant user binding, opaque server-side
+sessions, one-use login nonces, CSRF-token rotation, role-to-capability mapping,
+user disable/reset/role lifecycle, last-active-admin protection, and
+fail-closed POSIX database permissions. See
+[Local reference-host authentication primitives](local-host-authentication.md).
+
+The browser/ASGI adapter, login/logout routes, strict Host/Origin enforcement,
+cookie policy, and operator CLI bootstrap remain subsequent implementation
+work under issue #335. This status does not claim the reference host is
+deployable yet.
