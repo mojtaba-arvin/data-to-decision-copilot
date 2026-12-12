@@ -26,4 +26,5 @@ def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> Non
     assert "inputs.publish == true" in workflow
     assert "inputs.confirm_tag == inputs.tag" in workflow
     assert "needs.publish.result == 'success'" in workflow
-    assert "gateway_request_id=${{ inputs.gateway_request_id || 'tag-push' }}" in workflow
+    run_name = next(line for line in workflow.splitlines() if line.startswith("run-name:"))
+    assert "inputs.gateway_request_id" in run_name
