@@ -101,6 +101,6 @@ services:
 
 volumes:
   d2d-data:
-    name: ${D2D_DATA_VOLUME:-data-to-decision-copilot-data}
+    name: ${D2D_DATA_VOLUME:-data-to-decision-copilot_d2d-data}
   d2d-auth:
-    name: ${D2D_AUTH_VOLUME:-data-to-decision-copilot-auth}
+    name: ${D2D_AUTH_VOLUME:-data-to-decision-copilot_d2d-auth}
