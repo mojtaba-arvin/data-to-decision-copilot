@@ -269,8 +269,7 @@ def test_authenticated_streamable_http_uses_server_derived_identity(
             scopes=("mcp:connect", "query:execute"),
         )
         app = mcp_host["app"]
-        async with app.router.lifespan_context(app):
-            transport = httpx2.ASGITransport(app=app)
+        with _running_mcp_server(mcp_host):
             storage = InMemoryTokenStorage()
             oauth = ClientCredentialsOAuthProvider(
                 server_url=mcp_host["resource_url"],
@@ -350,8 +349,7 @@ def test_mcp_2026_discovery_protocol_is_supported(mcp_host: dict[str, Any]) -> N
             scopes=("mcp:connect",),
         )
         app = mcp_host["app"]
-        async with app.router.lifespan_context(app):
-            transport = httpx2.ASGITransport(app=app)
+        with _running_mcp_server(mcp_host):
             oauth = ClientCredentialsOAuthProvider(
                 server_url=mcp_host["resource_url"],
                 storage=InMemoryTokenStorage(),
@@ -389,8 +387,7 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str
             scopes=("mcp:connect",),
         )
         app = mcp_host["app"]
-        async with app.router.lifespan_context(app):
-            transport = httpx2.ASGITransport(app=app)
+        with _running_mcp_server(mcp_host):
             oauth = ClientCredentialsOAuthProvider(
                 server_url=mcp_host["resource_url"],
                 storage=InMemoryTokenStorage(),
@@ -402,8 +399,7 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str
             async with (
                 httpx2.AsyncClient(
                     auth=oauth,
-                    transport=transport,
-                    base_url=mcp_host["public_url"],
+                        base_url=mcp_host["public_url"],
                     timeout=30.0,
                     trust_env=False,
                 ) as http_client,
@@ -443,10 +439,8 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any
             scopes=("mcp:connect",),
         )
         app = mcp_host["app"]
-        async with app.router.lifespan_context(app):
-            transport = httpx2.ASGITransport(app=app)
+        with _running_mcp_server(mcp_host):
             async with httpx2.AsyncClient(
-                transport=transport,
                 base_url=mcp_host["public_url"],
                 timeout=10.0,
                 trust_env=False,
@@ -542,7 +536,6 @@ def test_oauth_revocation_authentication_is_rate_limited(
         ).decode("ascii")
         with _running_mcp_server(mcp_host):
             async with httpx2.AsyncClient(
-                transport=transport,
                 base_url=mcp_host["public_url"],
                 timeout=10.0,
                 trust_env=False,
@@ -573,9 +566,8 @@ def test_oauth_revocation_authentication_is_rate_limited(
 
 def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str, Any]) -> None:
     async def run() -> None:
-        async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
+        with _running_mcp_server(mcp_host):
             async with httpx2.AsyncClient(
-                transport=transport,
                 base_url=mcp_host["public_url"],
                 timeout=10.0,
                 trust_env=False,
