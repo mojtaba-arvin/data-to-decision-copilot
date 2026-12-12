@@ -122,7 +122,8 @@ jobs:
           echo "::add-mask::${restricted_secret}"
           echo "D2D_MCP_CLIENT_ID=${client_id}" >> "${GITHUB_ENV}"
           printf '%s' "${client_secret}" > "${RUNNER_TEMP}/d2d-mcp-client-secret"
-          chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret"
+          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
+          chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
           echo "D2D_MCP_RESTRICTED_CLIENT_ID=${restricted_id}" >> "${GITHUB_ENV}"
           docker compose --profile mcp up -d
           ready=0
@@ -180,6 +181,7 @@ jobs:
           set -euo pipefail
           docker compose --profile mcp down
           client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
+          restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
           image="${D2D_IMAGE}"
           backup_dir="${RUNNER_TEMP}/d2d-volume-backup"
           scan_dir="${RUNNER_TEMP}/d2d-volume-backup-scan"
@@ -201,7 +203,7 @@ jobs:
           tar -tzf "${backup_dir}/auth.tar.gz" | grep -q 'mcp-auth.sqlite'
           tar -xzf "${backup_dir}/data.tar.gz" -C "${scan_dir}/data"
           tar -xzf "${backup_dir}/auth.tar.gz" -C "${scan_dir}/auth"
-          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}"; do
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}"; do
             if grep -R -a -Fq -- "${secret}" "${scan_dir}"; then
               echo "ERROR: a plaintext secret appeared in the tenant-volume backup" >&2
               exit 1
@@ -248,7 +250,8 @@ jobs:
           printf '%s' "${client_list}" | python3 -c 'import json,sys; p=json.load(sys.stdin); d={x["client_id"]:x["active"] for x in p}; assert d.get(sys.argv[1]) is True; assert d.get(sys.argv[2]) is False, d' "${D2D_MCP_CLIENT_ID}" "${D2D_MCP_RESTRICTED_CLIENT_ID}"
           logs="$(docker compose logs --no-color copilot mcp)"
           client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
-          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}"; do
+          restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}"; do
             if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
               echo "ERROR: a test secret appeared in restored service logs" >&2
               exit 1
@@ -635,7 +638,7 @@ jobs:
           docker rm --force d2d-local-smoke d2d-network-server || true
           docker network rm d2d-network-acceptance || true
           docker volume rm d2d-local-smoke-data || true
-          rm -rf "${RUNNER_TEMP}/d2d-volume-backup" "${RUNNER_TEMP}/d2d-volume-backup-scan" "${RUNNER_TEMP}/d2d-clean-install" "${RUNNER_TEMP}/d2d-mcp-client-secret"
+          rm -rf "${RUNNER_TEMP}/d2d-volume-backup" "${RUNNER_TEMP}/d2d-volume-backup-scan" "${RUNNER_TEMP}/d2d-clean-install" "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
       - name: Upload Docker acceptance report
         if: always()
         uses: actions/upload-artifact@v4
