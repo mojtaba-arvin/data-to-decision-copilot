@@ -11,11 +11,14 @@ published 0.0.2 alpha and subsequent supported non-alpha release.
 The first-supported-release checklist below is a supported-release readiness
 reference, not a retrospective gate for the already-published alpha.
 
-The proposed v0.1.0 Beta support matrix, package metadata, and release notes are
-being prepared in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371).
-That PR is not a release authorization. No v0.1.0 tag may be created until the
-maintainer approves the exact support matrix in Issue #234 and all exact-candidate
-gates below pass. Pushing the annotated tag triggers PyPI publication.
+The v0.1.0 Beta support matrix, package metadata, and release notes were
+merged in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371)
+as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`. The maintainer's approval of
+that exact bounded support matrix is recorded in PR #371 and Issue #234.
+The candidate merge is not a published release. The annotated `v0.1.0` tag
+remains the explicit publication trigger and must target the exact approved
+candidate commit after the applicable exact-head gates pass; pushing it triggers
+the release workflow and PyPI publication.
 
 This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.
