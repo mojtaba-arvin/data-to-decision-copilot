@@ -39,6 +39,56 @@ jobs:
           printf 'image_id=%s\n' "$image_id" >> artifacts/docker-acceptance.txt
           printf 'image_unpacked_bytes=%s\n' "$unpacked_bytes" >> artifacts/docker-acceptance.txt
           printf 'image_compressed_bytes=%s\n' "$compressed_bytes" >> artifacts/docker-acceptance.txt
+      - name: Run reproducible sizing profiles under container limits
+        run: |
+          set -euo pipefail
+          image="d2d-local-smoke:${GITHUB_SHA}"
+          image_id="$(docker image inspect --format='{{.Id}}' "$image")"
+          mkdir -p artifacts/sizing "$RUNNER_TEMP/d2d-sizing-data"
+          chmod 0777 "$RUNNER_TEMP/d2d-sizing-data"
+          for profile in small moderate large; do
+            docker run --rm --network none --read-only \
+              --cpus=2 --memory=2g --pids-limit=64 \
+              --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" \
+              --mount "type=bind,source=$RUNNER_TEMP/d2d-sizing-data,target=/tmp" \
+              --env TMPDIR=/tmp \
+              --env "D2D_IMAGE_REF=$image" \
+              --env "D2D_IMAGE_DIGEST=$image_id" \
+              --env D2D_IMAGE_DIGEST_KIND=docker-image-config \
+              --entrypoint python "$image" \
+              /workspace/benchmarks/run_benchmark.py --profile "$profile" \
+              > "artifacts/sizing/$profile.json"
+            python3 - "$profile" "artifacts/sizing/$profile.json" <<'PY'
+          import json
+          import sys
+
+          profile, report_path = sys.argv[1:]
+          expected_rows = {"small": 10_000, "moderate": 100_000, "large": 1_000_000}[profile]
+          report = json.load(open(report_path, encoding="utf-8"))
+          limits = report["container_limits"]
+          assert report["profile"] == profile, report
+          assert report["dataset"]["row_count"] == expected_rows, report
+          assert report["dataset"]["column_count"] == 3, report
+          assert limits["cpu_limit_cores"]["status"] == "measured", limits
+          assert limits["cpu_limit_cores"]["value"] == 2.0, limits
+          assert limits["memory_limit_bytes"]["status"] == "measured", limits
+          assert limits["memory_limit_bytes"]["value"] == 2 * 1024**3, limits
+          assert limits["pid_limit"]["status"] == "measured", limits
+          assert limits["pid_limit"]["value"] == 64, limits
+          assert report["process"]["rss_peak_bytes"]["status"] == "measured", report
+          assert report["measurements"]["peak_rss_bytes"] > 0, report
+          assert report["measurements"]["disk_growth_bytes"] > 0, report
+          assert report["runtime"]["package_version"]["status"] == "measured", report
+          image = report["runtime"]["image"]
+          assert image["reference"]["status"] == "measured", image
+          assert image["digest"]["status"] == "measured", image
+          assert image["digest_kind"] == "docker-image-config", image
+          PY
+          done
+          printf '%s\\n' 'sizing_profiles=small,moderate,large' \
+            'sizing_container_limits=cpu:2,memory:2g,pids:64' \
+            'sizing_duckdb_limits=memory:256MB,threads:1,temp:0B' \
+            >> artifacts/docker-acceptance.txt
       - name: Verify offline BYOD ingest through the image entrypoint
         run: |
           set -euo pipefail
