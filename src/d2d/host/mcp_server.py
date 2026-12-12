@@ -255,6 +255,23 @@ def _parse_public_url(public_url: str, *, bind_host: str, port: int) -> tuple[st
     return issuer_url, resource_url, allowed_hosts, allowed_origins
 
 
+def _reject_untrusted_custom_request(
+    request: Request,
+    *,
+    allowed_hosts: list[str],
+    allowed_origins: list[str],
+) -> Response | None:
+    host = request.headers.get("host", "").lower()
+    if host not in {value.lower() for value in allowed_hosts}:
+        return Response(status_code=421)
+    origin = request.headers.get("origin")
+    if origin is not None and origin.lower() not in {
+        value.lower() for value in allowed_origins
+    }:
+        return Response(status_code=403)
+    return None
+
+
 def _oauth_response(
     payload: dict[str, object],
     status_code: int = 200,
@@ -413,10 +430,18 @@ def create_mcp_app(
     )
 
     @server.custom_route("/.well-known/oauth-authorization-server", methods=["GET"])
-    async def authorization_server_metadata(_request: Request) -> Response:
+    async def authorization_server_metadata(request: Request) -> Response:
+        rejected = _reject_untrusted_custom_request(
+            request,
+            allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
+        )
+        if rejected is not None:
+            return rejected
         return JSONResponse(
             {
                 "issuer": issuer_url,
+                "authorization_endpoint": f"{issuer_url}/authorize",
                 "token_endpoint": f"{issuer_url}/token",
                 "revocation_endpoint": f"{issuer_url}/revoke",
                 "grant_types_supported": ["client_credentials"],
@@ -428,8 +453,26 @@ def create_mcp_app(
             headers={"Cache-Control": "public, max-age=300"},
         )
 
+    @server.custom_route("/authorize", methods=["GET"])
+    async def unsupported_authorization_endpoint(request: Request) -> Response:
+        rejected = _reject_untrusted_custom_request(
+            request,
+            allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
+        )
+        if rejected is not None:
+            return rejected
+        return _oauth_response({"error": "unsupported_response_type"}, 400)
+
     @server.custom_route("/token", methods=["POST"])
     async def token_endpoint(request: Request) -> Response:
+        rejected = _reject_untrusted_custom_request(
+            request,
+            allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
+        )
+        if rejected is not None:
+            return rejected
         remote = request.client.host if request.client is not None else "unknown"
         client_id = ""
         rate_key = f"{remote}:unknown"
@@ -493,6 +536,13 @@ def create_mcp_app(
 
     @server.custom_route("/revoke", methods=["POST"])
     async def revoke_endpoint(request: Request) -> Response:
+        rejected = _reject_untrusted_custom_request(
+            request,
+            allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
+        )
+        if rejected is not None:
+            return rejected
         try:
             client_id, client_secret = _basic_credentials(request)
         except MCPClientAuthenticationError:
