@@ -10,9 +10,9 @@ import secrets
 import sqlite3
 import stat
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Sequence
 
 from d2d.host.auth import LocalAuthStore, LocalUser, UserNotFoundError, capabilities_for_roles
 
