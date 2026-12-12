@@ -15,6 +15,7 @@ architecture.
 | Area | Included in proposed v0.1.0 | Explicit boundary |
 |---|---|---|
 | Package/runtime | Python package, CPython 3.13, Linux x86_64 release validation | Other Python versions, OSes, and architectures are not claimed as supported until separately qualified. |
+| Offline install | Platform-specific bundle with the exact app wheel/sdist, runtime dependency wheelhouse, build metadata, and SHA-256 manifest; artifact-only offline install/query CI | Linux x86_64 / CPython 3.13 only. A wheelhouse is not portable across OS, architecture, or Python minor versions. |
 | Engine | Embeddable Python Engine; bounded read-only DuckDB execution; typed query/evidence/trace APIs | No write SQL, autonomous recommendations, or guarantee that DuckDB limits are an OS sandbox. |
 | Deployment | No-Git Docker Compose reference host; clean install requires Docker Engine and Compose, not host Python/Node/package managers | The reference Compose profile is the supported packaged deployment path; it is not a general Kubernetes or active/active deployment contract. |
 | Browser identity | Optional first-party browser host; explicit first-admin bootstrap, login/logout, secure server-side sessions, local user lifecycle, role checks, CSRF and Host/Origin protections | One tenant identity per reference-host deployment. No default credentials, anonymous admin mode, or mandatory external identity provider. |
@@ -44,10 +45,11 @@ Before creating the annotated `v0.1.0` tag (which triggers PyPI publication), Is
 
 1. Merge one reviewed candidate PR based on `main`; run all required checks on its exact final head SHA.
 2. Complete the applicable release checklist, dependency audit, clean-machine Docker/browser/MCP acceptance, recovery/migration/rollback, and supported-platform checks on that candidate.
-3. Tag the exact merged commit with an annotated `v0.1.0` tag. The tag must match `pyproject.toml` and be an ancestor of `main`.
-4. Verify the wheel and sdist, their SHA-256 digests, CycloneDX SBOM, GitHub build-provenance/SBOM attestations, and immutable GHCR image digest/attestations independently.
-5. Verify the published install instructions and artifact hashes. Do not equate PR merge or a queued workflow with release acceptance.
-6. After publication, capture immutable schema fixtures from the exact published wheel and hand the resulting artifact and hashes to Issue #136 for fixture-based open/upgrade/backup/restore and malformed/future-schema rejection tests.
+3. Build the Linux x86_64 / CPython 3.13 offline bundle from the same exact candidate, verify its no-index installation and CLI journey, and retain its build metadata and SHA-256 manifest. The supported-release workflow must publish the bundle and attest its exact archive digest.
+4. Tag the exact merged commit with an annotated `v0.1.0` tag. The tag must match `pyproject.toml` and be an ancestor of `main`.
+5. Verify the wheel and sdist, offline bundle, their SHA-256 digests, CycloneDX SBOM, GitHub build-provenance/SBOM attestations, and immutable GHCR image digest/attestations independently.
+6. Verify the published install instructions and artifact hashes. Do not equate PR merge or a queued workflow with release acceptance.
+7. After publication, capture immutable schema fixtures from the exact published wheel and hand the resulting artifact and hashes to Issue #136 for fixture-based open/upgrade/backup/restore and malformed/future-schema rejection tests.
 
 The release workflow publishes to PyPI when the annotated version tag is pushed.
 Do not create that tag until the maintainer has approved this exact proposal and
