@@ -14,7 +14,7 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
 from d2d.core.query_planning import QueryBudgetExceededError
@@ -360,7 +360,7 @@ class Engine:
             "Engine.query() cannot run inside an event loop; use await Engine.aquery()"
         )
 
-    def runtime_metrics(self) -> dict[str, object]:
+    def runtime_metrics(self) -> dict[str, Any]:
         """Return redacted per-tenant counters and process-wide OS measurements."""
         self._ensure_open()
         return {
