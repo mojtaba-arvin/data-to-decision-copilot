@@ -18,10 +18,10 @@ import stat
 import threading
 import time
 from collections import deque
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterator, Sequence
 
 
 _SCRYPT_N = 1 << 15
@@ -581,7 +581,7 @@ class LocalAuthStore:
 
         client = str(client_key)[:256] or "unknown"
         limiter_key = hashlib.sha256(
-            f"{username_key}\0{client}".encode("utf-8")
+            f"{username_key}\0{client}".encode()
         ).hexdigest()
         now = self._now()
         if not self._rate_limiter.allow(limiter_key, now):
