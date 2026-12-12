@@ -29,6 +29,29 @@ attestation verification checks the subject digest and workflow identity;
 the published SBOM is the document that describes the package's direct
 runtime dependency declarations.
 
+## Verify the offline installation bundle
+
+The supported release also attaches the Linux x86_64 / CPython 3.13 offline
+bundle and a relocatable SHA-256 sidecar. Verify both the archive digest and
+its GitHub build provenance before extracting it:
+
+```bash
+shasum -a 256 -c data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz.sha256
+gh attestation verify data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz --repo mojtaba-arvin/data-to-decision-copilot
+mkdir offline-bundle
+tar -xzf data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz -C offline-bundle
+(cd offline-bundle && sha256sum --check SHA256SUMS)
+python3.13 offline-bundle/smoke_offline_bundle.py --bundle offline-bundle
+```
+
+The archive contains the exact application wheel/sdist, Linux runtime wheelhouse,
+dependency manifest, build metadata (source commit, workflow run/attempt,
+runner, architecture, and Python patch version), verifier, operator guide, and
+an inner checksum manifest. The offline consumer job exercises the same
+no-index install and CLI journey without checking out source. The offline
+bundle's provenance attestation binds the outer archive digest to the tagged
+source/workflow; its inner hashes bind the contents.
+
 ## Verify container image attestations
 
 Use the immutable digest recorded by the GHCR release workflow, not a mutable
