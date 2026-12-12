@@ -263,7 +263,8 @@ jobs:
         run: |
           set -euo pipefail
           logs="$(docker compose logs --no-color copilot mcp)"
-          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${D2D_MCP_CLIENT_SECRET}"; do
+          client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}"; do
             if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
               echo "ERROR: a test secret appeared in final container logs" >&2
               exit 1
