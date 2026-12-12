@@ -157,6 +157,7 @@ class BrowserHostClient:
             internal.scheme != "http"
             or not internal.hostname
             or internal.port is None
+            or not 1 <= internal.port <= 65535
             or internal.username is not None
             or internal.password is not None
             or internal.path not in ("", "/")
@@ -171,6 +172,8 @@ class BrowserHostClient:
             public.scheme != "http"
             or public.hostname not in {"127.0.0.1", "localhost"}
             or public.port is None
+            or not 1 <= public.port <= 65535
+            or internal.port != public.port
             or public.username is not None
             or public.password is not None
             or public.path not in ("", "/")
