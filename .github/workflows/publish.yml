@@ -125,6 +125,7 @@ jobs:
           cp scripts/smoke_offline_bundle.py docs/offline-install.md \
             docs/support/platform-matrix.md "$bundle/"
           python - <<'PY'
+          import hashlib
           import json
           import os
           import platform
@@ -142,6 +143,9 @@ jobs:
               "package_version": tomllib.loads(
                   Path("pyproject.toml").read_text(encoding="utf-8")
               )["project"]["version"],
+              "runtime_requirements_sha256": hashlib.sha256(
+                  (Path(os.environ["RUNNER_TEMP"]) / "offline-bundle" / "requirements-runtime.txt").read_bytes()
+              ).hexdigest(),
           }
           Path(os.environ["RUNNER_TEMP"], "offline-bundle", "build-metadata.json").write_text(
               json.dumps(metadata, indent=2, sort_keys=True) + "\n",
