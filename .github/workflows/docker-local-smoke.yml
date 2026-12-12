@@ -87,6 +87,10 @@ jobs:
           assert image["reference"]["status"] == "measured", image
           assert image["digest"]["status"] == "measured", image
           assert image["digest_kind"] == "docker-image-config", image
+          provenance = report["provenance"]
+          assert provenance["image_source_commit"]["status"] == "measured", provenance
+          assert provenance["pull_request_head_sha"]["status"] == "measured", provenance
+          assert provenance["workflow_run_id"]["status"] == "measured", provenance
           PY
           done
           printf '%s\n' 'sizing_profiles=small,moderate,large' \
