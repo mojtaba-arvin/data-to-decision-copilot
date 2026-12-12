@@ -41,7 +41,7 @@ architecture.
 
 ## Release authorization and evidence gates
 
-The annotated `v0.1.0` tag already exists at `97f4a1173098f0b36858ec5397238f1808f896ef`; do not delete or retarget it. Its tag-triggered run validated the tag/version and produced the Docker image plus immutable-digest attestations, but Python publication stopped at an artifact-path defect. Use the guarded manual recovery workflow from `main` after PR #373 merges: publication requires `publish=true`, `confirm_tag` exactly equal to `tag`, and successful Python SBOM/provenance gates. Then:
+The annotated `v0.1.0` tag already exists at `97f4a1173098f0b36858ec5397238f1808f896ef`; do not delete or retarget it. Its tag-triggered run validated the tag/version and produced the Docker image plus immutable-digest attestations. PR #373 fixed the artifact-path defect. Recovery run #49003326021 then built and uploaded the Python distributions, offline bundle, and CycloneDX SBOM and created provenance attestations, but stopped because `actions/attest-sbom` rejected CycloneDX. PR #376 replaces that action with generic `actions/attest` and the CycloneDX predicate type. After PR #376 merges, use the guarded Gateway manual recovery workflow from `main`; publication requires `publish=true`, `confirm_tag` exactly equal to `tag`, and successful Python attestation gates. Then:
 
 1. Merge one reviewed candidate PR based on `main`; run all required checks on its exact final head SHA.
 2. Complete the applicable release checklist, dependency audit, clean-machine Docker/browser/MCP acceptance, recovery/migration/rollback, and supported-platform checks on that candidate.
