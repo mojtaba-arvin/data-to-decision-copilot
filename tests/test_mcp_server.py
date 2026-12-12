@@ -268,7 +268,6 @@ def test_authenticated_streamable_http_uses_server_derived_identity(
             owner_user_id=mcp_host["user"].user_id,
             scopes=("mcp:connect", "query:execute"),
         )
-        app = mcp_host["app"]
         with _running_mcp_server(mcp_host):
             storage = InMemoryTokenStorage()
             oauth = ClientCredentialsOAuthProvider(
@@ -282,7 +281,7 @@ def test_authenticated_streamable_http_uses_server_derived_identity(
             async with (
                 httpx2.AsyncClient(
                     auth=oauth,
-                        base_url=mcp_host["public_url"],
+                    base_url=mcp_host["public_url"],
                     timeout=30.0,
                     trust_env=False,
                 ) as http_client,
@@ -348,7 +347,6 @@ def test_mcp_2026_discovery_protocol_is_supported(mcp_host: dict[str, Any]) -> N
             owner_user_id=mcp_host["user"].user_id,
             scopes=("mcp:connect",),
         )
-        app = mcp_host["app"]
         with _running_mcp_server(mcp_host):
             oauth = ClientCredentialsOAuthProvider(
                 server_url=mcp_host["resource_url"],
@@ -361,7 +359,7 @@ def test_mcp_2026_discovery_protocol_is_supported(mcp_host: dict[str, Any]) -> N
             async with (
                 httpx2.AsyncClient(
                     auth=oauth,
-                        base_url=mcp_host["public_url"],
+                    base_url=mcp_host["public_url"],
                     timeout=30.0,
                     trust_env=False,
                 ) as http_client,
@@ -386,7 +384,6 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str
             owner_user_id=mcp_host["user"].user_id,
             scopes=("mcp:connect",),
         )
-        app = mcp_host["app"]
         with _running_mcp_server(mcp_host):
             oauth = ClientCredentialsOAuthProvider(
                 server_url=mcp_host["resource_url"],
@@ -399,7 +396,7 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str
             async with (
                 httpx2.AsyncClient(
                     auth=oauth,
-                        base_url=mcp_host["public_url"],
+                    base_url=mcp_host["public_url"],
                     timeout=30.0,
                     trust_env=False,
                 ) as http_client,
@@ -438,7 +435,6 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any
             owner_user_id=mcp_host["user"].user_id,
             scopes=("mcp:connect",),
         )
-        app = mcp_host["app"]
         with _running_mcp_server(mcp_host):
             async with httpx2.AsyncClient(
                 base_url=mcp_host["public_url"],
@@ -480,11 +476,6 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any
                     data={"token": access_token},
                 )
                 assert rejected_revoke_origin.status_code == HTTPStatus.FORBIDDEN
-                assert mcp_host["mcp_auth_store"].verify_access_token(
-                    mcp_host["auth_store"],
-                    token=access_token,
-                    resource=mcp_host["resource_url"],
-                ) is not None
                 assert mcp_host["mcp_auth_store"].verify_access_token(
                     mcp_host["auth_store"],
                     token=access_token,
@@ -594,7 +585,7 @@ def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str,
                 duplicate_host = await client.get(
                     "/.well-known/oauth-authorization-server",
                     headers=[
-                        ("Host", "127.0.0.1:8766"),
+                        ("Host", mcp_host["public_url"].removeprefix("http://")),
                         ("Host", "attacker.example"),
                     ],
                 )
