@@ -6,10 +6,12 @@ operating system, CPU architecture, and Python minor version as the offline host
 
 ## Download a supported-release bundle
 
-Supported non-alpha releases publish a Linux x86_64 / CPython 3.13 archive named
+Release tags processed by the publication workflow attach a Linux x86_64 /
+CPython 3.13 archive named
 `data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz` and a
 matching `.sha256` sidecar in the GitHub Release assets. The published 0.0.2
-alpha predates this asset and must not be treated as having it.
+alpha predates this asset and must not be treated as having it; the first
+supported non-alpha release will include the verified bundle and provenance.
 
 ```bash
 sha256sum --check data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz.sha256
