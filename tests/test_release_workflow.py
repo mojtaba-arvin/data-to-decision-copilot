@@ -20,7 +20,7 @@ def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> Non
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
     assert "gateway_request_id:" in workflow
-    assert "required: true" in workflow.split("gateway_request_id:", 1)[1].split("\n", 4)[0]
+    assert "gateway_request_id:\n        description: Gateway-injected request correlation ID\n        required: true\n        type: string" in workflow
     assert "inputs.publish == true" in workflow
     assert "inputs.confirm_tag == inputs.tag" in workflow
     assert "needs.publish.result == 'success'" in workflow
