@@ -147,6 +147,7 @@ jobs:
           docker compose exec -T \
             -e D2D_MCP_CLIENT_ID="${restricted_id}" \
             -e D2D_MCP_CLIENT_SECRET="${restricted_secret}" \
+            -e D2D_MCP_SCOPE=mcp:connect \
             -e D2D_MCP_EXPECTATION=deny \
             mcp python /tmp/mcp-compose-client.py
           docker compose run --rm --entrypoint d2d copilot host mcp client-revoke \
