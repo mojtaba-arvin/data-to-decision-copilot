@@ -99,7 +99,7 @@ jobs:
           cp docs/support/platform-matrix.md deployment-bundle/
       - name: Record source, platform, and artifact metadata
         env:
-          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_COMMIT: ${{ github.sha }}
         run: |
           python - <<'PY'
           import hashlib
