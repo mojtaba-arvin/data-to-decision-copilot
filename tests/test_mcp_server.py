@@ -5,8 +5,8 @@ import base64
 import importlib
 import json
 import logging
-import sqlite3
 import socket
+import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
