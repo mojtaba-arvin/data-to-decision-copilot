@@ -93,17 +93,23 @@ Opt into the local Ollama provider explicitly:
 d2d query --catalog ./analytics.duckdb --provider ollama --model qwen3:8b --question "count rows in orders"
 ```
 
-Keep the REST API bound to loopback unless a trusted single-tenant deployment
-has a TLS certificate/key and a high-entropy credential of at least 32
-characters. Remote REST supports an optional owner-managed principal registry
-with per-principal SHA-256 token digests and route roles; the legacy shared-token
-mode remains available for compatibility. The registry still rejects multiple
-tenants because catalogs, Evidence, DecisionTrace, query history, backups, and
-caches are not tenant-partitioned. It provides no per-principal quotas or
-browser sessions; browser UI requests are rejected in registry mode, and MCP
-stdio is not covered by REST identity. Windows registry-file mode fails closed
-until native ACL verification exists. Do not expose the service to untrusted
-users or networks.
+Keep the REST API bound to loopback unless a trusted deployment explicitly
+configures TLS and a high-entropy credential of at least 32 characters. The
+legacy shared-token REST profile is trusted single-tenant only. The optional
+Linux tenant REST profile maps host-authenticated principals to tenant-specific
+Engine/store resources and execution budgets; it remains one active process per
+tenant storage root, not an active/active contract.
+
+The optional first-party browser and remote MCP hosts are delivered through the
+Docker Compose reference-host profile, not by the base Python wheelhouse. The
+browser host provides explicit first-admin bootstrap, secure server-side
+sessions, local user lifecycle, role checks, CSRF protection, and Host/Origin
+validation. The opt-in Streamable HTTP MCP host uses OAuth 2.1 client
+credentials, resource-bound access tokens, host-derived principal/tenant
+identity, scoped tools, and credential rotation/revocation. Remote browser/MCP
+ingress requires the documented TLS-terminating proxy and exact allowlists.
+Local MCP stdio remains a trusted local-operator interface. Do not expose
+loopback-default services directly to untrusted users or networks.
 
 ## 5. Verify offline behavior
 
@@ -117,10 +123,12 @@ users or networks.
 
 A model tag is descriptive metadata, not a cryptographic model attestation.
 
-The repository CI also validates this artifact-only path in a separate Ubuntu job
-that downloads the bundle and installs/runs it without checking out the source
-repository. The workflow artifact is reproducible CI evidence, not a published
-stable release; no GitHub release/tag is implied.
+The repository CI builds this exact-platform bundle, records source
+commit/platform/runtime metadata and SHA-256 hashes, then validates it in a
+separate Ubuntu consumer job that downloads the artifact and installs/runs it
+without checking out the source repository. The consumer disables package-index
+access during installation. The CI artifact is validation evidence, not by
+itself a published release asset or a claim of support for other platforms.
 
 The artifact-only CI journey also opens the installed Evidence and query-history
 stores after the demo query, verifies their integrity/schema, and asserts that
