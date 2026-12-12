@@ -30,6 +30,18 @@ _DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 900
 _MAX_ACCESS_TOKEN_TTL_SECONDS = 3600
 _DEFAULT_CLIENT_TTL_SECONDS = 90 * 24 * 60 * 60
 _MAX_CLIENT_TTL_SECONDS = 365 * 24 * 60 * 60
+MCP_SCOPES = (
+    "mcp:connect",
+    "query:execute",
+    "schema:read",
+    "history:read",
+    "evidence:read",
+    "evidence:verify",
+    "trace:read",
+    "trace:verify",
+    "service:read",
+    "decision:submit",
+)
 _MCP_CONNECT_SCOPE = "mcp:connect"
 
 
@@ -107,6 +119,8 @@ def _normalize_scopes(scopes: Sequence[str]) -> tuple[str, ...]:
             )
         ):
             raise MCPAuthError("scope name is invalid")
+        if scope not in MCP_SCOPES:
+            raise MCPAuthError("scope is not supported by the MCP host")
         normalized.add(scope)
         if len(normalized) > 32:
             raise MCPAuthError("at most 32 MCP scopes may be requested")
