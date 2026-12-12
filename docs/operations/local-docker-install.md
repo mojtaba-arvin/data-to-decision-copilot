@@ -107,7 +107,7 @@ origin; this proxy setting applies to MCP only.
 To stop without deleting data:
 
 ```sh
-docker compose down
+docker compose --profile mcp down
 ```
 
 Start the browser host again with `docker compose up -d`. If MCP is enabled,
@@ -134,7 +134,7 @@ The default volume names are
 `D2D_AUTH_VOLUME`, substitute those names below.
 
 ```sh
-docker compose down
+docker compose --profile mcp down
 mkdir -p backups
 chmod 0777 backups
 
