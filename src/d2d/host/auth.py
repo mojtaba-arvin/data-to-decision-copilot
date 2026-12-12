@@ -203,7 +203,7 @@ def _password_bytes(password: str) -> bytes:
     encoded = password.encode("utf-8")
     if len(encoded) < _MIN_PASSWORD_BYTES:
         raise PasswordPolicyError("password must contain at least 12 UTF-8 bytes")
-    if b"\\x00" in encoded:
+    if b"\x00" in encoded:
         raise PasswordPolicyError("password must not contain NUL bytes")
     if len(encoded) > _MAX_PASSWORD_BYTES:
         raise PasswordPolicyError("password exceeds the 1024-byte limit")
