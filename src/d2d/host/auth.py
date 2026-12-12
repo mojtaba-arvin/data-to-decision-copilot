@@ -599,7 +599,7 @@ class LocalAuthStore:
         except (AttributeError, UnicodeEncodeError):
             supplied = b""
         if len(supplied) > _MAX_PASSWORD_BYTES:
-            supplied = b"\x00" * _MIN_PASSWORD_BYTES
+            supplied = b"\x00" * (_MAX_PASSWORD_BYTES + 1)
 
         if row is None:
             salt = bytes(_SCRYPT_SALT_BYTES)
