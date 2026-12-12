@@ -110,10 +110,9 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" "$GITHUB_WORKSPACE/scripts/smoke_installed_wheel.py"
       - name: Build and verify exact-platform offline installation bundle
-        env:
-          SOURCE_COMMIT: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          export SOURCE_COMMIT="$(git rev-parse HEAD)"
           bundle="$RUNNER_TEMP/offline-bundle"
           release_assets="$RUNNER_TEMP/offline-release"
           mkdir -p "$bundle/wheelhouse" "$release_assets"
