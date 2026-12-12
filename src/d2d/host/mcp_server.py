@@ -422,6 +422,7 @@ def create_mcp_app(
             client_id, client_secret = _basic_credentials(request)
             rate_key = f"{remote}:{client_id}"
             if not limiter.allow(rate_key):
+                logger.warning("mcp.oauth.rate_limited")
                 return _oauth_response({"error": "temporarily_unavailable"}, 429)
             form = await _read_oauth_form(request)
             if set(form) - {"grant_type", "scope", "resource"}:
@@ -482,17 +483,23 @@ def create_mcp_app(
         try:
             client_id, client_secret = _basic_credentials(request)
         except MCPClientAuthenticationError:
+            logger.warning("mcp.oauth.revocation_auth_failed")
             return _oauth_response(
                 {"error": "invalid_client"},
                 401,
                 headers={"WWW-Authenticate": 'Basic realm="d2d-mcp"'},
             )
-        client = mcp_auth_store.authenticate_client(
-            auth_store,
-            client_id=client_id,
-            client_secret=client_secret,
-        )
+        try:
+            client = mcp_auth_store.authenticate_client(
+                auth_store,
+                client_id=client_id,
+                client_secret=client_secret,
+            )
+        except sqlite3.Error as exc:
+            logger.error("mcp.oauth.revoke_store_error error_type=%s", type(exc).__name__)
+            return _oauth_response({"error": "server_error"}, 500)
         if client is None:
+            logger.warning("mcp.oauth.revocation_auth_failed")
             return _oauth_response(
                 {"error": "invalid_client"},
                 401,
@@ -504,7 +511,11 @@ def create_mcp_app(
             return _oauth_response({"error": "invalid_request"}, 400)
         if set(form) - {"token", "token_type_hint"} or not form.get("token"):
             return _oauth_response({"error": "invalid_request"}, 400)
-        revoked = mcp_auth_store.revoke_access_token(token=form["token"], client_id=client_id)
+        try:
+            revoked = mcp_auth_store.revoke_access_token(token=form["token"], client_id=client_id)
+        except sqlite3.Error as exc:
+            logger.error("mcp.oauth.revoke_store_error error_type=%s", type(exc).__name__)
+            return _oauth_response({"error": "server_error"}, 500)
         logger.info(
             "mcp.oauth.token_revocation client_id=%s matched=%s",
             client_id,
