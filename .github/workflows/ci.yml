@@ -35,7 +35,7 @@ jobs:
             pyproject.toml
             uv.lock
       - name: Install project and development dependencies
-        run: uv sync --locked --all-groups
+        run: uv sync --locked --all-groups --extra mcp
       - name: Run repository gates through Makefile
         run: make check
       - name: Record tested wheel and source distribution digests
