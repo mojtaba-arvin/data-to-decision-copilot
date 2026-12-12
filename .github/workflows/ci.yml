@@ -36,10 +36,6 @@ jobs:
             uv.lock
       - name: Install project and development dependencies
         run: uv sync --locked --all-groups
-      - name: Temporary Ruff import autofix diagnostic
-        run: |
-          uv run ruff check --fix src/d2d/host/auth.py src/d2d/host/__init__.py
-          git diff -- src/d2d/host/auth.py src/d2d/host/__init__.py
       - name: Run repository gates through Makefile
         run: make check
       - name: Record tested wheel and source distribution digests
