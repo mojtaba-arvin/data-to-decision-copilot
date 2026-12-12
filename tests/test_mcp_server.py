@@ -478,11 +478,41 @@ def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str,
                 metadata = await client.get("/.well-known/oauth-authorization-server")
                 assert metadata.status_code == HTTPStatus.OK
                 assert metadata.json()["issuer"] == mcp_host["public_url"]
+                assert metadata.json()["authorization_endpoint"] == f'{mcp_host["public_url"]}/authorize'
                 assert metadata.json()["grant_types_supported"] == ["client_credentials"]
+
+                unsupported_authorization = await client.get("/authorize")
+                assert unsupported_authorization.status_code == HTTPStatus.BAD_REQUEST
+                assert unsupported_authorization.json()["error"] == "unsupported_response_type"
 
                 protected = await client.get("/.well-known/oauth-protected-resource/mcp")
                 assert protected.status_code == HTTPStatus.OK
                 assert mcp_host["public_url"] in protected.json()["authorization_servers"]
+
+                bad_custom_host = await client.get(
+                    "/.well-known/oauth-authorization-server",
+                    headers={"Host": "attacker.example"},
+                )
+                assert bad_custom_host.status_code == 421
+                bad_custom_origin = await client.post(
+                    "/token",
+                    headers={"Origin": "https://attacker.example"},
+                    data={"grant_type": "client_credentials"},
+                )
+                assert bad_custom_origin.status_code == HTTPStatus.FORBIDDEN
+
+                credentials = mcp_host["mcp_auth_store"].create_client(
+                    mcp_host["auth_store"],
+                    owner_user_id=mcp_host["user"].user_id,
+                    scopes=("mcp:connect",),
+                )
+                issued = mcp_host["mcp_auth_store"].issue_access_token(
+                    mcp_host["auth_store"],
+                    client_id=credentials.client_id,
+                    client_secret=credentials.client_secret,
+                    resource=mcp_host["resource_url"],
+                    scopes=("mcp:connect",),
+                )
 
                 unauthenticated = await client.post(
                     "/mcp",
@@ -503,10 +533,11 @@ def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str,
                     headers={
                         "Host": "attacker.example",
                         "Origin": "https://attacker.example",
+                        "Authorization": f"Bearer {issued.access_token}",
                         "Content-Type": "application/json",
                     },
                     content="{}",
                 )
-                assert bad_host.status_code in {HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN}
+                assert bad_host.status_code in {400, 403, 421}
 
     asyncio.run(run())
