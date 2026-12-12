@@ -123,7 +123,7 @@ jobs:
           echo "D2D_MCP_CLIENT_ID=${client_id}" >> "${GITHUB_ENV}"
           printf '%s' "${client_secret}" > "${RUNNER_TEMP}/d2d-mcp-client-secret"
           printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
-          chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
+          chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
           echo "D2D_MCP_RESTRICTED_CLIENT_ID=${restricted_id}" >> "${GITHUB_ENV}"
           docker compose --profile mcp up -d
           ready=0
