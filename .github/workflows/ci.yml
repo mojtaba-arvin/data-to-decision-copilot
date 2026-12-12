@@ -130,6 +130,7 @@ jobs:
               encoding="utf-8",
           )
           PY
+          rm -f deployment-bundle/.gitignore
           (cd deployment-bundle && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - name: Upload immutable offline bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
