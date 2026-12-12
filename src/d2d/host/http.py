@@ -265,6 +265,7 @@ class ReferenceHostHTTPServer(HTTPServer):
         engine: Engine,
         auth_store: LocalAuthStore,
         budget: ExecutionBudget,
+        public_origin: str | None = None,
     ) -> None:
         if engine.tenant_id != auth_store.tenant_id:
             raise ValueError("Engine and local authentication store must use the same tenant")
@@ -273,9 +274,15 @@ class ReferenceHostHTTPServer(HTTPServer):
         self.budget = budget
         super().__init__(address, ReferenceHostRequestHandler)
         host, port = cast(tuple[str, int], self.server_address[:2])
-        self.allowed_host = f"{host}:{port}"
-        self.allowed_origin = f"http://{self.allowed_host}"
-        self.secure_cookie = False
+        if public_origin is None:
+            self.allowed_host = f"{host}:{port}"
+            self.allowed_origin = f"http://{self.allowed_host}"
+            self.secure_cookie = False
+        else:
+            parsed_origin = urlsplit(public_origin)
+            self.allowed_host = parsed_origin.netloc
+            self.allowed_origin = public_origin
+            self.secure_cookie = parsed_origin.scheme == "https"
 
 
 class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
@@ -774,12 +781,48 @@ def create_reference_server(
     host: str = "127.0.0.1",
     port: int = 8765,
     budget: ExecutionBudget | None = None,
+    public_origin: str | None = None,
+    allow_container_bind: bool = False,
 ) -> ReferenceHostHTTPServer:
-    """Create the standard-library reference host; non-loopback binds fail closed."""
-    if host != "127.0.0.1":
-        raise ValueError("the reference host currently supports only 127.0.0.1")
+    """Create the authenticated browser host with an explicit optional container bind."""
     if isinstance(port, bool) or not 0 <= port <= 65535:
         raise ValueError("port must be between 0 and 65535")
+
+    if host == "127.0.0.1":
+        if allow_container_bind:
+            raise ValueError("--allow-container-bind requires host 0.0.0.0")
+    elif host == "0.0.0.0":
+        if not allow_container_bind:
+            raise ValueError("non-loopback container binds require --allow-container-bind")
+        if public_origin is None:
+            raise ValueError("container binds require an explicit loopback --public-origin")
+    else:
+        raise ValueError("the reference host supports only loopback or explicit container binds")
+
+    if public_origin is not None:
+        parsed_origin = urlsplit(public_origin)
+        if (
+            parsed_origin.scheme not in {"http", "https"}
+            or not parsed_origin.hostname
+            or parsed_origin.username is not None
+            or parsed_origin.password is not None
+            or parsed_origin.path not in ("", "/")
+            or parsed_origin.query
+            or parsed_origin.fragment
+            or parsed_origin.port != port
+        ):
+            raise ValueError("public origin must be an HTTP(S) origin on the configured listener port")
+        if host == "0.0.0.0" and (
+            parsed_origin.scheme != "http"
+            or parsed_origin.hostname not in {"127.0.0.1", "localhost"}
+        ):
+            raise ValueError("container binds require an explicit loopback HTTP public origin")
+        if parsed_origin.scheme == "http" and parsed_origin.hostname not in {
+            "127.0.0.1",
+            "localhost",
+        }:
+            raise ValueError("non-loopback public origins require HTTPS")
+
     if not auth_store.is_bootstrapped():
         raise HostAuthConfigurationError(
             "run d2d host bootstrap before starting the reference host"
@@ -789,4 +832,5 @@ def create_reference_server(
         engine=engine,
         auth_store=auth_store,
         budget=budget or ExecutionBudget(),
+        public_origin=public_origin,
     )
