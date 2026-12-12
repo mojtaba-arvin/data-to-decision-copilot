@@ -6,7 +6,10 @@ import importlib
 import json
 import logging
 import sqlite3
+import socket
+import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
@@ -14,6 +17,7 @@ from threading import Thread
 from typing import Any, cast
 
 import pytest
+import uvicorn
 
 from d2d.engine import AuthorizationError, Engine, ExecutionContext
 from d2d.host.auth import LocalAuthStore
@@ -150,13 +154,16 @@ def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
     thread = Thread(target=browser_server.serve_forever, daemon=True)
     thread.start()
     browser_origin = f"http://127.0.0.1:{browser_server.server_port}"
-    public_url = "http://127.0.0.1:8766"
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        mcp_port = probe.getsockname()[1]
+    public_url = f"http://127.0.0.1:{mcp_port}"
     app = create_mcp_app(
         auth_store=auth_store,
         mcp_auth_store=mcp_auth_store,
         browser_origin=browser_origin,
         public_url=public_url,
-        port=8766,
+        port=mcp_port,
     )
     try:
         yield {
@@ -169,12 +176,42 @@ def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
             "browser_origin": browser_origin,
             "public_url": public_url,
             "resource_url": f"{public_url}/mcp",
+            "mcp_port": mcp_port,
             "app": app,
         }
     finally:
         browser_server.shutdown()
         browser_server.server_close()
         thread.join(timeout=5)
+
+
+@contextmanager
+def _running_mcp_server(mcp_host: dict[str, Any]) -> Iterator[str]:
+    server = uvicorn.Server(
+        uvicorn.Config(
+            mcp_host["app"],
+            host="127.0.0.1",
+            port=mcp_host["mcp_port"],
+            log_level="critical",
+            access_log=False,
+        )
+    )
+    thread = Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10.0
+    while not server.started and thread.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if not server.started:
+        server.should_exit = True
+        thread.join(timeout=5)
+        raise RuntimeError("MCP HTTP test server did not start")
+    try:
+        yield mcp_host["public_url"]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+        if thread.is_alive():
+            raise RuntimeError("MCP HTTP test server did not stop")
 
 
 def test_public_mcp_url_requires_https_outside_loopback() -> None:
@@ -246,8 +283,7 @@ def test_authenticated_streamable_http_uses_server_derived_identity(
             async with (
                 httpx2.AsyncClient(
                     auth=oauth,
-                    transport=transport,
-                    base_url=mcp_host["public_url"],
+                        base_url=mcp_host["public_url"],
                     timeout=30.0,
                     trust_env=False,
                 ) as http_client,
@@ -327,8 +363,7 @@ def test_mcp_2026_discovery_protocol_is_supported(mcp_host: dict[str, Any]) -> N
             async with (
                 httpx2.AsyncClient(
                     auth=oauth,
-                    transport=transport,
-                    base_url=mcp_host["public_url"],
+                        base_url=mcp_host["public_url"],
                     timeout=30.0,
                     trust_env=False,
                 ) as http_client,
@@ -505,8 +540,7 @@ def test_oauth_revocation_authentication_is_rate_limited(
         valid_encoded = base64.b64encode(
             f"{credentials.client_id}:{credentials.client_secret}".encode()
         ).decode("ascii")
-        async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
-            transport = httpx2.ASGITransport(app=mcp_host["app"])
+        with _running_mcp_server(mcp_host):
             async with httpx2.AsyncClient(
                 transport=transport,
                 base_url=mcp_host["public_url"],
@@ -540,7 +574,6 @@ def test_oauth_revocation_authentication_is_rate_limited(
 def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str, Any]) -> None:
     async def run() -> None:
         async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
-            transport = httpx2.ASGITransport(app=mcp_host["app"])
             async with httpx2.AsyncClient(
                 transport=transport,
                 base_url=mcp_host["public_url"],
