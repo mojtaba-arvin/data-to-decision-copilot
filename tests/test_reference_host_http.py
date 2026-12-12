@@ -100,6 +100,7 @@ class HostClient:
         self.server = server
         self.host = server.allowed_host
         self.origin = server.allowed_origin
+        self.last_set_cookie: str | None = None
 
     def request(
         self,
@@ -124,7 +125,12 @@ class HostClient:
             connection.request(method, path, body=raw_body, headers=request_headers)
             response = connection.getresponse()
             raw_response = response.read()
-            payload = json.loads(raw_response) if raw_response else None
+            if not raw_response:
+                payload = None
+            elif response.headers.get_content_type() == "application/json":
+                payload = json.loads(raw_response)
+            else:
+                payload = raw_response.decode("utf-8")
             return response.status, response.headers, payload
         finally:
             connection.close()
@@ -142,6 +148,7 @@ class HostClient:
         assert status == HTTPStatus.OK
         cookie_header = headers.get("Set-Cookie")
         assert cookie_header is not None
+        self.last_set_cookie = cookie_header
         cookie = cookie_header.split(";", 1)[0]
         return cookie, payload["csrf_token"]
 
@@ -182,9 +189,11 @@ def test_reference_host_login_cookie_csrf_and_logout(host: Any) -> None:
     assert "sessionStorage" not in html
 
     cookie, csrf = host.client.login("owner", "correct-horse-battery-42")
-    assert "HttpOnly" in host.client.request(
-        "GET", "/api/schema", cookie=cookie
-    )[1].get("Set-Cookie", "")
+    assert host.client.last_set_cookie is not None
+    assert "HttpOnly" in host.client.last_set_cookie
+    assert "SameSite=Lax" in host.client.last_set_cookie
+    assert "Path=/" in host.client.last_set_cookie
+    assert "Secure" not in host.client.last_set_cookie
     status, headers, _ = host.client.request(
         "POST",
         "/api/logout",
@@ -269,7 +278,9 @@ def test_reference_host_builds_trusted_context_and_rejects_identity_injection(
     assert payload["question"] == "How many orders?"
     context = host.engine.query_contexts[-1]
     assert context.tenant_id == "local"
-    assert context.subject_id == host.auth_store.get_user(context.subject_id).user_id
+    subject = host.auth_store.get_user(context.subject_id)
+    assert subject is not None
+    assert context.subject_id == subject.user_id
     assert "query:execute" in context.capabilities
 
 
@@ -401,8 +412,9 @@ def test_admin_user_lifecycle_routes_revoke_sessions(host: Any) -> None:
 
 def test_admin_cannot_disable_last_active_admin(host: Any) -> None:
     cookie, csrf = host.client.login("owner", "correct-horse-battery-42")
-    owner = host.auth_store.get_user("owner")
-    assert owner is not None
+    owner = next(
+        user for user in host.auth_store.list_users() if user.username == "owner"
+    )
     status, _, payload = host.client.request(
         "POST",
         f"/api/admin/users/{owner.user_id}/disable",
