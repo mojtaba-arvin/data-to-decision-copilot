@@ -1,0 +1,48 @@
+# Authenticated MCP host
+
+Status: implementation in progress under #336.
+
+## Transport and protocol
+
+The optional remote transport uses the maintained MCP Python SDK 2.x and Streamable HTTP. The dependency is isolated behind the `mcp` extra; the base application remains usable without the SDK. The server accepts the SDK-supported modern `2026-07-28` protocol and compatible legacy Streamable HTTP clients. JSON-RPC and transport framing are owned by the SDK, not reimplemented in this repository.
+
+The MCP endpoint is a resource server. A small self-hosted OAuth authorization-server surface issues resource-bound bearer tokens using the OAuth 2.1 `client_credentials` grant. This is intended for provisioned service clients and does not require an external identity provider. Client credentials are created by a trusted local operator and are not dynamically self-registered by unauthenticated callers.
+
+## Identity and credential lifecycle
+
+- A client is owned by one active local user in one tenant.
+- Client secrets and access tokens are high-entropy random values. Only SHA-256 digests are persisted; raw secrets are returned once at provisioning time and raw access tokens only at token issuance.
+- Access tokens are short-lived (15 minutes by default, at most one hour), bound to one exact MCP resource URL, and carry only scopes that are both provisioned on the client and currently allowed by the owner's local roles.
+- Every request revalidates the token, client, owner, tenant, expiry, revocation state, and current role capabilities. A user mutation invalidates credentials issued against the previous user state.
+- Client secret rotation revokes all previously issued access tokens. Client revocation revokes its tokens.
+- OAuth token and revocation endpoints use `client_secret_basic`; client credentials and bearer tokens are never written to logs.
+
+## Engine ownership and request flow
+
+The existing browser host remains the only process that opens the tenant Engine and acquires the tenant process lock. The MCP server must not open another Engine against the same tenant data root.
+
+For each authenticated MCP tool call:
+
+1. The MCP SDK validates the bearer token at the transport boundary.
+2. The tool handler checks its explicit required scope and resolves the verified token subject to an active local user.
+3. The MCP adapter creates a short-lived internal browser-host session for that user.
+4. It forwards the operation to the loopback-only browser-host API with the server-created session cookie and CSRF token.
+5. The browser host derives the tenant, principal, capabilities, and execution budget from the authenticated session and constructs the trusted `ExecutionContext`.
+6. The adapter revokes the internal session after the request completes.
+
+Tool schemas do not accept tenant IDs, user IDs, roles, capabilities, budgets, or internal session values. No caller-supplied identity metadata or forwarded identity headers are trusted. The browser host remains responsible for Engine capability checks and per-principal execution limits.
+
+## Network and resource controls
+
+- The MCP listener binds to loopback by default. Remote use requires an explicitly configured TLS-terminating reverse proxy and exact public resource URL, Host allowlist, and Origin allowlist.
+- The SDK's DNS-rebinding/Host/Origin checks remain enabled. Do not disable them to make a proxy work; configure the public host/origin instead.
+- Forwarded identity headers are ignored. The reverse proxy is responsible only for TLS and routing, not identity.
+- Request bodies are bounded to 1 MiB. Legacy Streamable HTTP sessions have a bounded idle lifetime and a maximum concurrent-session count.
+- Internal browser-host requests have explicit timeouts and never log credentials, cookies, CSRF values, request bodies, or bearer tokens.
+- Tool scopes map to existing local-user capabilities: `query:execute`, `schema:read`, `history:read`, `evidence:read`, `evidence:verify`, `trace:read`, `trace:verify`, `service:read`, and `decision:submit`, plus the transport scope `mcp:connect`.
+
+## Deployment boundary
+
+The browser and MCP transports may run as separate processes in one host/network namespace, sharing the protected tenant root. The MCP process opens only the local-user and MCP credential stores; it does not open the Engine or acquire the tenant process lock. Docker Compose wiring, health dependencies, shared-volume permissions, and a clean-machine browser-to-MCP acceptance run are tracked by #338.
+
+The optional MCP SDK is installed with `pip install '.[mcp]'`. The base install and browser-only host do not require it.
