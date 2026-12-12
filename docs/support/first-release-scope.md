@@ -41,7 +41,7 @@ architecture.
 
 ## Release authorization and evidence gates
 
-Before creating the annotated `v0.1.0` tag (which triggers PyPI publication), Issue #234 must record maintainer approval of this exact support matrix and release notes. Then:
+Before creating the annotated `v0.1.0` tag (which triggers PyPI publication), verify the approval recorded in PR #371 and Issue #234 still matches this exact support matrix and release notes. Then:
 
 1. Merge one reviewed candidate PR based on `main`; run all required checks on its exact final head SHA.
 2. Complete the applicable release checklist, dependency audit, clean-machine Docker/browser/MCP acceptance, recovery/migration/rollback, and supported-platform checks on that candidate.
