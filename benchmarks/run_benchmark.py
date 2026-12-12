@@ -109,9 +109,12 @@ def run_benchmark(*, profile: str, rows: int, iterations: int) -> dict[str, Any]
             "FROM range(?) AS rows(i)",
             [rows],
         )
-        dataset_row_count, distinct_regions = connection.execute(
+        dataset_dimensions = connection.execute(
             "SELECT COUNT(*), COUNT(DISTINCT region) FROM sales"
         ).fetchone()
+        if dataset_dimensions is None:
+            raise RuntimeError("benchmark dataset dimensions could not be measured")
+        dataset_row_count, distinct_regions = dataset_dimensions
         columns = [
             {"name": str(item[1]), "type": str(item[2])}
             for item in connection.execute("PRAGMA table_info('sales')").fetchall()
