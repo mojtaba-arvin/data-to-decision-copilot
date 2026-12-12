@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import secrets
 import time
@@ -135,7 +134,7 @@ section{border-top:1px solid #e1e6ee;margin-top:1.25rem;padding-top:1rem}
     <span style="flex:1"></span>
     <button id="logout-button" type="button">Sign out</button>
   </div>
-  <section>
+  <section id="query-section">
     <h2>Ask a question</h2>
     <form id="query-form">
       <label for="question">Question</label>
@@ -170,6 +169,7 @@ section{border-top:1px solid #e1e6ee;margin-top:1.25rem;padding-top:1rem}
     appPanel.hidden = false;
     $("user-label").textContent = user.username;
     $("role-label").textContent = user.roles.join(", ");
+    $("query-section").hidden = !user.roles.includes("admin") && !user.roles.includes("analyst");
   };
   async function getLoginNonce() {
     const response = await fetch("/api/login-nonce", {credentials:"same-origin",cache:"no-store"});
@@ -239,7 +239,7 @@ section{border-top:1px solid #e1e6ee;margin-top:1.25rem;padding-top:1rem}
   });
   (async () => {
     try {
-      const session = await api("/api/session");
+      const session = await api("/api/session/refresh",{method:"POST",body:"{}"});
       csrfToken = session.csrf_token;
       showApp(session.user);
     } catch (_) {
@@ -267,6 +267,8 @@ class ReferenceHostHTTPServer(HTTPServer):
         auth_store: LocalAuthStore,
         budget: ExecutionBudget,
     ) -> None:
+        if engine.tenant_id != auth_store.tenant_id:
+            raise ValueError("Engine and local authentication store must use the same tenant")
         self.engine = engine
         self.auth_store = auth_store
         self.budget = budget
@@ -323,7 +325,7 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
                 return
 
             session = self._require_session()
-            if self.command == "GET" and parsed.path == "/api/session":
+            if self.command == "POST" and parsed.path == "/api/session/refresh":
                 self._session_info(session)
                 return
             if self.command in _MUTATING_METHODS:
@@ -765,7 +767,7 @@ def create_reference_server(
     if isinstance(port, bool) or not 0 <= port <= 65535:
         raise ValueError("port must be between 0 and 65535")
     if not auth_store.is_bootstrapped():
-        raise BootstrapAlreadyCompletedError(
+        raise HostAuthConfigurationError(
             "run d2d host bootstrap before starting the reference host"
         )
     return ReferenceHostHTTPServer(
