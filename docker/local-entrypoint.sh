@@ -22,6 +22,42 @@ fi
 if [ "${D2D_HOST_MODE:-0}" = "1" ]; then
   AUTH_DB="${D2D_AUTH_DB:-${DATA_DIR}/auth/auth.sqlite}"
   TENANT_ID="${D2D_TENANT_ID:-local}"
+  LEGACY_AUTH_DB="${DATA_DIR}/auth.sqlite"
+  if [ -f "$AUTH_DB" ] && [ -f "$LEGACY_AUTH_DB" ]; then
+    echo "Both split and legacy auth databases exist; refusing to choose one automatically." >&2
+    echo "Back up the volumes and reconcile the two auth stores before restarting." >&2
+    exit 78
+  fi
+  if [ ! -e "$AUTH_DB" ] && [ -e "$LEGACY_AUTH_DB" ]; then
+    if [ -L "$LEGACY_AUTH_DB" ] || [ ! -f "$LEGACY_AUTH_DB" ]; then
+      echo "Legacy auth database must be a regular file; refusing migration." >&2
+      exit 78
+    fi
+    mkdir -p "$(dirname "$AUTH_DB")"
+    (
+      umask 077
+      D2D_LEGACY_AUTH_DB="$LEGACY_AUTH_DB" D2D_AUTH_DB="$AUTH_DB" python - <<'PY'
+import os
+import sqlite3
+
+source_path = os.environ["D2D_LEGACY_AUTH_DB"]
+target_path = os.environ["D2D_AUTH_DB"]
+source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
+target = sqlite3.connect(target_path)
+try:
+    source.backup(target)
+    result = target.execute("PRAGMA integrity_check").fetchone()
+    if result != ("ok",):
+        raise RuntimeError(f"legacy auth database integrity check failed: {result!r}")
+finally:
+    target.close()
+    source.close()
+PY
+    )
+    chmod 0600 "$AUTH_DB"
+    rm -f "$LEGACY_AUTH_DB" "$LEGACY_AUTH_DB-wal" "$LEGACY_AUTH_DB-shm"
+    echo "Migrated the legacy auth database into the separate auth volume."
+  fi
   if [ ! -f "$AUTH_DB" ]; then
     echo "The authenticated browser host has not been bootstrapped." >&2
     echo "Create the first administrator with:" >&2
