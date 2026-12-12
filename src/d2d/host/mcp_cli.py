@@ -12,7 +12,6 @@ from d2d.host.auth import LocalAuthStore, LocalUser
 from d2d.host.mcp_auth import MCPAuthStore
 from d2d.host.paths import resolve_tenant_path, validate_tenant_root
 
-
 logger = logging.getLogger("d2d.host.mcp")
 
 
