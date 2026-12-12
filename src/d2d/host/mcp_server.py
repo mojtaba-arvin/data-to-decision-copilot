@@ -44,7 +44,6 @@ _MAX_OAUTH_BODY_BYTES = 16 * 1024
 _MAX_MCP_BODY_BYTES = 1024 * 1024
 _MAX_MCP_SESSIONS = 100
 _MCP_SESSION_IDLE_SECONDS = 15 * 60
-_DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 
 
 class _ClientAuthLimiter:
@@ -429,7 +428,6 @@ def create_mcp_app(
                 client_secret=client_secret,
                 resource=resource_url,
                 scopes=scopes,
-                ttl_seconds=_DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
             )
             limiter.clear(rate_key)
             logger.info(
