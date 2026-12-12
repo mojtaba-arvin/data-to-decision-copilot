@@ -615,6 +615,8 @@ def run_mcp_server(
         port=port,
         log_level="warning",
         access_log=False,
+        proxy_headers=False,
+        server_header=False,
         timeout_keep_alive=5,
         limit_concurrency=100,
     )
