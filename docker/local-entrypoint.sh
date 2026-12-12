@@ -12,7 +12,7 @@ EVIDENCE_DB="${D2D_EVIDENCE_DB:-${DATA_DIR}/evidence.sqlite}"
 HISTORY_DB="${D2D_HISTORY_DB:-${DATA_DIR}/history.sqlite}"
 TRACE_DB="${D2D_TRACE_DB:-${DATA_DIR}/traces.sqlite}"
 
-mkdir -p "$DATA_DIR"
+mkdir -p "$DATA_DIR" "$DATA_DIR/auth"
 
 if [ ! -e "$CATALOG" ]; then
   echo "No catalog found; creating the built-in synthetic sales demo."
@@ -20,12 +20,12 @@ if [ ! -e "$CATALOG" ]; then
 fi
 
 if [ "${D2D_HOST_MODE:-0}" = "1" ]; then
-  AUTH_DB="${D2D_AUTH_DB:-${DATA_DIR}/auth.sqlite}"
+  AUTH_DB="${D2D_AUTH_DB:-${DATA_DIR}/auth/auth.sqlite}"
   TENANT_ID="${D2D_TENANT_ID:-local}"
   if [ ! -f "$AUTH_DB" ]; then
     echo "The authenticated browser host has not been bootstrapped." >&2
     echo "Create the first administrator with:" >&2
-    echo "  docker compose run --rm --entrypoint d2d copilot host bootstrap --tenant-root /data --auth-db /data/auth.sqlite --tenant-id local --username admin" >&2
+    echo "  docker compose run --rm --entrypoint d2d copilot host bootstrap --tenant-root /data --auth-db /data/auth/auth.sqlite --tenant-id local --username admin" >&2
     exit 78
   fi
   echo "Starting authenticated Data-to-Decision Copilot browser host on the isolated container interface; public origin is loopback-only."
