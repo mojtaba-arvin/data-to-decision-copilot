@@ -84,3 +84,73 @@ def test_sqlite_journal_metrics_reports_records_and_file_size(tmp_path: Path) ->
     assert report["records"] == 3
     assert report["bytes"] == database.stat().st_size
     assert report["bytes"] > 0
+
+
+
+def test_sizing_profiles_are_named_and_increasing() -> None:
+    module = _load_benchmark_module()
+    assert tuple(module.PROFILE_PRESETS) == ("small", "moderate", "large")
+    rows = [module.PROFILE_PRESETS[name]["rows"] for name in module.PROFILE_PRESETS]
+    assert rows == sorted(rows)
+    assert rows == [10_000, 100_000, 1_000_000]
+    assert all(module.PROFILE_PRESETS[name]["iterations"] >= 2 for name in module.PROFILE_PRESETS)
+
+
+def test_directory_file_sizes_reports_relative_logical_bytes(tmp_path: Path) -> None:
+    directory_file_sizes = _load_benchmark_module().directory_file_sizes
+    (tmp_path / "benchmark.duckdb").write_bytes(b"duckdb")
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (nested / "evidence.sqlite").write_bytes(b"evidence")
+
+    assert directory_file_sizes(tmp_path) == {
+        "benchmark.duckdb": 6,
+        "nested/evidence.sqlite": 8,
+    }
+
+
+def test_small_sizing_run_records_dataset_runtime_limits_and_growth() -> None:
+    report = _load_benchmark_module().run_benchmark(
+        profile="small",
+        rows=100,
+        iterations=2,
+    )
+
+    assert report["schema_version"] == 1
+    assert report["profile"] == "small"
+    assert report["benchmark"]["rows"] == 100
+    assert report["dataset"]["row_count"] == 100
+    assert report["dataset"]["column_count"] == 3
+    assert report["dataset"]["distinct_region_values"] == 2
+    assert report["dataset"]["database_file_bytes"] > 0
+    assert report["duckdb"] == {
+        "memory_limit": "256MB",
+        "threads": 1,
+        "external_access": False,
+        "max_temp_directory_size": "0B",
+    }
+    assert report["measurements"]["disk_growth_bytes"] > 0
+    assert report["measurements"]["peak_rss_bytes"] is None or report["measurements"]["peak_rss_bytes"] > 0
+    assert set(report["container_limits"]) == {
+        "cpu_limit_cores", "memory_limit_bytes", "pid_limit"
+    }
+    assert set(report["timings_ms"]) == {
+        "schema_discovery", "semantic_planning", "query_to_evidence"
+    }
+    assert report["runtime"]["image"]["digest"]["status"] in {
+        "measured", "unavailable"
+    }
+
+
+def test_image_metadata_records_only_valid_reference_and_digest(
+    monkeypatch,
+) -> None:
+    module = _load_benchmark_module()
+    monkeypatch.setenv("D2D_IMAGE_REF", "d2d-local-smoke:abc123")
+    monkeypatch.setenv("D2D_IMAGE_DIGEST", "sha256:" + "a" * 64)
+    monkeypatch.setenv("D2D_IMAGE_DIGEST_KIND", "docker-image-config")
+
+    image = module._image_metadata(module.collect_process_metrics())
+    assert image["reference"]["status"] == "measured"
+    assert image["digest"]["status"] == "measured"
+    assert image["digest_kind"] == "docker-image-config"
