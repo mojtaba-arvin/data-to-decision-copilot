@@ -22,7 +22,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    pids_limit: 64
+    pids_limit: ${D2D_PIDS_LIMIT:-64}
     mem_limit: ${D2D_MEMORY_LIMIT:-2g}
     cpus: ${D2D_CPU_LIMIT:-2.0}
     stop_grace_period: 30s
@@ -84,7 +84,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    pids_limit: 64
+    pids_limit: ${D2D_MCP_PIDS_LIMIT:-64}
     mem_limit: ${D2D_MCP_MEMORY_LIMIT:-1g}
     cpus: ${D2D_MCP_CPU_LIMIT:-1.0}
     stop_grace_period: 30s
