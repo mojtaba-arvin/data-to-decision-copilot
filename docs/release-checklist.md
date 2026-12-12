@@ -10,7 +10,13 @@ provenance and is not the current release reference. Issue #234 tracks the
 published 0.0.2 alpha and subsequent supported production release.
 The first-supported-release checklist below is a future production-readiness
 reference, not a retrospective gate for the already-published alpha. This
-document does not authorize or imply a new release; every future release still
+The proposed v0.1.0 Beta support matrix, package metadata, and release notes are
+being prepared in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371).
+That PR is not a release authorization. No v0.1.0 tag may be created until the
+maintainer approves the exact support matrix in Issue #234 and all exact-candidate
+gates below pass. Pushing the annotated tag triggers PyPI publication.
+
+This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.
 
 ## Source and integration
