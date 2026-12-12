@@ -2,8 +2,8 @@
 
 - Candidate package version: `0.1.0` (Beta; non-alpha release).
 - Decision owner: repository maintainer, tracked by Issue #234.
-- Status: **proposal pending maintainer approval**. No `v0.1.0` tag or release has been published.
-- Current integration baseline before this candidate: `3e27f743ee86d33376fd34b8c6337fdfd7003da7`.
+- Status: **approved and merged candidate**. The maintainer approved the exact support matrix in PR #371 on 2026-12-12; PR #371 was squash-merged as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`. The `v0.1.0` tag and release are still pending.
+- Exact approved candidate baseline: `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`.
 
 This is a deliberately bounded, self-hosted reference release. It does not claim
 multi-replica availability, customer SLA acceptance, autonomous decisions,
