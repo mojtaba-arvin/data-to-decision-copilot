@@ -60,12 +60,17 @@ CSRF refresh use same-origin POST requests; authenticated state-changing
 requests require the synchronizer token. The host does not enable CORS or
 accept forwarded identity/client headers.
 
-Methods such as user creation, password reset, user disablement, and role
-changes are privileged storage operations. The future web/CLI adapter must
-authorize an active administrator and enforce CSRF/Origin checks before calling
-them; possession of a `LocalAuthStore` object is not an end-user authorization
+The CLI requires a protected `--tenant-root`. Relative auth, catalog, evidence,
+history, trace, and archive paths are resolved beneath that root; absolute
+paths must already be beneath it. Symlink traversal and paths that resolve
+outside the root are rejected before the host opens its data stores.
+
+The HTTP adapter authorizes an active administrator and enforces Origin/CSRF
+checks before user creation, password reset, user disablement, role changes,
+and session revocation. These remain privileged storage operations:
+possession of a `LocalAuthStore` object is not an end-user authorization
 decision.
 
 Remote ingress, trusted reverse-proxy handling, multi-tenant host routing, and
-cross-process login throttling are not implied by this module and must not be
+cross-process login throttling are not supported by this module and must not be
 enabled by callers without a separately reviewed design.
