@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
+import socket
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
@@ -425,6 +427,59 @@ def test_admin_cannot_disable_last_active_admin(host: Any) -> None:
     assert payload["error"] == "last_active_admin"
 
 
+def test_reference_host_requires_explicit_loopback_origin_for_container_bind(
+    tmp_path: Path,
+) -> None:
+    auth_store = LocalAuthStore(tmp_path / "container-auth.sqlite", tenant_id="local")
+    auth_store.create_first_admin("owner", "correct-horse-battery-42")
+    engine = cast(Engine, FakeEngine())
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    with pytest.raises(ValueError, match="allow-container-bind"):
+        create_reference_server(engine, auth_store, host="0.0.0.0", port=port)
+
+    with pytest.raises(ValueError, match="loopback HTTP public origin"):
+        create_reference_server(
+            engine,
+            auth_store,
+            host="0.0.0.0",
+            port=port,
+            public_origin=f"http://example.test:{port}",
+            allow_container_bind=True,
+        )
+
+    server = create_reference_server(
+        engine,
+        auth_store,
+        host="0.0.0.0",
+        port=port,
+        public_origin=f"http://127.0.0.1:{port}",
+        allow_container_bind=True,
+    )
+    try:
+        assert server.allowed_host == f"127.0.0.1:{port}"
+        assert server.allowed_origin == f"http://127.0.0.1:{port}"
+        assert server.secure_cookie is False
+    finally:
+        server.server_close()
+
+    proxy_server = create_reference_server(
+        engine,
+        auth_store,
+        host="127.0.0.1",
+        port=port,
+        public_origin="https://copilot.example.test",
+    )
+    try:
+        assert proxy_server.allowed_host == "copilot.example.test"
+        assert proxy_server.allowed_origin == "https://copilot.example.test"
+        assert proxy_server.secure_cookie is True
+    finally:
+        proxy_server.server_close()
+
+
 def test_reference_host_rejects_cross_tenant_engine_binding(tmp_path: Path) -> None:
     auth_store = LocalAuthStore(tmp_path / "other.sqlite", tenant_id="other")
     auth_store.create_first_admin("other-owner", "other-password-123")
@@ -458,6 +513,31 @@ def test_host_cli_parser_and_interactive_bootstrap(
     assert args.host_action == "serve"
     assert args.host == "127.0.0.1"
     assert args.port == 8765
+    assert args.public_origin is None
+    assert args.allow_container_bind is False
+
+    container_args = build_parser().parse_args(
+        [
+            "host",
+            "serve",
+            "--tenant-root",
+            str(tmp_path),
+            "--auth-db",
+            str(tmp_path / "auth.sqlite"),
+            "--tenant-id",
+            "local",
+            "--catalog",
+            str(tmp_path / "catalog.duckdb"),
+            "--host",
+            "0.0.0.0",
+            "--public-origin",
+            "http://127.0.0.1:8765",
+            "--allow-container-bind",
+        ]
+    )
+    assert container_args.host == "0.0.0.0"
+    assert container_args.public_origin == "http://127.0.0.1:8765"
+    assert container_args.allow_container_bind is True
 
     values = iter(("bootstrap-password-123", "bootstrap-password-123"))
 
@@ -477,3 +557,24 @@ def test_host_cli_parser_and_interactive_bootstrap(
     store = LocalAuthStore(tmp_path / "bootstrap.sqlite", tenant_id="local")
     assert store.is_bootstrapped()
     assert any(user.username == "first-admin" for user in store.list_users())
+
+    monkeypatch.setattr(
+        host_cli.sys,
+        "stdin",
+        io.StringIO("stdin-bootstrap-password-42\nstdin-bootstrap-password-42\n"),
+    )
+    stdin_args = SimpleNamespace(
+        host_action="bootstrap",
+        tenant_root=tmp_path,
+        auth_db=Path("stdin-bootstrap.sqlite"),
+        tenant_id="local",
+        username="stdin-admin",
+        password_stdin=True,
+    )
+    assert host_cli.run_host_command(stdin_args) == 0
+    stdin_store = LocalAuthStore(tmp_path / "stdin-bootstrap.sqlite", tenant_id="local")
+    assert stdin_store.authenticate_password(
+        "stdin-admin",
+        "stdin-bootstrap-password-42",
+        client_key="127.0.0.1",
+    ) is not None

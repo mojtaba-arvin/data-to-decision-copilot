@@ -9,15 +9,21 @@ An embeddable, evidence-first Python analytics and decision engine. Turn natural
 ## Try it locally with Docker (no Git or Python required)
 
 Install Docker Desktop (Windows/macOS) or Docker Engine with the Compose plugin
-(Linux), download [compose.yaml](compose.yaml) into an empty folder, then run:
+(Linux), download [compose.yaml](compose.yaml) into an empty folder, then create
+the first administrator interactively (no default password is shipped):
 
 ```sh
+docker compose run --rm --entrypoint d2d copilot host bootstrap \
+  --tenant-root /data --auth-db /data/auth.sqlite --tenant-id local --username admin
 docker compose up -d
 ```
 
-Open [http://localhost:8765](http://localhost:8765). On first start the
-container creates a synthetic sales catalog; try `count rows in sales`.
-Application data persists in a named Docker volume across restarts.
+Open [http://localhost:8765](http://localhost:8765) and sign in with the
+administrator credentials you just created. On first start the container
+creates a synthetic sales catalog; try `count rows in sales`. Application
+data, local users, and sessions persist in a named Docker volume across
+restarts. See the [no-Git Docker installation guide](docs/operations/local-docker-install.md)
+for security boundaries and data lifecycle details.
 
 ```sh
 docker compose logs -f   # view logs
