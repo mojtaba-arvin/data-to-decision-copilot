@@ -543,15 +543,25 @@ def create_mcp_app(
         )
         if rejected is not None:
             return rejected
+        remote = request.client.host if request.client is not None else "unknown"
+        client_id = ""
+        rate_key = f"{remote}:unknown"
         try:
             client_id, client_secret = _basic_credentials(request)
+            rate_key = f"{remote}:{client_id}"
         except MCPClientAuthenticationError:
+            if not limiter.allow(rate_key):
+                logger.warning("mcp.oauth.rate_limited")
+                return _oauth_response({"error": "temporarily_unavailable"}, 429)
             logger.warning("mcp.oauth.revocation_auth_failed")
             return _oauth_response(
                 {"error": "invalid_client"},
                 401,
                 headers={"WWW-Authenticate": 'Basic realm="d2d-mcp"'},
             )
+        if not limiter.allow(rate_key):
+            logger.warning("mcp.oauth.rate_limited")
+            return _oauth_response({"error": "temporarily_unavailable"}, 429)
         try:
             client = mcp_auth_store.authenticate_client(
                 auth_store,
