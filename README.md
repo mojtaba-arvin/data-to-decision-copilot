@@ -25,7 +25,7 @@ The optional authenticated MCP Streamable HTTP endpoint is available through
 revocation, TLS proxy configuration, and full data/auth-volume backup and
 restore.
 
-Open [http://localhost:8765](http://localhost:8765) and sign in with the
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and sign in with the
 administrator credentials you just created. On first start the container
 creates a synthetic sales catalog; try `count rows in sales`. Application
 data, local users, and sessions persist in a named Docker volume across
