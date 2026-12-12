@@ -29,6 +29,57 @@ jobs:
           printf 'configured_limits=memory:2g,cpu:2,pids:64\n' >> artifacts/docker-acceptance.txt
       - name: Build the end-user image
         run: docker build --pull --tag d2d-local-smoke:${{ github.sha }} .
+      - name: Bootstrap and start the authenticated browser host
+        env:
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+        run: |
+          set -euo pipefail
+          image="d2d-local-smoke:${GITHUB_SHA}"
+          echo "::add-mask::${D2D_E2E_PASSWORD}"
+          docker volume create d2d-secure-host-data
+          printf '%s\\n%s\\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
+            docker run --rm -i \
+              --mount type=volume,source=d2d-secure-host-data,target=/data \
+              --entrypoint d2d "${image}" \
+              host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
+              --tenant-id local --username admin
+          docker run -d --name d2d-secure-host \
+            --publish 127.0.0.1:18766:8765 \
+            --mount type=volume,source=d2d-secure-host-data,target=/data \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --pids-limit=64 --memory=2g --cpus=2 \
+            --env D2D_HOST_MODE=1 \
+            --env D2D_AUTH_DB=/data/auth.sqlite \
+            --env D2D_TENANT_ID=local \
+            "${image}"
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec d2d-secure-host python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "${ready}" -ne 1 ]; then
+            docker logs d2d-secure-host
+            exit 1
+          fi
+          printf '%s\\n' 'authenticated_browser_host=started' 'first_admin_bootstrap=passed' >> artifacts/docker-acceptance.txt
+      - name: Install Playwright and browser dependencies
+        run: |
+          set -euo pipefail
+          npm install --prefix "${RUNNER_TEMP}/d2d-playwright" --no-audit --no-fund playwright@1.55.0
+          "${RUNNER_TEMP}/d2d-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify authenticated browser host end to end
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/d2d-playwright/node_modules/playwright/index.mjs
+          D2D_HOST_BASE_URL: http://127.0.0.1:18766
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+          D2D_E2E_CONTAINER: d2d-secure-host
+        run: node tests/browser/host-auth.spec.mjs
       - name: Record image identity and size
         run: |
           set -euo pipefail
@@ -298,9 +349,9 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          docker rm --force d2d-local-smoke d2d-network-server || true
+          docker rm --force d2d-local-smoke d2d-network-server d2d-secure-host || true
           docker network rm d2d-network-acceptance || true
-          docker volume rm d2d-local-smoke-data || true
+          docker volume rm d2d-local-smoke-data d2d-secure-host-data || true
       - name: Upload Docker acceptance report
         if: always()
         uses: actions/upload-artifact@v4
