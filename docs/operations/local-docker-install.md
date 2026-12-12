@@ -229,7 +229,7 @@ This permanently deletes both volumes, including catalog data, local users,
 sessions, MCP clients, and revocation state:
 
 ```sh
-docker compose down --volumes
+docker compose --profile mcp down --volumes
 ```
 
 Do not use `--volumes` if you want to keep any of that state.
