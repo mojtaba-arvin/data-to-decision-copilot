@@ -61,6 +61,7 @@ class FakeEngine:
 
     def __init__(self) -> None:
         self.query_contexts: list[ExecutionContext] = []
+        self.decision_contexts: list[ExecutionContext] = []
 
     def schema(self, *, context: ExecutionContext) -> dict[str, object]:
         assert "schema:read" in context.capabilities
@@ -100,6 +101,7 @@ class FakeEngine:
     ) -> dict[str, bool]:
         if "decision:submit" not in context.capabilities:
             raise AuthorizationError("decision capability required")
+        self.decision_contexts.append(context)
         return {"accepted": True}
 
     def verify_evidence(self, *, context: ExecutionContext) -> FakeIntegrityReport:
@@ -344,7 +346,18 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host) -> None:
                     {"question": "This request must not reach Engine."},
                 )
                 assert result.isError is True
+                decision_result = await session.call_tool(
+                    "d2d_submit_decision",
+                    {
+                        "question": "This proposal must remain opt-in.",
+                        "evidence_id": "evidence-1",
+                        "decision": {"status": "proposed"},
+                        "claims": [],
+                    },
+                )
+                assert decision_result.isError is True
         assert mcp_host["engine"].query_contexts == []
+        assert mcp_host["engine"].decision_contexts == []
 
     asyncio.run(run())
 
