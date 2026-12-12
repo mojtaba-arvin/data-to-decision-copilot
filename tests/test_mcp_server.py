@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
 import json
 import logging
 import sqlite3
@@ -11,19 +10,13 @@ from pathlib import Path
 from threading import Thread
 from typing import Any, cast
 
+import httpx2
 import pytest
-
-httpx2 = pytest.importorskip("httpx2")
-mcp = pytest.importorskip("mcp")
-ClientSession = mcp.ClientSession
-TokenStorage = importlib.import_module("mcp.client.auth").TokenStorage
-ClientCredentialsOAuthProvider = importlib.import_module(
-    "mcp.client.auth.extensions.client_credentials"
-).ClientCredentialsOAuthProvider
-streamable_http_client = importlib.import_module(
-    "mcp.client.streamable_http"
-).streamable_http_client
-OAuthToken = importlib.import_module("mcp.shared.auth").OAuthToken
+from mcp import ClientSession
+from mcp.client.auth import TokenStorage
+from mcp.client.auth.extensions.client_credentials import ClientCredentialsOAuthProvider
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.auth import OAuthToken
 
 from d2d.engine import AuthorizationError, Engine, ExecutionContext
 from d2d.host.auth import LocalAuthStore
@@ -189,41 +182,43 @@ def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, ca
                 scope="mcp:connect query:execute",
                 issuer=mcp_host["public_url"],
             )
-            async with httpx2.AsyncClient(
-                auth=oauth,
-                transport=transport,
-                base_url=mcp_host["public_url"],
-                timeout=30.0,
-                trust_env=False,
-            ) as http_client:
-                async with streamable_http_client(
+            async with (
+                httpx2.AsyncClient(
+                    auth=oauth,
+                    transport=transport,
+                    base_url=mcp_host["public_url"],
+                    timeout=30.0,
+                    trust_env=False,
+                ) as http_client,
+                streamable_http_client(
                     mcp_host["resource_url"],
                     http_client=http_client,
-                ) as (read_stream, write_stream):
-                    async with ClientSession(read_stream, write_stream) as session:
-                        await session.initialize()
-                        tools = await session.list_tools()
-                        query_tool = next(tool for tool in tools.tools if tool.name == "d2d_query")
-                        properties = query_tool.inputSchema.get("properties", {})
-                        assert set(properties) == {"question"}
-                        assert not {
-                            "tenant_id",
-                            "user_id",
-                            "role",
-                            "capabilities",
-                            "budget",
-                        }.intersection(properties)
+                ) as (read_stream, write_stream),
+                ClientSession(read_stream, write_stream) as session,
+            ):
+                await session.initialize()
+                tools = await session.list_tools()
+                query_tool = next(tool for tool in tools.tools if tool.name == "d2d_query")
+                properties = query_tool.inputSchema.get("properties", {})
+                assert set(properties) == {"question"}
+                assert not {
+                    "tenant_id",
+                    "user_id",
+                    "role",
+                    "capabilities",
+                    "budget",
+                }.intersection(properties)
 
-                        result = await session.call_tool(
-                            "d2d_query",
-                            {"question": "How many orders were placed?"},
-                        )
-                        assert result.isError is not True
-                        assert mcp_host["engine"].query_contexts
-                        context = mcp_host["engine"].query_contexts[-1]
-                        assert context.subject_id == mcp_host["user"].user_id
-                        assert context.tenant_id == "local"
-                        assert "query:execute" in context.capabilities
+                result = await session.call_tool(
+                    "d2d_query",
+                    {"question": "How many orders were placed?"},
+                )
+                assert result.isError is not True
+                assert mcp_host["engine"].query_contexts
+                context = mcp_host["engine"].query_contexts[-1]
+                assert context.subject_id == mcp_host["user"].user_id
+                assert context.tenant_id == "local"
+                assert "query:execute" in context.capabilities
 
         with sqlite3.connect(mcp_host["auth_store"].path) as connection:
             active_sessions = int(
@@ -260,24 +255,26 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host) -> None:
                 scope="mcp:connect",
                 issuer=mcp_host["public_url"],
             )
-            async with httpx2.AsyncClient(
-                auth=oauth,
-                transport=transport,
-                base_url=mcp_host["public_url"],
-                timeout=30.0,
-                trust_env=False,
-            ) as http_client:
-                async with streamable_http_client(
+            async with (
+                httpx2.AsyncClient(
+                    auth=oauth,
+                    transport=transport,
+                    base_url=mcp_host["public_url"],
+                    timeout=30.0,
+                    trust_env=False,
+                ) as http_client,
+                streamable_http_client(
                     mcp_host["resource_url"],
                     http_client=http_client,
-                ) as (read_stream, write_stream):
-                    async with ClientSession(read_stream, write_stream) as session:
-                        await session.initialize()
-                        result = await session.call_tool(
-                            "d2d_query",
-                            {"question": "This request must not reach Engine."},
-                        )
-                        assert result.isError is True
+                ) as (read_stream, write_stream),
+                ClientSession(read_stream, write_stream) as session,
+            ):
+                await session.initialize()
+                result = await session.call_tool(
+                    "d2d_query",
+                    {"question": "This request must not reach Engine."},
+                )
+                assert result.isError is True
         assert mcp_host["engine"].query_contexts == []
 
     asyncio.run(run())
