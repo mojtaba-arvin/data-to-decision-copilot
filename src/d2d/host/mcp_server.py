@@ -206,10 +206,13 @@ def _parse_public_url(public_url: str, *, bind_host: str, port: int) -> tuple[st
         or parsed.fragment
     ):
         raise ValueError("public MCP URL must be an origin without a path, query, or fragment")
-    if parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise ValueError("remote MCP URLs must use HTTPS")
     if bind_host not in {"127.0.0.1", "::1"}:
         raise ValueError("the MCP listener must bind to loopback; use a TLS reverse proxy for remote access")
+    if parsed.scheme == "http" and (
+        parsed.hostname not in {bind_host, "localhost"}
+        or parsed.port != port
+    ):
+        raise ValueError("plain HTTP MCP URLs must match the loopback listener and port")
     issuer_url = f"{parsed.scheme}://{parsed.netloc}"
     resource_url = f"{issuer_url}/mcp"
     local_origin = f"http://{bind_host}:{port}"
