@@ -45,7 +45,7 @@ Tool schemas do not accept tenant IDs, user IDs, roles, capabilities, budgets, o
 
 ## Deployment boundary
 
-One MCP endpoint is bound to one tenant root and one fixed tenant resource; multi-tenant deployments run one MCP service per tenant rather than multiplexing tenant roots inside a process. The browser and MCP transports may run as separate processes in one host/network namespace, sharing the protected tenant root. The MCP process opens only the local-user and MCP credential stores; it does not open the Engine or acquire the tenant process lock. Docker Compose wiring, health dependencies, shared-volume permissions, and a clean-machine browser-to-MCP acceptance run are tracked by #338.
+One MCP endpoint is bound to one tenant identity, one fixed resource URL, and one protected auth-store root; multi-tenant deployments run one MCP service per tenant rather than multiplexing tenants inside a process. The auth-store root needs only the shared local-user database and the MCP credential database. A deployment can mount that auth volume into the MCP process at a separate root and leave catalog, evidence, history, archive, and Engine data volumes unmounted. The browser and MCP processes share a host/network namespace so the MCP adapter can reach the browser host over loopback. The MCP process does not open the Engine or acquire the tenant process lock. Docker Compose wiring, health dependencies, shared-volume permissions, and a clean-machine browser-to-MCP acceptance run are tracked by #338.
 
 The optional MCP SDK is installed with `pip install '.[mcp]'`. The base install and browser-only host do not require it.
 
@@ -66,11 +66,11 @@ d2d host mcp client-create \
 
 The command prints the client secret once. Store it in the MCP client's secret manager; do not put it in source control, Compose files, or logs.
 
-Run the MCP host alongside the browser host:
+Run the MCP host alongside the browser host. The `auth.sqlite` file must be the same LocalAuthStore database used by the browser host; a container deployment can mount the auth volume at `/var/lib/d2d/tenant-a/auth` for the browser host and at `/var/lib/d2d/tenant-a-auth` for the MCP host, without mounting the tenant data volume into the MCP container:
 
 ```sh
 d2d host mcp serve \
-  --tenant-root /var/lib/d2d/tenant-a \
+  --tenant-root /var/lib/d2d/tenant-a-auth \
   --auth-db auth.sqlite \
   --mcp-auth-db mcp-auth.sqlite \
   --tenant-id tenant-a \
