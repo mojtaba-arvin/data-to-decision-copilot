@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Literal, cast
 from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
 from d2d.core.query_planning import QueryBudgetExceededError
 from d2d.protocols import EventSink
-from d2d.runtime_services import LoggingEventSink, SystemClock
 from d2d.runtime_metrics import Outcome, TenantRuntimeMetrics, collect_process_metrics
+from d2d.runtime_services import LoggingEventSink, SystemClock
 
 if TYPE_CHECKING:
     from d2d.application import CopilotService
