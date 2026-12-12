@@ -2,7 +2,7 @@ services:
   copilot:
     image: ${D2D_IMAGE:-ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest}
     pull_policy: ${D2D_PULL_POLICY:-always}
-    container_name: data-to-decision-copilot
+    container_name: ${D2D_CONTAINER_NAME:-data-to-decision-copilot}
     restart: unless-stopped
     init: true
     environment:
@@ -40,7 +40,7 @@ services:
   mcp:
     image: ${D2D_IMAGE:-ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest}
     pull_policy: ${D2D_PULL_POLICY:-always}
-    container_name: data-to-decision-copilot-mcp
+    container_name: ${D2D_MCP_CONTAINER_NAME:-data-to-decision-copilot-mcp}
     profiles:
       - mcp
     restart: unless-stopped
