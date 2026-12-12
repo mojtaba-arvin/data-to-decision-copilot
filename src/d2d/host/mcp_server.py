@@ -76,7 +76,7 @@ class _ClientAuthLimiter:
             if attempts is None:
                 if len(self._attempts) >= self._max_keys:
                     self._attempts.popitem(last=False)
-                attempts = deque()
+                attempts = deque[float]()
                 self._attempts[key] = attempts
             else:
                 self._attempts.move_to_end(key)
@@ -397,7 +397,6 @@ def create_mcp_app(
         issuer_url=issuer_url,
         resource_server_url=resource_url,
         required_scopes=["mcp:connect"],
-        scopes_supported=list(MCP_SCOPES),
         validate_token_resource=True,
     )
     server = MCPServer(
