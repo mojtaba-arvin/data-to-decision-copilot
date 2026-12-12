@@ -343,10 +343,6 @@ class LocalAuthStore:
                 "credential database connection failed"
             ) from exc
 
-        if connection is None:
-            raise HostAuthConfigurationError(
-                "credential database connection was not established"
-            )
         try:
             yield connection
         finally:
