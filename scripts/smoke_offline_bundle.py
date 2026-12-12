@@ -7,12 +7,9 @@ import argparse
 import hashlib
 import json
 import os
-import platform
 import subprocess
-import sys
 import tempfile
 import venv
-from importlib.metadata import version
 from pathlib import Path
 
 
