@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,14 @@ def _client_create(args: Any) -> int:
         owner_user_id=owner.user_id,
         scopes=tuple(args.scope),
         expires_in_seconds=args.expires_in_days * 24 * 60 * 60,
+    )
+    logger.info(
+        "mcp.operator.client_created client_id=%s owner=%s tenant_id=%s scopes=%s expires_at=%d",
+        credentials.client_id,
+        owner.user_id,
+        credentials.tenant_id,
+        " ".join(credentials.scopes),
+        credentials.expires_at,
     )
     print(
         json.dumps(
@@ -115,6 +124,12 @@ def _client_rotate(args: Any) -> int:
     credentials = mcp_auth_store.rotate_client_secret(
         auth_store,
         client_id=args.client_id,
+    )
+    logger.info(
+        "mcp.operator.client_secret_rotated client_id=%s owner=%s tenant_id=%s",
+        credentials.client_id,
+        credentials.owner_user_id,
+        credentials.tenant_id,
     )
     print(
         json.dumps(
