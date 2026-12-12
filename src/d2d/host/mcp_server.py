@@ -346,6 +346,7 @@ def create_mcp_app(
     async def token_endpoint(request: Request) -> Response:
         remote = request.client.host if request.client is not None else "unknown"
         client_id = ""
+        rate_key = f"{remote}:unknown"
         try:
             client_id, client_secret = _basic_credentials(request)
             rate_key = f"{remote}:{client_id}"
@@ -379,8 +380,8 @@ def create_mcp_app(
                 }
             )
         except MCPClientAuthenticationError:
-            rate_key = f"{remote}:{client_id or 'unknown'}"
-            limiter.allow(rate_key)
+            if not client_id:
+                limiter.allow(rate_key)
             return _oauth_response(
                 {"error": "invalid_client"},
                 401,
@@ -395,31 +396,34 @@ def create_mcp_app(
     async def revoke_endpoint(request: Request) -> Response:
         try:
             client_id, client_secret = _basic_credentials(request)
-            client = mcp_auth_store.authenticate_client(
-                auth_store,
-                client_id=client_id,
-                client_secret=client_secret,
-            )
-            if client is None:
-                return _oauth_response(
-                    {"error": "invalid_client"},
-                    401,
-                    headers={"WWW-Authenticate": 'Basic realm="d2d-mcp"'},
-                )
-            form = await _read_oauth_form(request)
-            if set(form) - {"token", "token_type_hint"} or not form.get("token"):
-                return _oauth_response({"error": "invalid_request"}, 400)
-            mcp_auth_store.revoke_access_token(token=form["token"], client_id=client_id)
-            return Response(
-                status_code=200,
-                headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
-            )
-        except (MCPClientAuthenticationError, ValueError):
+        except MCPClientAuthenticationError:
             return _oauth_response(
                 {"error": "invalid_client"},
                 401,
                 headers={"WWW-Authenticate": 'Basic realm="d2d-mcp"'},
             )
+        client = mcp_auth_store.authenticate_client(
+            auth_store,
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        if client is None:
+            return _oauth_response(
+                {"error": "invalid_client"},
+                401,
+                headers={"WWW-Authenticate": 'Basic realm="d2d-mcp"'},
+            )
+        try:
+            form = await _read_oauth_form(request)
+        except ValueError:
+            return _oauth_response({"error": "invalid_request"}, 400)
+        if set(form) - {"token", "token_type_hint"} or not form.get("token"):
+            return _oauth_response({"error": "invalid_request"}, 400)
+        mcp_auth_store.revoke_access_token(token=form["token"], client_id=client_id)
+        return Response(
+            status_code=200,
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
 
     @server.tool(
         name="d2d_query",
