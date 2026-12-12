@@ -283,6 +283,14 @@ class MCPAuthStore:
         expires_at = now + expires_in_seconds
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            active_clients = int(
+                connection.execute(
+                    "SELECT COUNT(*) FROM mcp_clients WHERE active = 1 AND revoked_at IS NULL AND expires_at > ?",
+                    (now,),
+                ).fetchone()[0]
+            )
+            if active_clients >= 256:
+                raise MCPAuthError("tenant MCP client limit has been reached")
             connection.execute(
                 """
                 INSERT INTO mcp_clients(
@@ -391,6 +399,17 @@ class MCPAuthStore:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute("DELETE FROM mcp_access_tokens WHERE expires_at <= ?", (now,))
+            active_tokens = int(
+                connection.execute(
+                    """
+                    SELECT COUNT(*) FROM mcp_access_tokens
+                    WHERE client_id = ? AND revoked_at IS NULL AND expires_at > ?
+                    """,
+                    (client.client_id, now),
+                ).fetchone()[0]
+            )
+            if active_tokens >= 100:
+                raise MCPAuthError("client access-token limit has been reached")
             connection.execute(
                 """
                 INSERT INTO mcp_access_tokens(
@@ -517,20 +536,38 @@ class MCPAuthStore:
         *,
         client_id: str,
     ) -> MCPClientCredentials:
-        client = self.get_client(auth_store, client_id=client_id)
-        if client is None:
-            raise MCPAuthError("active MCP client does not exist")
-        client_secret = "d2d_secret_" + secrets.token_urlsafe(32)
         now = self._now()
+        client_secret = "d2d_secret_" + secrets.token_urlsafe(32)
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            connection.execute(
+            row = connection.execute(
+                "SELECT * FROM mcp_clients WHERE client_id = ?", (client_id,)
+            ).fetchone()
+            if (
+                row is None
+                or not bool(row["active"])
+                or row["revoked_at"] is not None
+                or int(row["expires_at"]) <= now
+                or str(row["tenant_id"]) != self.tenant_id
+            ):
+                connection.rollback()
+                raise MCPAuthError("active MCP client does not exist")
+            owner = self._load_active_owner(
+                auth_store, str(row["owner_user_id"]), int(row["owner_updated_at"])
+            )
+            if owner is None:
+                connection.rollback()
+                raise MCPAuthError("active MCP client owner does not exist")
+            cursor = connection.execute(
                 """
                 UPDATE mcp_clients SET client_secret_sha256 = ?
-                WHERE client_id = ? AND active = 1
+                WHERE client_id = ? AND active = 1 AND revoked_at IS NULL
                 """,
                 (_digest(client_secret), client_id),
             )
+            if cursor.rowcount != 1:
+                connection.rollback()
+                raise MCPAuthError("active MCP client does not exist")
             connection.execute(
                 """
                 UPDATE mcp_access_tokens SET revoked_at = ?
@@ -540,13 +577,13 @@ class MCPAuthStore:
             )
             connection.commit()
         return MCPClientCredentials(
-            client_id=client.client_id,
+            client_id=str(row["client_id"]),
             client_secret=client_secret,
-            owner_user_id=client.owner_user_id,
-            tenant_id=client.tenant_id,
-            scopes=client.scopes,
-            created_at=client.created_at,
-            expires_at=client.expires_at,
+            owner_user_id=owner.user_id,
+            tenant_id=self.tenant_id,
+            scopes=tuple(json.loads(str(row["scopes_json"]))),
+            created_at=int(row["created_at"]),
+            expires_at=int(row["expires_at"]),
         )
 
     def get_client(
