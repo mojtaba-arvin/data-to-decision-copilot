@@ -47,6 +47,11 @@ jobs:
         run: docker compose config --quiet
       - name: Build the end-user image
         run: docker build --pull --tag d2d-local-smoke:${{ github.sha }} .
+      - name: Build previous image for upgrade and rollback acceptance
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 276de1a20592aaa6376a5ea27639813e531ed7b5
+          git archive --format=tar FETCH_HEAD | docker build --tag d2d-previous:${GITHUB_SHA} -
       - name: Bootstrap and start the authenticated Compose browser host
         env:
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
