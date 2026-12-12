@@ -93,7 +93,7 @@ Stop the new stack without deleting volumes. Copy the current auth database
 back to the legacy path while both volumes are mounted:
 
 ```bash
-docker compose run --rm --entrypoint python copilot -c 'import os,sqlite3; source=sqlite3.connect("file:/data/auth/auth.sqlite?mode=ro",uri=True); target=sqlite3.connect("/data/auth.sqlite"); source.backup(target); assert target.execute("PRAGMA integrity_check").fetchone()==("ok",); target.close(); source.close(); os.chmod("/data/auth.sqlite",0o600)'
+docker compose run --rm --entrypoint python copilot -c 'import os,sqlite3; source=sqlite3.connect("file:/data/auth/auth.sqlite?mode=ro",uri=True); target=sqlite3.connect("/data/auth.sqlite"); source.backup(target); assert target.execute("PRAGMA integrity_check").fetchone()==("ok",); target.close(); source.close(); os.chmod("/data/auth.sqlite",0o600); os.unlink("/data/auth/auth.sqlite"); [os.path.exists(p) and os.unlink(p) for p in ("/data/auth/auth.sqlite-wal","/data/auth/auth.sqlite-shm")]'
 ```
 
 Then restore the previous Compose file and image and start that stack. The
