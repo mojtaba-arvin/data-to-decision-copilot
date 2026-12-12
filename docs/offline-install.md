@@ -4,6 +4,26 @@ This guide prepares a deployment bundle on a connected machine and installs it
 on a machine that has no internet access. Prepare the bundle for the same
 operating system, CPU architecture, and Python minor version as the offline host.
 
+## Download a supported-release bundle
+
+Supported non-alpha releases publish a Linux x86_64 / CPython 3.13 archive named
+`data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz` and a
+matching `.sha256` sidecar in the GitHub Release assets. The published 0.0.2
+alpha predates this asset and must not be treated as having it.
+
+```bash
+sha256sum --check data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz.sha256
+mkdir offline-bundle
+tar -xzf data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz -C offline-bundle
+python3.13 offline-bundle/smoke_offline_bundle.py --bundle offline-bundle
+```
+
+The smoke verifier checks the inner `SHA256SUMS`, validates the recorded
+platform/build metadata, installs the wheel into a fresh virtual environment
+with package indexes disabled, and exercises the installed CLI demo, schema,
+and query paths. Then use the bundle's `wheelhouse/` and
+`requirements-runtime.txt` for the offline host installation below.
+
 ## 1. Build the application and runtime wheelhouse online
 
 Use Python 3.13 and a current `uv` installation:
