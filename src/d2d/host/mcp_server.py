@@ -421,6 +421,7 @@ def create_mcp_app(
         issuer_url=cast(AnyHttpUrl, issuer_url),
         resource_server_url=cast(AnyHttpUrl, resource_url),
         required_scopes=["mcp:connect"],
+        scopes_supported=list(MCP_SCOPES),
         validate_token_resource=True,
     )
     server = MCPServer(
