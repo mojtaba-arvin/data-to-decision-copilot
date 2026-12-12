@@ -234,6 +234,7 @@ jobs:
               test -s /backup/data.tar.gz
               test -s /backup/auth.tar.gz
             '
+          # Materialize listings before grep: grep -q can close a pipe early under pipefail.
           tar -tzf "${backup_dir}/data.tar.gz" > "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
           tar -tzf "${backup_dir}/auth.tar.gz" > "${RUNNER_TEMP}/d2d-auth-backup-contents.txt"
           grep -q 'analytics.duckdb' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
