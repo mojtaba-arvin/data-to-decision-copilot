@@ -430,13 +430,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_mcp_store_options(mcp_serve)
     mcp_serve.add_argument("--browser-origin", default="http://127.0.0.1:8765")
-    mcp_serve.add_argument("--public-url", default="http://127.0.0.1:8766")
+    mcp_serve.add_argument(
+        "--browser-public-origin",
+        default="http://127.0.0.1:8765",
+        help="Exact loopback origin expected by the authenticated browser host",
+    )
+    mcp_serve.add_argument(
+        "--public-url",
+        help="Exact public MCP origin; required for explicit container binds and HTTPS proxy deployments",
+    )
     mcp_serve.add_argument(
         "--host",
         default="127.0.0.1",
-        help="Bind address; only 127.0.0.1 is currently supported",
+        help="Bind address; use 0.0.0.0 only with --allow-container-bind in an isolated container",
     )
     mcp_serve.add_argument("--port", type=int, default=8766)
+    mcp_serve.add_argument(
+        "--allow-container-bind",
+        action="store_true",
+        help="Allow 0.0.0.0 only inside an isolated container with an explicit loopback HTTP or HTTPS public URL",
+    )
 
     mcp_client_create = mcp_subparsers.add_parser(
         "client-create", help="Create one local OAuth client credential pair"
