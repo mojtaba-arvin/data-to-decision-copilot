@@ -40,9 +40,43 @@ Tool schemas do not accept tenant IDs, user IDs, roles, capabilities, budgets, o
 - Request bodies are bounded to 1 MiB. Legacy Streamable HTTP sessions have a bounded idle lifetime and a maximum concurrent-session count.
 - Internal browser-host requests have explicit timeouts and never log credentials, cookies, CSRF values, request bodies, or bearer tokens.
 - Tool scopes map to existing local-user capabilities: `query:execute`, `schema:read`, `history:read`, `evidence:read`, `evidence:verify`, `trace:read`, `trace:verify`, `service:read`, and `decision:submit`, plus the transport scope `mcp:connect`.
+- Decision submission is not included implicitly: an operator must explicitly provision `decision:submit` for a client. The tool forwards caller-supplied proposal content to the existing policy/evidence gate; it does not generate a recommendation or decision.
 
 ## Deployment boundary
 
 The browser and MCP transports may run as separate processes in one host/network namespace, sharing the protected tenant root. The MCP process opens only the local-user and MCP credential stores; it does not open the Engine or acquire the tenant process lock. Docker Compose wiring, health dependencies, shared-volume permissions, and a clean-machine browser-to-MCP acceptance run are tracked by #338.
 
 The optional MCP SDK is installed with `pip install '.[mcp]'`. The base install and browser-only host do not require it.
+
+## Operator commands
+
+Create a client for an active local user. Repeat `--scope` only for capabilities that the client should receive; the owner must already have each capability:
+
+```sh
+d2d host mcp client-create \
+  --tenant-root /var/lib/d2d/tenant-a \
+  --auth-db auth.sqlite \
+  --mcp-auth-db mcp-auth.sqlite \
+  --tenant-id tenant-a \
+  --owner analyst \
+  --scope mcp:connect \
+  --scope query:execute
+```
+
+The command prints the client secret once. Store it in the MCP client's secret manager; do not put it in source control, Compose files, or logs.
+
+Run the MCP host alongside the browser host:
+
+```sh
+d2d host mcp serve \
+  --tenant-root /var/lib/d2d/tenant-a \
+  --auth-db auth.sqlite \
+  --mcp-auth-db mcp-auth.sqlite \
+  --tenant-id tenant-a \
+  --browser-origin http://127.0.0.1:8765 \
+  --public-url http://127.0.0.1:8766
+```
+
+For remote clients, keep the listener on loopback and set `--public-url` to the external HTTPS origin terminated by a reverse proxy. The proxy must preserve the public Host and Origin values and must not log Authorization headers or token request bodies.
+
+Rotate or revoke a client with `d2d host mcp client-rotate` or `d2d host mcp client-revoke`, using the same tenant/database options and `--client-id`. Listing clients never returns secrets.
