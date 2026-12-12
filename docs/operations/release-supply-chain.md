@@ -46,8 +46,8 @@ python3.13 offline-bundle/smoke_offline_bundle.py --bundle offline-bundle
 
 The archive contains the exact application wheel/sdist, Linux runtime wheelhouse,
 dependency manifest, build metadata (source commit, workflow run/attempt,
-runner, architecture, and Python patch version), verifier, operator guide, and
-an inner checksum manifest. The offline consumer job exercises the same
+runner, architecture, and Python patch version), verifier, public Engine
+quickstart acceptance example, operator guide, and an inner checksum manifest. The offline consumer job exercises the same
 no-index install and CLI journey without checking out source. The offline
 bundle's provenance attestation binds the outer archive digest to the tagged
 source/workflow; its inner hashes bind the contents.
