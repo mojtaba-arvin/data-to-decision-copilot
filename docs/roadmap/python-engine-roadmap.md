@@ -48,6 +48,8 @@ Exit: each deployment profile has exact supported topology, threat model, and ad
 ## Phase 5 — Reference integrations and Docker E2E (#251) — complete
 
 - CLI, REST, MCP and browser UI remain optional reference consumers.
+- The authenticated remote Streamable HTTP MCP host is a separate opt-in adapter tracked by #336: one endpoint per tenant root, locally provisioned OAuth client credentials, role-intersected tool scopes, and identity forwarded through the existing browser host without opening a second Engine.
+- Docker Compose deployment, shared-volume permissions, health ordering, and clean-machine MCP acceptance for that remote adapter remain tracked by #338.
 - Docker Compose is the no-Git local quickstart and end-to-end acceptance harness.
 - CI builds and installs the wheel, exercises query → evidence → decision trace, restart persistence, and backup/restore.
 
