@@ -94,6 +94,7 @@ jobs:
       - name: Include offline verifier and operator instructions
         run: |
           cp scripts/smoke_offline_bundle.py deployment-bundle/
+          cp examples/python/quickstart.py deployment-bundle/public-engine-quickstart.py
           cp docs/offline-install.md deployment-bundle/
           cp docs/support/platform-matrix.md deployment-bundle/
       - name: Record source, platform, and artifact metadata
