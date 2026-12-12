@@ -36,7 +36,7 @@ requires exact-candidate CI and its applicable authorization.
 - [ ] Prompt-injection regression tests fail closed at the model-to-QueryPlan boundary.
 - [ ] CSV/Parquet path, symlink, file-size, and malformed-input tests pass.
 - [ ] Evidence and DecisionTrace tamper-detection tests pass.
-- [x] The shared-bearer remote REST profile is limited to a trusted single-tenant deployment using TLS; the installed drill rejects an unsafe wildcard bind before store creation and verifies the loopback-only listener (PR #164). A separate opt-in Linux single-process tenant REST profile binds host-authenticated principals to tenant-specific Engine/store resources; its adversarial cross-tenant acceptance is complete in #236, with the Engine identity/capability/budget contract in #252 and REST principal mapping in #273. This does not provide multi-replica/active-active support: the supported topology remains one active process per tenant data root until #276 is complete. Browser sessions, MCP caller authentication, and credential lifecycle remain embedding-host responsibilities. Do not expose the service to untrusted users or networks without the embedding host's identity/session controls.
+- [x] The shared-bearer remote REST profile remains limited to trusted single-tenant TLS deployments (PR #164). The opt-in Linux tenant REST profile binds host-authenticated principals to tenant-specific Engine/store resources (#236, #252, #273). The optional first-party browser host now supplies explicit first-admin bootstrap, secure sessions, local user lifecycle, CSRF/Host/Origin checks, and role authorization (#335; PR #367). The optional remote MCP host now supplies OAuth 2.1 client credentials, resource-bound tokens, server-derived tenant/principal identity, scoped tools, and credential revocation (#336; PR #368). Their Compose integration and clean-machine acceptance passed on exact PR #369 head. This does not qualify multi-replica/active-active operation: keep one active process per tenant data root until #276 passes. Remote ingress still requires the documented TLS-terminating proxy and allowlists; do not expose unauthenticated or loopback-default services directly to untrusted networks.
   - [ ] Customer firewall/routing policy and external trusted-source probes require real environment evidence (Issue #166); CI does not simulate customer approval. Use the [customer network-perimeter acceptance record](operations/customer-network-perimeter-acceptance.md) for each deployment.
 - [ ] Query-history retention and sensitive-question storage are documented for the deployment.
 - [ ] Dependency vulnerability audit has no unreviewed findings.
@@ -229,16 +229,20 @@ recovery procedure is documented in
 
 ### Deployment boundary
 
-- [ ] Remote service remains single-tenant while shared-token authentication
-  is the only remote identity mechanism.
-- [ ] OS/container policy provides filesystem and network confinement before
-  accepting hostile catalogs; a supervised worker process alone is not a
-  complete sandbox.
-- [ ] Autonomous decision generation remains disabled until the Persian/English
-  semantic-verification release thresholds are met.
-  - [ ] PR #97 adds an isolated structured DecisionPlan contract only; no default
-    wiring, DecisionTrace persistence, or production semantic verifier is supplied.
-    Issue #31 remains the release gate and Issue #35 remains open.
+- [x] The authenticated browser/MCP host path is implemented and covered by
+  clean-machine Compose acceptance (#335, #336, #338; PRs #367–#369). Keep the
+  shared-bearer REST profile documented as trusted single-tenant only; do not
+  conflate it with the first-party browser identity boundary.
+- [ ] Multi-replica/active-active deployment remains disabled. The supported
+  topology is one active process per tenant storage root until distributed
+  fencing and stale-owner acceptance in #276 pass.
+- [ ] OS/container policy must provide filesystem and network confinement
+  before accepting hostile catalogs; a supervised worker process alone is not
+  a complete sandbox.
+- [x] Autonomous/model-generated decision planning is excluded from the
+  current product scope. Issues #31 and #35 were closed as `not_planned`;
+  keep the capability disabled unless a separately scoped feature is approved
+  with an automated verifier and explicit release policy.
 - [x] Core paired-journal rotation, checkpoint advancement, crash recovery, restore, and startup trust are implemented (#37; PRs #183, #186, #187, #190, #193). Exact-head CI runs #46600798921 and #46604831262 passed all required jobs.
 - [x] Independently located redundant archive-copy verification is implemented in #194 (PR #196). Verification records operator-declared failure domains; it does not prove off-site placement or durability.
 - [x] Signed retained-prefix anchors (#199) and independently located redundant-copy verification (#194) are implemented.
