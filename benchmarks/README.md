@@ -46,6 +46,12 @@ Each JSON report records:
 - Process CPU time, peak RSS, DuckDB memory/thread configuration, and query-stage median/p95 latency.
 - Evidence-journal records/bytes and total logical file growth in the isolated benchmark directory.
 
+A measured 2026-12-12 baseline, with the exact source SHA, image-config
+digest, workflow artifact digest, and interpretation limits, is published in
+[the tenant runtime sizing baseline](results/2026-12-12-tenant-runtime-baseline.md).
+The baseline is tied to its recorded benchmark source commit; later runs should
+be compared as new observations rather than silently replacing that record.
+
 The Docker acceptance workflow runs all three profiles in separate offline
 containers with `--cpus=2 --memory=2g --pids-limit=64`, DuckDB memory limited
 to 256 MB, one DuckDB thread, and temporary spill disabled. It verifies that
