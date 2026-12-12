@@ -52,8 +52,10 @@ def _bootstrap(args: Any) -> int:
 def _serve(args: Any) -> int:
     if sys.platform != "linux":
         raise RuntimeError("d2d host serve requires Linux tenant-process fencing")
-    if args.host != "127.0.0.1":
-        raise ValueError("the reference host currently binds only to 127.0.0.1")
+    if args.host != "127.0.0.1" and not (
+        args.host == "0.0.0.0" and args.allow_container_bind
+    ):
+        raise ValueError("non-loopback host binds require --allow-container-bind")
     if isinstance(args.port, bool) or not 1 <= args.port <= 65535:
         raise ValueError("port must be between 1 and 65535")
 
@@ -129,6 +131,8 @@ def _serve(args: Any) -> int:
             host=args.host,
             port=args.port,
             budget=budget,
+            public_origin=args.public_origin,
+            allow_container_bind=args.allow_container_bind,
         )
         print(f"Authenticated browser host listening on {server.allowed_origin}")
         server.serve_forever()
