@@ -134,6 +134,12 @@ jobs:
           chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
           echo "D2D_MCP_RESTRICTED_CLIENT_ID=${restricted_id}" >> "${GITHUB_ENV}"
           docker compose --profile mcp up -d
+          test "$(docker inspect --format '{{.HostConfig.Memory}}' data-to-decision-copilot)" = 2147483648
+          test "$(docker inspect --format '{{.HostConfig.NanoCpus}}' data-to-decision-copilot)" = 2000000000
+          test "$(docker inspect --format '{{.HostConfig.PidsLimit}}' data-to-decision-copilot)" = 64
+          test "$(docker inspect --format '{{.HostConfig.Memory}}' data-to-decision-copilot-mcp)" = 1073741824
+          test "$(docker inspect --format '{{.HostConfig.NanoCpus}}' data-to-decision-copilot-mcp)" = 1000000000
+          test "$(docker inspect --format '{{.HostConfig.PidsLimit}}' data-to-decision-copilot-mcp)" = 64
           ready=0
           for attempt in $(seq 1 30); do
             if docker compose exec -T mcp python -c 'import socket; s=socket.create_connection(("127.0.0.1",8766),1); s.close()'; then
@@ -203,7 +209,7 @@ jobs:
               exit 1
             fi
           done
-          printf '%s\n' 'mcp_profile=opt-in' 'mcp_client_credentials=passed' 'mcp_scope_denial=passed' 'mcp_cross_tenant_client_denial=passed' 'mcp_client_revocation=passed' 'mcp_browser_host_forwarding=passed' 'mcp_loopback_port_binding=passed' 'mcp_auth_volume_isolated_from_data=passed' 'container_logs_and_artifacts_secret_scan=passed' >> artifacts/docker-acceptance.txt
+          printf '%s\n' 'mcp_profile=opt-in' 'mcp_client_credentials=passed' 'mcp_scope_denial=passed' 'mcp_cross_tenant_client_denial=passed' 'mcp_client_revocation=passed' 'compose_resource_limits=passed' 'mcp_browser_host_forwarding=passed' 'mcp_loopback_port_binding=passed' 'mcp_auth_volume_isolated_from_data=passed' 'container_logs_and_artifacts_secret_scan=passed' >> artifacts/docker-acceptance.txt
       - name: Verify full tenant-volume backup and restore
         env:
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
