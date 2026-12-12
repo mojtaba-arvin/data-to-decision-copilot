@@ -14,9 +14,16 @@ the first administrator interactively (no default password is shipped):
 
 ```sh
 docker compose run --rm --entrypoint d2d copilot host bootstrap \
-  --tenant-root /data --auth-db /data/auth.sqlite --tenant-id local --username admin
+  --tenant-root /data --auth-db /data/auth/auth.sqlite --tenant-id local --username admin
 docker compose up -d
 ```
+
+The optional authenticated MCP Streamable HTTP endpoint is available through
+`docker compose --profile mcp up -d`. Provision a client first with
+`d2d host mcp client-create`; the client secret is displayed once. See
+[the local Docker guide](docs/operations/local-docker-install.md) for scopes,
+revocation, TLS proxy configuration, and full data/auth-volume backup and
+restore.
 
 Open [http://localhost:8765](http://localhost:8765) and sign in with the
 administrator credentials you just created. On first start the container
