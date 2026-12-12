@@ -37,7 +37,6 @@ from d2d.host.mcp_auth import (
     MCPClientAuthenticationError,
 )
 
-
 logger = logging.getLogger("d2d.host.mcp")
 
 
