@@ -51,7 +51,7 @@ requires exact-candidate CI and its applicable authorization.
 ## Packaging and operations
 
 - [ ] Wheel and source distribution build from the exact candidate commit.
-- [ ] Offline wheelhouse installation is verified on the target OS/architecture/Python version.
+- [ ] The exact-candidate offline bundle (wheel, sdist, Linux runtime wheelhouse, build metadata, and inner SHA-256 manifest) installs and exercises the CLI with package indexes disabled; the published archive digest and provenance are independently verified.
 - [ ] If Ollama is used, the exact local model tag and real-inference smoke result are recorded separately from mocked CI.
 - [ ] Benchmark results record row count, iterations, platform, Python, DuckDB, and model metadata where applicable.
 - [ ] DuckDB execution is deployed with OS/container isolation for untrusted workloads; DuckDB memory limits are not treated as an OS sandbox.
