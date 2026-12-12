@@ -186,7 +186,12 @@ def test_user_mutation_invalidates_client_and_tokens(tmp_path) -> None:
 
 def test_user_disable_and_reenable_does_not_restore_old_client(tmp_path) -> None:
     clock = Clock()
-    auth_store, mcp_store, user = _stores(tmp_path, clock=clock)
+    auth_store, mcp_store, _admin = _stores(tmp_path, clock=clock)
+    user = auth_store.create_user(
+        "analyst",
+        "analyst-password-123",
+        roles=("analyst",),
+    )
     client = mcp_store.create_client(
         auth_store,
         owner_user_id=user.user_id,
