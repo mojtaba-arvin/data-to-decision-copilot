@@ -71,9 +71,11 @@ same default data-volume name for a checkout in the
 1. Stop the old stack with `docker compose down`. Do **not** use
    `--volumes`; the existing data volume must be retained.
 2. Back up the old data volume before upgrading.
-3. If the old stack used a custom Compose project name or volume name, set
-   `D2D_DATA_VOLUME` in `.env` to the exact existing Docker volume name.
-   The default is `data-to-decision-copilot_d2d-data`.
+3. If the old Compose project name was not `data-to-decision-copilot`
+   (for example, the file was downloaded into a differently named folder), or
+   the volume name was customized, set `D2D_DATA_VOLUME` in `.env` to the
+   exact existing Docker volume name. The default is
+   `data-to-decision-copilot_d2d-data`.
 4. Start the new Compose stack. Before the browser host becomes healthy, its
    entrypoint uses SQLite's backup API to copy the legacy auth database into
    `/data/auth/auth.sqlite`, runs an integrity check, applies private file
