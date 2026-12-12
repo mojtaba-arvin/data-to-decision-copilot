@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
 import json
 import logging
@@ -483,6 +484,40 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any
                     content="x" * (16 * 1024 + 1),
                 )
                 assert oversized.status_code == HTTPStatus.BAD_REQUEST
+
+    _run_async_test(run())
+
+
+def test_oauth_revocation_authentication_is_rate_limited(
+    mcp_host: dict[str, Any],
+) -> None:
+    async def run() -> None:
+        credentials = mcp_host["mcp_auth_store"].create_client(
+            mcp_host["auth_store"],
+            owner_user_id=mcp_host["user"].user_id,
+            scopes=("mcp:connect",),
+        )
+        encoded = base64.b64encode(
+            f"{credentials.client_id}:incorrect-secret".encode("utf-8")
+        ).decode("ascii")
+        async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
+            transport = httpx2.ASGITransport(app=mcp_host["app"])
+            async with httpx2.AsyncClient(
+                transport=transport,
+                base_url=mcp_host["public_url"],
+                timeout=10.0,
+                trust_env=False,
+            ) as client:
+                for attempt in range(11):
+                    response = await client.post(
+                        "/revoke",
+                        headers={"Authorization": f"Basic {encoded}"},
+                        data={"token": "unknown-token"},
+                    )
+                    if attempt < 10:
+                        assert response.status_code == HTTPStatus.UNAUTHORIZED
+                    else:
+                        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
 
     _run_async_test(run())
 
