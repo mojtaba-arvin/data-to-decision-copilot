@@ -43,6 +43,8 @@ jobs:
           echo "::add-mask::${viewer_password}"
           echo "D2D_TENANT_B_PASSWORD=${tenant_b_password}" >> "${GITHUB_ENV}"
           echo "D2D_VIEWER_PASSWORD=${viewer_password}" >> "${GITHUB_ENV}"
+      - name: Validate standalone Compose file
+        run: docker compose config --quiet
       - name: Build the end-user image
         run: docker build --pull --tag d2d-local-smoke:${{ github.sha }} .
       - name: Bootstrap and start the authenticated Compose browser host
@@ -254,6 +256,23 @@ jobs:
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
           D2D_E2E_CONTAINER: data-to-decision-copilot
         run: node tests/browser/host-auth.spec.mjs
+      - name: Verify no secrets in final restored logs or artifacts
+        env:
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+        run: |
+          set -euo pipefail
+          logs="$(docker compose logs --no-color copilot mcp)"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${D2D_MCP_CLIENT_SECRET}"; do
+            if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
+              echo "ERROR: a test secret appeared in final container logs" >&2
+              exit 1
+            fi
+            if grep -R -Fq -- "${secret}" artifacts; then
+              echo "ERROR: a test secret appeared in final uploaded artifacts" >&2
+              exit 1
+            fi
+          done
+          printf '%s\n' 'post_restore_secret_scan=passed' >> artifacts/docker-acceptance.txt
       - name: Record image identity and size
         run: |
           set -euo pipefail
