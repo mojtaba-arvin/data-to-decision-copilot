@@ -237,7 +237,9 @@ def test_secret_rotation_revokes_previous_access_tokens(tmp_path) -> None:
 
 def test_client_creation_rejects_cross_tenant_owner(tmp_path) -> None:
     auth_store, _, user = _stores(tmp_path, tenant_id="tenant-a")
-    other_store = MCPAuthStore(tmp_path / "tenant-b" / "mcp-auth.sqlite", tenant_id="tenant-b")
+    other_root = tmp_path / "tenant-b"
+    other_root.mkdir(mode=0o700)
+    other_store = MCPAuthStore(other_root / "mcp-auth.sqlite", tenant_id="tenant-b")
     with pytest.raises(MCPAuthError, match="active user in this tenant"):
         other_store.create_client(
             auth_store,
