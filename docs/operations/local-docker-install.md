@@ -192,8 +192,8 @@ full-volume procedure additionally includes the separate local-auth and MCP
 credential databases.
 
 The default volume names are
-`data-to-decision-copilot-data` and
-`data-to-decision-copilot-auth`. If you override `D2D_DATA_VOLUME` or
+`data-to-decision-copilot_d2d-data` and
+`data-to-decision-copilot_d2d-auth`. If you override `D2D_DATA_VOLUME` or
 `D2D_AUTH_VOLUME`, substitute those names below.
 
 ```sh
@@ -202,8 +202,8 @@ mkdir -p backups
 chmod 0777 backups
 
 docker run --rm --read-only \
-  --mount type=volume,source=data-to-decision-copilot-data,target=/data,readonly \
-  --mount type=volume,source=data-to-decision-copilot-auth,target=/auth,readonly \
+  --mount type=volume,source=data-to-decision-copilot_d2d-data,target=/data,readonly \
+  --mount type=volume,source=data-to-decision-copilot_d2d-auth,target=/auth,readonly \
   --mount type=bind,source="$PWD/backups",target=/backup \
   --entrypoint sh ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest -c '
     set -eu
@@ -219,9 +219,9 @@ it must not be published as a CI artifact or stored in an untrusted location.
 To restore both volumes from those archives:
 
 ```sh
-docker volume rm data-to-decision-copilot-data data-to-decision-copilot-auth
-docker volume create data-to-decision-copilot-data
-docker volume create data-to-decision-copilot-auth
+docker volume rm data-to-decision-copilot_d2d-data data-to-decision-copilot_d2d-auth
+docker volume create data-to-decision-copilot_d2d-data
+docker volume create data-to-decision-copilot_d2d-auth
 
 docker run --rm --user 0:0 --read-only \
   --mount type=volume,source=data-to-decision-copilot-data,target=/data \
@@ -263,12 +263,12 @@ docker compose --profile mcp up -d
 ```
 
 For repeatable deployments, pin the image to a published `sha-<commit>` or
-release tag instead of `latest`. To roll back, restore the previous image
-reference and start the services again. If the new image performed a
-non-backward-compatible data migration, stop the services and restore both
-pre-update volumes before starting the previous image. Until the schema
-compatibility and stable-release gates are complete, do not assume that
-rolling back the image alone reverses a database migration.
+release tag instead of `latest`. The legacy single-volume auth migration and
+its reverse copy are documented above. For any other non-backward-compatible
+data migration, stop the services and restore both pre-update volumes before
+starting the previous image. Until the schema compatibility and stable-release
+gates are complete, do not assume that rolling back the image alone reverses
+a database migration.
 
 ## Inspect storage usage
 
