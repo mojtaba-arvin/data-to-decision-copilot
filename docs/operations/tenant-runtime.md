@@ -136,6 +136,11 @@ shared by every tenant in that process; deployment sizing must preserve the
 single-process-per-tenant-root boundary unless a separate isolation design is
 reviewed and accepted.
 
+The measured 2026-12-12 synthetic baseline reached 1,000,000 rows at 115.82
+MiB peak RSS and 2.543 MiB logical file growth under the reference envelope.
+See the [full baseline and its provenance](../../benchmarks/results/2026-12-12-tenant-runtime-baseline.md)
+before using it in a deployment-sizing decision.
+
 ## Recovery
 
 ### Non-destructive migration from an existing single-tenant installation
