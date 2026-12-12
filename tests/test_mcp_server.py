@@ -431,6 +431,24 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any
                 )
                 assert issued.status_code == HTTPStatus.OK
                 access_token = issued.json()["access_token"]
+
+                rejected_revoke_host = await client.post(
+                    "/revoke",
+                    headers={"Host": "attacker.example"},
+                    data={"token": access_token},
+                )
+                assert rejected_revoke_host.status_code == HTTPStatus.MISDIRECTED_REQUEST
+                rejected_revoke_origin = await client.post(
+                    "/revoke",
+                    headers={"Origin": "https://attacker.example"},
+                    data={"token": access_token},
+                )
+                assert rejected_revoke_origin.status_code == HTTPStatus.FORBIDDEN
+                assert mcp_host["mcp_auth_store"].verify_access_token(
+                    mcp_host["auth_store"],
+                    token=access_token,
+                    resource=mcp_host["resource_url"],
+                ) is not None
                 assert mcp_host["mcp_auth_store"].verify_access_token(
                     mcp_host["auth_store"],
                     token=access_token,
