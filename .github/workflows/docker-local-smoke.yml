@@ -234,12 +234,14 @@ jobs:
               test -s /backup/data.tar.gz
               test -s /backup/auth.tar.gz
             '
-          tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'analytics.duckdb'
-          tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'evidence.sqlite'
-          tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'history.sqlite'
-          tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'traces.sqlite'
-          tar -tzf "${backup_dir}/auth.tar.gz" | grep -q 'auth.sqlite'
-          tar -tzf "${backup_dir}/auth.tar.gz" | grep -q 'mcp-auth.sqlite'
+          tar -tzf "${backup_dir}/data.tar.gz" > "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          tar -tzf "${backup_dir}/auth.tar.gz" > "${RUNNER_TEMP}/d2d-auth-backup-contents.txt"
+          grep -q 'analytics.duckdb' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'evidence.sqlite' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'history.sqlite' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'traces.sqlite' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'auth.sqlite' "${RUNNER_TEMP}/d2d-auth-backup-contents.txt"
+          grep -q 'mcp-auth.sqlite' "${RUNNER_TEMP}/d2d-auth-backup-contents.txt"
           tar -xzf "${backup_dir}/data.tar.gz" -C "${scan_dir}/data"
           tar -xzf "${backup_dir}/auth.tar.gz" -C "${scan_dir}/auth"
           for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
