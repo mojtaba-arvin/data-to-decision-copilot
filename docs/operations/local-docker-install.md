@@ -38,6 +38,29 @@ Signing out revokes the session. User credentials and sessions live in the
 separate auth volume; catalog, query history, evidence, and decision traces
 live in the data volume.
 
+## Resource limits
+
+The default browser host limit is 2 GiB, 2 CPU cores, and 64 processes. The
+2 GiB / 2-core / 64-process profile is measured by the Docker sizing workflow.
+The optional MCP adapter has a separate conservative ceiling of 1 GiB, 1
+core, and 64 processes; it is independently configurable and is not a
+throughput or latency guarantee.
+
+Override limits in a `.env` file beside `compose.yaml`:
+
+```dotenv
+D2D_MEMORY_LIMIT=2g
+D2D_CPU_LIMIT=2.0
+D2D_PIDS_LIMIT=64
+D2D_MCP_MEMORY_LIMIT=1g
+D2D_MCP_CPU_LIMIT=1.0
+D2D_MCP_PIDS_LIMIT=64
+```
+
+The values above are the defaults. Increase or reduce them for the host's
+available resources and workload; keep the MCP adapter's limits separate
+from the Engine-owning browser host.
+
 ## Enable the authenticated MCP endpoint
 
 MCP is opt-in. The default `docker compose up -d` does not start the MCP
