@@ -122,8 +122,8 @@ jobs:
           echo "::add-mask::${restricted_secret}"
           echo "D2D_MCP_CLIENT_ID=${client_id}" >> "${GITHUB_ENV}"
           printf '%s' "${client_secret}" > "${RUNNER_TEMP}/d2d-mcp-client-secret"
-          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
-          chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
+          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
+          chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
           echo "D2D_MCP_RESTRICTED_CLIENT_ID=${restricted_id}" >> "${GITHUB_ENV}"
           docker compose --profile mcp up -d
           ready=0
@@ -672,7 +672,7 @@ jobs:
           docker volume rm "d2d-upgrade-data-${GITHUB_RUN_ID}" "d2d-upgrade-auth-${GITHUB_RUN_ID}" 2>/dev/null || true
           docker network rm d2d-network-acceptance || true
           docker volume rm d2d-local-smoke-data || true
-          rm -rf "${RUNNER_TEMP}/d2d-volume-backup" "${RUNNER_TEMP}/d2d-volume-backup-scan" "${RUNNER_TEMP}/d2d-clean-install" "${RUNNER_TEMP}/d2d-upgrade" "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
+          rm -rf "${RUNNER_TEMP}/d2d-volume-backup" "${RUNNER_TEMP}/d2d-volume-backup-scan" "${RUNNER_TEMP}/d2d-clean-install" "${RUNNER_TEMP}/d2d-upgrade" "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
       - name: Upload Docker acceptance report
         if: always()
         uses: actions/upload-artifact@v4
