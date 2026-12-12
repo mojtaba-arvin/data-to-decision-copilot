@@ -15,7 +15,7 @@ architecture.
 | Area | Included in proposed v0.1.0 | Explicit boundary |
 |---|---|---|
 | Package/runtime | Python package, CPython 3.13, Linux x86_64 release validation | Other Python versions, OSes, and architectures are not claimed as supported until separately qualified. |
-| Offline install | Platform-specific bundle with the exact app wheel/sdist, runtime dependency wheelhouse, build metadata, and SHA-256 manifest; artifact-only offline install/query CI | Linux x86_64 / CPython 3.13 only. A wheelhouse is not portable across OS, architecture, or Python minor versions. |
+| Offline install | Platform-specific bundle with the exact app wheel/sdist, runtime dependency wheelhouse, build metadata, and SHA-256 manifest; artifact-only no-index install, public Engine Evidence/DecisionTrace, and CLI query CI | Linux x86_64 / CPython 3.13 only. A wheelhouse is not portable across OS, architecture, or Python minor versions. |
 | Engine | Embeddable Python Engine; bounded read-only DuckDB execution; typed query/evidence/trace APIs | No write SQL, autonomous recommendations, or guarantee that DuckDB limits are an OS sandbox. |
 | Deployment | No-Git Docker Compose reference host; clean install requires Docker Engine and Compose, not host Python/Node/package managers | The reference Compose profile is the supported packaged deployment path; it is not a general Kubernetes or active/active deployment contract. |
 | Browser identity | Optional first-party browser host; explicit first-admin bootstrap, login/logout, secure server-side sessions, local user lifecycle, role checks, CSRF and Host/Origin protections | One tenant identity per reference-host deployment. No default credentials, anonymous admin mode, or mandatory external identity provider. |
