@@ -65,7 +65,7 @@ jobs:
             exit 1
           fi
           docker compose up -d
-          if docker compose ps --services | grep -qx mcp; then
+          if docker compose ps --status running --services | grep -qx mcp; then
             echo "ERROR: optional MCP profile started without explicit opt-in" >&2
             exit 1
           fi
