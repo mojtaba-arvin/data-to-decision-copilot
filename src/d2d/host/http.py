@@ -172,7 +172,7 @@ section{border-top:1px solid #e1e6ee;margin-top:1.25rem;padding-top:1rem}
     $("query-section").hidden = !user.roles.includes("admin") && !user.roles.includes("analyst");
   };
   async function getLoginNonce() {
-    const response = await fetch("/api/login-nonce", {credentials:"same-origin",cache:"no-store"});
+    const response = await fetch("/api/login-nonce", {method:"POST",headers:{"Content-Type":"application/json"},body:"{}",credentials:"same-origin",cache:"no-store"});
     if (!response.ok) throw new Error("login_unavailable");
     loginNonce = (await response.json()).nonce;
   }
@@ -314,7 +314,7 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
             if self.command == "GET" and parsed.path == "/":
                 self._send_html()
                 return
-            if self.command == "GET" and parsed.path == "/api/login-nonce":
+            if self.command == "POST" and parsed.path == "/api/login-nonce":
                 self._send_json(
                     HTTPStatus.OK,
                     {"nonce": self.server.auth_store.create_login_nonce()},
@@ -382,7 +382,10 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         if content_type != "application/json":
             raise HostRequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "json_required")
-        raw_length = self.headers.get("Content-Length")
+        content_lengths = self.headers.get_all("Content-Length", [])
+        if len(content_lengths) > 1:
+            raise HostRequestError(HTTPStatus.BAD_REQUEST, "invalid_request")
+        raw_length = content_lengths[0] if content_lengths else None
         if raw_length is None:
             raise HostRequestError(HTTPStatus.LENGTH_REQUIRED, "content_length_required")
         try:
@@ -588,11 +591,14 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
                 )
                 if not changed:
                     raise HostRequestError(HTTPStatus.UNAUTHORIZED, "current_password_invalid")
+                updated_user = self.server.auth_store.get_user(session.user.user_id)
+                if updated_user is None:
+                    raise UserNotFoundError("user disappeared after password change")
                 credentials = self.server.auth_store.create_session(session.user.user_id)
                 self._send_json(
                     HTTPStatus.OK,
                     {
-                        "user": self._user_payload(self.server.auth_store.get_user(session.user.user_id)),
+                        "user": self._user_payload(updated_user),
                         "csrf_token": credentials.csrf_token,
                         "expires_at": credentials.expires_at,
                     },
