@@ -1,0 +1,37 @@
+name: Ruff autofix diagnostic
+
+on:
+  pull_request:
+    paths:
+      - "src/d2d/host/auth.py"
+      - "src/d2d/host/__init__.py"
+      - ".github/workflows/ruff-autofix-diagnostic.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ruff-autofix-diagnostic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+      - name: Install development dependencies
+        run: uv sync --locked --all-groups
+      - name: Apply Ruff import fix in the disposable runner
+        run: |
+          uv run ruff check --fix src/d2d/host/auth.py src/d2d/host/__init__.py
+          git diff -- src/d2d/host/auth.py src/d2d/host/__init__.py
+      - name: Upload the auto-fixed files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruff-autofixed-host-auth
+          path: |
+            src/d2d/host/auth.py
+            src/d2d/host/__init__.py
