@@ -241,14 +241,14 @@ try {
   }
   assert.equal(lastLoginStatus, 429, "repeated failed logins must be throttled");
 
-  const authDbPath = process.env.D2D_E2E_AUTH_DB ?? "/data/auth/auth.sqlite";
+  const authDbPath = process.env.D2D_E2E_AUTH_DB ?? "";
   assert.ok(
-    ["/data/auth/auth.sqlite", "/data/auth.sqlite"].includes(authDbPath),
+    ["", "/data/auth/auth.sqlite", "/data/auth.sqlite"].includes(authDbPath),
     "D2D_E2E_AUTH_DB must identify a supported browser-host auth database path",
   );
   execFileSync("docker", [
     "exec", "-e", `D2D_E2E_AUTH_DB=${authDbPath}`, containerName, "python", "-c",
-    "import os,sqlite3; c=sqlite3.connect(os.environ['D2D_E2E_AUTH_DB']); c.execute('UPDATE sessions SET expires_at=0'); c.commit(); c.close()",
+    "import os,sqlite3; p=os.environ.get('D2D_E2E_AUTH_DB'); candidates=[x for x in ('/data/auth/auth.sqlite','/data/auth.sqlite') if os.path.isfile(x)]; assert p or len(candidates)==1, candidates; p=p or candidates[0]; assert p in candidates, (p,candidates); c=sqlite3.connect(p); c.execute('UPDATE sessions SET expires_at=0'); c.commit(); c.close()",
   ]);
   const expiredSession = await page.request.get(`${baseUrl}/api/schema`);
   assert.equal(expiredSession.status(), 401, "expired sessions must no longer authorize Engine access");
