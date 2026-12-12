@@ -359,6 +359,44 @@ def build_parser() -> argparse.ArgumentParser:
                 "--trusted-client-cidr", action="append", default=[],
                 help="Trusted source CIDR for remote REST access; may be repeated (remote binds require at least one)",
             )
+    host = subparsers.add_parser(
+        "host",
+        help="Bootstrap and run the authenticated loopback browser reference host",
+    )
+    host_subparsers = host.add_subparsers(dest="host_action", required=True)
+    host_bootstrap = host_subparsers.add_parser(
+        "bootstrap", help="Create the first local administrator interactively"
+    )
+    host_bootstrap.add_argument("--auth-db", type=Path, required=True)
+    host_bootstrap.add_argument("--tenant-id", required=True)
+    host_bootstrap.add_argument("--username", required=True)
+
+    host_serve = host_subparsers.add_parser(
+        "serve", help="Serve the authenticated browser application on loopback"
+    )
+    host_serve.add_argument("--auth-db", type=Path, required=True)
+    host_serve.add_argument("--tenant-id", required=True)
+    host_serve.add_argument("--catalog", type=Path, required=True)
+    host_serve.add_argument("--evidence-db", type=Path)
+    host_serve.add_argument("--history-db", type=Path)
+    host_serve.add_argument("--trace-db", type=Path)
+    host_serve.add_argument("--journal-archive-dir", type=Path)
+    host_serve.add_argument("--history-max-records", type=int)
+    host_serve.add_argument("--provider", choices=("rules", "ollama"), default="rules")
+    host_serve.add_argument("--model", default="qwen3:8b")
+    host_serve.add_argument("--ollama-timeout-seconds", type=float, default=30.0)
+    host_serve.add_argument("--isolated-worker", action="store_true")
+    host_serve.add_argument("--sandbox-image")
+    host_serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address; only 127.0.0.1 is currently supported",
+    )
+    host_serve.add_argument("--port", type=int, default=8765)
+    host_serve.add_argument("--max-execution-seconds", type=float, default=30.0)
+    host_serve.add_argument("--max-rows", type=int, default=1_000)
+    host_serve.add_argument("--max-output-bytes", type=int, default=1_000_000)
+
     return parser
 
 
@@ -505,6 +543,10 @@ def reserve_journal_storage(
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "host":
+        from d2d.host.cli import run_host_command
+
+        return run_host_command(args)
     if args.command == "quota":
         from d2d.resource_usage import inspect_tenant_usage
 
