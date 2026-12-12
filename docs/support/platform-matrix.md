@@ -10,7 +10,10 @@ installed-wheel smoke, and offline wheelhouse installation is:
 | GitHub-hosted Ubuntu `ubuntu-24.04` | x86_64 | CPython 3.13 | CI-verified target | CI quality, wheel build, installed CLI smoke, and offline wheelhouse demo |
 
 The browser UI workflow separately pins `ubuntu-24.04` and Node.js 22 for
-Chromium tests. This is browser-test infrastructure evidence, not a claim that
+Chromium tests. The CI offline-bundle producer records the exact source SHA,
+runner, architecture, and Python patch version; a separate consumer job downloads
+the bundle without checking out source, verifies its inner checksums, and runs
+installation/CLI checks with package indexes disabled. This is not a claim that
 the complete runtime installation matrix has been verified on every Ubuntu
 release.
 
