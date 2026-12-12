@@ -334,14 +334,13 @@ def test_admin_user_lifecycle_routes_revoke_sessions(host: Any) -> None:
 
     analyst_session = host.auth_store.create_session(user_id)
     analyst_cookie = f"d2d_session={analyst_session.session_token}"
-    status, _, session = host.client.request(
+    status, _, _ = host.client.request(
         "POST",
         "/api/session/refresh",
         body={},
         cookie=analyst_cookie,
     )
     assert status == HTTPStatus.OK
-    analyst_csrf = session["csrf_token"]
 
     status, _, disabled = host.client.request(
         "POST",
