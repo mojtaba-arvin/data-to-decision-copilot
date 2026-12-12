@@ -548,6 +548,7 @@ jobs:
           docker rm --force d2d-local-smoke d2d-network-server || true
           docker network rm d2d-network-acceptance || true
           docker volume rm d2d-local-smoke-data || true
+          rm -rf "${RUNNER_TEMP}/d2d-volume-backup" "${RUNNER_TEMP}/d2d-volume-backup-scan" "${RUNNER_TEMP}/d2d-clean-install" "${RUNNER_TEMP}/d2d-mcp-client-secret"
       - name: Upload Docker acceptance report
         if: always()
         uses: actions/upload-artifact@v4
