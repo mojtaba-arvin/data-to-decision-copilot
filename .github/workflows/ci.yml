@@ -1,10 +1,16 @@
 name: CI
+run-name: CI / ${{ inputs.gateway_request_id || github.event.pull_request.number || github.ref_name }}
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: "Correlation ID injected by the central Gateway"
+        type: string
+        required: true
 
 permissions:
   contents: read
