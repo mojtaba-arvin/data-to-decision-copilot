@@ -7,8 +7,8 @@ import json
 import os
 import stat
 import sys
-from pathlib import Path
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from d2d.engine import Engine, EngineConfig, ExecutionBudget
