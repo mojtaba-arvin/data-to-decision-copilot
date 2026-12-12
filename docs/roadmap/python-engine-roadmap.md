@@ -49,7 +49,7 @@ Exit: each deployment profile has exact supported topology, threat model, and ad
 
 - CLI, REST, MCP and browser UI remain optional reference consumers.
 - The authenticated remote Streamable HTTP MCP host is a separate opt-in adapter tracked by #336: one endpoint per tenant root, locally provisioned OAuth client credentials, role-intersected tool scopes, and identity forwarded through the existing browser host without opening a second Engine.
-- The opt-in Compose MCP profile, separate data/auth volumes, loopback-only published ports, internal service-name routing with exact Host/Origin, health ordering, and clean-machine browser/MCP acceptance are implemented in PR #369. Acceptance covers query → evidence → caller-authored decision → trace, scope and foreign-tenant denial, revocation, full-volume backup/restore, and previous-image upgrade/rollback; #338 remains open for release-image digest, SBOM, and provenance evidence tracked by #298.
+- The opt-in Compose MCP profile, separate data/auth volumes, loopback-only published ports, internal service-name routing with exact Host/Origin, health ordering, automatic migration from the legacy single-volume auth database, and clean-machine browser/MCP acceptance are implemented in PR #369. Acceptance covers query → evidence → caller-authored decision → trace, scope and foreign-tenant denial, revocation, full-volume backup/restore, and upgrade/rollback across the legacy Compose layout; #338 remains open for release-image digest, SBOM, and provenance evidence tracked by #298.
 - Docker Compose is the no-Git local quickstart and end-to-end acceptance harness.
 - CI builds and installs the wheel, exercises query → evidence → decision trace, restart persistence, and backup/restore.
 
