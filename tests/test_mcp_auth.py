@@ -193,10 +193,11 @@ def test_user_disable_and_reenable_does_not_restore_old_client(tmp_path) -> None
         scopes=("mcp:connect", "query:execute"),
     )
 
-    clock.advance(1)
-    auth_store.disable_user(user.user_id)
-    clock.advance(1)
-    auth_store.enable_user(user.user_id)
+    original_updated_at = user.updated_at
+    disabled = auth_store.disable_user(user.user_id)
+    assert disabled.updated_at > original_updated_at
+    enabled = auth_store.enable_user(user.user_id)
+    assert enabled.updated_at > disabled.updated_at
     assert mcp_store.authenticate_client(
         auth_store,
         client_id=client.client_id,
