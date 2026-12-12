@@ -48,6 +48,7 @@ jobs:
           chmod 0777 "$RUNNER_TEMP/d2d-sizing-data"
           for profile in small moderate large; do
             docker run --rm --network none --read-only \
+              --cap-drop=ALL --security-opt=no-new-privileges:true \
               --cpus=2 --memory=2g --pids-limit=64 \
               --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" \
               --mount "type=bind,source=$RUNNER_TEMP/d2d-sizing-data,target=/tmp" \
