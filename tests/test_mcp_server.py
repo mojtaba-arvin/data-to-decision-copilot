@@ -17,10 +17,11 @@ from d2d.engine import AuthorizationError, Engine, ExecutionContext
 from d2d.host.auth import LocalAuthStore
 from d2d.host.http import create_reference_server
 from d2d.host.mcp_auth import MCPAuthStore
-from d2d.host.mcp_server import _ClientAuthLimiter, create_mcp_app
-
 httpx2 = pytest.importorskip("httpx2")
 mcp = pytest.importorskip("mcp")
+mcp_server = importlib.import_module("d2d.host.mcp_server")
+_ClientAuthLimiter = mcp_server._ClientAuthLimiter
+create_mcp_app = mcp_server.create_mcp_app
 ClientSession = mcp.ClientSession
 TokenStorage = importlib.import_module("mcp.client.auth").TokenStorage
 ClientCredentialsOAuthProvider = importlib.import_module(
