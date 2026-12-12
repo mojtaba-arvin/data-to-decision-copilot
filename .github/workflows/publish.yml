@@ -124,6 +124,7 @@ jobs:
           cp dist/*.whl dist/*.tar.gz "$bundle/"
           cp scripts/smoke_offline_bundle.py docs/offline-install.md \
             docs/support/platform-matrix.md "$bundle/"
+          cp examples/python/quickstart.py "$bundle/public-engine-quickstart.py"
           python - <<'PY'
           import hashlib
           import json
