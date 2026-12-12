@@ -7,7 +7,7 @@ import binascii
 import logging
 import sqlite3
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Awaitable
 from threading import Lock
 from typing import Any
@@ -48,29 +48,44 @@ _MCP_SESSION_IDLE_SECONDS = 15 * 60
 
 
 class _ClientAuthLimiter:
-    def __init__(self, *, max_attempts: int = 10, window_seconds: int = 60) -> None:
+    def __init__(
+        self,
+        *,
+        max_attempts: int = 10,
+        window_seconds: int = 60,
+        global_max_attempts: int = 600,
+        max_keys: int = 4096,
+    ) -> None:
         self._max_attempts = max_attempts
         self._window_seconds = window_seconds
-        self._attempts: dict[str, deque[float]] = {}
+        self._global_max_attempts = global_max_attempts
+        self._max_keys = max_keys
+        self._attempts: OrderedDict[str, deque[float]] = OrderedDict()
+        self._global_attempts: deque[float] = deque()
         self._lock = Lock()
 
     def allow(self, key: str) -> bool:
         now = time.monotonic()
         with self._lock:
-            attempts = self._attempts.setdefault(key, deque())
+            while self._global_attempts and now - self._global_attempts[0] >= self._window_seconds:
+                self._global_attempts.popleft()
+            if len(self._global_attempts) >= self._global_max_attempts:
+                return False
+            self._global_attempts.append(now)
+
+            attempts = self._attempts.get(key)
+            if attempts is None:
+                if len(self._attempts) >= self._max_keys:
+                    self._attempts.popitem(last=False)
+                attempts = deque()
+                self._attempts[key] = attempts
+            else:
+                self._attempts.move_to_end(key)
             while attempts and now - attempts[0] >= self._window_seconds:
                 attempts.popleft()
             if len(attempts) >= self._max_attempts:
                 return False
             attempts.append(now)
-            if len(self._attempts) > 4096:
-                stale = [
-                    item
-                    for item, values in self._attempts.items()
-                    if not values or now - values[-1] >= self._window_seconds
-                ]
-                for item in stale:
-                    self._attempts.pop(item, None)
             return True
 
     def clear(self, key: str) -> None:
