@@ -27,10 +27,13 @@ restore.
 
 Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and sign in with the
 administrator credentials you just created. On first start the container
-creates a synthetic sales catalog; try `count rows in sales`. Application
-data, local users, and sessions persist in a named Docker volume across
-restarts. See the [no-Git Docker installation guide](docs/operations/local-docker-install.md)
-for security boundaries and data lifecycle details.
+creates a synthetic sales catalog; try `count rows in sales`. Catalog,
+evidence, query history, and decision traces persist in the data volume;
+local users, sessions, and MCP client credentials persist in a separate auth
+volume. Existing single-volume installs migrate their browser-host database
+on first startup after an image update. See the [no-Git Docker installation
+guide](docs/operations/local-docker-install.md) for migration, rollback,
+security boundaries, and data lifecycle details.
 
 ```sh
 docker compose logs -f   # view logs
