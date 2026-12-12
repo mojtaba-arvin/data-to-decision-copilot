@@ -220,6 +220,9 @@ def test_roles_map_to_engine_capabilities() -> None:
     viewer = capabilities_for_roles(("viewer",))
 
     assert "decision:submit" in admin
+    assert "evidence:verify" in admin
+    assert "trace:verify" in admin
+    assert "evidence:read" in viewer
     assert "query:execute" in admin
     assert "query:execute" not in viewer
     with pytest.raises(ValueError):
