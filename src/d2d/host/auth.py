@@ -334,14 +334,17 @@ class LocalAuthStore:
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA journal_mode=DELETE")
             connection.execute("PRAGMA synchronous=FULL")
-            yield connection
         except sqlite3.Error as exc:
-            raise HostAuthConfigurationError(
-                "credential database operation failed"
-            ) from exc
-        finally:
             if "connection" in locals():
                 connection.close()
+            raise HostAuthConfigurationError(
+                "credential database connection failed"
+            ) from exc
+
+        try:
+            yield connection
+        finally:
+            connection.close()
 
     def _initialize_schema(self) -> None:
         with self._connect() as connection:
@@ -921,7 +924,7 @@ class LocalAuthStore:
                     connection.execute(
                         """
                         SELECT COUNT(*) FROM users
-                        WHERE active = 1 AND roles_json LIKE '%admin%'
+                        WHERE active = 1 AND instr(roles_json, '"admin"') > 0
                         """
                     ).fetchone()[0]
                 )
