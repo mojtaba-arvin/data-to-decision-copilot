@@ -407,11 +407,19 @@ class MCPAuthStore:
         requested_scopes = client.scopes if scopes is None else _normalize_scopes(scopes)
         if _MCP_CONNECT_SCOPE not in requested_scopes:
             raise MCPAuthError("mcp:connect scope is required")
-        if not set(requested_scopes).issubset(set(client.scopes)):
-            raise MCPAuthError("requested scopes exceed the registered client's permissions")
+        # Discovery advertises the host's supported scopes, not a client's private
+        # grant. OAuth permits the authorization server to return a narrower grant.
+        # Intersect the request with both the provisioned client grant and the
+        # owner's current role capabilities; never widen either boundary.
+        client_scopes = set(client.scopes)
         allowed_scopes = set(capabilities_for_roles(owner.roles)) | {_MCP_CONNECT_SCOPE}
-        if not set(requested_scopes).issubset(allowed_scopes):
-            raise MCPAuthError("requested scopes exceed the owner's current role capabilities")
+        granted_scopes = tuple(
+            scope
+            for scope in requested_scopes
+            if scope in client_scopes and scope in allowed_scopes
+        )
+        if _MCP_CONNECT_SCOPE not in granted_scopes:
+            raise MCPAuthError("client is not provisioned for mcp:connect")
 
         token = "d2d_access_" + secrets.token_urlsafe(32)
         now = self._now()
@@ -446,7 +454,7 @@ class MCPAuthStore:
                     owner.user_id,
                     owner.updated_at,
                     self.tenant_id,
-                    json.dumps(requested_scopes, separators=(",", ":")),
+                    json.dumps(granted_scopes, separators=(",", ":")),
                     resource,
                     now,
                     expires_at,
@@ -459,7 +467,7 @@ class MCPAuthStore:
             client_id=client.client_id,
             subject=owner.user_id,
             tenant_id=self.tenant_id,
-            scopes=tuple(requested_scopes),
+            scopes=granted_scopes,
             resource=resource,
             created_at=now,
             expires_at=expires_at,
