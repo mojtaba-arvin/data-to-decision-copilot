@@ -1,9 +1,33 @@
 # Changelog
 
 All notable changes are recorded here. This project follows Keep a Changelog
-principles and Semantic Versioning. Version 0.0.2 is the first planned public
-alpha baseline; 0.0.1 was superseded before PyPI publication. This is not a
-production-readiness claim.
+principles and Semantic Versioning. Version 0.0.2 is the first published public alpha baseline; 0.0.1 was
+superseded before PyPI publication. The 0.1.0 entry is a supported-release
+candidate and remains subject to Issue #234 authorization and exact-release
+evidence.
+
+## [0.1.0] - 2026-12-12
+
+### Added
+- Optional first-party authenticated browser host with explicit first-administrator bootstrap, secure server-side sessions, local user lifecycle, role authorization, CSRF protection, and Host/Origin validation.
+- Optional authenticated Streamable HTTP MCP host using OAuth 2.1 client credentials, resource-bound access tokens, server-derived principal/tenant identity, per-tool scopes, credential rotation, and revocation.
+- Tenant-isolated catalog, evidence, decision-trace, history, archive, and recovery paths, with principal execution budgets and fail-closed tenant storage quotas.
+- Runtime CPU/RSS/concurrency metrics, reproducible sizing profiles, and operator-facing tenant usage/quota reports.
+- A clean-machine Docker Compose reference-host deployment with browser/MCP integration, persistent data and auth volumes, verified backup/restore, legacy-volume migration and rollback, and configurable resource limits.
+- Additional archive integrity, signed retained-prefix, redundant-copy verification, and recovery acceptance coverage.
+- A platform-specific Linux x86_64 / CPython 3.13 offline installation bundle with a dependency wheelhouse, source/build metadata, inner SHA-256 manifest, no-index install plus public Engine Evidence/DecisionTrace verification, and release-asset provenance.
+
+### Changed
+- The proposed supported deployment boundary is a self-hosted, single-host reference deployment on Linux x86_64 with CPython 3.13; see the v0.1.0 support proposal and its explicit exclusions.
+- Browser and remote MCP remain optional host adapters; the Python Engine remains independently embeddable and does not acquire host authentication or transport dependencies by default.
+- Docker Compose defaults remain loopback-only. Remote browser/MCP ingress requires an explicitly configured TLS-terminating proxy and Host/Origin/resource allowlists.
+- Storage quotas reject unsafe admission rather than silently deleting data. Archive-prefix deletion remains disabled.
+
+### Security and operational boundaries
+- One active process per tenant storage root remains the supported topology; multi-replica/active-active deployment is not claimed until #276 is complete.
+- Autonomous/model-generated recommendations remain excluded. Decision proposals are explicitly human-authored.
+- Automatic archive/journal deletion remains disabled until #149 and #207 are independently qualified.
+- The 0.0.2 alpha is not retroactively described as having the v0.1.0 release's Python SBOM/provenance evidence. Supply-chain attestations do not imply bit-for-bit reproducible builds.
 
 ## [0.0.2] - 2026-12-03
 
