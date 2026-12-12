@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
+import logging
 import sqlite3
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -168,6 +169,8 @@ def mcp_host(tmp_path: Path):
 
 
 def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="d2d.host.mcp")
+
     async def run() -> None:
         credentials = mcp_host["mcp_auth_store"].create_client(
             mcp_host["auth_store"],
@@ -229,6 +232,9 @@ def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, ca
                 ).fetchone()[0]
             )
         assert active_sessions == 0
+        assert "mcp.tool.completed" in caplog.text
+        assert "d2d_query" in caplog.text
+        assert "How many orders were placed?" not in caplog.text
         assert credentials.client_secret not in caplog.text
         assert storage.tokens is not None
         assert storage.tokens.access_token not in caplog.text
