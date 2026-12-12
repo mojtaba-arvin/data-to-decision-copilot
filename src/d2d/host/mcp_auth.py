@@ -417,7 +417,10 @@ class MCPAuthStore:
         expires_at = now + ttl_seconds
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            connection.execute("DELETE FROM mcp_access_tokens WHERE expires_at <= ?", (now,))
+            connection.execute(
+                "DELETE FROM mcp_access_tokens WHERE expires_at <= ? OR revoked_at <= ?",
+                (now, now - 24 * 60 * 60),
+            )
             active_tokens = int(
                 connection.execute(
                     """
