@@ -275,7 +275,7 @@ def _parse_public_url(
             valid_public_host = parsed.hostname == bind_host
         if not valid_public_host or parsed.port != port:
             raise ValueError(
-                "HTTP public MCP URLs must be loopback and match the listener port"
+                "remote MCP URLs must use HTTPS and local HTTP URLs must match the loopback listener and port"
             )
     issuer_url = f"{parsed.scheme}://{parsed.netloc}"
     resource_url = f"{issuer_url}/mcp"
