@@ -150,6 +150,8 @@ class BrowserHostClient:
             "." not in internal_host
             and ":" not in internal_host
             and internal_host != "0.0.0.0"
+            and internal_host.isascii()
+            and len(internal_host) <= 63
             and bool(internal_host)
             and internal_host[0].isalnum()
             and internal_host[-1].isalnum()
