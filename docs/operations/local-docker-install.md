@@ -103,11 +103,14 @@ The first administrator is created explicitly with `d2d host bootstrap`.
 The host refuses to start until the auth database contains a bootstrapped
 administrator. Browser requests use server-side opaque sessions, HttpOnly
 cookies, CSRF checks, strict Host/Origin validation, and server-derived
-ExecutionContext capabilities. The host binds to loopback inside the container
-and the Compose port mapping binds to loopback on the Docker host. Do not
-change the mapping to `0.0.0.0:8765:8765` or expose it to an untrusted
-network. Remote access is not enabled by this profile; a separately reviewed
-TLS reverse-proxy and authenticated remote-access profile is required.
+ExecutionContext capabilities. The host binds to the container interface only through the explicit
+`--allow-container-bind` option and accepts only the configured public origin
+`http://127.0.0.1:8765`; Compose publishes that port on host loopback only.
+This exception is necessary for Docker's port forwarding to reach the service.
+Keep the Compose network private to trusted services, do not attach untrusted
+containers to it, and do not change the host mapping to
+`0.0.0.0:8765:8765`. Remote access is not enabled by this profile; a separately
+reviewed TLS reverse-proxy and authenticated remote-access profile is required.
 
 The default provider is deterministic rules; no model download, API key, or
 Ollama installation is required. Ollama can be configured separately by an
