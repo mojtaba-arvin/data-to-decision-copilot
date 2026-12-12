@@ -28,7 +28,7 @@ if [ "${D2D_HOST_MODE:-0}" = "1" ]; then
     echo "  docker compose run --rm --entrypoint d2d copilot host bootstrap --tenant-root /data --auth-db /data/auth.sqlite --tenant-id local --username admin" >&2
     exit 78
   fi
-  echo "Starting authenticated Data-to-Decision Copilot browser host on loopback."
+  echo "Starting authenticated Data-to-Decision Copilot browser host on the isolated container interface; public origin is loopback-only."
   exec d2d host serve \
     --tenant-root "$DATA_DIR" \
     --auth-db "$AUTH_DB" \
