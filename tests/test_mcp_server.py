@@ -289,6 +289,23 @@ def test_public_mcp_url_requires_https_outside_loopback() -> None:
     assert "https://mcp.example.test" in allowed_origins
 
 
+def test_protected_resource_metadata_advertises_tool_scopes(mcp_host: dict[str, Any]) -> None:
+    async def run() -> None:
+        with _running_mcp_server(mcp_host):
+            async with httpx2.AsyncClient(trust_env=False) as client:
+                response = await client.get(
+                    f"{mcp_host['public_url']}/.well-known/oauth-protected-resource/mcp"
+                )
+        assert response.status_code == 200
+        metadata = response.json()
+        assert metadata["resource"] == mcp_host["resource_url"]
+        assert "mcp:connect" in metadata["scopes_supported"]
+        assert "query:execute" in metadata["scopes_supported"]
+        assert "trace:read" in metadata["scopes_supported"]
+
+    _run_async_test(run())
+
+
 def test_oauth_rate_limiter_bounds_global_traffic_and_client_keys() -> None:
     limiter = _ClientAuthLimiter(
         max_attempts=1,
