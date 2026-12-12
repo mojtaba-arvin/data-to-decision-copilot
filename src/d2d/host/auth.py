@@ -17,7 +17,7 @@ import sqlite3
 import stat
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -196,8 +196,6 @@ def _validate_roles(roles: Sequence[str]) -> tuple[str, ...]:
 
 
 def _password_bytes(password: str) -> bytes:
-    if not isinstance(password, str):
-        raise PasswordPolicyError("password must be text")
     encoded = password.encode("utf-8")
     if len(encoded) < _MIN_PASSWORD_BYTES:
         raise PasswordPolicyError("password must contain at least 12 UTF-8 bytes")
@@ -326,7 +324,8 @@ class LocalAuthStore:
             )
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
+    def _connect(self) -> Generator[sqlite3.Connection, None, None]:
+        connection: sqlite3.Connection | None = None
         try:
             connection = sqlite3.connect(
                 self.path,
@@ -338,12 +337,16 @@ class LocalAuthStore:
             connection.execute("PRAGMA journal_mode=DELETE")
             connection.execute("PRAGMA synchronous=FULL")
         except sqlite3.Error as exc:
-            if "connection" in locals():
+            if connection is not None:
                 connection.close()
             raise HostAuthConfigurationError(
                 "credential database connection failed"
             ) from exc
 
+        if connection is None:
+            raise HostAuthConfigurationError(
+                "credential database connection was not established"
+            )
         try:
             yield connection
         finally:
