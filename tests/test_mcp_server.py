@@ -17,7 +17,7 @@ from d2d.engine import AuthorizationError, Engine, ExecutionContext
 from d2d.host.auth import LocalAuthStore
 from d2d.host.http import create_reference_server
 from d2d.host.mcp_auth import MCPAuthStore
-from d2d.host.mcp_server import create_mcp_app
+from d2d.host.mcp_server import _ClientAuthLimiter, create_mcp_app
 
 httpx2 = pytest.importorskip("httpx2")
 mcp = pytest.importorskip("mcp")
@@ -169,6 +169,18 @@ def mcp_host(tmp_path: Path):
         browser_server.shutdown()
         browser_server.server_close()
         thread.join(timeout=5)
+
+
+def test_oauth_rate_limiter_bounds_global_traffic_and_client_keys() -> None:
+    limiter = _ClientAuthLimiter(
+        max_attempts=1,
+        global_max_attempts=2,
+        max_keys=1,
+    )
+    assert limiter.allow("client-a")
+    assert limiter.allow("client-b")
+    assert not limiter.allow("client-c")
+    assert len(limiter._attempts) <= 1
 
 
 def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, caplog) -> None:
