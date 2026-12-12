@@ -56,6 +56,9 @@ jobs:
               --env "D2D_IMAGE_REF=$image" \
               --env "D2D_IMAGE_DIGEST=$image_id" \
               --env D2D_IMAGE_DIGEST_KIND=docker-image-config \
+              --env "D2D_SOURCE_COMMIT=$GITHUB_SHA" \
+              --env "D2D_PR_HEAD_SHA=${{ github.event.pull_request.head.sha || github.sha }}" \
+              --env "D2D_WORKFLOW_RUN_ID=$GITHUB_RUN_ID" \
               --entrypoint python "$image" \
               /workspace/benchmarks/run_benchmark.py --profile "$profile" \
               > "artifacts/sizing/$profile.json"
