@@ -61,6 +61,46 @@ The values above are the defaults. Increase or reduce them for the host's
 available resources and workload; keep the MCP adapter's limits separate
 from the Engine-owning browser host.
 
+## Upgrading an existing single-volume install
+
+The previous Compose layout stored the browser-host database at
+`/data/auth.sqlite` inside the data volume. The current layout keeps the
+same default data-volume name for a checkout in the
+`data-to-decision-copilot` directory and adds a separate auth volume.
+
+1. Stop the old stack with `docker compose down`. Do **not** use
+   `--volumes`; the existing data volume must be retained.
+2. Back up the old data volume before upgrading.
+3. If the old stack used a custom Compose project name or volume name, set
+   `D2D_DATA_VOLUME` in `.env` to the exact existing Docker volume name.
+   The default is `data-to-decision-copilot_d2d-data`.
+4. Start the new Compose stack. Before the browser host becomes healthy, its
+   entrypoint uses SQLite's backup API to copy the legacy auth database into
+   `/data/auth/auth.sqlite`, runs an integrity check, applies private file
+   permissions, and removes the legacy database and sidecars from the data
+   volume. Existing users are retained; re-bootstrap is not required.
+5. The migration fails closed if both the legacy and split auth databases
+   already exist. Back up both volumes and reconcile them manually rather
+   than allowing the startup path to choose one.
+
+This automatic migration covers the previous default `/data/auth.sqlite`
+path. If `D2D_AUTH_DB` was customized, migrate that database explicitly
+before starting the new stack.
+
+### Rolling back to the previous Compose layout
+
+Stop the new stack without deleting volumes. Copy the current auth database
+back to the legacy path while both volumes are mounted:
+
+```bash
+docker compose run --rm --entrypoint python copilot -c 'import os,sqlite3; source=sqlite3.connect("file:/data/auth/auth.sqlite?mode=ro",uri=True); target=sqlite3.connect("/data/auth.sqlite"); source.backup(target); assert target.execute("PRAGMA integrity_check").fetchone()==("ok",); target.close(); source.close(); os.chmod("/data/auth.sqlite",0o600)'
+```
+
+Then restore the previous Compose file and image and start that stack. The
+legacy image uses `/data/auth.sqlite`; the separate auth volume remains
+untouched and can be reused if you upgrade again. The opt-in MCP service is
+not available while running the previous Compose layout.
+
 ## Enable the authenticated MCP endpoint
 
 MCP is opt-in. The default `docker compose up -d` does not start the MCP
