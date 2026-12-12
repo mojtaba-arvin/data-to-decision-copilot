@@ -186,7 +186,7 @@ def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
 
 
 @contextmanager
-def _running_mcp_server(mcp_host: dict[str, Any]) -> Generator[str, None, None]:
+def _running_mcp_server(mcp_host: dict[str, Any]) -> Generator[str]:
     server = uvicorn.Server(
         uvicorn.Config(
             mcp_host["app"],
