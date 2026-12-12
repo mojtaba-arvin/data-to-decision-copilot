@@ -17,7 +17,6 @@ import sqlite3
 import stat
 import threading
 import time
-from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -137,15 +136,15 @@ class _LoginRateLimiter:
         self._max_attempts = max_attempts
         self._window_seconds = window_seconds
         self._lockout_seconds = lockout_seconds
-        self._attempts: dict[str, deque[int]] = {}
+        self._attempts: dict[str, list[int]] = {}
         self._blocked_until: dict[str, int] = {}
         self._lock = threading.Lock()
 
-    def _prune(self, key: str, now: int) -> deque[int]:
-        attempts = self._attempts.get(key, deque())
+    def _prune(self, key: str, now: int) -> list[int]:
+        attempts = self._attempts.get(key, [])
         cutoff = now - self._window_seconds
         while attempts and attempts[0] <= cutoff:
-            attempts.popleft()
+            attempts.pop(0)
         if not attempts:
             self._attempts.pop(key, None)
         return attempts
