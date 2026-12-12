@@ -44,6 +44,12 @@ browser adapter must still enforce exact Host/Origin allowlists, synchronizer
 CSRF tokens on state-changing requests, HttpOnly/SameSite cookies, Secure
 cookies for HTTPS, no-store responses, and a loopback-only default bind.
 
+Methods such as user creation, password reset, user disablement, and role
+changes are privileged storage operations. The future web/CLI adapter must
+authorize an active administrator and enforce CSRF/Origin checks before calling
+them; possession of a `LocalAuthStore` object is not an end-user authorization
+decision.
+
 Remote ingress, trusted reverse-proxy handling, multi-tenant host routing, and
 cross-process login throttling are not implied by this module and must not be
 enabled by callers without a separately reviewed design.
