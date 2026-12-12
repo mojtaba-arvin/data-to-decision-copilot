@@ -93,18 +93,19 @@ try {
   await page.waitForFunction(() => document.querySelector("#query-result")?.textContent?.includes('"rows"'));
   assert.match(await page.locator("#query-result").innerText(), /4/);
 
-  const createViewer = await page.evaluate(async (csrf) => {
+  const viewerUsername = `e2e-viewer-${Date.now()}`;
+  const createViewer = await page.evaluate(async ({ csrf, username, password }) => {
     const response = await fetch("/api/admin/users", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify({
-        username: `e2e-viewer-${Date.now()}`,
-        password: viewerPassword,
+        username,
+        password,
         roles: ["viewer"],
       }),
     });
     return { status: response.status, body: await response.json() };
-  }, adminLogin.body.csrf_token);
+  }, { csrf: adminLogin.body.csrf_token, username: viewerUsername, password: viewerPassword });
   assert.equal(createViewer.status, 201);
   assert.deepEqual(createViewer.body.roles, ["viewer"]);
 
@@ -113,7 +114,7 @@ try {
   const revokedAfterLogout = await page.request.get(`${baseUrl}/api/schema`);
   assert.equal(revokedAfterLogout.status(), 401, "logout must revoke the server-side session");
 
-  const viewerLogin = await signIn(`e2e-viewer-${Date.now() - 1}`, viewerPassword);
+  const viewerLogin = await signIn(viewerUsername, viewerPassword);
   assert.equal(viewerLogin.status, 200);
   assert.equal(viewerLogin.body.user.roles.includes("viewer"), true);
   assert.equal(await page.locator("#query-section").isVisible(), false);
