@@ -1,0 +1,320 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+from dataclasses import dataclass
+from http import HTTPStatus
+from pathlib import Path
+from threading import Thread
+from typing import Any, cast
+
+import httpx2
+import pytest
+
+pytest.importorskip("mcp")
+
+from mcp import ClientSession
+from mcp.client.auth import TokenStorage
+from mcp.client.auth.extensions.client_credentials import ClientCredentialsOAuthProvider
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.auth import OAuthToken
+
+from d2d.engine import AuthorizationError, Engine, ExecutionContext
+from d2d.host.auth import LocalAuthStore
+from d2d.host.http import create_reference_server
+from d2d.host.mcp_auth import MCPAuthStore
+from d2d.host.mcp_server import create_mcp_app
+
+
+@dataclass
+class FakeQueryResult:
+    question: str
+    rows: list[dict[str, object]]
+
+
+@dataclass
+class FakeIntegrityReport:
+    valid: bool
+    checked: int
+
+
+@dataclass
+class FakeModel:
+    value: str
+
+    def model_dump(self, *, mode: str = "python") -> dict[str, str]:
+        return {"value": self.value}
+
+
+class FakeEngine:
+    tenant_id = "local"
+
+    def __init__(self) -> None:
+        self.query_contexts: list[ExecutionContext] = []
+
+    def schema(self, *, context: ExecutionContext) -> dict[str, object]:
+        assert "schema:read" in context.capabilities
+        return {"tables": ["orders"]}
+
+    def history(self, *, context: ExecutionContext) -> list[dict[str, object]]:
+        assert "history:read" in context.capabilities
+        return []
+
+    def list_traces(self, *, context: ExecutionContext) -> list[dict[str, object]]:
+        assert "trace:read" in context.capabilities
+        return []
+
+    def readiness(self, *, context: ExecutionContext) -> dict[str, str]:
+        assert "service:read" in context.capabilities
+        return {"status": "ready"}
+
+    def runtime_metrics(self) -> dict[str, int]:
+        return {"active": 0}
+
+    def get_trace(self, trace_id: str, *, context: ExecutionContext) -> FakeModel:
+        assert "trace:read" in context.capabilities
+        return FakeModel(trace_id)
+
+    def get_evidence(self, evidence_id: str, *, context: ExecutionContext) -> FakeModel:
+        assert "evidence:read" in context.capabilities
+        return FakeModel(evidence_id)
+
+    def query(self, request: Any, *, context: ExecutionContext) -> FakeQueryResult:
+        if "query:execute" not in context.capabilities:
+            raise AuthorizationError("query capability required")
+        self.query_contexts.append(context)
+        return FakeQueryResult(question=request.question, rows=[{"answer": 42}])
+
+    def submit_human_proposal_payload(
+        self, request: Any, *, context: ExecutionContext
+    ) -> dict[str, bool]:
+        if "decision:submit" not in context.capabilities:
+            raise AuthorizationError("decision capability required")
+        return {"accepted": True}
+
+    def verify_evidence(self, *, context: ExecutionContext) -> FakeIntegrityReport:
+        if "evidence:verify" not in context.capabilities:
+            raise AuthorizationError("evidence verification capability required")
+        return FakeIntegrityReport(valid=True, checked=1)
+
+    def verify_traces(self, *, context: ExecutionContext) -> FakeIntegrityReport:
+        if "trace:verify" not in context.capabilities:
+            raise AuthorizationError("trace verification capability required")
+        return FakeIntegrityReport(valid=True, checked=1)
+
+
+class InMemoryTokenStorage(TokenStorage):
+    def __init__(self) -> None:
+        self.tokens: OAuthToken | None = None
+        self.client_info = None
+
+    async def get_tokens(self) -> OAuthToken | None:
+        return self.tokens
+
+    async def set_tokens(self, tokens: OAuthToken) -> None:
+        self.tokens = tokens
+
+    async def get_client_info(self):
+        return self.client_info
+
+    async def set_client_info(self, client_info) -> None:
+        self.client_info = client_info
+
+
+@pytest.fixture
+def mcp_host(tmp_path: Path):
+    auth_store = LocalAuthStore(tmp_path / "host-auth.sqlite", tenant_id="local")
+    user = auth_store.create_first_admin("owner", "correct-horse-battery-42")
+    mcp_auth_store = MCPAuthStore(tmp_path / "mcp-auth.sqlite", tenant_id="local")
+    engine = FakeEngine()
+    browser_server = create_reference_server(
+        cast(Engine, engine),
+        auth_store,
+        port=0,
+    )
+    thread = Thread(target=browser_server.serve_forever, daemon=True)
+    thread.start()
+    browser_origin = f"http://127.0.0.1:{browser_server.server_port}"
+    public_url = "http://127.0.0.1:8766"
+    app = create_mcp_app(
+        auth_store=auth_store,
+        mcp_auth_store=mcp_auth_store,
+        browser_origin=browser_origin,
+        public_url=public_url,
+        port=8766,
+    )
+    try:
+        yield {
+            "auth_store": auth_store,
+            "mcp_auth_store": mcp_auth_store,
+            "user": user,
+            "engine": engine,
+            "browser_server": browser_server,
+            "browser_thread": thread,
+            "browser_origin": browser_origin,
+            "public_url": public_url,
+            "resource_url": f"{public_url}/mcp",
+            "app": app,
+        }
+    finally:
+        browser_server.shutdown()
+        browser_server.server_close()
+        thread.join(timeout=5)
+
+
+def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, caplog) -> None:
+    async def run() -> None:
+        credentials = mcp_host["mcp_auth_store"].create_client(
+            mcp_host["auth_store"],
+            owner_user_id=mcp_host["user"].user_id,
+            scopes=("mcp:connect", "query:execute"),
+        )
+        app = mcp_host["app"]
+        async with app.router.lifespan_context(app):
+            transport = httpx2.ASGITransport(app=app)
+            storage = InMemoryTokenStorage()
+            oauth = ClientCredentialsOAuthProvider(
+                server_url=mcp_host["resource_url"],
+                storage=storage,
+                client_id=credentials.client_id,
+                client_secret=credentials.client_secret,
+                scope="mcp:connect query:execute",
+                issuer=mcp_host["public_url"],
+            )
+            async with httpx2.AsyncClient(
+                auth=oauth,
+                transport=transport,
+                base_url=mcp_host["public_url"],
+                timeout=30.0,
+                trust_env=False,
+            ) as http_client:
+                async with streamable_http_client(
+                    mcp_host["resource_url"],
+                    http_client=http_client,
+                ) as (read_stream, write_stream):
+                    async with ClientSession(read_stream, write_stream) as session:
+                        await session.initialize()
+                        tools = await session.list_tools()
+                        query_tool = next(tool for tool in tools.tools if tool.name == "d2d_query")
+                        properties = query_tool.inputSchema.get("properties", {})
+                        assert set(properties) == {"question"}
+                        assert not {
+                            "tenant_id",
+                            "user_id",
+                            "role",
+                            "capabilities",
+                            "budget",
+                        }.intersection(properties)
+
+                        result = await session.call_tool(
+                            "d2d_query",
+                            {"question": "How many orders were placed?"},
+                        )
+                        assert result.isError is not True
+                        assert mcp_host["engine"].query_contexts
+                        context = mcp_host["engine"].query_contexts[-1]
+                        assert context.subject_id == mcp_host["user"].user_id
+                        assert context.tenant_id == "local"
+                        assert "query:execute" in context.capabilities
+
+        with sqlite3.connect(mcp_host["auth_store"].path) as connection:
+            active_sessions = int(
+                connection.execute(
+                    "SELECT COUNT(*) FROM sessions WHERE revoked_at IS NULL"
+                ).fetchone()[0]
+            )
+        assert active_sessions == 0
+        assert credentials.client_secret not in caplog.text
+        assert storage.tokens is not None
+        assert storage.tokens.access_token not in caplog.text
+
+    asyncio.run(run())
+
+
+def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host) -> None:
+    async def run() -> None:
+        credentials = mcp_host["mcp_auth_store"].create_client(
+            mcp_host["auth_store"],
+            owner_user_id=mcp_host["user"].user_id,
+            scopes=("mcp:connect",),
+        )
+        app = mcp_host["app"]
+        async with app.router.lifespan_context(app):
+            transport = httpx2.ASGITransport(app=app)
+            oauth = ClientCredentialsOAuthProvider(
+                server_url=mcp_host["resource_url"],
+                storage=InMemoryTokenStorage(),
+                client_id=credentials.client_id,
+                client_secret=credentials.client_secret,
+                scope="mcp:connect",
+                issuer=mcp_host["public_url"],
+            )
+            async with httpx2.AsyncClient(
+                auth=oauth,
+                transport=transport,
+                base_url=mcp_host["public_url"],
+                timeout=30.0,
+                trust_env=False,
+            ) as http_client:
+                async with streamable_http_client(
+                    mcp_host["resource_url"],
+                    http_client=http_client,
+                ) as (read_stream, write_stream):
+                    async with ClientSession(read_stream, write_stream) as session:
+                        await session.initialize()
+                        result = await session.call_tool(
+                            "d2d_query",
+                            {"question": "This request must not reach Engine."},
+                        )
+                        assert result.isError is True
+        assert mcp_host["engine"].query_contexts == []
+
+    asyncio.run(run())
+
+
+def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host) -> None:
+    async def run() -> None:
+        async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
+            transport = httpx2.ASGITransport(app=mcp_host["app"])
+            async with httpx2.AsyncClient(
+                transport=transport,
+                base_url=mcp_host["public_url"],
+                timeout=10.0,
+                trust_env=False,
+            ) as client:
+                metadata = await client.get("/.well-known/oauth-authorization-server")
+                assert metadata.status_code == HTTPStatus.OK
+                assert metadata.json()["issuer"] == mcp_host["public_url"]
+                assert metadata.json()["grant_types_supported"] == ["client_credentials"]
+
+                protected = await client.get("/.well-known/oauth-protected-resource/mcp")
+                assert protected.status_code == HTTPStatus.OK
+                assert mcp_host["public_url"] in protected.json()["authorization_servers"]
+
+                unauthenticated = await client.post(
+                    "/mcp",
+                    headers={"Content-Type": "application/json"},
+                    content=json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "initialize",
+                            "params": {"protocolVersion": "2026-07-28", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
+                        }
+                    ),
+                )
+                assert unauthenticated.status_code == HTTPStatus.UNAUTHORIZED
+
+                bad_host = await client.post(
+                    "/mcp",
+                    headers={
+                        "Host": "attacker.example",
+                        "Origin": "https://attacker.example",
+                        "Content-Type": "application/json",
+                    },
+                    content="{}",
+                )
+                assert bad_host.status_code in {HTTPStatus.BAD_REQUEST, HTTPStatus.FORBIDDEN}
+
+    asyncio.run(run())
