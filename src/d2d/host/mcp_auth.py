@@ -157,10 +157,12 @@ class MCPAuthStore:
         parent = self.path.parent
         try:
             parent_stat = parent.stat(follow_symlinks=False)
+            resolved_parent = parent.resolve(strict=True)
         except OSError as exc:
             raise MCPAuthError("MCP credential database parent is unavailable") from exc
         if (
-            not stat.S_ISDIR(parent_stat.st_mode)
+            resolved_parent != parent
+            or not stat.S_ISDIR(parent_stat.st_mode)
             or parent_stat.st_uid != os.geteuid()
             or parent_stat.st_mode & 0o022
         ):
@@ -183,7 +185,7 @@ class MCPAuthStore:
         if (
             not stat.S_ISREG(file_stat.st_mode)
             or file_stat.st_uid != os.geteuid()
-            or file_stat.st_mode & 0o077
+            or stat.S_IMODE(file_stat.st_mode) != 0o600
         ):
             raise MCPAuthError(
                 "MCP credential database must be a private service-owned regular file"
