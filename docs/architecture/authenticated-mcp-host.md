@@ -99,6 +99,6 @@ The published Compose profile keeps host port 8766 bound to 127.0.0.1. The
 container bind is not permission to publish the MCP listener on a LAN
 interface.
 
-For remote clients, keep the listener on loopback and set `--public-url` to the external HTTPS origin terminated by a reverse proxy. The proxy must preserve the public Host, Origin, and Authorization headers, must not inject identity headers, and must not log Authorization headers or token request bodies. The configured `--public-url` must exactly match the external HTTPS origin clients use.
+For remote clients on a host deployment, keep the listener on loopback. In a container deployment, use `--allow-container-bind` only on the isolated container interface and keep the published host port loopback-only or reachable solely from the trusted proxy network. Set `--public-url` to the external HTTPS origin terminated by the reverse proxy. The proxy must preserve the public Host, Origin, and Authorization headers, must not inject identity headers, and must not log Authorization headers or token request bodies. The configured `--public-url` must exactly match the external HTTPS origin clients use.
 
 Rotate or revoke a client with `d2d host mcp client-rotate` or `d2d host mcp client-revoke`, using the same tenant/database options and `--client-id`. Listing clients never returns secrets.
