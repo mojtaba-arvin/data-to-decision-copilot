@@ -1,42 +1,74 @@
 # Evaluation and benchmark
 
-Run the deterministic semantic benchmark with:
+Run the deterministic semantic benchmark and the sizing-harness tests with:
 
 ```bash
 uv run pytest tests/test_benchmark.py -q
 uv run pytest --cov=d2d --cov-report=term-missing
 ```
 
-The release-branch baseline compares exact typed QueryPlans for the supported
-English count, aggregation/grouping, and projection forms, and verifies fail-closed
-rejection of unsupported SQL-like input. Persian/English plan equivalence is covered
-by the dedicated Phase 14 semantic-planner regression tests. Its accuracy is a regression metric for this
-small supported grammar; it is not a measure of general NL-to-SQL capability.
+The semantic benchmark compares exact typed QueryPlans for the supported
+English count, aggregation/grouping, and projection forms, and verifies
+fail-closed rejection of unsupported SQL-like input. Persian/English plan
+equivalence is covered by the dedicated semantic-planner regression tests.
+Accuracy is a regression metric for this small supported grammar, not a
+measure of general NL-to-SQL capability.
 
-Runtime resource behavior is covered separately by bounded row/byte, timeout,
-cancellation, and SQL-safety tests. Model inference is not run in ordinary CI;
-local Ollama smoke and model-quality evaluation must be recorded separately with
-the model tag, hardware, prompt version, dataset version, and raw outputs.
+## Reproducible sizing profiles
 
-
-The Phase 14 PR adds a separate bilingual regression suite for equivalent Persian and English requests; keep that suite in the full integration gate.
-
-
-## Local latency benchmark
-
-Run the reproducible schema-discovery, semantic-planning, and query-to-evidence
-benchmark with synthetic data:
+Run the deterministic synthetic-data profiles:
 
 ```bash
-uv run python benchmarks/run_benchmark.py --rows 100000 --iterations 20
+uv run python benchmarks/run_benchmark.py --profile small --output artifacts/sizing/small.json
+uv run python benchmarks/run_benchmark.py --profile moderate --output artifacts/sizing/moderate.json
+uv run python benchmarks/run_benchmark.py --profile large --output artifacts/sizing/large.json
 ```
 
-The harness reports median and p95 milliseconds for each stage. It performs a
-warm-up before measuring the end-to-end path and verifies that the count result
-matches the generated dataset. Results are local regression measurements, not
-cross-machine performance guarantees. Increase rows and iterations to explore
-resource behavior; do not run untrusted datasets without OS-level isolation.
+The checked-in profile presets are:
 
-The JSON report also records the platform, Python version, total process CPU time,
-and the configured DuckDB memory/thread limits. It does not claim to measure
-process-wide peak RSS or provide a cross-machine memory benchmark.
+| Profile | Rows | Measured iterations | Warm-up |
+|---|---:|---:|---:|
+| small | 10,000 | 10 | 1 |
+| moderate | 100,000 | 20 | 1 |
+| large | 1,000,000 | 10 | 1 |
+
+Use `--rows` and `--iterations` only for an explicitly customized run; the
+report retains the selected profile name and records the actual values. The
+synthetic `sales` table has three columns (`id BIGINT`, `region VARCHAR`,
+`amount DOUBLE`) and two deterministic region values. No external or
+customer-provided dataset is read.
+
+Each JSON report records:
+
+- Exact dataset row/column dimensions, distinct region count, and DuckDB file size.
+- Package and Python versions, platform, image reference, image digest, and digest kind.
+- Detected cgroup-v2 CPU, memory, and PID limits with measured/unavailable states.
+- Process CPU time, peak RSS, DuckDB memory/thread configuration, and query-stage median/p95 latency.
+- Evidence-journal records/bytes and total logical file growth in the isolated benchmark directory.
+
+The Docker acceptance workflow runs all three profiles in separate offline
+containers with `--cpus=2 --memory=2g --pids-limit=64`, DuckDB memory limited
+to 256 MB, one DuckDB thread, and temporary spill disabled. It verifies that
+the observed cgroup limits, image identity, dataset dimensions, peak RSS, and
+disk growth are present, then uploads the JSON files under `sizing/` in the
+`d2d-docker-acceptance-<commit-sha>` workflow artifact.
+
+For local Docker runs, pass the same resource flags and set
+`D2D_IMAGE_REF`, `D2D_IMAGE_DIGEST`, and `D2D_IMAGE_DIGEST_KIND`. A local
+Docker image ID is a config digest, not a registry OCI manifest digest; reports
+label the digest kind rather than conflating them. Host runs without cgroup v2
+or image metadata report those measurements as unavailable instead of
+inventing limits.
+
+These are controlled regression measurements, not universal capacity
+guarantees. Peak RSS includes setup and warm-up. Disk growth is the sum of
+logical regular-file lengths, not allocated filesystem blocks or physical
+capacity. Process and cgroup measurements describe the benchmark container,
+not per-tenant OS accounting. Record the runner/image identity and compare
+profiles only under equivalent limits before using them to guide deployment
+sizing. Do not extrapolate linearly beyond the measured range without a
+separate workload model.
+
+Model inference is not run in ordinary CI. Local Ollama smoke and model-quality
+evaluation must be recorded separately with the model tag, hardware, prompt
+version, dataset version, and raw outputs.
