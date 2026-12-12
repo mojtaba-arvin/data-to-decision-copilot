@@ -465,6 +465,20 @@ def test_reference_host_requires_explicit_loopback_origin_for_container_bind(
     finally:
         server.server_close()
 
+    proxy_server = create_reference_server(
+        engine,
+        auth_store,
+        host="127.0.0.1",
+        port=port,
+        public_origin="https://copilot.example.test",
+    )
+    try:
+        assert proxy_server.allowed_host == "copilot.example.test"
+        assert proxy_server.allowed_origin == "https://copilot.example.test"
+        assert proxy_server.secure_cookie is True
+    finally:
+        proxy_server.server_close()
+
 
 def test_reference_host_rejects_cross_tenant_engine_binding(tmp_path: Path) -> None:
     auth_store = LocalAuthStore(tmp_path / "other.sqlite", tenant_id="other")
