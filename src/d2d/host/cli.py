@@ -8,7 +8,8 @@ import os
 import stat
 import sys
 from pathlib import Path
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from d2d.engine import Engine, EngineConfig, ExecutionBudget
 from d2d.host.auth import HostAuthConfigurationError, LocalAuthStore
