@@ -13,7 +13,12 @@ from d2d.host.mcp_auth import MCPAuthStore
 from d2d.host.paths import resolve_tenant_path, validate_tenant_root
 
 
+logger = logging.getLogger("d2d.host.mcp")
+
+
 def run_mcp_command(args: Any) -> int:
+    if args.mcp_action in {"client-create", "client-revoke", "client-rotate"}:
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.mcp_action == "serve":
         return _serve(args)
     if args.mcp_action == "client-create":
