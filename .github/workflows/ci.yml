@@ -1,5 +1,5 @@
 name: CI
-run-name: CI / ${{ inputs.gateway_request_id }}
+run-name: CI / ${{ inputs.gateway_request_id }}${{ github.event_name != 'workflow_dispatch' && format('({0})', github.ref_name) || '' }}
 
 on:
   push:
