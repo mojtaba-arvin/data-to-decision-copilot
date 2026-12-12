@@ -26,8 +26,9 @@ def run_host_command(args: Any) -> int:
 
 
 def _bootstrap(args: Any) -> int:
-    _validate_tenant_root(args.tenant_root, (Path(args.auth_db),))
-    store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
+    root = _validate_tenant_root(args.tenant_root, (Path(args.auth_db),))
+    auth_db = _resolve_tenant_path(root, Path(args.auth_db))
+    store = LocalAuthStore(auth_db, tenant_id=args.tenant_id)
     password = getpass.getpass("Initial administrator password: ")
     confirmation = getpass.getpass("Confirm administrator password: ")
     if password != confirmation:
@@ -68,10 +69,20 @@ def _serve(args: Any) -> int:
         ),
     )
     process_lock = TenantProcessLock(root)
+    auth_db = _resolve_tenant_path(root, Path(args.auth_db))
+    catalog = _resolve_tenant_path(root, args.catalog)
+    evidence_db = _resolve_tenant_path(root, args.evidence_db) if args.evidence_db is not None else None
+    history_db = _resolve_tenant_path(root, args.history_db) if args.history_db is not None else None
+    trace_db = _resolve_tenant_path(root, args.trace_db) if args.trace_db is not None else None
+    journal_archive_dir = (
+        _resolve_tenant_path(root, args.journal_archive_dir)
+        if args.journal_archive_dir is not None
+        else None
+    )
     engine: Engine | None = None
     server = None
     try:
-        auth_store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
+        auth_store = LocalAuthStore(auth_db, tenant_id=args.tenant_id)
         if not auth_store.is_bootstrapped():
             raise HostAuthConfigurationError(
                 "run d2d host bootstrap before starting the reference host"
@@ -83,15 +94,11 @@ def _serve(args: Any) -> int:
             max_output_bytes=args.max_output_bytes,
         )
         config = EngineConfig(
-            catalog_path=str(args.catalog),
-            evidence_path=str(args.evidence_db) if args.evidence_db is not None else None,
-            history_path=str(args.history_db) if args.history_db is not None else None,
-            trace_path=str(args.trace_db) if args.trace_db is not None else None,
-            journal_archive_dir=(
-                str(args.journal_archive_dir)
-                if args.journal_archive_dir is not None
-                else None
-            ),
+            catalog_path=str(catalog),
+            evidence_path=str(evidence_db) if evidence_db is not None else None,
+            history_path=str(history_db) if history_db is not None else None,
+            trace_path=str(trace_db) if trace_db is not None else None,
+            journal_archive_dir=str(journal_archive_dir) if journal_archive_dir is not None else None,
             history_max_records=args.history_max_records,
             provider=args.provider,
             model=args.model,
@@ -124,6 +131,14 @@ def _serve(args: Any) -> int:
             finally:
                 process_lock.close()
     return 0
+
+def _resolve_tenant_path(root: Path, configured: Path) -> Path:
+    """Resolve a configured host data path beneath its validated tenant root."""
+    candidate = configured.expanduser()
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    return Path(os.path.abspath(candidate))
+
 
 def _validate_tenant_root(
     root_value: Path,
