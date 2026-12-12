@@ -115,6 +115,25 @@ def main() -> None:
                 f"!= {metadata.get('package_version')!r}"
             )
 
+        quickstart = bundle / "public-engine-quickstart.py"
+        if not quickstart.is_file():
+            raise SystemExit("offline bundle is missing the public Engine quickstart")
+        public_catalog = root / "public-engine.duckdb"
+        public_result = json.loads(
+            run(
+                [str(python), str(quickstart), "--catalog", str(public_catalog)],
+                env=env,
+            )
+        )
+        if (
+            public_result.get("rows") != [[2]]
+            or public_result.get("evidence_found") is not True
+            or public_result.get("evidence_valid") is not True
+            or public_result.get("trace_journal_valid") is not True
+            or public_result.get("trace_records_checked", 0) < 1
+        ):
+            raise SystemExit(f"offline public Engine evidence/trace smoke failed: {public_result!r}")
+
         run([str(executable), "--help"], env=env)
         catalog = root / "offline-demo.duckdb"
         run([str(executable), "demo", "--output", str(catalog)], env=env)
@@ -139,7 +158,7 @@ def main() -> None:
     print(
         f"PASS offline wheelhouse {installed[0]} on "
         f"{metadata['os']}/{metadata['architecture']} Python {metadata['python_version']}; "
-        "checksums, no-index install, CLI demo, schema, and query succeeded."
+        "checksums, no-index install, public Engine evidence/trace, CLI demo, schema, and query succeeded."
     )
 
 
