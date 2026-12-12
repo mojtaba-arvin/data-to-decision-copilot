@@ -138,6 +138,13 @@ jobs:
             docker compose logs copilot mcp
             exit 1
           fi
+          healthy=0
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' data-to-decision-copilot-mcp)"
+            if [ "${status}" = "healthy" ]; then healthy=1; break; fi
+            sleep 1
+          done
+          test "${healthy}" -eq 1
           docker cp tests/docker/mcp-compose-client.py data-to-decision-copilot-mcp:/tmp/mcp-compose-client.py
           docker compose exec -T \
             -e D2D_MCP_CLIENT_ID="${client_id}" \
@@ -239,6 +246,13 @@ jobs:
             done
             test "${ready}" -eq 1
           done
+          healthy=0
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' data-to-decision-copilot-mcp)"
+            if [ "${status}" = "healthy" ]; then healthy=1; break; fi
+            sleep 1
+          done
+          test "${healthy}" -eq 1
           docker cp tests/docker/mcp-compose-client.py data-to-decision-copilot-mcp:/tmp/mcp-compose-client.py
           docker compose exec -T \
             -e D2D_MCP_CLIENT_ID="${D2D_MCP_CLIENT_ID}" \
