@@ -85,7 +85,7 @@ jobs:
           assert image["digest_kind"] == "docker-image-config", image
           PY
           done
-          printf '%s\\n' 'sizing_profiles=small,moderate,large' \
+          printf '%s\n' 'sizing_profiles=small,moderate,large' \
             'sizing_container_limits=cpu:2,memory:2g,pids:64' \
             'sizing_duckdb_limits=memory:256MB,threads:1,temp:0B' \
             >> artifacts/docker-acceptance.txt
