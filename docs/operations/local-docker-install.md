@@ -27,7 +27,7 @@ docker compose run --rm --entrypoint d2d copilot host bootstrap \
 docker compose up -d
 ```
 
-5. Open [http://localhost:8765](http://localhost:8765) and sign in using the
+5. Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and sign in using the
    administrator credentials created in step 3. On first start, the container
    creates a small synthetic sales database. Try `count rows in sales`; the
    sample contains four rows. The browser UI also supports Persian and English.
@@ -64,8 +64,8 @@ docker compose --profile mcp up -d
 ```
 
 The Streamable HTTP endpoint is
-[http://localhost:8766/mcp](http://localhost:8766/mcp), with OAuth issuer
-`http://localhost:8766`. The client uses OAuth 2.1 client credentials.
+[http://127.0.0.1:8766/mcp](http://127.0.0.1:8766/mcp), with OAuth issuer
+`http://127.0.0.1:8766`. The client uses OAuth 2.1 client credentials.
 The service is published on host loopback only. The MCP container mounts the
 auth volume but not the catalog/evidence data volume; it forwards authorized
 tools through the authenticated browser host and never opens a second Engine.
@@ -322,7 +322,7 @@ docker run --rm --read-only \
   ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest
 ```
 
-Open [http://localhost:8765](http://localhost:8765) and sign in with the
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and sign in with the
 administrator credentials. Stop the container with Ctrl-C. Do not run import
 concurrently with a live Engine using the same catalog; stop the application,
 import, verify, then restart it. The optional MCP profile is documented for
