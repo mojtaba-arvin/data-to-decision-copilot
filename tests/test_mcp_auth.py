@@ -201,6 +201,16 @@ def test_user_mutation_invalidates_client_and_tokens(tmp_path) -> None:
     )
 
 
+def test_client_creation_rejects_unknown_tool_scopes(tmp_path) -> None:
+    auth_store, mcp_store, user = _stores(tmp_path)
+    with pytest.raises(MCPAuthError, match="scope is not supported"):
+        mcp_store.create_client(
+            auth_store,
+            owner_user_id=user.user_id,
+            scopes=("mcp:connect", "unknown:execute"),
+        )
+
+
 def test_client_secrets_and_access_tokens_are_stored_only_as_digests(tmp_path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
