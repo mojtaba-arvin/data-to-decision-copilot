@@ -458,7 +458,11 @@ def test_host_cli_parser_and_interactive_bootstrap(
     assert args.port == 8765
 
     values = iter(("bootstrap-password-123", "bootstrap-password-123"))
-    monkeypatch.setattr(host_cli.getpass, "getpass", lambda _prompt: next(values))
+
+    def fake_getpass(_prompt: str) -> str:
+        return next(values)
+
+    monkeypatch.setattr(host_cli.getpass, "getpass", fake_getpass)
     bootstrap_args = SimpleNamespace(
         host_action="bootstrap",
         tenant_root=tmp_path,
