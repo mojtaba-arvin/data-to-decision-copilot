@@ -98,9 +98,10 @@ def _serve(args: Any) -> int:
         tenant_id=args.tenant_id,
         max_budget=budget,
     )
-    engine = Engine.open(config)
+    engine: Engine | None = None
     server = None
     try:
+        engine = Engine.open(config)
         server = create_reference_server(
             engine,
             auth_store,
@@ -113,10 +114,15 @@ def _serve(args: Any) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
-        if server is not None:
-            server.server_close()
-        engine.close()
-        process_lock.close()
+        try:
+            if server is not None:
+                server.server_close()
+        finally:
+            try:
+                if engine is not None:
+                    engine.close()
+            finally:
+                process_lock.close()
     return 0
 
 def _validate_tenant_root(
