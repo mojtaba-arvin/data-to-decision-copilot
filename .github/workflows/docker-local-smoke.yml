@@ -122,7 +122,7 @@ jobs:
           echo "::add-mask::${restricted_secret}"
           echo "D2D_MCP_CLIENT_ID=${client_id}" >> "${GITHUB_ENV}"
           printf '%s' "${client_secret}" > "${RUNNER_TEMP}/d2d-mcp-client-secret"
-          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
+          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
           chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
           echo "D2D_MCP_RESTRICTED_CLIENT_ID=${restricted_id}" >> "${GITHUB_ENV}"
           docker compose --profile mcp up -d
@@ -304,7 +304,8 @@ jobs:
           logs="$(docker compose logs --no-color copilot mcp)"
           client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
           restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
-          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}"; do
+          foreign_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret")"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
             if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
               echo "ERROR: a test secret appeared in final container logs" >&2
               exit 1
