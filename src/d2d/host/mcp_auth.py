@@ -102,7 +102,7 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _normalize_scopes(scopes: Sequence[str]) -> tuple[str, ...]:
+def _normalize_scopes(scopes: Sequence[object]) -> tuple[str, ...]:
     if isinstance(scopes, (str, bytes)):
         raise MCPAuthError("scopes must be a sequence of scope names")
     normalized: set[str] = set()
