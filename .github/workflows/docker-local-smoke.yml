@@ -17,16 +17,32 @@ jobs:
   local-compose-image:
     name: Build and exercise the local Docker image
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      D2D_IMAGE: d2d-local-smoke:${{ github.sha }}
+      D2D_PULL_POLICY: never
+      D2D_DATA_VOLUME: d2d-clean-install-data-${{ github.run_id }}
+      D2D_AUTH_VOLUME: d2d-clean-install-auth-${{ github.run_id }}
+      COMPOSE_PROJECT_NAME: d2d-clean-install-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
-      - name: Initialize acceptance report
+      - name: Initialize acceptance report and clean-install directory
         run: |
-          mkdir -p artifacts
+          set -euo pipefail
+          mkdir -p artifacts "${RUNNER_TEMP}/d2d-clean-install"
+          cp compose.yaml "${RUNNER_TEMP}/d2d-clean-install/compose.yaml"
+          : > "${RUNNER_TEMP}/d2d-clean-install/.env"
+          echo "COMPOSE_FILE=${RUNNER_TEMP}/d2d-clean-install/compose.yaml" >> "${GITHUB_ENV}"
           printf 'commit=%s\n' "${GITHUB_SHA}" > artifacts/docker-acceptance.txt
           printf 'runner=%s\n' "$(uname -a)" >> artifacts/docker-acceptance.txt
           printf 'docker_server=%s\n' "$(docker version --format '{{.Server.Version}}')" >> artifacts/docker-acceptance.txt
           printf 'configured_limits=memory:2g,cpu:2,pids:64\n' >> artifacts/docker-acceptance.txt
+          tenant_b_password="TenantB-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          viewer_password="Viewer-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::${tenant_b_password}"
+          echo "::add-mask::${viewer_password}"
+          echo "D2D_TENANT_B_PASSWORD=${tenant_b_password}" >> "${GITHUB_ENV}"
+          echo "D2D_VIEWER_PASSWORD=${viewer_password}" >> "${GITHUB_ENV}"
       - name: Build the end-user image
         run: docker build --pull --tag d2d-local-smoke:${{ github.sha }} .
       - name: Bootstrap and start the authenticated Compose browser host
@@ -39,16 +55,20 @@ jobs:
           echo "::add-mask::${D2D_E2E_PASSWORD}"
           printf '%s\n%s\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
             docker compose run --rm -T -i --entrypoint d2d copilot \
-              host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
+              host bootstrap --tenant-root /data --auth-db /data/auth/auth.sqlite \
               --tenant-id local --username admin --password-stdin
           if printf '%s\n%s\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
             docker compose run --rm -T -i --entrypoint d2d copilot \
-              host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
+              host bootstrap --tenant-root /data --auth-db /data/auth/auth.sqlite \
               --tenant-id local --username second-admin --password-stdin; then
             echo "ERROR: first-administrator bootstrap was not single-use" >&2
             exit 1
           fi
           docker compose up -d
+          if docker compose ps --services | grep -qx mcp; then
+            echo "ERROR: optional MCP profile started without explicit opt-in" >&2
+            exit 1
+          fi
           ready=0
           for attempt in $(seq 1 30); do
             if docker compose exec -T copilot python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
@@ -72,6 +92,8 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/d2d-playwright/node_modules/playwright/index.mjs
           D2D_HOST_BASE_URL: http://127.0.0.1:8765
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+          D2D_TENANT_B_PASSWORD: ${{ env.D2D_TENANT_B_PASSWORD }}
+          D2D_VIEWER_PASSWORD: ${{ env.D2D_VIEWER_PASSWORD }}
           D2D_E2E_CONTAINER: data-to-decision-copilot
         run: node tests/browser/host-auth.spec.mjs
       - name: Record image identity and size
