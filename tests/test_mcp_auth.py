@@ -337,6 +337,34 @@ def test_client_creation_rejects_cross_tenant_owner(tmp_path) -> None:
         )
 
 
+def test_cross_tenant_client_revocation_preserves_other_tenant_tokens(tmp_path) -> None:
+    clock = Clock()
+    auth_store, tenant_a_store, user = _stores(tmp_path, clock=clock)
+    client = tenant_a_store.create_client(
+        auth_store,
+        owner_user_id=user.user_id,
+        scopes=("mcp:connect", "query:execute"),
+    )
+    issued = tenant_a_store.issue_access_token(
+        auth_store,
+        client_id=client.client_id,
+        client_secret=client.client_secret,
+        resource="http://127.0.0.1:8766/mcp",
+    )
+
+    tenant_b_store = MCPAuthStore(
+        tenant_a_store.path,
+        tenant_id="tenant-b",
+        clock=clock,
+    )
+    assert tenant_b_store.revoke_client(client_id=client.client_id) is False
+    assert tenant_a_store.verify_access_token(
+        auth_store,
+        token=issued.access_token,
+        resource=issued.resource,
+    ) is not None
+
+
 def test_client_listing_never_exposes_secrets(tmp_path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
