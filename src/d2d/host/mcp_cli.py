@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -162,10 +163,8 @@ def _serve(args: Any) -> int:
     if isinstance(args.port, bool) or not 1 <= args.port <= 65535:
         raise ValueError("port must be between 1 and 65535")
     auth_store, mcp_auth_store = _open_stores(args)
-    try:
-        import mcp  # noqa: F401
-    except ImportError as exc:
-        raise RuntimeError("install the optional MCP dependencies with pip install '.[mcp]'") from exc
+    if find_spec("mcp") is None:
+        raise RuntimeError("install the optional MCP dependencies with pip install '.[mcp]'")
     from d2d.host.mcp_server import run_mcp_server
 
     run_mcp_server(
