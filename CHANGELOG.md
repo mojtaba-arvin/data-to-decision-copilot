@@ -3,8 +3,8 @@
 All notable changes are recorded here. This project follows Keep a Changelog
 principles and Semantic Versioning. Version 0.0.2 is the first published public alpha baseline; 0.0.1 was
 superseded before PyPI publication. The 0.1.0 entry is a supported-release
-candidate and remains subject to Issue #234 authorization and exact-release
-evidence.
+candidate approved in Issue #234 and merged in PR #371; publication and
+exact-release artifact evidence remain pending.
 
 ## [0.1.0] - 2026-12-12
 
@@ -18,7 +18,7 @@ evidence.
 - A platform-specific Linux x86_64 / CPython 3.13 offline installation bundle with a dependency wheelhouse, source/build metadata, inner SHA-256 manifest, no-index install plus public Engine Evidence/DecisionTrace verification, and release-asset provenance.
 
 ### Changed
-- The proposed supported deployment boundary is a self-hosted, single-host reference deployment on Linux x86_64 with CPython 3.13; see the v0.1.0 support proposal and its explicit exclusions.
+- The approved candidate deployment boundary is a self-hosted, single-host reference deployment on Linux x86_64 with CPython 3.13; see the v0.1.0 support matrix and its explicit exclusions.
 - Browser and remote MCP remain optional host adapters; the Python Engine remains independently embeddable and does not acquire host authentication or transport dependencies by default.
 - Docker Compose defaults remain loopback-only. Remote browser/MCP ingress requires an explicitly configured TLS-terminating proxy and Host/Origin/resource allowlists.
 - Storage quotas reject unsafe admission rather than silently deleting data. Archive-prefix deletion remains disabled.
