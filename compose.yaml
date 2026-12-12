@@ -1,10 +1,14 @@
 services:
   copilot:
-    image: ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest
-    pull_policy: always
+    image: ${D2D_IMAGE:-ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest}
+    pull_policy: ${D2D_PULL_POLICY:-always}
     container_name: data-to-decision-copilot
     restart: unless-stopped
     init: true
+    environment:
+      D2D_HOST_MODE: "1"
+      D2D_AUTH_DB: /data/auth.sqlite
+      D2D_TENANT_ID: local
     ports:
       # Deliberately publish only on this computer, never on the LAN.
       - "127.0.0.1:8765:8765"

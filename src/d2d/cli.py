@@ -371,6 +371,11 @@ def build_parser() -> argparse.ArgumentParser:
     host_bootstrap.add_argument("--auth-db", type=Path, required=True)
     host_bootstrap.add_argument("--tenant-id", required=True)
     host_bootstrap.add_argument("--username", required=True)
+    host_bootstrap.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read password and confirmation from two stdin lines without echo; intended for controlled automation",
+    )
 
     host_serve = host_subparsers.add_parser(
         "serve", help="Serve the authenticated browser application on loopback"
@@ -395,6 +400,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Bind address; only 127.0.0.1 is currently supported",
     )
     host_serve.add_argument("--port", type=int, default=8765)
+    host_serve.add_argument(
+        "--public-origin",
+        help="Exact browser origin used behind a trusted reverse proxy or loopback-published container port",
+    )
+    host_serve.add_argument(
+        "--allow-container-bind",
+        action="store_true",
+        help="Allow 0.0.0.0 only inside an isolated container with an explicit loopback public origin",
+    )
     host_serve.add_argument("--max-execution-seconds", type=float, default=30.0)
     host_serve.add_argument("--max-rows", type=int, default=1_000)
     host_serve.add_argument("--max-output-bytes", type=int, default=1_000_000)
