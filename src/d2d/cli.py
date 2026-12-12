@@ -367,6 +367,7 @@ def build_parser() -> argparse.ArgumentParser:
     host_bootstrap = host_subparsers.add_parser(
         "bootstrap", help="Create the first local administrator interactively"
     )
+    host_bootstrap.add_argument("--tenant-root", type=Path, required=True)
     host_bootstrap.add_argument("--auth-db", type=Path, required=True)
     host_bootstrap.add_argument("--tenant-id", required=True)
     host_bootstrap.add_argument("--username", required=True)
@@ -374,6 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
     host_serve = host_subparsers.add_parser(
         "serve", help="Serve the authenticated browser application on loopback"
     )
+    host_serve.add_argument("--tenant-root", type=Path, required=True)
     host_serve.add_argument("--auth-db", type=Path, required=True)
     host_serve.add_argument("--tenant-id", required=True)
     host_serve.add_argument("--catalog", type=Path, required=True)
