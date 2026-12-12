@@ -214,7 +214,19 @@ class BrowserHostClient:
         except (httpx2.HTTPError, ValueError) as exc:
             raise ToolError("The local host is unavailable or returned an invalid response.") from exc
         finally:
-            self.auth_store.revoke_session(credentials.session_token)
+            try:
+                revoked = self.auth_store.revoke_session(credentials.session_token)
+                if not revoked:
+                    logger.warning(
+                        "mcp.internal_session_revoke_noop subject=%s",
+                        user_id,
+                    )
+            except Exception as exc:
+                logger.error(
+                    "mcp.internal_session_revoke_error subject=%s error_type=%s",
+                    user_id,
+                    type(exc).__name__,
+                )
 
 
 def _parse_public_url(public_url: str, *, bind_host: str, port: int) -> tuple[str, str, list[str], list[str]]:
