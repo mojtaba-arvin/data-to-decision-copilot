@@ -671,7 +671,6 @@ class LocalAuthStore:
         effective_ttl = self.session_ttl_seconds if ttl_seconds is None else ttl_seconds
         if (
             isinstance(effective_ttl, bool)
-            or not isinstance(effective_ttl, int)
             or not 60 <= effective_ttl <= self.session_ttl_seconds
         ):
             raise ValueError("session TTL must be between 60 seconds and the configured maximum")
