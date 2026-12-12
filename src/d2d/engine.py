@@ -235,6 +235,11 @@ class Engine:
         self._closed = False
         self._runtime_metrics = TenantRuntimeMetrics(tenant_id)
 
+    @property
+    def tenant_id(self) -> str:
+        """Return the immutable tenant binding for this Engine instance."""
+        return self._tenant_id
+
     @classmethod
     def open(cls, config: EngineConfig, *, event_sink: EventSink | None = None) -> Engine:
         """Open an Engine using this release's supported DuckDB backend."""

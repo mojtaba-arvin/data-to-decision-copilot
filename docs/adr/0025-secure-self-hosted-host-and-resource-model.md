@@ -109,7 +109,10 @@ user disable/reset/role lifecycle, last-active-admin protection, and
 fail-closed POSIX database permissions. See
 [Local reference-host authentication primitives](local-host-authentication.md).
 
-The browser/ASGI adapter, login/logout routes, strict Host/Origin enforcement,
-cookie policy, and operator CLI bootstrap remain subsequent implementation
-work under issue #335. This status does not claim the reference host is
-deployable yet.
+PR #364 merged the local credential/session foundation. The current
+`feat/issue-335-reference-host` slice adds the standard-library loopback HTTP
+adapter, browser login/logout, session refresh, CSRF and exact Host/Origin
+checks, Engine-context construction, administrator user lifecycle routes,
+and operator CLI bootstrap/serve commands. It deliberately does not add an
+ASGI dependency or support remote/reverse-proxy ingress. Exact-head tests and
+installed-image acceptance are still required before #335 can be closed.

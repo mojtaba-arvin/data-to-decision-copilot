@@ -1,7 +1,6 @@
 """Optional first-party reference-host primitives.
 
-This package deliberately has no web-framework dependency. The ASGI adapter is
-an optional layer built on these standard-library authentication primitives.
+This package deliberately has no web-framework dependency. The browser HTTP adapter is provided separately by d2d.host.http.
 """
 
 from d2d.host.auth import (

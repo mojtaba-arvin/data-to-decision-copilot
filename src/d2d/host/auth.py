@@ -47,7 +47,10 @@ _ROLE_CAPABILITIES: dict[str, frozenset[str]] = {
             "schema:read",
             "query:execute",
             "history:read",
+            "evidence:read",
+            "evidence:verify",
             "trace:read",
+            "trace:verify",
             "decision:submit",
         }
     ),
@@ -57,11 +60,18 @@ _ROLE_CAPABILITIES: dict[str, frozenset[str]] = {
             "schema:read",
             "query:execute",
             "history:read",
+            "evidence:read",
             "trace:read",
         }
     ),
     "viewer": frozenset(
-        {"service:read", "schema:read", "history:read", "trace:read"}
+        {
+            "service:read",
+            "schema:read",
+            "history:read",
+            "evidence:read",
+            "trace:read",
+        }
     ),
 }
 
