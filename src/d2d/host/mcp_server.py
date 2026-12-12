@@ -21,6 +21,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -355,7 +356,7 @@ def create_mcp_app(
     public_url: str = "http://127.0.0.1:8766",
     bind_host: str = "127.0.0.1",
     port: int = 8766,
-):
+) -> Starlette:
     issuer_url, resource_url, allowed_hosts, allowed_origins = _parse_public_url(
         public_url, bind_host=bind_host, port=port
     )
