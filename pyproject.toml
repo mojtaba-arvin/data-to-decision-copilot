@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "data-to-decision-copilot"
-version = "0.0.2"
+version = "0.1.0"
 description = "Evidence-backed, read-only natural-language analytics and decision support"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -20,7 +20,7 @@ keywords = [
   "data-engineering",
 ]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
