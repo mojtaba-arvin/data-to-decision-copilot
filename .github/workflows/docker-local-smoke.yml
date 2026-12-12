@@ -37,7 +37,7 @@ jobs:
           export D2D_IMAGE="d2d-local-smoke:${GITHUB_SHA}"
           export D2D_PULL_POLICY=never
           echo "::add-mask::${D2D_E2E_PASSWORD}"
-          printf '%s\\n%s\\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
+          printf '%s\n%s\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
             docker compose run --rm -T -i --entrypoint d2d copilot \
               host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
               --tenant-id local --username admin --password-stdin
@@ -54,7 +54,7 @@ jobs:
             docker compose logs
             exit 1
           fi
-          printf '%s\\n' 'authenticated_browser_host=started' 'first_admin_bootstrap=passed' 'compose_loopback_binding=127.0.0.1:8765' >> artifacts/docker-acceptance.txt
+          printf '%s\n' 'authenticated_browser_host=started' 'first_admin_bootstrap=passed' 'compose_loopback_binding=127.0.0.1:8765' >> artifacts/docker-acceptance.txt
       - name: Install Playwright and browser dependencies
         run: |
           set -euo pipefail
