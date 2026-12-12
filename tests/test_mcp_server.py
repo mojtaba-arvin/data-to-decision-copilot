@@ -214,6 +214,54 @@ def _running_mcp_server(mcp_host: dict[str, Any]) -> Generator[str]:
             raise RuntimeError("MCP HTTP test server did not stop")
 
 
+def test_oauth_custom_routes_reject_duplicate_host_and_origin_headers() -> None:
+    def request_with_headers(headers: list[tuple[bytes, bytes]]) -> Request:
+        return Request(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": "/",
+                "raw_path": b"/",
+                "query_string": b"",
+                "headers": headers,
+                "client": ("127.0.0.1", 12345),
+                "server": ("127.0.0.1", 8766),
+            }
+        )
+
+    duplicate_host = request_with_headers(
+        [
+            (b"host", b"127.0.0.1:8766"),
+            (b"host", b"attacker.example"),
+        ]
+    )
+    rejected_host = _reject_untrusted_custom_request(
+        duplicate_host,
+        allowed_hosts=["127.0.0.1:8766"],
+        allowed_origins=["http://127.0.0.1:8766"],
+    )
+    assert rejected_host is not None
+    assert rejected_host.status_code == 421
+
+    duplicate_origin = request_with_headers(
+        [
+            (b"host", b"127.0.0.1:8766"),
+            (b"origin", b"http://127.0.0.1:8766"),
+            (b"origin", b"https://attacker.example"),
+        ]
+    )
+    rejected_origin = _reject_untrusted_custom_request(
+        duplicate_origin,
+        allowed_hosts=["127.0.0.1:8766"],
+        allowed_origins=["http://127.0.0.1:8766"],
+    )
+    assert rejected_origin is not None
+    assert rejected_origin.status_code == HTTPStatus.FORBIDDEN
+
+
 def test_public_mcp_url_requires_https_outside_loopback() -> None:
     with pytest.raises(ValueError, match="HTTPS"):
         _parse_public_url(
@@ -301,16 +349,16 @@ def test_authenticated_streamable_http_uses_server_derived_identity(
                     "budget",
                 }
                 for tool in tools.tools:
-                    properties = tool.inputSchema.get("properties", {})
+                    properties = tool.input_schema.get("properties", {})
                     assert not identity_fields.intersection(properties)
                 query_tool = next(tool for tool in tools.tools if tool.name == "d2d_query")
-                assert set(query_tool.inputSchema.get("properties", {})) == {"question"}
+                assert set(query_tool.input_schema.get("properties", {})) == {"question"}
 
                 result = await session.call_tool(
                     "d2d_query",
                     {"question": "How many orders were placed?"},
                 )
-                assert result.isError is not True
+                assert result.is_error is not True
                 assert mcp_host["engine"].query_contexts
                 context = mcp_host["engine"].query_contexts[-1]
                 assert context.subject_id == mcp_host["user"].user_id
@@ -411,7 +459,7 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str
                     "d2d_query",
                     {"question": "This request must not reach Engine."},
                 )
-                assert result.isError is True
+                assert result.is_error is True
                 decision_result = await session.call_tool(
                     "d2d_submit_decision",
                     {
@@ -421,7 +469,7 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str
                         "claims": [],
                     },
                 )
-                assert decision_result.isError is True
+                assert decision_result.is_error is True
         assert mcp_host["engine"].query_contexts == []
         assert mcp_host["engine"].decision_contexts == []
 
@@ -595,19 +643,20 @@ def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str,
                 assert bad_custom_host.status_code == 421
                 duplicate_host = await client.get(
                     "/.well-known/oauth-authorization-server",
-                    headers=[
-                        ("Host", mcp_host["public_url"].removeprefix("http://")),
-                        ("Host", "attacker.example"),
-                    ],
+                    headers={
+                        "Host": (
+                            f'{mcp_host["public_url"].removeprefix("http://")},'
+                            "attacker.example"
+                        )
+                    },
                 )
                 assert duplicate_host.status_code == 421
                 duplicate_origin = await client.post(
                     "/token",
-                    headers=[
-                        ("Origin", mcp_host["public_url"]),
-                        ("Origin", "https://attacker.example"),
-                        ("Content-Type", "application/x-www-form-urlencoded"),
-                    ],
+                    headers={
+                        "Origin": f'{mcp_host["public_url"]}, https://attacker.example',
+                        "Content-Type": "application/x-www-form-urlencoded",
+                    },
                     content="grant_type=client_credentials",
                 )
                 assert duplicate_origin.status_code == HTTPStatus.FORBIDDEN
