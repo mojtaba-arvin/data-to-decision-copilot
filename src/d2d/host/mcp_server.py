@@ -25,6 +25,7 @@ from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
 
 from d2d.host.auth import (
     LocalAuthStore,
@@ -421,7 +422,6 @@ def create_mcp_app(
         issuer_url=cast(AnyHttpUrl, issuer_url),
         resource_server_url=cast(AnyHttpUrl, resource_url),
         required_scopes=["mcp:connect"],
-        scopes_supported=list(MCP_SCOPES),
         validate_token_resource=True,
     )
     server = MCPServer(
@@ -795,7 +795,7 @@ def create_mcp_app(
             ),
         )
 
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         streamable_http_path="/mcp",
         json_response=False,
         stateless_http=False,
@@ -809,6 +809,38 @@ def create_mcp_app(
         ),
         host=bind_host,
     )
+
+    # MCP SDK 2.3 exposes only required_scopes in AuthSettings. Advertise the
+    # supported tool scopes separately so OAuth clients request them, while the
+    # token issuer narrows each grant to the client's provisioned permissions.
+    metadata_path = "/.well-known/oauth-protected-resource/mcp"
+
+    async def protected_resource_metadata(request: Request) -> Response:
+        rejected = _reject_untrusted_custom_request(
+            request,
+            allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
+        )
+        if rejected is not None:
+            return rejected
+        return JSONResponse(
+            {
+                "resource": resource_url,
+                "authorization_servers": [issuer_url],
+                "scopes_supported": list(MCP_SCOPES),
+                "bearer_methods_supported": ["header"],
+            },
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    app.router.routes = [
+        route for route in app.router.routes if getattr(route, "path", None) != metadata_path
+    ]
+    app.router.routes.insert(
+        0,
+        Route(metadata_path, endpoint=protected_resource_metadata, methods=["GET"]),
+    )
+    return app
 
 
 def run_mcp_server(
