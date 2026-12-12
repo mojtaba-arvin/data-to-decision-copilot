@@ -142,6 +142,8 @@ class BrowserHostClient:
     ) -> None:
         internal = urlsplit(browser_origin)
         public = urlsplit(browser_public_origin or browser_origin)
+        internal_port = internal.port
+        public_port = public.port
         internal_host = internal.hostname or ""
         is_loopback = internal_host in {"127.0.0.1", "localhost", "::1"}
         is_service_name = (
@@ -156,8 +158,8 @@ class BrowserHostClient:
         if (
             internal.scheme != "http"
             or not internal.hostname
-            or internal.port is None
-            or not 1 <= internal.port <= 65535
+            or internal_port is None
+            or not 1 <= internal_port <= 65535
             or internal.username is not None
             or internal.password is not None
             or internal.path not in ("", "/")
@@ -171,9 +173,9 @@ class BrowserHostClient:
         if (
             public.scheme != "http"
             or public.hostname not in {"127.0.0.1", "localhost"}
-            or public.port is None
-            or not 1 <= public.port <= 65535
-            or internal.port != public.port
+            or public_port is None
+            or not 1 <= public_port <= 65535
+            or internal_port != public_port
             or public.username is not None
             or public.password is not None
             or public.path not in ("", "/")
