@@ -854,7 +854,7 @@ class LocalAuthStore:
                 """
                 UPDATE users
                 SET password_salt = ?, password_hash = ?, password_n = ?,
-                    password_r = ?, password_p = ?, updated_at = ?
+                    password_r = ?, password_p = ?, updated_at = max(?, updated_at + 1)
                 WHERE user_id = ?
                 """,
                 (salt, password_hash, _SCRYPT_N, _SCRYPT_R, _SCRYPT_P, now, user_id),
