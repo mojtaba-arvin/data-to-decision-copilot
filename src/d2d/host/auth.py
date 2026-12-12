@@ -662,11 +662,23 @@ class LocalAuthStore:
             connection.commit()
         return row is not None and int(row["expires_at"]) > now
 
-    def create_session(self, user_id: str) -> SessionCredentials:
+    def create_session(
+        self,
+        user_id: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> SessionCredentials:
+        effective_ttl = self.session_ttl_seconds if ttl_seconds is None else ttl_seconds
+        if (
+            isinstance(effective_ttl, bool)
+            or not isinstance(effective_ttl, int)
+            or not 60 <= effective_ttl <= self.session_ttl_seconds
+        ):
+            raise ValueError("session TTL must be between 60 seconds and the configured maximum")
         now = self._now()
         session_token = secrets.token_urlsafe(_SESSION_TOKEN_BYTES)
         csrf_token = secrets.token_urlsafe(_CSRF_TOKEN_BYTES)
-        expires_at = now + self.session_ttl_seconds
+        expires_at = now + effective_ttl
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             user = connection.execute(
