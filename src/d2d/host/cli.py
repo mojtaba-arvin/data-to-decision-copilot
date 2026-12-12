@@ -1,0 +1,99 @@
+"""CLI commands for bootstrapping and serving the local reference host."""
+
+from __future__ import annotations
+
+import getpass
+import json
+from pathlib import Path
+from typing import Any
+
+from d2d.engine import Engine, EngineConfig, ExecutionBudget
+from d2d.host.auth import HostAuthConfigurationError, LocalAuthStore
+from d2d.host.http import create_reference_server
+
+
+def run_host_command(args: Any) -> int:
+    if args.host_action == "bootstrap":
+        return _bootstrap(args)
+    if args.host_action == "serve":
+        return _serve(args)
+    raise ValueError("unsupported host action")
+
+
+def _bootstrap(args: Any) -> int:
+    store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
+    password = getpass.getpass("Initial administrator password: ")
+    confirmation = getpass.getpass("Confirm administrator password: ")
+    if password != confirmation:
+        raise ValueError("password confirmation does not match")
+    user = store.create_first_admin(args.username, password)
+    print(
+        json.dumps(
+            {
+                "tenant_id": user.tenant_id,
+                "username": user.username,
+                "user_id": user.user_id,
+                "active": user.active,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _serve(args: Any) -> int:
+    if args.host != "127.0.0.1":
+        raise ValueError("the reference host currently binds only to 127.0.0.1")
+    if isinstance(args.port, bool) or not 1 <= args.port <= 65535:
+        raise ValueError("port must be between 1 and 65535")
+
+    auth_store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
+    if not auth_store.is_bootstrapped():
+        raise HostAuthConfigurationError(
+            "run d2d host bootstrap before starting the reference host"
+        )
+
+    budget = ExecutionBudget(
+        max_execution_seconds=args.max_execution_seconds,
+        max_rows=args.max_rows,
+        max_output_bytes=args.max_output_bytes,
+    )
+    config = EngineConfig(
+        catalog_path=str(args.catalog),
+        evidence_path=str(args.evidence_db) if args.evidence_db is not None else None,
+        history_path=str(args.history_db) if args.history_db is not None else None,
+        trace_path=str(args.trace_db) if args.trace_db is not None else None,
+        journal_archive_dir=(
+            str(args.journal_archive_dir)
+            if args.journal_archive_dir is not None
+            else None
+        ),
+        history_max_records=args.history_max_records,
+        provider=args.provider,
+        model=args.model,
+        ollama_timeout_seconds=args.ollama_timeout_seconds,
+        isolated_worker=args.isolated_worker,
+        sandbox_image=args.sandbox_image,
+        tenant_id=args.tenant_id,
+        max_budget=budget,
+    )
+    engine = Engine.open(config)
+    server = None
+    try:
+        server = create_reference_server(
+            engine,
+            auth_store,
+            host=args.host,
+            port=args.port,
+            budget=budget,
+        )
+        print(f"Authenticated browser host listening on {server.allowed_origin}")
+        server.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if server is not None:
+            server.server_close()
+        engine.close()
+    return 0
