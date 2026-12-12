@@ -413,6 +413,62 @@ def build_parser() -> argparse.ArgumentParser:
     host_serve.add_argument("--max-rows", type=int, default=1_000)
     host_serve.add_argument("--max-output-bytes", type=int, default=1_000_000)
 
+    host_mcp = host_subparsers.add_parser(
+        "mcp",
+        help="Provision local MCP clients and serve the authenticated Streamable HTTP transport",
+    )
+    mcp_subparsers = host_mcp.add_subparsers(dest="mcp_action", required=True)
+
+    def add_mcp_store_options(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--tenant-root", type=Path, required=True)
+        command.add_argument("--auth-db", type=Path, required=True)
+        command.add_argument("--mcp-auth-db", type=Path, required=True)
+        command.add_argument("--tenant-id", required=True)
+
+    mcp_serve = mcp_subparsers.add_parser(
+        "serve", help="Serve the authenticated MCP endpoint on loopback"
+    )
+    add_mcp_store_options(mcp_serve)
+    mcp_serve.add_argument("--browser-origin", default="http://127.0.0.1:8765")
+    mcp_serve.add_argument("--public-url", default="http://127.0.0.1:8766")
+    mcp_serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address; only 127.0.0.1 is currently supported",
+    )
+    mcp_serve.add_argument("--port", type=int, default=8766)
+
+    mcp_client_create = mcp_subparsers.add_parser(
+        "client-create", help="Create one local OAuth client credential pair"
+    )
+    add_mcp_store_options(mcp_client_create)
+    mcp_client_create.add_argument("--owner", required=True, help="Active local username that owns this client")
+    mcp_client_create.add_argument(
+        "--scope",
+        action="append",
+        required=True,
+        help="Allowed MCP scope; may be repeated and must be within the owner's current role capabilities",
+    )
+    mcp_client_create.add_argument("--expires-in-days", type=int, default=90)
+
+    mcp_client_list = mcp_subparsers.add_parser(
+        "client-list", help="List local MCP clients without exposing credentials"
+    )
+    add_mcp_store_options(mcp_client_list)
+    mcp_client_list.add_argument("--owner", help="Optional active local username filter")
+
+    mcp_client_revoke = mcp_subparsers.add_parser(
+        "client-revoke", help="Revoke one client and all of its access tokens"
+    )
+    add_mcp_store_options(mcp_client_revoke)
+    mcp_client_revoke.add_argument("--client-id", required=True)
+
+    mcp_client_rotate = mcp_subparsers.add_parser(
+        "client-rotate", help="Rotate one client secret and revoke its existing access tokens"
+    )
+    add_mcp_store_options(mcp_client_rotate)
+    mcp_client_rotate.add_argument("--client-id", required=True)
+
     return parser
 
 
