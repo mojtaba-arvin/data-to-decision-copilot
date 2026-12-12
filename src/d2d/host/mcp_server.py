@@ -522,8 +522,9 @@ def create_mcp_app(
                 }
             )
         except MCPClientAuthenticationError:
-            if not client_id:
-                limiter.allow(rate_key)
+            if not client_id and not limiter.allow(rate_key):
+                logger.warning("mcp.oauth.rate_limited")
+                return _oauth_response({"error": "temporarily_unavailable"}, 429)
             logger.warning("mcp.oauth.client_auth_failed")
             return _oauth_response(
                 {"error": "invalid_client"},
