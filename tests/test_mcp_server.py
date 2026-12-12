@@ -237,6 +237,46 @@ def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, ca
     asyncio.run(run())
 
 
+def test_mcp_2026_discovery_protocol_is_supported(mcp_host) -> None:
+    async def run() -> None:
+        credentials = mcp_host["mcp_auth_store"].create_client(
+            mcp_host["auth_store"],
+            owner_user_id=mcp_host["user"].user_id,
+            scopes=("mcp:connect",),
+        )
+        app = mcp_host["app"]
+        async with app.router.lifespan_context(app):
+            transport = httpx2.ASGITransport(app=app)
+            oauth = ClientCredentialsOAuthProvider(
+                server_url=mcp_host["resource_url"],
+                storage=InMemoryTokenStorage(),
+                client_id=credentials.client_id,
+                client_secret=credentials.client_secret,
+                scope="mcp:connect",
+                issuer=mcp_host["public_url"],
+            )
+            async with (
+                httpx2.AsyncClient(
+                    auth=oauth,
+                    transport=transport,
+                    base_url=mcp_host["public_url"],
+                    timeout=30.0,
+                    trust_env=False,
+                ) as http_client,
+                streamable_http_client(
+                    mcp_host["resource_url"],
+                    http_client=http_client,
+                ) as (read_stream, write_stream),
+                ClientSession(read_stream, write_stream) as session,
+            ):
+                discovered = await session.discover()
+                assert discovered is not None
+                tools = await session.list_tools()
+                assert any(tool.name == "d2d_query" for tool in tools.tools)
+
+    asyncio.run(run())
+
+
 def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host) -> None:
     async def run() -> None:
         credentials = mcp_host["mcp_auth_store"].create_client(
