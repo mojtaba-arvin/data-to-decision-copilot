@@ -541,6 +541,17 @@ def test_oauth_revocation_authentication_is_rate_limited(
                 )
                 assert duplicate_authorization.status_code == HTTPStatus.UNAUTHORIZED
 
+                for attempt in range(10):
+                    malformed_token_auth = await client.post(
+                        "/token",
+                        headers={"Authorization": "Bearer not-basic"},
+                        data={"grant_type": "client_credentials"},
+                    )
+                    if attempt < 9:
+                        assert malformed_token_auth.status_code == HTTPStatus.UNAUTHORIZED
+                    else:
+                        assert malformed_token_auth.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
                 for attempt in range(11):
                     response = await client.post(
                         "/revoke",
