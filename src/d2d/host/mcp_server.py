@@ -10,7 +10,7 @@ import time
 from collections import OrderedDict, deque
 from collections.abc import Awaitable
 from threading import Lock
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 import httpx2
@@ -21,6 +21,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -394,8 +395,8 @@ def create_mcp_app(
         resource_url=resource_url,
     )
     auth_settings = AuthSettings(
-        issuer_url=issuer_url,
-        resource_server_url=resource_url,
+        issuer_url=cast(AnyHttpUrl, issuer_url),
+        resource_server_url=cast(AnyHttpUrl, resource_url),
         required_scopes=["mcp:connect"],
         validate_token_resource=True,
     )
