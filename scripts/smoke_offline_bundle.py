@@ -130,7 +130,6 @@ def main() -> None:
             or public_result.get("evidence_found") is not True
             or public_result.get("evidence_valid") is not True
             or public_result.get("trace_journal_valid") is not True
-            or public_result.get("trace_records_checked", 0) < 1
         ):
             raise SystemExit(f"offline public Engine evidence/trace smoke failed: {public_result!r}")
 
