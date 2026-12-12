@@ -4,8 +4,12 @@ import { execFileSync } from "node:child_process";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
 const baseUrl = process.env.D2D_HOST_BASE_URL || "http://127.0.0.1:18766";
 const adminPassword = process.env.D2D_E2E_PASSWORD;
+const tenantBPassword = process.env.D2D_TENANT_B_PASSWORD;
+const viewerPassword = process.env.D2D_VIEWER_PASSWORD;
 const containerName = process.env.D2D_E2E_CONTAINER || "d2d-secure-host";
 assert.ok(adminPassword && adminPassword.length >= 16, "D2D_E2E_PASSWORD must be supplied");
+assert.ok(tenantBPassword && tenantBPassword.length >= 16, "D2D_TENANT_B_PASSWORD must be supplied");
+assert.ok(viewerPassword && viewerPassword.length >= 16, "D2D_VIEWER_PASSWORD must be supplied");
 
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext();
@@ -46,6 +50,26 @@ try {
   assert.equal(adminLogin.body.user.roles.includes("admin"), true);
   await page.locator("#app-panel").waitFor({ state: "visible" });
 
+  execFileSync("docker", [
+    "exec", "-i", containerName, "sh", "-c",
+    "mkdir -p /tmp/d2d-tenant-b && chmod 700 /tmp/d2d-tenant-b && d2d host bootstrap --tenant-root /tmp/d2d-tenant-b --auth-db /tmp/d2d-tenant-b/auth.sqlite --tenant-id tenant-b --username tenant-b-admin --password-stdin",
+  ], { input: `${tenantBPassword}\n${tenantBPassword}\n`, encoding: "utf8" });
+  const tenantBNonceResponse = await page.request.post(`${baseUrl}/api/login-nonce`, {
+    headers: { Origin: baseUrl, "Content-Type": "application/json" },
+    data: {},
+  });
+  assert.equal(tenantBNonceResponse.status(), 200);
+  const tenantBNonce = (await tenantBNonceResponse.json()).nonce;
+  const crossTenantLogin = await page.request.post(`${baseUrl}/api/login`, {
+    headers: {
+      Origin: baseUrl,
+      "Content-Type": "application/json",
+      "X-Login-CSRF": tenantBNonce,
+    },
+    data: { username: "tenant-b-admin", password: tenantBPassword },
+  });
+  assert.equal(crossTenantLogin.status(), 401, "a principal from another tenant must not authenticate here");
+
   const cookies = await context.cookies(baseUrl);
   const sessionCookie = cookies.find((cookie) => cookie.name === "d2d_session");
   assert.ok(sessionCookie, "login must issue a session cookie");
@@ -74,8 +98,8 @@ try {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify({
-        username: "e2e-viewer",
-        password: "viewer-password-strong-42",
+        username: `e2e-viewer-${Date.now()}`,
+        password: viewerPassword,
         roles: ["viewer"],
       }),
     });
@@ -89,7 +113,7 @@ try {
   const revokedAfterLogout = await page.request.get(`${baseUrl}/api/schema`);
   assert.equal(revokedAfterLogout.status(), 401, "logout must revoke the server-side session");
 
-  const viewerLogin = await signIn("e2e-viewer", "viewer-password-strong-42");
+  const viewerLogin = await signIn(`e2e-viewer-${Date.now() - 1}`, viewerPassword);
   assert.equal(viewerLogin.status, 200);
   assert.equal(viewerLogin.body.user.roles.includes("viewer"), true);
   assert.equal(await page.locator("#query-section").isVisible(), false);
@@ -140,12 +164,12 @@ try {
 
   execFileSync("docker", [
     "exec", containerName, "python", "-c",
-    "import sqlite3; c=sqlite3.connect('/data/auth.sqlite'); c.execute('UPDATE sessions SET expires_at=0'); c.commit(); c.close()",
+    "import sqlite3; c=sqlite3.connect('/data/auth/auth.sqlite'); c.execute('UPDATE sessions SET expires_at=0'); c.commit(); c.close()",
   ]);
   const expiredSession = await page.request.get(`${baseUrl}/api/schema`);
   assert.equal(expiredSession.status(), 401, "expired sessions must no longer authorize Engine access");
 
-  console.log("PASS: browser setup/login, cookie flags, Host/Origin, CSRF, query, role authorization, tenant override rejection, throttling, logout revocation, and session expiry.");
+  console.log("PASS: browser setup/login, cookie flags, Host/Origin, CSRF, query, role authorization, cross-tenant login denial, tenant override rejection, throttling, logout revocation, and session expiry.");
 } finally {
   await browser.close();
 }
