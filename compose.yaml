@@ -2,18 +2,19 @@ services:
   copilot:
     image: ${D2D_IMAGE:-ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest}
     pull_policy: ${D2D_PULL_POLICY:-always}
-    container_name: data-to-decision-copilot
+    container_name: ${D2D_CONTAINER_NAME:-data-to-decision-copilot}
     restart: unless-stopped
     init: true
     environment:
       D2D_HOST_MODE: "1"
-      D2D_AUTH_DB: /data/auth.sqlite
+      D2D_AUTH_DB: /data/auth/auth.sqlite
       D2D_TENANT_ID: local
     ports:
       # Deliberately publish only on this computer, never on the LAN.
       - "127.0.0.1:8765:8765"
     volumes:
       - d2d-data:/data
+      - d2d-auth:/data/auth
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
@@ -21,9 +22,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    pids_limit: 64
-    mem_limit: 2g
-    cpus: 2.0
+    pids_limit: ${D2D_PIDS_LIMIT:-64}
+    mem_limit: ${D2D_MEMORY_LIMIT:-2g}
+    cpus: ${D2D_CPU_LIMIT:-2.0}
     stop_grace_period: 30s
     healthcheck:
       test:
@@ -36,5 +37,70 @@ services:
       start_period: 20s
       retries: 5
 
+  mcp:
+    image: ${D2D_IMAGE:-ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest}
+    pull_policy: ${D2D_PULL_POLICY:-always}
+    container_name: ${D2D_MCP_CONTAINER_NAME:-data-to-decision-copilot-mcp}
+    profiles:
+      - mcp
+    restart: unless-stopped
+    init: true
+    depends_on:
+      copilot:
+        condition: service_healthy
+    command:
+      - host
+      - mcp
+      - serve
+      - --tenant-root
+      - /data/auth
+      - --auth-db
+      - /data/auth/auth.sqlite
+      - --mcp-auth-db
+      - /data/auth/mcp-auth.sqlite
+      - --tenant-id
+      - local
+      - --browser-origin
+      - http://copilot:8765
+      - --browser-public-origin
+      - http://127.0.0.1:8765
+      - --public-url
+      - ${D2D_MCP_PUBLIC_URL:-http://127.0.0.1:8766}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8766"
+      - --allow-container-bind
+    ports:
+      # MCP is opt-in and remains loopback-only unless an operator configures a trusted proxy.
+      - "127.0.0.1:8766:8766"
+    volumes:
+      # The MCP process sees credentials only; it cannot mount the catalog or evidence data.
+      - d2d-auth:/data/auth
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: ${D2D_MCP_PIDS_LIMIT:-64}
+    mem_limit: ${D2D_MCP_MEMORY_LIMIT:-1g}
+    cpus: ${D2D_MCP_CPU_LIMIT:-1.0}
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; s=socket.create_connection(('127.0.0.1',8766),2); s.close()"
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
+
 volumes:
   d2d-data:
+    name: ${D2D_DATA_VOLUME:-data-to-decision-copilot_d2d-data}
+  d2d-auth:
+    name: ${D2D_AUTH_VOLUME:-data-to-decision-copilot_d2d-auth}

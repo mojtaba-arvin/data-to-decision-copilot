@@ -14,8 +14,8 @@ WORKDIR /opt/d2d
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 
-RUN uv sync --frozen --no-dev --no-editable \
-    && install -d -o 10001 -g 10001 -m 0750 /data \
+RUN uv sync --frozen --no-dev --extra mcp --no-editable \
+    && install -d -o 10001 -g 10001 -m 0750 /data /data/auth \
     && chmod -R a=rX /opt/d2d /opt/d2d-venv
 
 COPY docker/local-entrypoint.sh /usr/local/bin/d2d-local-entrypoint

@@ -158,8 +158,16 @@ def _client_rotate(args: Any) -> int:
 def _serve(args: Any) -> int:
     if sys.platform != "linux":
         raise RuntimeError("d2d host mcp serve requires Linux host deployment")
-    if args.host != "127.0.0.1":
-        raise ValueError("the MCP listener currently binds only to 127.0.0.1")
+    if args.host == "127.0.0.1":
+        if args.allow_container_bind:
+            raise ValueError("--allow-container-bind requires --host 0.0.0.0")
+    elif args.host == "0.0.0.0":
+        if not args.allow_container_bind:
+            raise ValueError("non-loopback MCP binds require --allow-container-bind")
+        if args.public_url is None:
+            raise ValueError("container binds require an explicit --public-url")
+    else:
+        raise ValueError("the MCP listener supports only loopback or explicit container binds")
     if isinstance(args.port, bool) or not 1 <= args.port <= 65535:
         raise ValueError("port must be between 1 and 65535")
     auth_store, mcp_auth_store = _open_stores(args)
@@ -171,8 +179,10 @@ def _serve(args: Any) -> int:
         auth_store=auth_store,
         mcp_auth_store=mcp_auth_store,
         browser_origin=args.browser_origin,
-        public_url=args.public_url,
+        browser_public_origin=args.browser_public_origin,
+        public_url=args.public_url or "http://127.0.0.1:8766",
         bind_host=args.host,
         port=args.port,
+        allow_container_bind=args.allow_container_bind,
     )
     return 0

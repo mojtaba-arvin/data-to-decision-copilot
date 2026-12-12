@@ -45,11 +45,11 @@ Exit: benchmarked accuracy/abstention; no unsupported claim promoted as verified
 
 Exit: each deployment profile has exact supported topology, threat model, and adversarial acceptance evidence.
 
-## Phase 5 — Reference integrations and Docker E2E (#251) — complete
+## Phase 5 — Reference integrations and Docker E2E (#251) — complete for alpha
 
 - CLI, REST, MCP and browser UI remain optional reference consumers.
 - The authenticated remote Streamable HTTP MCP host is a separate opt-in adapter tracked by #336: one endpoint per tenant root, locally provisioned OAuth client credentials, role-intersected tool scopes, and identity forwarded through the existing browser host without opening a second Engine.
-- Docker Compose deployment, shared-volume permissions, health ordering, and clean-machine MCP acceptance for that remote adapter remain tracked by #338.
+- The opt-in Compose MCP profile, separate data/auth volumes, loopback-only published ports, internal service-name routing with exact Host/Origin, health ordering, automatic migration from the legacy single-volume auth database, and clean-machine browser/MCP acceptance are implemented in PR #369. Acceptance covers query → evidence → caller-authored decision → trace, scope and foreign-tenant denial, revocation, full-volume backup/restore, and upgrade/rollback across the legacy Compose layout; #338 remains open for release-image digest, SBOM, and provenance evidence tracked by #298.
 - Docker Compose is the no-Git local quickstart and end-to-end acceptance harness.
 - CI builds and installs the wheel, exercises query → evidence → decision trace, restart persistence, and backup/restore.
 
@@ -58,7 +58,7 @@ Exit: exact wheel and image artifacts pass the current alpha contract suite; Doc
 ## Phase 6 — Ecosystem and release discipline (#234, #136)
 
 - 0.0.2 alpha publication is complete: PyPI Trusted Publishing, wheel/sdist checks, isolated wheel smoke, GitHub pre-release, and GHCR image all passed.
-- Keep the production-release track open for immutable schema fixtures, upgrade/restore tests, compatibility policy, SBOM/provenance, and supported-platform acceptance.
+- Keep the production-release track open for immutable schema fixtures, compatibility policy, SBOM/provenance, and supported-platform acceptance. Docker full-volume backup/restore and previous-image upgrade/rollback acceptance are covered by #338.
 - Split integrations only when ownership/dependency/release cadence justify it.
 
 ## Explicit non-goals

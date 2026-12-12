@@ -137,23 +137,58 @@ class BrowserHostClient:
         *,
         auth_store: LocalAuthStore,
         browser_origin: str,
+        browser_public_origin: str | None = None,
         timeout_seconds: float = 35.0,
     ) -> None:
-        parsed = urlsplit(browser_origin)
+        internal = urlsplit(browser_origin)
+        public = urlsplit(browser_public_origin or browser_origin)
+        internal_port = internal.port
+        public_port = public.port
+        internal_host = internal.hostname or ""
+        is_loopback = internal_host in {"127.0.0.1", "localhost", "::1"}
+        is_service_name = (
+            "." not in internal_host
+            and ":" not in internal_host
+            and internal_host != "0.0.0.0"
+            and internal_host.isascii()
+            and len(internal_host) <= 63
+            and bool(internal_host)
+            and internal_host[0].isalnum()
+            and internal_host[-1].isalnum()
+            and all(char.isalnum() or char == "-" for char in internal_host)
+        )
         if (
-            parsed.scheme != "http"
-            or parsed.hostname != "127.0.0.1"
-            or parsed.port is None
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.path not in ("", "/")
-            or parsed.query
-            or parsed.fragment
+            internal.scheme != "http"
+            or not internal.hostname
+            or internal_port is None
+            or not 1 <= internal_port <= 65535
+            or internal.username is not None
+            or internal.password is not None
+            or internal.path not in ("", "/")
+            or internal.query
+            or internal.fragment
+            or not (is_loopback or is_service_name)
         ):
-            raise ValueError("browser host origin must be an explicit loopback HTTP origin")
+            raise ValueError(
+                "browser host internal origin must use loopback or a single-label service name"
+            )
+        if (
+            public.scheme != "http"
+            or public.hostname not in {"127.0.0.1", "localhost"}
+            or public_port is None
+            or not 1 <= public_port <= 65535
+            or internal_port != public_port
+            or public.username is not None
+            or public.password is not None
+            or public.path not in ("", "/")
+            or public.query
+            or public.fragment
+        ):
+            raise ValueError("browser host public origin must be an explicit loopback HTTP origin")
         self.auth_store = auth_store
-        self.origin = f"http://127.0.0.1:{parsed.port}"
-        self.host_header = f"127.0.0.1:{parsed.port}"
+        self.origin = f"http://{internal.netloc}"
+        self.host_header = public.netloc
+        self.origin_header = f"http://{public.netloc}"
         self.timeout_seconds = timeout_seconds
 
     async def request(
@@ -176,7 +211,7 @@ class BrowserHostClient:
 
         headers = {
             "Host": self.host_header,
-            "Origin": self.origin,
+            "Origin": self.origin_header,
             "Cookie": f"d2d_session={credentials.session_token}",
             "X-CSRF-Token": credentials.csrf_token,
         }
@@ -226,7 +261,13 @@ class BrowserHostClient:
                 )
 
 
-def _parse_public_url(public_url: str, *, bind_host: str, port: int) -> tuple[str, str, list[str], list[str]]:
+def _parse_public_url(
+    public_url: str,
+    *,
+    bind_host: str,
+    port: int,
+    allow_container_bind: bool = False,
+) -> tuple[str, str, list[str], list[str]]:
     parsed = urlsplit(public_url)
     if (
         parsed.scheme not in {"http", "https"}
@@ -238,19 +279,30 @@ def _parse_public_url(public_url: str, *, bind_host: str, port: int) -> tuple[st
         or parsed.fragment
     ):
         raise ValueError("public MCP URL must be an origin without a path, query, or fragment")
-    if bind_host not in {"127.0.0.1", "::1"}:
-        raise ValueError("the MCP listener must bind to loopback; use a TLS reverse proxy for remote access")
-    if parsed.scheme == "http" and (
-        parsed.hostname != bind_host
-        or parsed.port != port
-    ):
-        raise ValueError(
-            "remote MCP URLs must use HTTPS and local HTTP URLs must match the loopback listener and port"
-        )
+    if bind_host in {"127.0.0.1", "::1"}:
+        if allow_container_bind:
+            raise ValueError("--allow-container-bind requires bind host 0.0.0.0")
+        local_host = bind_host
+    elif bind_host == "0.0.0.0":
+        if not allow_container_bind:
+            raise ValueError("non-loopback MCP binds require --allow-container-bind")
+        local_host = "127.0.0.1"
+    else:
+        raise ValueError("the MCP listener supports only loopback or explicit container binds")
+    if parsed.scheme == "http":
+        if bind_host == "0.0.0.0":
+            valid_public_host = parsed.hostname in {"127.0.0.1", "localhost"}
+        else:
+            valid_public_host = parsed.hostname == bind_host
+        if not valid_public_host or parsed.port != port:
+            raise ValueError(
+                "remote MCP URLs must use HTTPS and local HTTP URLs must match the loopback listener and port"
+            )
     issuer_url = f"{parsed.scheme}://{parsed.netloc}"
     resource_url = f"{issuer_url}/mcp"
-    local_origin = f"http://{bind_host}:{port}"
-    allowed_hosts = [parsed.netloc, f"{bind_host}:{port}"]
+    local_netloc = f"[{local_host}]:{port}" if ":" in local_host else f"{local_host}:{port}"
+    local_origin = f"http://{local_netloc}"
+    allowed_hosts = [parsed.netloc, local_netloc]
     if parsed.scheme == "https" and parsed.port is None:
         allowed_hosts.append(f"{parsed.hostname}:443")
     allowed_origins = [issuer_url, local_origin]
@@ -404,14 +456,23 @@ def create_mcp_app(
     auth_store: LocalAuthStore,
     mcp_auth_store: MCPAuthStore,
     browser_origin: str = "http://127.0.0.1:8765",
+    browser_public_origin: str = "http://127.0.0.1:8765",
     public_url: str = "http://127.0.0.1:8766",
     bind_host: str = "127.0.0.1",
     port: int = 8766,
+    allow_container_bind: bool = False,
 ) -> Starlette:
     issuer_url, resource_url, allowed_hosts, allowed_origins = _parse_public_url(
-        public_url, bind_host=bind_host, port=port
+        public_url,
+        bind_host=bind_host,
+        port=port,
+        allow_container_bind=allow_container_bind,
     )
-    browser = BrowserHostClient(auth_store=auth_store, browser_origin=browser_origin)
+    browser = BrowserHostClient(
+        auth_store=auth_store,
+        browser_origin=browser_origin,
+        browser_public_origin=browser_public_origin,
+    )
     limiter = _ClientAuthLimiter()
     verifier = LocalMCPTokenVerifier(
         auth_store=auth_store,
@@ -848,17 +909,21 @@ def run_mcp_server(
     auth_store: LocalAuthStore,
     mcp_auth_store: MCPAuthStore,
     browser_origin: str = "http://127.0.0.1:8765",
+    browser_public_origin: str = "http://127.0.0.1:8765",
     public_url: str = "http://127.0.0.1:8766",
     bind_host: str = "127.0.0.1",
     port: int = 8766,
+    allow_container_bind: bool = False,
 ) -> None:
     app = create_mcp_app(
         auth_store=auth_store,
         mcp_auth_store=mcp_auth_store,
         browser_origin=browser_origin,
+        browser_public_origin=browser_public_origin,
         public_url=public_url,
         bind_host=bind_host,
         port=port,
+        allow_container_bind=allow_container_bind,
     )
     uvicorn.run(
         app,

@@ -31,6 +31,7 @@ mcp_server = importlib.import_module("d2d.host.mcp_server")
 _ClientAuthLimiter = mcp_server._ClientAuthLimiter
 _reject_untrusted_custom_request = mcp_server._reject_untrusted_custom_request
 _parse_public_url = mcp_server._parse_public_url
+BrowserHostClient = mcp_server.BrowserHostClient
 create_mcp_app = mcp_server.create_mcp_app
 ClientSession = mcp.ClientSession
 ClientCredentialsOAuthProvider = importlib.import_module(
@@ -148,14 +149,20 @@ def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
     user = auth_store.create_first_admin("owner", "correct-horse-battery-42")
     mcp_auth_store = MCPAuthStore(tmp_path / "mcp-auth.sqlite", tenant_id="local")
     engine = FakeEngine()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        browser_port = probe.getsockname()[1]
+    browser_origin = f"http://127.0.0.1:{browser_port}"
+    browser_public_origin = f"http://localhost:{browser_port}"
     browser_server = create_reference_server(
         cast(Engine, engine),
         auth_store,
-        port=0,
+        host="127.0.0.1",
+        port=browser_port,
+        public_origin=browser_public_origin,
     )
     thread = Thread(target=browser_server.serve_forever, daemon=True)
     thread.start()
-    browser_origin = f"http://127.0.0.1:{browser_server.server_port}"
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         mcp_port = probe.getsockname()[1]
@@ -164,6 +171,7 @@ def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
         auth_store=auth_store,
         mcp_auth_store=mcp_auth_store,
         browser_origin=browser_origin,
+        browser_public_origin=browser_public_origin,
         public_url=public_url,
         port=mcp_port,
     )
@@ -176,6 +184,7 @@ def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
             "browser_server": browser_server,
             "browser_thread": thread,
             "browser_origin": browser_origin,
+            "browser_public_origin": browser_public_origin,
             "public_url": public_url,
             "resource_url": f"{public_url}/mcp",
             "mcp_port": mcp_port,
@@ -287,6 +296,54 @@ def test_public_mcp_url_requires_https_outside_loopback() -> None:
     assert resource == "https://mcp.example.test/mcp"
     assert "mcp.example.test" in allowed_hosts
     assert "https://mcp.example.test" in allowed_origins
+
+
+def test_browser_host_internal_origin_rejects_external_dns(mcp_host: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="single-label service name"):
+        BrowserHostClient(
+            auth_store=mcp_host["auth_store"],
+            browser_origin="http://browser.example.test:8765",
+            browser_public_origin="http://127.0.0.1:8765",
+        )
+
+
+def test_mcp_container_bind_requires_explicit_loopback_public_url() -> None:
+    with pytest.raises(ValueError, match="allow-container-bind"):
+        _parse_public_url(
+            "http://127.0.0.1:8766",
+            bind_host="0.0.0.0",
+            port=8766,
+        )
+
+    issuer, resource, allowed_hosts, allowed_origins = _parse_public_url(
+        "http://127.0.0.1:8766",
+        bind_host="0.0.0.0",
+        port=8766,
+        allow_container_bind=True,
+    )
+    assert issuer == "http://127.0.0.1:8766"
+    assert resource == "http://127.0.0.1:8766/mcp"
+    assert "127.0.0.1:8766" in allowed_hosts
+    assert "http://127.0.0.1:8766" in allowed_origins
+
+    with pytest.raises(ValueError, match="loopback listener and port"):
+        _parse_public_url(
+            "http://0.0.0.0:8766",
+            bind_host="0.0.0.0",
+            port=8766,
+            allow_container_bind=True,
+        )
+
+    proxy_issuer, proxy_resource, proxy_hosts, proxy_origins = _parse_public_url(
+        "https://mcp.example.test",
+        bind_host="0.0.0.0",
+        port=8766,
+        allow_container_bind=True,
+    )
+    assert proxy_issuer == "https://mcp.example.test"
+    assert proxy_resource == "https://mcp.example.test/mcp"
+    assert "mcp.example.test" in proxy_hosts
+    assert "https://mcp.example.test" in proxy_origins
 
 
 def test_protected_resource_metadata_advertises_tool_scopes(mcp_host: dict[str, Any]) -> None:

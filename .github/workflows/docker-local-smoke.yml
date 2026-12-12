@@ -17,18 +17,41 @@ jobs:
   local-compose-image:
     name: Build and exercise the local Docker image
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
+    env:
+      D2D_IMAGE: d2d-local-smoke:${{ github.sha }}
+      D2D_PULL_POLICY: never
+      D2D_DATA_VOLUME: d2d-clean-install-data-${{ github.run_id }}
+      D2D_AUTH_VOLUME: d2d-clean-install-auth-${{ github.run_id }}
+      COMPOSE_PROJECT_NAME: d2d-clean-install-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
-      - name: Initialize acceptance report
+      - name: Initialize acceptance report and clean-install directory
         run: |
-          mkdir -p artifacts
+          set -euo pipefail
+          mkdir -p artifacts "${RUNNER_TEMP}/d2d-clean-install"
+          cp compose.yaml "${RUNNER_TEMP}/d2d-clean-install/compose.yaml"
+          : > "${RUNNER_TEMP}/d2d-clean-install/.env"
+          echo "COMPOSE_FILE=${RUNNER_TEMP}/d2d-clean-install/compose.yaml" >> "${GITHUB_ENV}"
           printf 'commit=%s\n' "${GITHUB_SHA}" > artifacts/docker-acceptance.txt
           printf 'runner=%s\n' "$(uname -a)" >> artifacts/docker-acceptance.txt
           printf 'docker_server=%s\n' "$(docker version --format '{{.Server.Version}}')" >> artifacts/docker-acceptance.txt
           printf 'configured_limits=memory:2g,cpu:2,pids:64\n' >> artifacts/docker-acceptance.txt
+          tenant_b_password="TenantB-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          viewer_password="Viewer-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::${tenant_b_password}"
+          echo "::add-mask::${viewer_password}"
+          echo "D2D_TENANT_B_PASSWORD=${tenant_b_password}" >> "${GITHUB_ENV}"
+          echo "D2D_VIEWER_PASSWORD=${viewer_password}" >> "${GITHUB_ENV}"
+      - name: Validate standalone Compose file
+        run: docker compose config --quiet
       - name: Build the end-user image
         run: docker build --pull --tag d2d-local-smoke:${{ github.sha }} .
+      - name: Build previous image for upgrade and rollback acceptance
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 276de1a20592aaa6376a5ea27639813e531ed7b5
+          git archive --format=tar FETCH_HEAD | docker build --tag d2d-previous:${GITHUB_SHA} -
       - name: Bootstrap and start the authenticated Compose browser host
         env:
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
@@ -39,16 +62,20 @@ jobs:
           echo "::add-mask::${D2D_E2E_PASSWORD}"
           printf '%s\n%s\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
             docker compose run --rm -T -i --entrypoint d2d copilot \
-              host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
+              host bootstrap --tenant-root /data --auth-db /data/auth/auth.sqlite \
               --tenant-id local --username admin --password-stdin
           if printf '%s\n%s\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
             docker compose run --rm -T -i --entrypoint d2d copilot \
-              host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
+              host bootstrap --tenant-root /data --auth-db /data/auth/auth.sqlite \
               --tenant-id local --username second-admin --password-stdin; then
             echo "ERROR: first-administrator bootstrap was not single-use" >&2
             exit 1
           fi
           docker compose up -d
+          if docker compose ps --status running --services | grep -qx mcp; then
+            echo "ERROR: optional MCP profile started without explicit opt-in" >&2
+            exit 1
+          fi
           ready=0
           for attempt in $(seq 1 30); do
             if docker compose exec -T copilot python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
@@ -73,7 +100,399 @@ jobs:
           D2D_HOST_BASE_URL: http://127.0.0.1:8765
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
           D2D_E2E_CONTAINER: data-to-decision-copilot
+        run: |
+          set -euo pipefail
+          browser_output="$(node tests/browser/host-auth.spec.mjs)"
+          printf '%s\n' "${browser_output}"
+          evidence_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_EVIDENCE_ID=//p')"
+          trace_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_DECISION_TRACE_ID=//p')"
+          test -n "${evidence_id}" && test -n "${trace_id}"
+          echo "D2D_E2E_EXPECT_EVIDENCE_ID=${evidence_id}" >> "${GITHUB_ENV}"
+          echo "D2D_E2E_EXPECT_TRACE_ID=${trace_id}" >> "${GITHUB_ENV}"
+      - name: Exercise authenticated MCP Compose profile
+        env:
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+        run: |
+          set -euo pipefail
+          client_json="$(docker compose run --rm --entrypoint d2d copilot host mcp client-create \
+            --tenant-root /data/auth --auth-db /data/auth/auth.sqlite \
+            --mcp-auth-db /data/auth/mcp-auth.sqlite --tenant-id local \
+            --owner admin --scope mcp:connect --scope query:execute)"
+          restricted_json="$(docker compose run --rm --entrypoint d2d copilot host mcp client-create \
+            --tenant-root /data/auth --auth-db /data/auth/auth.sqlite \
+            --mcp-auth-db /data/auth/mcp-auth.sqlite --tenant-id local \
+            --owner admin --scope mcp:connect)"
+          client_id="$(printf '%s' "$client_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_id"])')"
+          client_secret="$(printf '%s' "$client_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_secret"])')"
+          restricted_id="$(printf '%s' "$restricted_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_id"])')"
+          restricted_secret="$(printf '%s' "$restricted_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_secret"])')"
+          echo "::add-mask::${client_secret}"
+          echo "::add-mask::${restricted_secret}"
+          echo "D2D_MCP_CLIENT_ID=${client_id}" >> "${GITHUB_ENV}"
+          printf '%s' "${client_secret}" > "${RUNNER_TEMP}/d2d-mcp-client-secret"
+          printf '%s' "${restricted_secret}" > "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
+          chmod 600 "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret"
+          echo "D2D_MCP_RESTRICTED_CLIENT_ID=${restricted_id}" >> "${GITHUB_ENV}"
+          docker compose --profile mcp up -d
+          test "$(docker inspect --format '{{.HostConfig.Memory}}' data-to-decision-copilot)" = 2147483648
+          test "$(docker inspect --format '{{.HostConfig.NanoCpus}}' data-to-decision-copilot)" = 2000000000
+          test "$(docker inspect --format '{{.HostConfig.PidsLimit}}' data-to-decision-copilot)" = 64
+          test "$(docker inspect --format '{{.HostConfig.Memory}}' data-to-decision-copilot-mcp)" = 1073741824
+          test "$(docker inspect --format '{{.HostConfig.NanoCpus}}' data-to-decision-copilot-mcp)" = 1000000000
+          test "$(docker inspect --format '{{.HostConfig.PidsLimit}}' data-to-decision-copilot-mcp)" = 64
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker compose exec -T mcp python -c 'import socket; s=socket.create_connection(("127.0.0.1",8766),1); s.close()'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "${ready}" -ne 1 ]; then
+            docker compose logs copilot mcp
+            exit 1
+          fi
+          healthy=0
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' data-to-decision-copilot-mcp)"
+            if [ "${status}" = "healthy" ]; then healthy=1; break; fi
+            sleep 1
+          done
+          test "${healthy}" -eq 1
+          foreign_json="$(docker compose exec -T copilot d2d host mcp client-create \
+            --tenant-root /tmp/d2d-tenant-b --auth-db /tmp/d2d-tenant-b/auth.sqlite \
+            --mcp-auth-db /tmp/d2d-tenant-b/mcp-auth.sqlite --tenant-id tenant-b \
+            --owner tenant-b-admin --scope mcp:connect --scope query:execute)"
+          foreign_id="$(printf '%s' "${foreign_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_id"])')"
+          foreign_secret="$(printf '%s' "${foreign_json}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["client_secret"])')"
+          echo "::add-mask::${foreign_secret}"
+          printf '%s' "${foreign_secret}" > "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
+          chmod 600 "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
+          docker compose exec -T \
+            -e D2D_MCP_CLIENT_ID="${foreign_id}" \
+            -e D2D_MCP_CLIENT_SECRET="${foreign_secret}" \
+            -e D2D_MCP_EXPECTATION=foreign \
+            mcp python - < tests/docker/mcp-compose-client.py
+          docker compose exec -T \
+            -e D2D_MCP_CLIENT_ID="${client_id}" \
+            -e D2D_MCP_CLIENT_SECRET="${client_secret}" \
+            -e D2D_MCP_EXPECTATION=allow \
+            mcp python - < tests/docker/mcp-compose-client.py
+          docker compose exec -T \
+            -e D2D_MCP_CLIENT_ID="${restricted_id}" \
+            -e D2D_MCP_CLIENT_SECRET="${restricted_secret}" \
+            -e D2D_MCP_SCOPE=mcp:connect \
+            -e D2D_MCP_EXPECTATION=deny \
+            mcp python - < tests/docker/mcp-compose-client.py
+          docker compose run --rm --entrypoint d2d copilot host mcp client-revoke \
+            --tenant-root /data/auth --auth-db /data/auth/auth.sqlite \
+            --mcp-auth-db /data/auth/mcp-auth.sqlite --tenant-id local \
+            --client-id "${restricted_id}"
+          docker compose exec -T \
+            -e D2D_MCP_CLIENT_ID="${restricted_id}" \
+            -e D2D_MCP_CLIENT_SECRET="${restricted_secret}" \
+            -e D2D_MCP_EXPECTATION=revoked \
+            mcp python - < tests/docker/mcp-compose-client.py
+          docker inspect --format '{{json .HostConfig.PortBindings}}' data-to-decision-copilot-mcp | \
+            python3 -c 'import json,sys; p=json.load(sys.stdin)["8766/tcp"]; assert any(x["HostIp"]=="127.0.0.1" and x["HostPort"]=="8766" for x in p), p'
+          docker inspect --format '{{json .Mounts}}' data-to-decision-copilot-mcp | \
+            python3 -c 'import json,os,sys; m=json.load(sys.stdin); assert any(x["Name"]==os.environ["D2D_AUTH_VOLUME"] for x in m), m; assert all(x["Name"]!=os.environ["D2D_DATA_VOLUME"] for x in m), m'
+          logs="$(docker compose logs --no-color copilot mcp)"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
+            if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
+              echo "ERROR: a test secret appeared in container logs" >&2
+              exit 1
+            fi
+            if grep -R -Fq -- "${secret}" artifacts; then
+              echo "ERROR: a test secret appeared in uploaded artifacts" >&2
+              exit 1
+            fi
+          done
+          printf '%s\n' 'mcp_profile=opt-in' 'mcp_client_credentials=passed' 'mcp_scope_denial=passed' 'mcp_cross_tenant_client_denial=passed' 'mcp_client_revocation=passed' 'compose_resource_limits=passed' 'mcp_browser_host_forwarding=passed' 'mcp_loopback_port_binding=passed' 'mcp_auth_volume_isolated_from_data=passed' 'container_logs_and_artifacts_secret_scan=passed' >> artifacts/docker-acceptance.txt
+      - name: Verify full tenant-volume backup and restore
+        env:
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+        run: |
+          set -euo pipefail
+          docker compose --profile mcp down
+          client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
+          restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
+          foreign_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret")"
+          image="${D2D_IMAGE}"
+          backup_dir="${RUNNER_TEMP}/d2d-volume-backup"
+          scan_dir="${RUNNER_TEMP}/d2d-volume-backup-scan"
+          mkdir -p "${backup_dir}" "${scan_dir}/data" "${scan_dir}/auth"
+          chmod 0777 "${backup_dir}"
+          docker run --rm --read-only \
+            --mount "type=volume,source=${D2D_DATA_VOLUME},target=/data,readonly" \
+            --mount "type=volume,source=${D2D_AUTH_VOLUME},target=/auth,readonly" \
+            --mount "type=bind,source=${backup_dir},target=/backup" \
+            --entrypoint sh "${image}" -c '
+              set -eu
+              tar --exclude=./auth -czf /backup/data.tar.gz -C /data .
+              tar -czf /backup/auth.tar.gz -C /auth .
+              test -s /backup/data.tar.gz
+              test -s /backup/auth.tar.gz
+            '
+          # Materialize listings before grep: grep -q can close a pipe early under pipefail.
+          tar -tzf "${backup_dir}/data.tar.gz" > "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          tar -tzf "${backup_dir}/auth.tar.gz" > "${RUNNER_TEMP}/d2d-auth-backup-contents.txt"
+          grep -q 'analytics.duckdb' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'evidence.sqlite' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'history.sqlite' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'traces.sqlite' "${RUNNER_TEMP}/d2d-data-backup-contents.txt"
+          grep -q 'auth.sqlite' "${RUNNER_TEMP}/d2d-auth-backup-contents.txt"
+          grep -q 'mcp-auth.sqlite' "${RUNNER_TEMP}/d2d-auth-backup-contents.txt"
+          tar -xzf "${backup_dir}/data.tar.gz" -C "${scan_dir}/data"
+          tar -xzf "${backup_dir}/auth.tar.gz" -C "${scan_dir}/auth"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
+            if grep -R -a -Fq -- "${secret}" "${scan_dir}"; then
+              echo "ERROR: a plaintext secret appeared in the tenant-volume backup" >&2
+              exit 1
+            fi
+          done
+          docker volume rm "${D2D_DATA_VOLUME}" "${D2D_AUTH_VOLUME}"
+          docker volume create "${D2D_DATA_VOLUME}" >/dev/null
+          docker volume create "${D2D_AUTH_VOLUME}" >/dev/null
+          docker run --rm --user 0:0 --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+            --mount "type=volume,source=${D2D_DATA_VOLUME},target=/data" \
+            --mount "type=volume,source=${D2D_AUTH_VOLUME},target=/auth" \
+            --mount "type=bind,source=${backup_dir},target=/backup,readonly" \
+            --entrypoint sh "${image}" -c '
+              set -eu
+              tar -xzf /backup/data.tar.gz -C /data
+              tar -xzf /backup/auth.tar.gz -C /auth
+              chown -R 10001:10001 /data /auth
+              chmod -R go-rwx /data /auth
+            '
+          docker compose --profile mcp up -d
+          for service in copilot mcp; do
+            ready=0
+            for attempt in $(seq 1 30); do
+              port=8765
+              if [ "${service}" = "mcp" ]; then port=8766; fi
+              if docker compose exec -T "${service}" python -c "import socket; s=socket.create_connection(('127.0.0.1',${port}),1); s.close()"; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            test "${ready}" -eq 1
+          done
+          healthy=0
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' data-to-decision-copilot-mcp)"
+            if [ "${status}" = "healthy" ]; then healthy=1; break; fi
+            sleep 1
+          done
+          test "${healthy}" -eq 1
+          docker compose exec -T \
+            -e D2D_MCP_CLIENT_ID="${D2D_MCP_CLIENT_ID}" \
+            -e D2D_MCP_CLIENT_SECRET="${client_secret}" \
+            -e D2D_MCP_EXPECTATION=allow \
+            mcp python - < tests/docker/mcp-compose-client.py
+          client_list="$(docker compose run --rm --entrypoint d2d copilot host mcp client-list \
+            --tenant-root /data/auth --auth-db /data/auth/auth.sqlite \
+            --mcp-auth-db /data/auth/mcp-auth.sqlite --tenant-id local --owner admin)"
+          printf '%s' "${client_list}" | python3 -c 'import json,sys; p=json.load(sys.stdin); d={x["client_id"]:x["active"] for x in p}; assert d.get(sys.argv[1]) is True; assert d.get(sys.argv[2]) is False, d' "${D2D_MCP_CLIENT_ID}" "${D2D_MCP_RESTRICTED_CLIENT_ID}"
+          logs="$(docker compose logs --no-color copilot mcp)"
+          client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
+          restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
+          foreign_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret")"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
+            if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
+              echo "ERROR: a test secret appeared in restored service logs" >&2
+              exit 1
+            fi
+          done
+          printf '%s\n' 'tenant_volume_backup=passed' 'tenant_volume_restore=passed' 'restored_admin_and_mcp_credentials=passed' 'restored_revocation_state=passed' 'backup_plaintext_secret_scan=passed' >> artifacts/docker-acceptance.txt
+      - name: Recheck browser access after tenant-volume restore
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/d2d-playwright/node_modules/playwright/index.mjs
+          D2D_HOST_BASE_URL: http://127.0.0.1:8765
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+          D2D_E2E_CONTAINER: data-to-decision-copilot
         run: node tests/browser/host-auth.spec.mjs
+      - name: Verify no secrets in final restored logs or artifacts
+        env:
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+        run: |
+          set -euo pipefail
+          logs="$(docker compose logs --no-color copilot mcp)"
+          client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
+          restricted_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret")"
+          foreign_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret")"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}" "${client_secret}" "${restricted_secret}" "${foreign_secret}"; do
+            if printf '%s' "${logs}" | grep -Fq -- "${secret}"; then
+              echo "ERROR: a test secret appeared in final container logs" >&2
+              exit 1
+            fi
+            if grep -R -Fq -- "${secret}" artifacts; then
+              echo "ERROR: a test secret appeared in final uploaded artifacts" >&2
+              exit 1
+            fi
+          done
+          printf '%s\n' 'post_restore_secret_scan=passed' >> artifacts/docker-acceptance.txt
+      - name: Verify legacy-volume migration and rollback
+        env:
+          D2D_DATA_VOLUME: d2d-legacy-${{ github.run_id }}_d2d-data
+          D2D_AUTH_VOLUME: d2d-legacy-auth-${{ github.run_id }}
+          D2D_IMAGE: d2d-previous:${{ github.sha }}
+          D2D_PULL_POLICY: never
+          D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
+          D2D_E2E_CONTAINER: data-to-decision-copilot
+          D2D_E2E_EXPECT_EVIDENCE_ID: ""
+          D2D_E2E_EXPECT_TRACE_ID: ""
+          D2D_HOST_BASE_URL: http://127.0.0.1:8765
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/d2d-playwright/node_modules/playwright/index.mjs
+        run: |
+          set -euo pipefail
+          legacy_project="d2d-legacy-${GITHUB_RUN_ID}"
+          upgrade_project="d2d-upgrade-${GITHUB_RUN_ID}"
+          legacy_data_volume="${legacy_project}_d2d-data"
+          previous_image="d2d-previous:${GITHUB_SHA}"
+          current_image="d2d-local-smoke:${GITHUB_SHA}"
+          legacy_dir="${RUNNER_TEMP}/d2d-legacy"
+          upgrade_dir="${RUNNER_TEMP}/d2d-upgrade"
+          legacy_compose="${legacy_dir}/compose.yaml"
+          upgrade_compose="${upgrade_dir}/compose.yaml"
+
+          env D2D_DATA_VOLUME="d2d-clean-install-data-${GITHUB_RUN_ID}" \
+            D2D_AUTH_VOLUME="d2d-clean-install-auth-${GITHUB_RUN_ID}" \
+            D2D_CONTAINER_NAME=data-to-decision-copilot \
+            D2D_MCP_CONTAINER_NAME=data-to-decision-copilot-mcp \
+            docker compose --profile mcp -f "${RUNNER_TEMP}/d2d-clean-install/compose.yaml" \
+              --project-name "d2d-clean-install-${GITHUB_RUN_ID}" down --volumes
+
+          mkdir -p "${legacy_dir}" "${upgrade_dir}"
+          git show 276de1a20592aaa6376a5ea27639813e531ed7b5:compose.yaml > "${legacy_compose}"
+          cp compose.yaml "${upgrade_compose}"
+          : > "${legacy_dir}/.env"
+          : > "${upgrade_dir}/.env"
+
+          cleanup() {
+            env D2D_IMAGE="${current_image}" D2D_PULL_POLICY=never \
+              D2D_DATA_VOLUME="${legacy_data_volume}" D2D_AUTH_VOLUME="${D2D_AUTH_VOLUME}" \
+              D2D_CONTAINER_NAME=data-to-decision-copilot-upgrade \
+              docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" \
+                down --volumes >/dev/null 2>&1 || true
+            env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+              docker compose -f "${legacy_compose}" --project-name "${legacy_project}" \
+                down --volumes >/dev/null 2>&1 || true
+            rm -rf "${legacy_dir}" "${upgrade_dir}"
+          }
+          trap cleanup EXIT
+
+          env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+            docker compose -f "${legacy_compose}" --project-name "${legacy_project}" config --quiet
+          echo "::add-mask::${D2D_E2E_PASSWORD}"
+          printf '%s\n%s\n' "${D2D_E2E_PASSWORD}" "${D2D_E2E_PASSWORD}" | \
+            env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+              docker compose -f "${legacy_compose}" --project-name "${legacy_project}" \
+                run --rm -T -i --entrypoint d2d copilot \
+                host bootstrap --tenant-root /data --auth-db /data/auth.sqlite \
+                --tenant-id local --username admin --password-stdin
+          env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+            docker compose -f "${legacy_compose}" --project-name "${legacy_project}" up -d
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+              docker compose -f "${legacy_compose}" --project-name "${legacy_project}" \
+                exec -T copilot python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" -eq 1
+          browser_output="$(D2D_E2E_CONTAINER=data-to-decision-copilot D2D_E2E_AUTH_DB=/data/auth.sqlite node tests/browser/host-auth.spec.mjs)"
+          printf '%s\n' "${browser_output}"
+          evidence_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_EVIDENCE_ID=//p')"
+          trace_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_DECISION_TRACE_ID=//p')"
+          test -n "${evidence_id}" && test -n "${trace_id}"
+          export D2D_E2E_EXPECT_EVIDENCE_ID="${evidence_id}"
+          export D2D_E2E_EXPECT_TRACE_ID="${trace_id}"
+
+          env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+            docker compose -f "${legacy_compose}" --project-name "${legacy_project}" down
+
+          docker volume create "${D2D_AUTH_VOLUME}" >/dev/null
+          docker run --rm --user 0:0 --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777 \
+            --mount "type=volume,source=${legacy_data_volume},target=/data" \
+            --mount "type=volume,source=${D2D_AUTH_VOLUME},target=/data/auth" \
+            --entrypoint sh "${current_image}" -c \
+              'chown 10001:10001 /data /data/auth && chmod 0750 /data /data/auth'
+
+          env D2D_IMAGE="${current_image}" D2D_PULL_POLICY=never \
+            D2D_DATA_VOLUME="${legacy_data_volume}" D2D_AUTH_VOLUME="${D2D_AUTH_VOLUME}" \
+            D2D_CONTAINER_NAME=data-to-decision-copilot-upgrade \
+            docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" config --quiet
+          env D2D_IMAGE="${current_image}" D2D_PULL_POLICY=never \
+            D2D_DATA_VOLUME="${legacy_data_volume}" D2D_AUTH_VOLUME="${D2D_AUTH_VOLUME}" \
+            D2D_CONTAINER_NAME=data-to-decision-copilot-upgrade \
+            docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" up -d
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if env D2D_IMAGE="${current_image}" D2D_PULL_POLICY=never \
+              D2D_DATA_VOLUME="${legacy_data_volume}" D2D_AUTH_VOLUME="${D2D_AUTH_VOLUME}" \
+              D2D_CONTAINER_NAME=data-to-decision-copilot-upgrade \
+              docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" \
+                exec -T copilot python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" -eq 1
+          docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" \
+            exec -T copilot python -c 'import os,sqlite3; p="/data/auth/auth.sqlite"; assert os.path.isfile(p); assert not os.path.exists("/data/auth.sqlite"); c=sqlite3.connect(p); assert c.execute("PRAGMA integrity_check").fetchone()==("ok",); assert c.execute("SELECT 1 FROM users WHERE username=?",("admin",)).fetchone(); c.close()'
+          export D2D_E2E_CONTAINER=data-to-decision-copilot-upgrade
+          node tests/browser/host-auth.spec.mjs
+          current_logs="$(docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" logs --no-color copilot)"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}"; do
+            if printf '%s' "${current_logs}" | grep -Fq -- "${secret}"; then
+              echo "ERROR: a test secret appeared in migration logs" >&2
+              exit 1
+            fi
+          done
+
+          env D2D_IMAGE="${current_image}" D2D_PULL_POLICY=never \
+            D2D_DATA_VOLUME="${legacy_data_volume}" D2D_AUTH_VOLUME="${D2D_AUTH_VOLUME}" \
+            D2D_CONTAINER_NAME=data-to-decision-copilot-upgrade \
+            docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" down
+          env D2D_IMAGE="${current_image}" D2D_PULL_POLICY=never \
+            D2D_DATA_VOLUME="${legacy_data_volume}" D2D_AUTH_VOLUME="${D2D_AUTH_VOLUME}" \
+            D2D_CONTAINER_NAME=data-to-decision-copilot-upgrade \
+            docker compose -f "${upgrade_compose}" --project-name "${upgrade_project}" \
+              run --rm --entrypoint python copilot -c 'import os,sqlite3; source=sqlite3.connect("file:/data/auth/auth.sqlite?mode=ro",uri=True); target=sqlite3.connect("/data/auth.sqlite"); source.backup(target); assert target.execute("PRAGMA integrity_check").fetchone()==("ok",); target.close(); source.close(); os.chmod("/data/auth.sqlite",0o600); os.unlink("/data/auth/auth.sqlite"); [os.path.exists(p) and os.unlink(p) for p in ("/data/auth/auth.sqlite-wal","/data/auth/auth.sqlite-shm")]'
+          env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+            docker compose -f "${legacy_compose}" --project-name "${legacy_project}" up -d
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+              docker compose -f "${legacy_compose}" --project-name "${legacy_project}" \
+                exec -T copilot python -c 'import socket; s=socket.create_connection(("127.0.0.1",8765),1); s.close()'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" -eq 1
+          export D2D_E2E_CONTAINER=data-to-decision-copilot
+          node tests/browser/host-auth.spec.mjs
+          legacy_logs="$(docker compose -f "${legacy_compose}" --project-name "${legacy_project}" logs --no-color copilot)"
+          for secret in "${D2D_E2E_PASSWORD}" "${D2D_TENANT_B_PASSWORD}" "${D2D_VIEWER_PASSWORD}"; do
+            if printf '%s' "${legacy_logs}" | grep -Fq -- "${secret}"; then
+              echo "ERROR: a test secret appeared in rollback logs" >&2
+              exit 1
+            fi
+          done
+          printf '%s\n' 'legacy_single_volume_upgrade=passed' 'legacy_auth_database_migration=passed' 'rollback_to_previous_compose_layout=passed' 'tenant_state_preserved_across_migration_and_rollback=passed' >> artifacts/docker-acceptance.txt
       - name: Record image identity and size
         run: |
           set -euo pipefail
@@ -343,10 +762,12 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          docker compose down --volumes || true
-          docker rm --force d2d-local-smoke d2d-network-server || true
+          docker compose --profile mcp down --volumes || true
+          docker rm --force d2d-local-smoke d2d-network-server data-to-decision-copilot-upgrade || true
+          docker volume rm "d2d-upgrade-data-${GITHUB_RUN_ID}" "d2d-upgrade-auth-${GITHUB_RUN_ID}" 2>/dev/null || true
           docker network rm d2d-network-acceptance || true
           docker volume rm d2d-local-smoke-data || true
+          rm -rf "${RUNNER_TEMP}/d2d-volume-backup" "${RUNNER_TEMP}/d2d-volume-backup-scan" "${RUNNER_TEMP}/d2d-clean-install" "${RUNNER_TEMP}/d2d-upgrade" "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
       - name: Upload Docker acceptance report
         if: always()
         uses: actions/upload-artifact@v4
