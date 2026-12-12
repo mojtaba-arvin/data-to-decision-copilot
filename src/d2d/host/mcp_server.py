@@ -155,7 +155,10 @@ class BrowserHostClient:
         if method not in {"GET", "POST"} or not path.startswith("/api/") or "?" in path or "#" in path:
             raise ToolError("The requested local host operation is not allowed.")
         try:
-            credentials: SessionCredentials = self.auth_store.create_session(user_id)
+            credentials: SessionCredentials = self.auth_store.create_session(
+                user_id,
+                ttl_seconds=min(120, self.auth_store.session_ttl_seconds),
+            )
         except Exception as exc:
             raise ToolError("The authenticated local user is no longer available.") from exc
 
