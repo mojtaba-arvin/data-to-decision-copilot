@@ -88,11 +88,6 @@ class _ClientAuthLimiter:
             attempts.append(now)
             return True
 
-    def clear(self, key: str) -> None:
-        with self._lock:
-            self._attempts.pop(key, None)
-
-
 class LocalMCPTokenVerifier(TokenVerifier):
     def __init__(
         self,
@@ -462,7 +457,6 @@ def create_mcp_app(
                 resource=resource_url,
                 scopes=scopes,
             )
-            limiter.clear(rate_key)
             logger.info(
                 "mcp.oauth.token_issued client_id=%s subject=%s tenant_id=%s scopes=%s expires_in=%d",
                 issued.client_id,
