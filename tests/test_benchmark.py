@@ -155,3 +155,27 @@ def test_image_metadata_records_only_valid_reference_and_digest(
     assert image["reference"]["status"] == "measured"
     assert image["digest"]["status"] == "measured"
     assert image["digest_kind"] == "docker-image-config"
+
+
+
+def test_benchmark_provenance_records_exact_source_and_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_benchmark_module()
+    monkeypatch.setenv("D2D_SOURCE_COMMIT", "a" * 40)
+    monkeypatch.setenv("D2D_PR_HEAD_SHA", "b" * 40)
+    monkeypatch.setenv("D2D_WORKFLOW_RUN_ID", "123456789")
+
+    provenance = module._provenance()
+    assert provenance["image_source_commit"] == {
+        "value": "a" * 40,
+        "status": "measured",
+    }
+    assert provenance["pull_request_head_sha"] == {
+        "value": "b" * 40,
+        "status": "measured",
+    }
+    assert provenance["workflow_run_id"] == {
+        "value": 123456789,
+        "status": "measured",
+    }
