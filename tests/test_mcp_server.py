@@ -223,16 +223,18 @@ def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, ca
             ):
                 await session.initialize()
                 tools = await session.list_tools()
-                query_tool = next(tool for tool in tools.tools if tool.name == "d2d_query")
-                properties = query_tool.inputSchema.get("properties", {})
-                assert set(properties) == {"question"}
-                assert not {
+                identity_fields = {
                     "tenant_id",
                     "user_id",
                     "role",
                     "capabilities",
                     "budget",
-                }.intersection(properties)
+                }
+                for tool in tools.tools:
+                    properties = tool.inputSchema.get("properties", {})
+                    assert not identity_fields.intersection(properties)
+                query_tool = next(tool for tool in tools.tools if tool.name == "d2d_query")
+                assert set(query_tool.inputSchema.get("properties", {})) == {"question"}
 
                 result = await session.call_tool(
                     "d2d_query",
