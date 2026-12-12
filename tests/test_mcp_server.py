@@ -5,6 +5,7 @@ import importlib
 import json
 import logging
 import sqlite3
+from collections.abc import Iterator
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
@@ -25,17 +26,12 @@ _ClientAuthLimiter = mcp_server._ClientAuthLimiter
 _parse_public_url = mcp_server._parse_public_url
 create_mcp_app = mcp_server.create_mcp_app
 ClientSession = mcp.ClientSession
-TokenStorage = importlib.import_module("mcp.client.auth").TokenStorage
 ClientCredentialsOAuthProvider = importlib.import_module(
     "mcp.client.auth.extensions.client_credentials"
 ).ClientCredentialsOAuthProvider
 streamable_http_client = importlib.import_module(
     "mcp.client.streamable_http"
 ).streamable_http_client
-OAuthToken = importlib.import_module("mcp.shared.auth").OAuthToken
-OAuthClientInformationFull = importlib.import_module(
-    "mcp.shared.auth"
-).OAuthClientInformationFull
 
 
 @dataclass
@@ -117,26 +113,26 @@ class FakeEngine:
         return FakeIntegrityReport(valid=True, checked=1)
 
 
-class InMemoryTokenStorage(TokenStorage):
+class InMemoryTokenStorage:
     def __init__(self) -> None:
-        self.tokens: OAuthToken | None = None
-        self.client_info: OAuthClientInformationFull | None = None
+        self.tokens: Any = None
+        self.client_info: Any = None
 
-    async def get_tokens(self) -> OAuthToken | None:
+    async def get_tokens(self) -> Any:
         return self.tokens
 
-    async def set_tokens(self, tokens: OAuthToken) -> None:
+    async def set_tokens(self, tokens: Any) -> None:
         self.tokens = tokens
 
-    async def get_client_info(self) -> OAuthClientInformationFull | None:
+    async def get_client_info(self) -> Any:
         return self.client_info
 
-    async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
+    async def set_client_info(self, client_info: Any) -> None:
         self.client_info = client_info
 
 
 @pytest.fixture
-def mcp_host(tmp_path: Path):
+def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
     auth_store = LocalAuthStore(tmp_path / "host-auth.sqlite", tenant_id="local")
     user = auth_store.create_first_admin("owner", "correct-horse-battery-42")
     mcp_auth_store = MCPAuthStore(tmp_path / "mcp-auth.sqlite", tenant_id="local")
@@ -217,7 +213,9 @@ def test_oauth_rate_limiter_bounds_global_traffic_and_client_keys() -> None:
     assert not per_client.allow("same-client")
 
 
-def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, caplog) -> None:
+def test_authenticated_streamable_http_uses_server_derived_identity(
+    mcp_host: dict[str, Any], caplog: Any
+) -> None:
     caplog.set_level(logging.INFO, logger="d2d.host.mcp")
 
     async def run() -> None:
@@ -301,7 +299,7 @@ def test_authenticated_streamable_http_uses_server_derived_identity(mcp_host, ca
     asyncio.run(run())
 
 
-def test_mcp_2026_discovery_protocol_is_supported(mcp_host) -> None:
+def test_mcp_2026_discovery_protocol_is_supported(mcp_host: dict[str, Any]) -> None:
     async def run() -> None:
         credentials = mcp_host["mcp_auth_store"].create_client(
             mcp_host["auth_store"],
@@ -341,7 +339,7 @@ def test_mcp_2026_discovery_protocol_is_supported(mcp_host) -> None:
     asyncio.run(run())
 
 
-def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host) -> None:
+def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host: dict[str, Any]) -> None:
     async def run() -> None:
         credentials = mcp_host["mcp_auth_store"].create_client(
             mcp_host["auth_store"],
@@ -395,7 +393,7 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host) -> None:
     asyncio.run(run())
 
 
-def test_oauth_resource_binding_and_revocation_endpoints(mcp_host) -> None:
+def test_oauth_resource_binding_and_revocation_endpoints(mcp_host: dict[str, Any]) -> None:
     async def run() -> None:
         credentials = mcp_host["mcp_auth_store"].create_client(
             mcp_host["auth_store"],
@@ -467,7 +465,7 @@ def test_oauth_resource_binding_and_revocation_endpoints(mcp_host) -> None:
     asyncio.run(run())
 
 
-def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host) -> None:
+def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str, Any]) -> None:
     async def run() -> None:
         async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
             transport = httpx2.ASGITransport(app=mcp_host["app"])
