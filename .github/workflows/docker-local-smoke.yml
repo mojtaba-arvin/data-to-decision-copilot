@@ -159,7 +159,6 @@ jobs:
             sleep 1
           done
           test "${healthy}" -eq 1
-          docker cp tests/docker/mcp-compose-client.py data-to-decision-copilot-mcp:/tmp/mcp-compose-client.py
           foreign_json="$(docker compose exec -T copilot d2d host mcp client-create \
             --tenant-root /tmp/d2d-tenant-b --auth-db /tmp/d2d-tenant-b/auth.sqlite \
             --mcp-auth-db /tmp/d2d-tenant-b/mcp-auth.sqlite --tenant-id tenant-b \
@@ -173,18 +172,18 @@ jobs:
             -e D2D_MCP_CLIENT_ID="${foreign_id}" \
             -e D2D_MCP_CLIENT_SECRET="${foreign_secret}" \
             -e D2D_MCP_EXPECTATION=foreign \
-            mcp python /tmp/mcp-compose-client.py
+            mcp python - < tests/docker/mcp-compose-client.py
           docker compose exec -T \
             -e D2D_MCP_CLIENT_ID="${client_id}" \
             -e D2D_MCP_CLIENT_SECRET="${client_secret}" \
             -e D2D_MCP_EXPECTATION=allow \
-            mcp python /tmp/mcp-compose-client.py
+            mcp python - < tests/docker/mcp-compose-client.py
           docker compose exec -T \
             -e D2D_MCP_CLIENT_ID="${restricted_id}" \
             -e D2D_MCP_CLIENT_SECRET="${restricted_secret}" \
             -e D2D_MCP_SCOPE=mcp:connect \
             -e D2D_MCP_EXPECTATION=deny \
-            mcp python /tmp/mcp-compose-client.py
+            mcp python - < tests/docker/mcp-compose-client.py
           docker compose run --rm --entrypoint d2d copilot host mcp client-revoke \
             --tenant-root /data/auth --auth-db /data/auth/auth.sqlite \
             --mcp-auth-db /data/auth/mcp-auth.sqlite --tenant-id local \
@@ -193,7 +192,7 @@ jobs:
             -e D2D_MCP_CLIENT_ID="${restricted_id}" \
             -e D2D_MCP_CLIENT_SECRET="${restricted_secret}" \
             -e D2D_MCP_EXPECTATION=revoked \
-            mcp python /tmp/mcp-compose-client.py
+            mcp python - < tests/docker/mcp-compose-client.py
           docker inspect --format '{{json .HostConfig.PortBindings}}' data-to-decision-copilot-mcp | \
             python3 -c 'import json,sys; p=json.load(sys.stdin)["8766/tcp"]; assert any(x["HostIp"]=="127.0.0.1" and x["HostPort"]=="8766" for x in p), p'
           docker inspect --format '{{json .Mounts}}' data-to-decision-copilot-mcp | \
@@ -285,12 +284,11 @@ jobs:
             sleep 1
           done
           test "${healthy}" -eq 1
-          docker cp tests/docker/mcp-compose-client.py data-to-decision-copilot-mcp:/tmp/mcp-compose-client.py
           docker compose exec -T \
             -e D2D_MCP_CLIENT_ID="${D2D_MCP_CLIENT_ID}" \
             -e D2D_MCP_CLIENT_SECRET="${client_secret}" \
             -e D2D_MCP_EXPECTATION=allow \
-            mcp python /tmp/mcp-compose-client.py
+            mcp python - < tests/docker/mcp-compose-client.py
           client_list="$(docker compose run --rm --entrypoint d2d copilot host mcp client-list \
             --tenant-root /data/auth --auth-db /data/auth/auth.sqlite \
             --mcp-auth-db /data/auth/mcp-auth.sqlite --tenant-id local --owner admin)"
