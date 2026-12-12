@@ -471,10 +471,7 @@ def test_host_cli_parser_and_interactive_bootstrap(
         username="first-admin",
     )
     assert host_cli.run_host_command(bootstrap_args) == 0
-    assert (
-        host_cli._resolve_tenant_path(tmp_path, Path("catalog.duckdb"))
-        == tmp_path / "catalog.duckdb"
-    )
+    assert (tmp_path / "bootstrap.sqlite").is_file()
     store = LocalAuthStore(tmp_path / "bootstrap.sqlite", tenant_id="local")
     assert store.is_bootstrapped()
     assert any(user.username == "first-admin" for user in store.list_users())
