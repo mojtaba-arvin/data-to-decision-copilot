@@ -126,7 +126,7 @@ jobs:
               ).hexdigest(),
           }
           (bundle / "build-metadata.json").write_text(
-              json.dumps(metadata, indent=2, sort_keys=True) + "\\n",
+              json.dumps(metadata, indent=2, sort_keys=True) + "\n",
               encoding="utf-8",
           )
           PY
@@ -156,6 +156,7 @@ jobs:
           path: deployment-bundle/
       - name: Verify checksums and install/run with package indexes disabled
         run: |
+          set -euo pipefail
           python deployment-bundle/smoke_offline_bundle.py --bundle deployment-bundle/ | tee offline-smoke.log
       - name: Retain offline installation evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
