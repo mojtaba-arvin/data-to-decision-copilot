@@ -285,8 +285,8 @@ class MCPAuthStore:
             connection.execute("BEGIN IMMEDIATE")
             active_clients = int(
                 connection.execute(
-                    "SELECT COUNT(*) FROM mcp_clients WHERE active = 1 AND revoked_at IS NULL AND expires_at > ?",
-                    (now,),
+                    "SELECT COUNT(*) FROM mcp_clients WHERE tenant_id = ? AND active = 1 AND revoked_at IS NULL AND expires_at > ?",
+                    (self.tenant_id, now),
                 ).fetchone()[0]
             )
             if active_clients >= 256:
@@ -457,7 +457,11 @@ class MCPAuthStore:
                 """
                 SELECT tokens.*, clients.active AS client_active,
                        clients.expires_at AS client_expires_at,
-                       clients.revoked_at AS client_revoked_at
+                       clients.revoked_at AS client_revoked_at,
+                       clients.owner_user_id AS client_owner_user_id,
+                       clients.owner_updated_at AS client_owner_updated_at,
+                       clients.tenant_id AS client_tenant_id,
+                       clients.scopes_json AS client_scopes_json
                 FROM mcp_access_tokens AS tokens
                 JOIN mcp_clients AS clients ON clients.client_id = tokens.client_id
                 WHERE tokens.token_sha256 = ?
@@ -473,6 +477,9 @@ class MCPAuthStore:
             or int(row["client_expires_at"]) <= now
             or str(row["resource"]) != resource
             or str(row["tenant_id"]) != self.tenant_id
+            or str(row["client_tenant_id"]) != self.tenant_id
+            or str(row["owner_user_id"]) != str(row["client_owner_user_id"])
+            or int(row["owner_updated_at"]) != int(row["client_owner_updated_at"])
         ):
             return None
         owner = self._load_active_owner(
@@ -482,7 +489,12 @@ class MCPAuthStore:
             return None
         scopes = tuple(json.loads(str(row["scopes_json"])))
         allowed_scopes = set(capabilities_for_roles(owner.roles)) | {_MCP_CONNECT_SCOPE}
-        if _MCP_CONNECT_SCOPE not in scopes or not set(scopes).issubset(allowed_scopes):
+        client_scopes = set(json.loads(str(row["client_scopes_json"])))
+        if (
+            _MCP_CONNECT_SCOPE not in scopes
+            or not set(scopes).issubset(client_scopes)
+            or not set(scopes).issubset(allowed_scopes)
+        ):
             return None
         return VerifiedMCPAccessToken(
             token=token,
@@ -502,8 +514,13 @@ class MCPAuthStore:
                 """
                 UPDATE mcp_access_tokens SET revoked_at = ?
                 WHERE token_sha256 = ? AND client_id = ? AND revoked_at IS NULL
+                  AND EXISTS (
+                      SELECT 1 FROM mcp_clients
+                      WHERE mcp_clients.client_id = mcp_access_tokens.client_id
+                        AND mcp_clients.tenant_id = ?
+                  )
                 """,
-                (self._now(), _digest(token), client_id),
+                (self._now(), _digest(token), client_id, self.tenant_id),
             )
         return cursor.rowcount == 1
 
@@ -516,9 +533,9 @@ class MCPAuthStore:
             cursor = connection.execute(
                 """
                 UPDATE mcp_clients SET active = 0, revoked_at = ?
-                WHERE client_id = ? AND active = 1
+                WHERE client_id = ? AND tenant_id = ? AND active = 1
                 """,
-                (now, client_id),
+                (now, client_id, self.tenant_id),
             )
             connection.execute(
                 """
