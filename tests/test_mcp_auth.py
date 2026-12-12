@@ -4,10 +4,11 @@ import hashlib
 import os
 import sqlite3
 import stat
+from pathlib import Path
 
 import pytest
 
-from d2d.host.auth import LocalAuthStore
+from d2d.host.auth import LocalAuthStore, LocalUser
 from d2d.host.mcp_auth import (
     MCPAuthError,
     MCPAuthStore,
@@ -25,7 +26,12 @@ class Clock:
         self.value += seconds
 
 
-def _stores(tmp_path, *, tenant_id: str = "tenant-a", clock: Clock | None = None):
+def _stores(
+    tmp_path: Path,
+    *,
+    tenant_id: str = "tenant-a",
+    clock: Clock | None = None,
+) -> tuple[LocalAuthStore, MCPAuthStore, LocalUser]:
     root = tmp_path / tenant_id
     root.mkdir(mode=0o700)
     auth_store = LocalAuthStore(
@@ -42,7 +48,7 @@ def _stores(tmp_path, *, tenant_id: str = "tenant-a", clock: Clock | None = None
     return auth_store, mcp_store, user
 
 
-def test_client_credentials_and_resource_bound_access_token(tmp_path) -> None:
+def test_client_credentials_and_resource_bound_access_token(tmp_path: Path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
         auth_store,
@@ -88,7 +94,7 @@ def test_client_credentials_and_resource_bound_access_token(tmp_path) -> None:
     )
 
 
-def test_client_cannot_escalate_scopes(tmp_path) -> None:
+def test_client_cannot_escalate_scopes(tmp_path: Path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
         auth_store,
@@ -106,7 +112,7 @@ def test_client_cannot_escalate_scopes(tmp_path) -> None:
         )
 
 
-def test_access_token_expiry_and_client_revocation(tmp_path) -> None:
+def test_access_token_expiry_and_client_revocation(tmp_path: Path) -> None:
     clock = Clock()
     root = tmp_path / "tenant-a"
     root.mkdir(mode=0o700)
@@ -148,7 +154,7 @@ def test_access_token_expiry_and_client_revocation(tmp_path) -> None:
     ) is None
 
 
-def test_revoked_internal_sessions_are_pruned_after_retention(tmp_path) -> None:
+def test_revoked_internal_sessions_are_pruned_after_retention(tmp_path: Path) -> None:
     clock = Clock()
     auth_store, _mcp_store, user = _stores(tmp_path, clock=clock)
     session = auth_store.create_session(user.user_id)
@@ -164,7 +170,7 @@ def test_revoked_internal_sessions_are_pruned_after_retention(tmp_path) -> None:
     assert rows == [(None,)]
 
 
-def test_user_mutation_invalidates_client_and_tokens(tmp_path) -> None:
+def test_user_mutation_invalidates_client_and_tokens(tmp_path: Path) -> None:
     clock = Clock()
     auth_store, mcp_store, _admin = _stores(tmp_path, clock=clock)
     user = auth_store.create_user(
@@ -201,7 +207,7 @@ def test_user_mutation_invalidates_client_and_tokens(tmp_path) -> None:
     )
 
 
-def test_client_creation_rejects_unknown_tool_scopes(tmp_path) -> None:
+def test_client_creation_rejects_unknown_tool_scopes(tmp_path: Path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     with pytest.raises(MCPAuthError, match="scope is not supported"):
         mcp_store.create_client(
@@ -211,7 +217,7 @@ def test_client_creation_rejects_unknown_tool_scopes(tmp_path) -> None:
         )
 
 
-def test_client_secrets_and_access_tokens_are_stored_only_as_digests(tmp_path) -> None:
+def test_client_secrets_and_access_tokens_are_stored_only_as_digests(tmp_path: Path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
         auth_store,
@@ -240,7 +246,7 @@ def test_client_secrets_and_access_tokens_are_stored_only_as_digests(tmp_path) -
     assert issued.access_token not in stored_token
 
 
-def test_user_disable_and_reenable_does_not_restore_old_client(tmp_path) -> None:
+def test_user_disable_and_reenable_does_not_restore_old_client(tmp_path: Path) -> None:
     clock = Clock()
     auth_store, mcp_store, _admin = _stores(tmp_path, clock=clock)
     user = auth_store.create_user(
@@ -266,7 +272,7 @@ def test_user_disable_and_reenable_does_not_restore_old_client(tmp_path) -> None
     ) is None
 
 
-def test_password_reset_invalidates_client_credentials_even_with_same_clock(tmp_path) -> None:
+def test_password_reset_invalidates_client_credentials_even_with_same_clock(tmp_path: Path) -> None:
     clock = Clock()
     auth_store, mcp_store, _admin = _stores(tmp_path, clock=clock)
     user = auth_store.create_user(
@@ -288,7 +294,7 @@ def test_password_reset_invalidates_client_credentials_even_with_same_clock(tmp_
     ) is None
 
 
-def test_secret_rotation_revokes_previous_access_tokens(tmp_path) -> None:
+def test_secret_rotation_revokes_previous_access_tokens(tmp_path: Path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
         auth_store,
@@ -324,7 +330,7 @@ def test_secret_rotation_revokes_previous_access_tokens(tmp_path) -> None:
     )
 
 
-def test_client_creation_rejects_cross_tenant_owner(tmp_path) -> None:
+def test_client_creation_rejects_cross_tenant_owner(tmp_path: Path) -> None:
     auth_store, _, user = _stores(tmp_path, tenant_id="tenant-a")
     other_root = tmp_path / "tenant-b"
     other_root.mkdir(mode=0o700)
@@ -337,7 +343,7 @@ def test_client_creation_rejects_cross_tenant_owner(tmp_path) -> None:
         )
 
 
-def test_cross_tenant_client_revocation_preserves_other_tenant_tokens(tmp_path) -> None:
+def test_cross_tenant_client_revocation_preserves_other_tenant_tokens(tmp_path: Path) -> None:
     clock = Clock()
     auth_store, tenant_a_store, user = _stores(tmp_path, clock=clock)
     client = tenant_a_store.create_client(
@@ -365,7 +371,7 @@ def test_cross_tenant_client_revocation_preserves_other_tenant_tokens(tmp_path) 
     ) is not None
 
 
-def test_client_listing_never_exposes_secrets(tmp_path) -> None:
+def test_client_listing_never_exposes_secrets(tmp_path: Path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
         auth_store,
@@ -378,7 +384,7 @@ def test_client_listing_never_exposes_secrets(tmp_path) -> None:
     assert client.client_secret not in repr(listed[0])
 
 
-def test_mcp_credential_database_is_private(tmp_path) -> None:
+def test_mcp_credential_database_is_private(tmp_path: Path) -> None:
     root = tmp_path / "tenant-a"
     root.mkdir(mode=0o700)
     store = MCPAuthStore(root / "mcp-auth.sqlite", tenant_id="tenant-a")
