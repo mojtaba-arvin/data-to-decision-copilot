@@ -675,7 +675,10 @@ class LocalAuthStore:
             if user is None or not bool(user["active"]):
                 connection.rollback()
                 raise UserNotFoundError("active local user does not exist")
-            connection.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            connection.execute(
+                "DELETE FROM sessions WHERE expires_at <= ? OR revoked_at <= ?",
+                (now, now - 24 * 60 * 60),
+            )
             connection.execute(
                 """
                 INSERT INTO sessions(
