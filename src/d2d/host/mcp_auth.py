@@ -562,8 +562,8 @@ class MCPAuthStore:
                 (now, client_id, self.tenant_id),
             )
             connection.execute(
-                "DELETE FROM mcp_access_tokens WHERE client_id = ?",
-                (client_id,),
+                "DELETE FROM mcp_access_tokens WHERE client_id = ? AND tenant_id = ?",
+                (client_id, self.tenant_id),
             )
             connection.commit()
         return cursor.rowcount == 1
