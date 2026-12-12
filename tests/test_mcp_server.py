@@ -456,7 +456,7 @@ def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host) -> None:
                             "jsonrpc": "2.0",
                             "id": 1,
                             "method": "initialize",
-                            "params": {"protocolVersion": "2026-07-28", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
+                            "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
                         }
                     ),
                 )
