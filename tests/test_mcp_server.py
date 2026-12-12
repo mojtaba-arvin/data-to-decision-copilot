@@ -8,7 +8,7 @@ import logging
 import socket
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -186,7 +186,7 @@ def mcp_host(tmp_path: Path) -> Iterator[dict[str, Any]]:
 
 
 @contextmanager
-def _running_mcp_server(mcp_host: dict[str, Any]) -> Iterator[str]:
+def _running_mcp_server(mcp_host: dict[str, Any]) -> Generator[str, None, None]:
     server = uvicorn.Server(
         uvicorn.Config(
             mcp_host["app"],
