@@ -46,6 +46,12 @@ Changelog = "https://github.com/mojtaba-arvin/data-to-decision-copilot/blob/main
 [project.scripts]
 d2d = "d2d.cli:main"
 
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.3.0,<3.0.0",
+    "uvicorn>=0.35.0,<1.0.0",
+]
+
 [dependency-groups]
 dev = [
   "pytest>=8.3",

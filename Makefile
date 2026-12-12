@@ -29,7 +29,7 @@ typecheck:
 
 # CI currently has one pytest suite; do not invent unit/integration markers.
 test-unit:
-	$(UV) run --locked pytest -q
+	$(UV) run --locked pytest -vv
 
 test-integration: build
 	@set -eu; tmpdir=$$(mktemp -d); trap 'rm -rf "$${tmpdir}"' EXIT; \

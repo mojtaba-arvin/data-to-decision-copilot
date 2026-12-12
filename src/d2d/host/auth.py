@@ -662,11 +662,22 @@ class LocalAuthStore:
             connection.commit()
         return row is not None and int(row["expires_at"]) > now
 
-    def create_session(self, user_id: str) -> SessionCredentials:
+    def create_session(
+        self,
+        user_id: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> SessionCredentials:
+        effective_ttl = self.session_ttl_seconds if ttl_seconds is None else ttl_seconds
+        if (
+            isinstance(effective_ttl, bool)
+            or not 60 <= effective_ttl <= self.session_ttl_seconds
+        ):
+            raise ValueError("session TTL must be between 60 seconds and the configured maximum")
         now = self._now()
         session_token = secrets.token_urlsafe(_SESSION_TOKEN_BYTES)
         csrf_token = secrets.token_urlsafe(_CSRF_TOKEN_BYTES)
-        expires_at = now + self.session_ttl_seconds
+        expires_at = now + effective_ttl
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             user = connection.execute(
@@ -675,7 +686,10 @@ class LocalAuthStore:
             if user is None or not bool(user["active"]):
                 connection.rollback()
                 raise UserNotFoundError("active local user does not exist")
-            connection.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            connection.execute(
+                "DELETE FROM sessions WHERE expires_at <= ? OR revoked_at <= ?",
+                (now, now - 24 * 60 * 60),
+            )
             connection.execute(
                 """
                 INSERT INTO sessions(
@@ -832,7 +846,7 @@ class LocalAuthStore:
                 """
                 UPDATE users
                 SET password_salt = ?, password_hash = ?, password_n = ?,
-                    password_r = ?, password_p = ?, updated_at = ?
+                    password_r = ?, password_p = ?, updated_at = max(?, updated_at + 1)
                 WHERE user_id = ?
                 """,
                 (salt, password_hash, _SCRYPT_N, _SCRYPT_R, _SCRYPT_P, now, user_id),
@@ -854,7 +868,7 @@ class LocalAuthStore:
                 """
                 UPDATE users
                 SET password_salt = ?, password_hash = ?, password_n = ?,
-                    password_r = ?, password_p = ?, updated_at = ?
+                    password_r = ?, password_p = ?, updated_at = max(?, updated_at + 1)
                 WHERE user_id = ?
                 """,
                 (salt, password_hash, _SCRYPT_N, _SCRYPT_R, _SCRYPT_P, now, user_id),
@@ -894,7 +908,7 @@ class LocalAuthStore:
                         "the last active administrator cannot be disabled"
                     )
             connection.execute(
-                "UPDATE users SET active = 0, updated_at = ? WHERE user_id = ?",
+                "UPDATE users SET active = 0, updated_at = max(?, updated_at + 1) WHERE user_id = ?",
                 (now, user_id),
             )
             connection.execute(
@@ -908,7 +922,7 @@ class LocalAuthStore:
         now = self._now()
         with self._connect() as connection:
             cursor = connection.execute(
-                "UPDATE users SET active = 1, updated_at = ? WHERE user_id = ?",
+                "UPDATE users SET active = 1, updated_at = max(?, updated_at + 1) WHERE user_id = ?",
                 (now, user_id),
             )
         if cursor.rowcount != 1:
@@ -946,7 +960,7 @@ class LocalAuthStore:
                         "the last active administrator cannot lose admin role"
                     )
             connection.execute(
-                "UPDATE users SET roles_json = ?, updated_at = ? WHERE user_id = ?",
+                "UPDATE users SET roles_json = ?, updated_at = max(?, updated_at + 1) WHERE user_id = ?",
                 (json.dumps(normalized_roles, separators=(",", ":")), now, user_id),
             )
             connection.execute(

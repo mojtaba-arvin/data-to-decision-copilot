@@ -1,10 +1,16 @@
 name: CI
+run-name: CI / ${{ inputs.gateway_request_id }}${{ github.event_name != 'workflow_dispatch' && format('({0})', github.ref_name) || '' }}
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: "Correlation ID injected by the central Gateway"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -17,7 +23,7 @@ jobs:
   quality-and-package:
     name: Linux quality, tests, and installed package smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -35,7 +41,7 @@ jobs:
             pyproject.toml
             uv.lock
       - name: Install project and development dependencies
-        run: uv sync --locked --all-groups
+        run: uv sync --locked --all-groups --extra mcp
       - name: Run repository gates through Makefile
         run: make check
       - name: Record tested wheel and source distribution digests
