@@ -44,8 +44,9 @@ source_path = os.environ["D2D_LEGACY_AUTH_DB"]
 target_path = os.environ["D2D_AUTH_DB"]
 temporary_path = target_path + ".migration.tmp"
 source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
-target = sqlite3.connect(temporary_path)
+target = None
 try:
+    target = sqlite3.connect(temporary_path)
     source.backup(target)
     result = target.execute("PRAGMA integrity_check").fetchone()
     if result != ("ok",):
