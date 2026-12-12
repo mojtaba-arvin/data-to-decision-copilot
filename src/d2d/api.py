@@ -251,7 +251,7 @@ def create_server(
                 self._route_label = "/v1/traces/{trace_id}"
             elif self.path in {
                 "/health", "/ready", "/v1/schema", "/v1/history",
-                "/v1/traces", "/v1/query", "/v1/decision",
+                "/v1/traces", "/v1/query", "/v1/decision", "/v1/metrics",
             }:
                 self._route_label = self.path
             else:
@@ -452,6 +452,26 @@ def create_server(
                 report = request_engine.readiness(context=context)
                 status = 200 if report["status"] == "ready" else 503
                 self._send(status, report)
+            elif request_path == "/v1/metrics":
+                context = self._execution_context
+                if context is None:
+                    self._send(401, {"error": "unauthorized"})
+                    return
+                report = request_engine.runtime_metrics()
+                if isinstance(service, TenantServicePool):
+                    report["storage"] = service.storage_usage_summary(context.tenant_id)
+                else:
+                    report["storage"] = {
+                        "status": "unavailable",
+                        "reason": "tenant_resource_registry_not_configured",
+                    }
+                server = cast(_DrainableThreadingHTTPServer, self.server)
+                report["http"] = {
+                    "status": "measured",
+                    "active_handlers": server.active_handlers,
+                    "scope": "process",
+                }
+                self._send(200, report)
             elif self.path == "/v1/schema":
                 context = self._execution_context
                 if context is None:
@@ -548,10 +568,12 @@ def create_server(
             principal_slot_acquired = False
             if principal_query_slots is not None:
                 if principal_id is None or not principal_query_slots.acquire(principal_id):
+                    request_engine.record_admission_denial()
                     self._send(503, {"error": "principal_busy"})
                     return
                 principal_slot_acquired = True
             if not query_slots.acquire(blocking=False):
+                request_engine.record_admission_denial()
                 if (
                     principal_slot_acquired
                     and principal_id is not None

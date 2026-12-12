@@ -482,6 +482,52 @@ class TenantServicePool:
             self._services[key] = service
             return service
 
+    def storage_usage_summary(self, tenant_id: str) -> dict[str, object]:
+        """Return path-redacted logical storage measurements for one tenant."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("tenant service pool is closed")
+            try:
+                paths = self._registry.resolve(_tenant_id(tenant_id))
+            except (OSError, ValueError):
+                return {
+                    "status": "unavailable",
+                    "measurement": "logical_file_bytes",
+                    "reason": "tenant_resource_mapping_unavailable",
+                }
+            root = self._registry.storage_root
+        from d2d.resource_usage import inspect_tenant_usage
+
+        artifacts: dict[str, str | Path] = {
+            "catalog": paths.catalog.relative_to(root),
+            "catalog_provenance": paths.catalog.with_name(
+                paths.catalog.name + ".provenance.json"
+            ).relative_to(root),
+            "evidence_journal": paths.evidence.relative_to(root),
+            "decision_trace_journal": paths.decision_trace.relative_to(root),
+            "query_history": paths.query_history.relative_to(root),
+            "recovery_bundles": paths.recovery_root.relative_to(root),
+            "journal_archives": paths.journal_archive_root.relative_to(root),
+        }
+        try:
+            usage = inspect_tenant_usage(root, artifacts)
+        except (OSError, ValueError):
+            return {
+                "status": "unavailable",
+                "measurement": "logical_file_bytes",
+                "reason": "tenant_storage_measurement_failed",
+            }
+        return {
+            "status": "measured",
+            "measurement": "logical_file_bytes",
+            "total_logical_bytes": usage["total_logical_bytes"],
+            "total_regular_files": usage["total_regular_files"],
+            "limitations": [
+                "Logical file lengths; allocated blocks and filesystem metadata are excluded.",
+                "This is a point-in-time measurement, not a physical capacity reservation.",
+            ],
+        }
+
     def validate_all(self) -> None:
         """Open every configured tenant before accepting traffic; fail startup closed."""
         for tenant_id in self.tenant_ids:

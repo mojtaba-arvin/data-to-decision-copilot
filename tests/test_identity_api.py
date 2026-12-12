@@ -96,6 +96,19 @@ def test_rest_registry_enforces_authentication_and_route_roles() -> None:
         assert response.status == 403
         response.read()
 
+        connection.request("GET", "/v1/metrics")
+        response = connection.getresponse()
+        assert response.status == 401
+        response.read()
+
+        connection.request(
+            "GET", "/v1/metrics",
+            headers={"Authorization": "Bearer " + "x" * 40},
+        )
+        response = connection.getresponse()
+        assert response.status == 403
+        response.read()
+
         body = json.dumps({"question": "count rows"})
         connection.request(
             "POST", "/v1/query", body=body,
@@ -206,7 +219,10 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
         tenant_dir.mkdir(mode=0o700)
         (tenant_dir / "recovery").mkdir()
         (tenant_dir / "journal-archives").mkdir()
-        (tenant_dir / "catalog.duckdb").write_bytes(b"catalog-fixture")
+        catalog_fixture = (
+            b"catalog-fixture" if tenant_id == "tenant-a" else b"other-tenant-fixture"
+        )
+        (tenant_dir / "catalog.duckdb").write_bytes(catalog_fixture)
         tenant_rows.append({
             "tenant_id": tenant_id,
             "catalog": f"{tenant_id}/catalog.duckdb",
@@ -286,7 +302,10 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 "principal_id": f"analyst-{tenant_id[-1]}",
                 "tenant_id": tenant_id,
                 "token_sha256": token_sha256(token),
-                "roles": ["query:execute", "schema:read", "history:read", "trace:read", "decision:submit"],
+                "roles": [
+                    "service:read", "query:execute", "schema:read", "history:read",
+                    "trace:read", "decision:submit",
+                ],
                 "active": True,
             }
             for tenant_id, token in tokens.items()
@@ -319,6 +338,26 @@ def test_rest_routes_each_authenticated_tenant_to_its_own_service(
                 schema_response = connection.getresponse()
                 assert schema_response.status == 200
                 assert json.loads(schema_response.read())["tenant_id"] == tenant_id
+
+                connection.request(
+                    "GET", "/v1/metrics",
+                    headers={"Authorization": "Bearer " + token},
+                )
+                metrics_response = connection.getresponse()
+                assert metrics_response.status == 200
+                metrics_payload = json.loads(metrics_response.read())
+                assert metrics_payload["tenant_id"] == tenant_id
+                assert metrics_payload["requests"]["tenant_id"] == tenant_id
+                assert metrics_payload["storage"]["status"] == "measured"
+                expected_storage_bytes = (
+                    len(b"catalog-fixture")
+                    if tenant_id == "tenant-a"
+                    else len(b"other-tenant-fixture")
+                )
+                assert metrics_payload["storage"]["total_logical_bytes"] == expected_storage_bytes
+                serialized_metrics = json.dumps(metrics_payload)
+                assert str(root) not in serialized_metrics
+                assert str(root / ("tenant-b" if tenant_id == "tenant-a" else "tenant-a")) not in serialized_metrics
 
                 query_body = json.dumps({"question": "show tenant-scoped source data"})
                 connection.request(

@@ -88,6 +88,13 @@ def test_public_engine_query_evidence_and_trace_verification(tmp_path: Path) -> 
         assert len(result.schema_fingerprint) == 64
         assert result.planner_reference
         assert result.created_at.tzinfo is not None
+        metrics = engine.runtime_metrics()
+        assert metrics["tenant_id"] == "local"
+        assert metrics["requests"]["total_requests"] == 1
+        assert metrics["requests"]["completed_requests"] == 1
+        assert metrics["requests"]["active_requests"] == 0
+        assert metrics["requests"]["query_duration_ms"]["count"] == 1
+        assert metrics["process"]["cpu_time_seconds"]["status"] == "measured"
 
         evidence = engine.get_evidence(result.evidence_id, context=context)
         assert evidence is not None
@@ -285,6 +292,10 @@ def test_output_budget_fails_before_evidence_persistence(tmp_path: Path) -> None
         report = engine.verify_evidence(context=context)
         assert report.valid
         assert report.records_checked == 0
+        metrics = engine.runtime_metrics()
+        assert metrics["requests"]["total_requests"] == 1
+        assert metrics["requests"]["budget_denials"] == 1
+        assert metrics["requests"]["failed_requests"] == 1
     finally:
         engine.close()
 
@@ -343,6 +354,11 @@ def test_per_subject_concurrency_budget_is_enforced() -> None:
         service.release.set()
         result = await first
         assert result.rows == ((2,),)
+        metrics = engine.runtime_metrics()
+        assert metrics["requests"]["total_requests"] == 2
+        assert metrics["requests"]["completed_requests"] == 1
+        assert metrics["requests"]["budget_denials"] == 1
+        assert metrics["requests"]["active_requests"] == 0
         engine.close()
 
     asyncio.run(exercise())
