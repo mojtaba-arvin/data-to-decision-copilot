@@ -2,7 +2,7 @@
 
 - Candidate package version: `0.1.0` (Beta; non-alpha release).
 - Decision owner: repository maintainer, tracked by Issue #234.
-- Status: **approved candidate; tag created; Python publication pending**. PR #371 was squash-merged as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`; the `v0.1.0` tag targets final main commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published with digest-bound SBOM/provenance. Python wheel/sdist SBOM/provenance and PyPI publication remain pending after the first tag-triggered run failed at offline artifact upload.
+- Status: **approved candidate; tag and image published; Python publication pending**. PR #371 was squash-merged as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`; the `v0.1.0` tag targets final main commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published with digest-bound SBOM/provenance. PR #373 fixed the offline artifact upload path. Recovery run #49003326021 uploaded the Python distributions, offline bundle, and CycloneDX SBOM and created distribution/offline-bundle provenance, but failed because `actions/attest-sbom` rejected CycloneDX; PR #376 replaces it with generic CycloneDX predicate attestation. PyPI publication remains pending.
 - Exact approved candidate baseline: `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`.
 
 This is a deliberately bounded, self-hosted reference release. It does not claim
