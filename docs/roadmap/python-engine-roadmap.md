@@ -58,12 +58,14 @@ Exit: exact wheel and image artifacts pass the current alpha contract suite; Doc
 
 ## Phase 6 — Ecosystem and release discipline (#234, #136, #298)
 
-- The 0.0.2 alpha publication is complete; it remains the only published Python package version.
-- Draft PR #371 prepares a 0.1.0 Beta non-alpha candidate: package/runtime/lock versions, release notes, README, and the bounded support matrix. It is not merged or published; maintainer approval in #234 and exact-candidate evidence are required before the annotated tag is pushed.
-- #298 implementation is merged. The candidate now prepares an exact Linux x86_64 / CPython 3.13 offline wheelhouse, verifies no-index installation in an artifact-only consumer job, attaches the archive to the GitHub Release, and adds a provenance attestation for its outer digest. The first supported release still needs the exact tag run plus independent verification of wheel/sdist SBOM/provenance, offline bundle provenance, and immutable GHCR digest attestations; the 0.0.2 alpha is not retroactively attested.
-- #136 freezes the schema/migration baseline in the candidate and captures immutable fixtures from the exact published release after publication; subsequent releases must test against all prior supported fixtures.
-- Docker full-volume backup/restore and previous-image upgrade/rollback acceptance are complete in #338; #338 remains open only for #298 release evidence.
-- Split integrations only when ownership/dependency/release cadence justify it.
+- The 0.0.2 alpha remains the only published Python package release. It is not retroactively described as having release SBOM/provenance.
+- PR #371 merged on 2026-12-12 as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`. It prepares the bounded v0.1.0 Beta candidate, aligns package/runtime/lock versions, updates the support matrix and release documentation, and restores the exact-platform offline bundle pipeline.
+- On the exact merged commit, required CI, Docker local-install smoke, and Docker image publication completed successfully. The Commit identity workflow ended in `startup_failure`; it is not a passing check. The PR records a manual audit of all 47 non-merge commits and maintainer author/committer identity.
+- GitHub Releases currently lists only v0.0.2. The v0.1.0 tag remains a separate explicit publication trigger; verify the exact tag target and release evidence through the configured Gateway path before publishing. A merged candidate is not a published release.
+- #298 implementation is merged. The remaining gate is an exact v0.1.0 tag/release run that produces and independently verifies wheel/sdist SBOM and provenance, offline-bundle provenance, and SBOM/provenance bound to the immutable GHCR image digest. Main-branch image attestations alone do not satisfy the supported-release Python artifact requirement.
+- #136 freezes the schema/migration baseline in the exact first supported release and captures immutable fixtures from that release after publication. Subsequent supported releases must test upgrade/backup/restore against every prior supported fixture.
+- #338 implementation and clean-machine acceptance are complete; it remains open only for the supported-release evidence tracked by #298.
+- #276 and #149/#207 remain capability-specific gates, not base-release blockers while multi-replica deployment and archive-prefix deletion remain disabled. Autonomous/model-generated decision generation remains excluded (#31/#35 are not planned).
 
 ## Explicit non-goals
 
