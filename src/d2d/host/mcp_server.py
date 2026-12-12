@@ -120,7 +120,7 @@ class BrowserHostClient:
         *,
         auth_store: LocalAuthStore,
         browser_origin: str,
-        timeout_seconds: float = 10.0,
+        timeout_seconds: float = 35.0,
     ) -> None:
         parsed = urlsplit(browser_origin)
         if (
