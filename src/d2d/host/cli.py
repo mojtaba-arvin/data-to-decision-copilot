@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import getpass
 import json
+import os
+import stat
+import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from d2d.engine import Engine, EngineConfig, ExecutionBudget
 from d2d.host.auth import HostAuthConfigurationError, LocalAuthStore
 from d2d.host.http import create_reference_server
+from d2d.tenant_runtime import TenantProcessLock
 
 
 def run_host_command(args: Any) -> int:
@@ -21,6 +25,7 @@ def run_host_command(args: Any) -> int:
 
 
 def _bootstrap(args: Any) -> int:
+    _validate_tenant_root(args.tenant_root, (Path(args.auth_db),))
     store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
     password = getpass.getpass("Initial administrator password: ")
     confirmation = getpass.getpass("Confirm administrator password: ")
@@ -43,13 +48,28 @@ def _bootstrap(args: Any) -> int:
 
 
 def _serve(args: Any) -> int:
+    if sys.platform != "linux":
+        raise RuntimeError("d2d host serve requires Linux tenant-process fencing")
     if args.host != "127.0.0.1":
         raise ValueError("the reference host currently binds only to 127.0.0.1")
     if isinstance(args.port, bool) or not 1 <= args.port <= 65535:
         raise ValueError("port must be between 1 and 65535")
 
+    root = _validate_tenant_root(
+        args.tenant_root,
+        (
+            Path(args.auth_db),
+            Path(args.catalog),
+            args.evidence_db,
+            args.history_db,
+            args.trace_db,
+            args.journal_archive_dir,
+        ),
+    )
+    process_lock = TenantProcessLock(root)
     auth_store = LocalAuthStore(Path(args.auth_db), tenant_id=args.tenant_id)
     if not auth_store.is_bootstrapped():
+        process_lock.close()
         raise HostAuthConfigurationError(
             "run d2d host bootstrap before starting the reference host"
         )
@@ -96,4 +116,47 @@ def _serve(args: Any) -> int:
         if server is not None:
             server.server_close()
         engine.close()
+        process_lock.close()
     return 0
+
+def _validate_tenant_root(
+    root_value: Path,
+    managed_paths: Sequence[Path | None],
+) -> Path:
+    raw_root = Path(os.path.abspath(root_value.expanduser()))
+    cursor = Path(raw_root.anchor)
+    for part in raw_root.parts[1:]:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise PermissionError("tenant root must not contain symlink components")
+    root = raw_root.resolve(strict=True)
+    metadata = root.stat()
+    if (
+        not stat.S_ISDIR(metadata.st_mode)
+        or metadata.st_uid != os.getuid()
+        or (stat.S_IMODE(metadata.st_mode) & 0o022) != 0
+    ):
+        raise PermissionError(
+            "tenant root must be a service-owned directory not writable by group or others"
+        )
+
+    for configured in managed_paths:
+        if configured is None:
+            continue
+        candidate = configured.expanduser()
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        lexical = Path(os.path.abspath(candidate))
+        try:
+            relative = lexical.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("all host data paths must be beneath --tenant-root") from exc
+        current = root
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                raise ValueError("host data paths must not traverse symlinks")
+        resolved = lexical.resolve(strict=False)
+        if not resolved.is_relative_to(root):
+            raise ValueError("all resolved host data paths must remain beneath --tenant-root")
+    return root
