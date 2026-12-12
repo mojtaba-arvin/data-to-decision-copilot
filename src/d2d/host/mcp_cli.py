@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from d2d.host.auth import LocalAuthStore
+from d2d.host.auth import LocalAuthStore, LocalUser
 from d2d.host.mcp_auth import MCPAuthStore
 from d2d.host.paths import resolve_tenant_path, validate_tenant_root
 
@@ -40,7 +40,7 @@ def _open_stores(args: Any) -> tuple[LocalAuthStore, MCPAuthStore]:
     return auth_store, mcp_auth_store
 
 
-def _find_owner(auth_store: LocalAuthStore, username: str):
+def _find_owner(auth_store: LocalAuthStore, username: str) -> LocalUser:
     matches = [user for user in auth_store.list_users() if user.username == username]
     if len(matches) != 1 or not matches[0].active:
         raise ValueError("MCP client owner must be one active local user")
