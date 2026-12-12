@@ -9,7 +9,6 @@ from d2d.host.auth import LocalAuthStore
 from d2d.host.mcp_auth import (
     MCPAuthError,
     MCPAuthStore,
-    MCPClientAuthenticationError,
 )
 
 
