@@ -498,7 +498,7 @@ def test_oauth_revocation_authentication_is_rate_limited(
             scopes=("mcp:connect",),
         )
         encoded = base64.b64encode(
-            f"{credentials.client_id}:incorrect-secret".encode("utf-8")
+            f"{credentials.client_id}:incorrect-secret".encode()
         ).decode("ascii")
         async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
             transport = httpx2.ASGITransport(app=mcp_host["app"])
