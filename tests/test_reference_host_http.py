@@ -469,4 +469,4 @@ def test_host_cli_parser_and_interactive_bootstrap(
     assert host_cli.run_host_command(bootstrap_args) == 0
     store = LocalAuthStore(tmp_path / "bootstrap.sqlite", tenant_id="local")
     assert store.is_bootstrapped()
-    assert store.get_user("first-admin") is not None
+    assert any(user.username == "first-admin" for user in store.list_users())
