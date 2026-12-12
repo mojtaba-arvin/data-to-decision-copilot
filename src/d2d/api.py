@@ -458,10 +458,8 @@ def create_server(
                     self._send(401, {"error": "unauthorized"})
                     return
                 report = request_engine.runtime_metrics()
-                if tenant_service_pool is not None:
-                    report["storage"] = tenant_service_pool.storage_usage_summary(
-                        context.tenant_id
-                    )
+                if isinstance(service, TenantServicePool):
+                    report["storage"] = service.storage_usage_summary(context.tenant_id)
                 else:
                     report["storage"] = {
                         "status": "unavailable",
