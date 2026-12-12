@@ -4,6 +4,7 @@ The store is single-tenant by construction: every user is bound to the tenant
 provided when the store is created. Passwords use scrypt; browser session and
 CSRF values are opaque random tokens whose SHA-256 digests are stored in SQLite.
 """
+
 from __future__ import annotations
 
 import hashlib
