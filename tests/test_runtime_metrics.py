@@ -60,6 +60,11 @@ def test_process_metrics_have_stable_redacted_schema() -> None:
     assert report["container_limits"]["cpu_limit_cores"]["status"] in {
         "measured", "unavailable"
     }
+    if runtime_metrics.sys.platform == "linux":
+        assert report["rss_current_bytes"]["status"] == "measured"
+        assert report["rss_peak_bytes"]["status"] == "measured"
+        assert report["thread_count"]["status"] == "measured"
+        assert report["process_count"]["status"] == "measured"
     assert "command_line" not in report
     assert "environment" not in report
 
