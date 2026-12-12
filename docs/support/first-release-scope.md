@@ -2,7 +2,7 @@
 
 - Candidate package version: `0.1.0` (Beta; non-alpha release).
 - Decision owner: repository maintainer, tracked by Issue #234.
-- Status: **approved and merged candidate**. The maintainer approved the exact support matrix in PR #371 on 2026-12-12; PR #371 was squash-merged as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`. The `v0.1.0` tag and release are still pending.
+- Status: **approved candidate; tag created; Python publication pending**. PR #371 was squash-merged as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`; the `v0.1.0` tag targets final main commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published with digest-bound SBOM/provenance. Python wheel/sdist SBOM/provenance and PyPI publication remain pending after the first tag-triggered run failed at offline artifact upload.
 - Exact approved candidate baseline: `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`.
 
 This is a deliberately bounded, self-hosted reference release. It does not claim
