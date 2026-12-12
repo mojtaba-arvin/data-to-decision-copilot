@@ -142,10 +142,12 @@ class _LoginRateLimiter:
         self._lock = threading.Lock()
 
     def _prune(self, key: str, now: int) -> deque[int]:
-        attempts = self._attempts.setdefault(key, deque())
+        attempts = self._attempts.get(key, deque())
         cutoff = now - self._window_seconds
         while attempts and attempts[0] <= cutoff:
             attempts.popleft()
+        if not attempts:
+            self._attempts.pop(key, None)
         return attempts
 
     def allow(self, key: str, now: int) -> bool:
@@ -161,6 +163,7 @@ class _LoginRateLimiter:
         with self._lock:
             attempts = self._prune(key, now)
             attempts.append(now)
+            self._attempts[key] = attempts
             if len(attempts) >= self._max_attempts:
                 self._blocked_until[key] = now + self._lockout_seconds
 
