@@ -68,17 +68,29 @@ def _serve(args: Any) -> int:
             args.journal_archive_dir,
         ),
     )
-    process_lock = TenantProcessLock(root)
     auth_db = _resolve_tenant_path(root, Path(args.auth_db))
     catalog = _resolve_tenant_path(root, args.catalog)
-    evidence_db = _resolve_tenant_path(root, args.evidence_db) if args.evidence_db is not None else None
-    history_db = _resolve_tenant_path(root, args.history_db) if args.history_db is not None else None
-    trace_db = _resolve_tenant_path(root, args.trace_db) if args.trace_db is not None else None
+    evidence_db = (
+        _resolve_tenant_path(root, args.evidence_db)
+        if args.evidence_db is not None
+        else None
+    )
+    history_db = (
+        _resolve_tenant_path(root, args.history_db)
+        if args.history_db is not None
+        else None
+    )
+    trace_db = (
+        _resolve_tenant_path(root, args.trace_db)
+        if args.trace_db is not None
+        else None
+    )
     journal_archive_dir = (
         _resolve_tenant_path(root, args.journal_archive_dir)
         if args.journal_archive_dir is not None
         else None
     )
+    process_lock = TenantProcessLock(root)
     engine: Engine | None = None
     server = None
     try:
@@ -98,7 +110,9 @@ def _serve(args: Any) -> int:
             evidence_path=str(evidence_db) if evidence_db is not None else None,
             history_path=str(history_db) if history_db is not None else None,
             trace_path=str(trace_db) if trace_db is not None else None,
-            journal_archive_dir=str(journal_archive_dir) if journal_archive_dir is not None else None,
+            journal_archive_dir=(
+                str(journal_archive_dir) if journal_archive_dir is not None else None
+            ),
             history_max_records=args.history_max_records,
             provider=args.provider,
             model=args.model,
@@ -131,6 +145,7 @@ def _serve(args: Any) -> int:
             finally:
                 process_lock.close()
     return 0
+
 
 def _resolve_tenant_path(root: Path, configured: Path) -> Path:
     """Resolve a configured host data path beneath its validated tenant root."""
