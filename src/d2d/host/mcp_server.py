@@ -33,24 +33,13 @@ from d2d.host.mcp_auth import (
     MCPAuthError,
     MCPAuthStore,
     MCPClientAuthenticationError,
+    MCP_SCOPES,
 )
 
 
 logger = logging.getLogger("d2d.host.mcp")
 
 
-MCP_SCOPES = (
-    "mcp:connect",
-    "query:execute",
-    "schema:read",
-    "history:read",
-    "evidence:read",
-    "evidence:verify",
-    "trace:read",
-    "trace:verify",
-    "service:read",
-    "decision:submit",
-)
 _MAX_OAUTH_BODY_BYTES = 16 * 1024
 _MAX_MCP_BODY_BYTES = 1024 * 1024
 _MAX_MCP_SESSIONS = 100
