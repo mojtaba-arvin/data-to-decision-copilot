@@ -7,6 +7,8 @@ const adminPassword = process.env.D2D_E2E_PASSWORD;
 const tenantBPassword = process.env.D2D_TENANT_B_PASSWORD;
 const viewerPassword = process.env.D2D_VIEWER_PASSWORD;
 const containerName = process.env.D2D_E2E_CONTAINER || "d2d-secure-host";
+const expectedEvidenceId = process.env.D2D_E2E_EXPECT_EVIDENCE_ID || "";
+const expectedTraceId = process.env.D2D_E2E_EXPECT_TRACE_ID || "";
 assert.ok(adminPassword && adminPassword.length >= 16, "D2D_E2E_PASSWORD must be supplied");
 assert.ok(tenantBPassword && tenantBPassword.length >= 16, "D2D_TENANT_B_PASSWORD must be supplied");
 assert.ok(viewerPassword && viewerPassword.length >= 16, "D2D_VIEWER_PASSWORD must be supplied");
@@ -93,6 +95,82 @@ try {
   await page.waitForFunction(() => document.querySelector("#query-result")?.textContent?.includes('"rows"'));
   assert.match(await page.locator("#query-result").innerText(), /4/);
 
+  const queryResult = await page.evaluate(async (csrf) => {
+    const response = await fetch("/api/query", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify({ question: "count rows in sales" }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, adminLogin.body.csrf_token);
+  assert.equal(queryResult.status, 200);
+  assert.deepEqual(queryResult.body.rows, [[4]]);
+  const evidenceId = queryResult.body.evidence_id;
+  assert.ok(evidenceId, "query must persist evidence");
+
+  const evidenceResponse = await page.request.get(
+    `${baseUrl}/api/evidence/${encodeURIComponent(evidenceId)}`,
+  );
+  assert.equal(evidenceResponse.status(), 200);
+  assert.equal((await evidenceResponse.json()).evidence_id, evidenceId);
+
+  if (expectedEvidenceId) {
+    const persistedEvidence = await page.request.get(
+      `${baseUrl}/api/evidence/${encodeURIComponent(expectedEvidenceId)}`,
+    );
+    assert.equal(persistedEvidence.status(), 200, "evidence must survive restore and image changes");
+  }
+
+  const decisionPayload = {
+    question: "count rows in sales",
+    evidence_id: evidenceId,
+    decision: {
+      action: "Review current sales",
+      rationale: "Use the verified sales count as a baseline for manual review.",
+      evidence_ids: [evidenceId],
+      confidence: "medium",
+      alternatives: [{
+        action: "Keep the current approach",
+        trade_off: "Could miss a material change in sales.",
+      }],
+      reversal_conditions: ["Reconsider when the next verified sales count changes."],
+      caveats: [],
+    },
+    claims: [{
+      claim_id: "sales-count",
+      statement: "The sales count is 4.",
+      evidence_ids: [evidenceId],
+      kind: "fact",
+    }],
+  };
+  const decisionResult = await page.evaluate(async ({ csrf, payload }) => {
+    const response = await fetch("/api/decisions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify(payload),
+    });
+    return { status: response.status, body: await response.json() };
+  }, { csrf: adminLogin.body.csrf_token, payload: decisionPayload });
+  assert.equal(decisionResult.status, 200, JSON.stringify(decisionResult.body));
+  const traceId = decisionResult.body.trace?.trace_id;
+  assert.ok(traceId, "decision submission must persist a trace");
+
+  const traceResponse = await page.request.get(
+    `${baseUrl}/api/traces/${encodeURIComponent(traceId)}`,
+  );
+  assert.equal(traceResponse.status(), 200);
+  assert.equal((await traceResponse.json()).trace_id, traceId);
+
+  if (expectedTraceId) {
+    const persistedTrace = await page.request.get(
+      `${baseUrl}/api/traces/${encodeURIComponent(expectedTraceId)}`,
+    );
+    assert.equal(persistedTrace.status(), 200, "decision trace must survive restore and image changes");
+  }
+
+  console.log(`COMPOSE_EVIDENCE_ID=${evidenceId}`);
+  console.log(`COMPOSE_DECISION_TRACE_ID=${traceId}`);
+
   const viewerUsername = `e2e-viewer-${Date.now()}`;
   const createViewer = await page.evaluate(async ({ csrf, username, password }) => {
     const response = await fetch("/api/admin/users", {
@@ -170,7 +248,7 @@ try {
   const expiredSession = await page.request.get(`${baseUrl}/api/schema`);
   assert.equal(expiredSession.status(), 401, "expired sessions must no longer authorize Engine access");
 
-  console.log("PASS: browser setup/login, cookie flags, Host/Origin, CSRF, query, role authorization, cross-tenant login denial, tenant override rejection, throttling, logout revocation, and session expiry.");
+  console.log("PASS: browser setup/login, cookie flags, Host/Origin, CSRF, query/evidence/decision/trace, role authorization, cross-tenant login denial, tenant override rejection, throttling, logout revocation, and session expiry.");
 } finally {
   await browser.close();
 }
