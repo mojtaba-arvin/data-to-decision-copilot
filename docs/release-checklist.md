@@ -16,15 +16,19 @@ merged in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pu
 as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`; approval is recorded in PR #371
 and Issue #234. The annotated `v0.1.0` tag now targets final reviewed main
 commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published
-with immutable-digest SBOM/provenance. The tag-triggered Python workflow built
-and smoke-tested wheel/sdist and the offline bundle, but artifact upload failed
-because an `actions/upload-artifact` path used a literal `$RUNNER_TEMP` value;
-Python attestations, PyPI publication, and GitHub Release were skipped.
+with immutable-digest SBOM/provenance. PR #373 corrected the literal
+`$RUNNER_TEMP` artifact-path defect. Recovery run #49003326021 built and
+smoke-tested wheel/sdist and the offline bundle, uploaded the artifacts and
+CycloneDX SBOM, and created Python distribution/offline-bundle provenance
+attestations. It then failed closed because `actions/attest-sbom` rejected the
+CycloneDX document as an unsupported format; PyPI publication and GitHub Release
+were skipped.
 
-PR #373 corrects all action artifact paths and adds a guarded recovery dispatch
-for the existing tag. A manual publish is permitted only with `publish=true`,
-`confirm_tag` exactly matching `tag`, and successful exact-tag SBOM/provenance
-checks. Do not delete or retarget the existing release tag.
+PR #376 replaces the SPDX-specific SBOM action with generic `actions/attest`
+and the CycloneDX predicate type. After it merges, retry the existing tag only
+through the guarded Gateway dispatch. A manual publish is permitted only with
+`publish=true`, `confirm_tag` exactly matching `tag`, and successful exact-tag
+attestation checks. Do not delete or retarget the existing release tag.
 
 This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.
