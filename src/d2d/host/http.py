@@ -315,6 +315,7 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
                 self._send_html()
                 return
             if self.command == "POST" and parsed.path == "/api/login-nonce":
+                self._require_empty_json_body()
                 self._send_json(
                     HTTPStatus.OK,
                     {"nonce": self.server.auth_store.create_login_nonce()},
@@ -326,6 +327,7 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
 
             session = self._require_session()
             if self.command == "POST" and parsed.path == "/api/session/refresh":
+                self._require_empty_json_body()
                 self._session_info(session)
                 return
             if self.command in _MUTATING_METHODS:
@@ -367,14 +369,18 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "internal_error"})
 
     def _validate_host(self) -> None:
-        host = self.headers.get("Host", "").strip().lower()
-        if host != self.server.allowed_host.lower():
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or hosts[0].strip().lower() != self.server.allowed_host.lower():
             raise HostRequestError(HTTPStatus.BAD_REQUEST, "invalid_host")
 
     def _validate_origin(self) -> None:
-        origin = self.headers.get("Origin")
-        if origin != self.server.allowed_origin:
+        origins = self.headers.get_all("Origin", [])
+        if len(origins) != 1 or origins[0] != self.server.allowed_origin:
             raise HostRequestError(HTTPStatus.FORBIDDEN, "invalid_origin")
+
+    def _require_empty_json_body(self) -> None:
+        if self._read_json() != {}:
+            raise HostRequestError(HTTPStatus.BAD_REQUEST, "invalid_request")
 
     def _read_json(self) -> object:
         if self.headers.get("Transfer-Encoding"):
@@ -538,6 +544,7 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
 
         if self.command == "POST":
             if path == "/api/logout":
+                self._require_empty_json_body()
                 token = self._session_token()
                 if token is not None:
                     self.server.auth_store.revoke_session(token)
