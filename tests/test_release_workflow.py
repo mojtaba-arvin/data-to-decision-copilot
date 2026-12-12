@@ -53,6 +53,8 @@ def test_release_attestations_are_independently_verified_and_fail_closed() -> No
     assert "not-publish.yml" in workflow
     assert "octocat/invalid" in workflow
     assert "no-evidence.txt" in workflow
+    assert "0000000000000000000000000000000000000000" in workflow
+    assert "expect_rejection" in workflow
 
 
 def test_container_image_attestations_are_verified_before_workflow_success() -> None:
@@ -64,4 +66,6 @@ def test_container_image_attestations_are_verified_before_workflow_success() -> 
     assert "gh attestation verify" in workflow
     assert "oci://ghcr.io/mojtaba-arvin/data-to-decision-copilot@" in workflow
     assert "--signer-workflow" in workflow
+    assert "--source-ref" in workflow
+    assert "--source-digest" in workflow
     assert "--predicate-type https://cyclonedx.org/bom" in workflow
