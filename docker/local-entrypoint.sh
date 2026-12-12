@@ -37,8 +37,10 @@ if [ "${D2D_HOST_MODE:-0}" = "1" ]; then
     --evidence-db "$EVIDENCE_DB" \
     --history-db "$HISTORY_DB" \
     --trace-db "$TRACE_DB" \
-    --host 127.0.0.1 \
-    --port 8765
+    --host 0.0.0.0 \
+    --port 8765 \
+    --public-origin http://127.0.0.1:8765 \
+    --allow-container-bind
 fi
 
 echo "Starting legacy API server; use only for explicit isolated compatibility tests."
