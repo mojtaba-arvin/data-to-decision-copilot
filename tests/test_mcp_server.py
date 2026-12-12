@@ -31,6 +31,7 @@ mcp_server = importlib.import_module("d2d.host.mcp_server")
 _ClientAuthLimiter = mcp_server._ClientAuthLimiter
 _reject_untrusted_custom_request = mcp_server._reject_untrusted_custom_request
 _parse_public_url = mcp_server._parse_public_url
+BrowserHostClient = mcp_server.BrowserHostClient
 create_mcp_app = mcp_server.create_mcp_app
 ClientSession = mcp.ClientSession
 ClientCredentialsOAuthProvider = importlib.import_module(
@@ -297,6 +298,15 @@ def test_public_mcp_url_requires_https_outside_loopback() -> None:
     assert "https://mcp.example.test" in allowed_origins
 
 
+def test_browser_host_internal_origin_rejects_external_dns(mcp_host: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="single-label service name"):
+        BrowserHostClient(
+            auth_store=mcp_host["auth_store"],
+            browser_origin="http://browser.example.test:8765",
+            browser_public_origin="http://127.0.0.1:8765",
+        )
+
+
 def test_mcp_container_bind_requires_explicit_loopback_public_url() -> None:
     with pytest.raises(ValueError, match="allow-container-bind"):
         _parse_public_url(
@@ -323,6 +333,17 @@ def test_mcp_container_bind_requires_explicit_loopback_public_url() -> None:
             port=8766,
             allow_container_bind=True,
         )
+
+    proxy_issuer, proxy_resource, proxy_hosts, proxy_origins = _parse_public_url(
+        "https://mcp.example.test",
+        bind_host="0.0.0.0",
+        port=8766,
+        allow_container_bind=True,
+    )
+    assert proxy_issuer == "https://mcp.example.test"
+    assert proxy_resource == "https://mcp.example.test/mcp"
+    assert "mcp.example.test" in proxy_hosts
+    assert "https://mcp.example.test" in proxy_origins
 
 
 def test_protected_resource_metadata_advertises_tool_scopes(mcp_host: dict[str, Any]) -> None:
