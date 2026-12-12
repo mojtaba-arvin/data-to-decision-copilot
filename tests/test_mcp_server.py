@@ -17,6 +17,7 @@ from threading import Thread
 from typing import Any, cast
 
 import pytest
+from starlette.requests import Request
 import uvicorn
 
 from d2d.engine import AuthorizationError, Engine, ExecutionContext
