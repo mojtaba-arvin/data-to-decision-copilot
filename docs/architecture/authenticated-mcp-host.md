@@ -39,6 +39,7 @@ Tool schemas do not accept tenant IDs, user IDs, roles, capabilities, budgets, o
 - Forwarded identity headers are ignored. The reverse proxy is responsible only for TLS and routing, not identity.
 - Request bodies are bounded to 1 MiB. Legacy Streamable HTTP sessions have a bounded idle lifetime and a maximum concurrent-session count.
 - Internal browser-host requests have explicit timeouts and never log credentials, cookies, CSRF values, request bodies, or bearer tokens.
+- Redacted audit events record OAuth issuance/revocation and tool name, client ID, subject, tenant, scope, outcome, duration, and error class. Query text, decision/evidence payloads, raw secrets, bearer tokens, and session values are excluded.
 - Tool scopes map to existing local-user capabilities: `query:execute`, `schema:read`, `history:read`, `evidence:read`, `evidence:verify`, `trace:read`, `trace:verify`, `service:read`, and `decision:submit`, plus the transport scope `mcp:connect`.
 - Decision submission is not included implicitly: an operator must explicitly provision `decision:submit` for a client. The tool forwards caller-supplied proposal content to the existing policy/evidence gate; it does not generate a recommendation or decision.
 
