@@ -152,9 +152,11 @@ without checking out the source repository. The consumer disables package-index
 access during installation. The CI artifact is validation evidence, not by
 itself a published release asset or a claim of support for other platforms.
 
-The artifact-only CI journey also opens the installed Evidence and query-history
-stores after the demo query, verifies their integrity/schema, and asserts that
-at least one evidence record and query-history item were persisted.
+The artifact-only consumer also runs the public Engine quickstart from the
+bundle. It verifies the installed Evidence and DecisionTrace journals, then
+exercises the CLI demo, schema, and query paths. Query-history behavior remains
+covered by the full repository test suite; this offline smoke does not claim a
+separate query-history integrity check.
 
 
 ## Supported platform boundary
