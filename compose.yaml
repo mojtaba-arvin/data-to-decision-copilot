@@ -1,7 +1,7 @@
 services:
   copilot:
-    image: ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest
-    pull_policy: always
+    image: ${D2D_IMAGE:-ghcr.io/mojtaba-arvin/data-to-decision-copilot:latest}
+    pull_policy: ${D2D_PULL_POLICY:-always}
     container_name: data-to-decision-copilot
     restart: unless-stopped
     init: true
