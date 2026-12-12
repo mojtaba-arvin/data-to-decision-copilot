@@ -12,7 +12,7 @@ The MCP endpoint is a resource server. A small self-hosted OAuth authorization-s
 
 - A client is owned by one active local user in one tenant.
 - Client secrets and access tokens are high-entropy random values. Only SHA-256 digests are persisted; raw secrets are returned once at provisioning time and raw access tokens only at token issuance.
-- Access tokens are short-lived (15 minutes by default, at most one hour), bound to one exact MCP resource URL, and carry only scopes that are both provisioned on the client and currently allowed by the owner's local roles.
+- Client credentials expire after 90 days by default (operator-configurable up to one year). Access tokens last 15 minutes, are bound to one exact MCP resource URL, and carry only scopes provisioned on the client and currently allowed by the owner's local roles. No refresh tokens are issued; clients obtain a new access token with their client secret.
 - Every request revalidates the token, client, owner, tenant, expiry, revocation state, and current role capabilities. A user mutation invalidates credentials issued against the previous user state.
 - Client secret rotation revokes all previously issued access tokens. Client revocation revokes its tokens.
 - OAuth token and revocation endpoints use `client_secret_basic`; client credentials and bearer tokens are never written to logs.
