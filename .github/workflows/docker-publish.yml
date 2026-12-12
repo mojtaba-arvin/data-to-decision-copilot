@@ -76,6 +76,7 @@ jobs:
         if: steps.provenance_attest.outcome == 'failure'
         run: sleep 10
       - name: Retry image build provenance attestation once
+        id: provenance_attest_retry
         if: steps.provenance_attest.outcome == 'failure'
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
@@ -95,6 +96,7 @@ jobs:
         if: steps.sbom_attest.outcome == 'failure'
         run: sleep 10
       - name: Retry image SBOM attestation once
+        id: sbom_attest_retry
         if: steps.sbom_attest.outcome == 'failure'
         uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
         with:
@@ -102,6 +104,25 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           sbom-path: image-sbom.cdx.json
           push-to-registry: true
+      - name: Require successful image provenance and SBOM attestations
+        env:
+          PROVENANCE_FIRST: ${{ steps.provenance_attest.outcome }}
+          PROVENANCE_RETRY: ${{ steps.provenance_attest_retry.outcome }}
+          SBOM_FIRST: ${{ steps.sbom_attest.outcome }}
+          SBOM_RETRY: ${{ steps.sbom_attest_retry.outcome }}
+        run: |
+          test "$PROVENANCE_FIRST" = "success" || test "$PROVENANCE_RETRY" = "success"
+          test "$SBOM_FIRST" = "success" || test "$SBOM_RETRY" = "success"
+      - name: Verify immutable image provenance and SBOM
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_URI: oci://ghcr.io/mojtaba-arvin/data-to-decision-copilot@${{ steps.build.outputs.digest }}
+          SOURCE_REF: ${{ github.ref }}
+          SOURCE_DIGEST: ${{ github.sha }}
+        run: |
+          signer="$GITHUB_REPOSITORY/.github/workflows/docker-publish.yml"
+          gh attestation verify "$IMAGE_URI" --repo "$GITHUB_REPOSITORY" --signer-workflow "$signer" --source-ref "$SOURCE_REF" --source-digest "$SOURCE_DIGEST"
+          gh attestation verify "$IMAGE_URI" --repo "$GITHUB_REPOSITORY" --signer-workflow "$signer" --source-ref "$SOURCE_REF" --source-digest "$SOURCE_DIGEST" --predicate-type https://cyclonedx.org/bom
       - name: Record immutable image digest
         env:
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}

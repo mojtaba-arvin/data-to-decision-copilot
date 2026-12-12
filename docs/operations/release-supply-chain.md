@@ -27,7 +27,10 @@ gh attestation verify data_to_decision_copilot-<VERSION>.tar.gz --repo mojtaba-a
 \`\`\`
 
 The SBOM attestation is bound to the same wheel and sdist subjects. GitHub's
-attestation verification checks the subject digest and workflow identity;
+attestation verification checks the subject digest and workflow identity. The
+release workflow runs these checks before publication and includes negative
+checks for artifact substitution, wrong tag/commit, wrong repository/workflow,
+and missing evidence;
 the published SBOM is the document that describes the package's direct
 runtime dependency declarations.
 

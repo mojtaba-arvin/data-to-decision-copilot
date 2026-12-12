@@ -276,6 +276,42 @@ jobs:
           subject-path: dist/*
           predicate-type: https://cyclonedx.org/bom
           predicate-path: sbom/release-sbom.cdx.json
+      - name: Independently verify release artifact attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ github.ref }}
+          SOURCE_DIGEST: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          signer="$GITHUB_REPOSITORY/.github/workflows/publish.yml"
+          for artifact in dist/*.whl dist/*.tar.gz; do
+            gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY" --signer-workflow "$signer" --source-ref "$SOURCE_REF" --source-digest "$SOURCE_DIGEST"
+            gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY" --signer-workflow "$signer" --source-ref "$SOURCE_REF" --source-digest "$SOURCE_DIGEST" --predicate-type https://cyclonedx.org/bom
+          done
+          gh attestation verify offline/*.tar.gz --repo "$GITHUB_REPOSITORY" --signer-workflow "$signer" --source-ref "$SOURCE_REF" --source-digest "$SOURCE_DIGEST"
+      - name: Prove attestation verification rejects invalid evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$(find dist -maxdepth 1 -type f -name '*.whl' -print -quit)"
+          test -n "$artifact"
+          cp "$artifact" "$RUNNER_TEMP/substituted.whl"
+          printf 'substituted' >> "$RUNNER_TEMP/substituted.whl"
+          expect_rejection() {
+            if "$@"; then
+              echo "Expected attestation verification to reject: $*" >&2
+              exit 1
+            fi
+            echo "Rejected as expected: $*"
+          }
+          expect_rejection gh attestation verify "$RUNNER_TEMP/substituted.whl" --repo "$GITHUB_REPOSITORY"
+          expect_rejection gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/not-publish.yml"
+          expect_rejection gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY" --source-ref refs/tags/v0.0.2
+          expect_rejection gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY" --source-digest 0000000000000000000000000000000000000000
+          expect_rejection gh attestation verify "$artifact" --repo octocat/invalid
+          printf 'no attestation evidence' > "$RUNNER_TEMP/no-evidence.txt"
+          expect_rejection gh attestation verify "$RUNNER_TEMP/no-evidence.txt" --repo "$GITHUB_REPOSITORY"
 
   publish:
     name: Publish verified artifacts to PyPI

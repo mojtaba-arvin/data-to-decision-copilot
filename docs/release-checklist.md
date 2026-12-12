@@ -17,18 +17,19 @@ as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`; approval is recorded in PR #371
 and Issue #234. The annotated `v0.1.0` tag now targets final reviewed main
 commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published
 with immutable-digest SBOM/provenance. PR #373 corrected the literal
-`$RUNNER_TEMP` artifact-path defect. Recovery run #49003326021 built and
-smoke-tested wheel/sdist and the offline bundle, uploaded the artifacts and
-CycloneDX SBOM, and created Python distribution/offline-bundle provenance
-attestations. It then failed closed because `actions/attest-sbom` rejected the
-CycloneDX document as an unsupported format; PyPI publication and GitHub Release
-were skipped.
+`$RUNNER_TEMP` artifact-path defect. PR #376 replaced the unsupported SBOM
+attestation action with generic `actions/attest` for the CycloneDX predicate.
+Validation-only run #49004362809 built and uploaded the wheel/sdist, offline
+bundle, and CycloneDX SBOM, and successfully created Python distribution,
+offline-bundle, and SBOM attestations. PyPI publication and GitHub Release were
+intentionally skipped.
 
-PR #376 replaces the SPDX-specific SBOM action with generic `actions/attest`
-and the CycloneDX predicate type. After it merges, retry the existing tag only
-through the guarded Gateway dispatch. A manual publish is permitted only with
-`publish=true`, `confirm_tag` exactly matching `tag`, and successful exact-tag
-attestation checks. Do not delete or retarget the existing release tag.
+PR #377 adds independent verification of provenance/SBOM attestations and
+negative checks for artifact substitution, wrong tag/commit, repository or
+workflow identity, and missing evidence. After it merges and those checks pass,
+retry the existing tag only through the guarded Gateway dispatch. A manual
+publish is permitted only with `publish=true`, `confirm_tag` exactly matching
+`tag`, and successful verification gates. Do not delete or retarget the tag.
 
 This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.

@@ -13,6 +13,11 @@ def test_release_artifact_actions_use_runner_temp_expressions() -> None:
     assert "path: ${{ runner.temp }}/offline-release" in workflow
 
 
+def _docker_workflow_text() -> str:
+    with open(".github/workflows/docker-publish.yml", encoding="utf-8") as workflow_file:
+        return workflow_file.read()
+
+
 def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> None:
     workflow = _workflow_text()
 
@@ -32,3 +37,35 @@ def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> Non
     assert "needs.publish.result == 'success'" in workflow
     run_name = next(line for line in workflow.splitlines() if line.startswith("run-name:"))
     assert "inputs.gateway_request_id" in run_name
+
+
+
+def test_release_attestations_are_independently_verified_and_fail_closed() -> None:
+    workflow = _workflow_text()
+
+    assert "gh attestation verify" in workflow
+    assert "--signer-workflow" in workflow
+    assert "--source-ref" in workflow
+    assert "--source-digest" in workflow
+    assert "--predicate-type https://cyclonedx.org/bom" in workflow
+    assert "substituted.whl" in workflow
+    assert "refs/tags/v0.0.2" in workflow
+    assert "not-publish.yml" in workflow
+    assert "octocat/invalid" in workflow
+    assert "no-evidence.txt" in workflow
+    assert "0000000000000000000000000000000000000000" in workflow
+    assert "expect_rejection" in workflow
+
+
+def test_container_image_attestations_are_verified_before_workflow_success() -> None:
+    workflow = _docker_workflow_text()
+
+    assert "Require successful image provenance and SBOM attestations" in workflow
+    assert "provenance_attest_retry" in workflow
+    assert "sbom_attest_retry" in workflow
+    assert "gh attestation verify" in workflow
+    assert "oci://ghcr.io/mojtaba-arvin/data-to-decision-copilot@" in workflow
+    assert "--signer-workflow" in workflow
+    assert "--source-ref" in workflow
+    assert "--source-digest" in workflow
+    assert "--predicate-type https://cyclonedx.org/bom" in workflow
