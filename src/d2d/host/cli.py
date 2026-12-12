@@ -20,6 +20,10 @@ def run_host_command(args: Any) -> int:
         return _bootstrap(args)
     if args.host_action == "serve":
         return _serve(args)
+    if args.host_action == "mcp":
+        from d2d.host.mcp_cli import run_mcp_command
+
+        return run_mcp_command(args)
     raise ValueError("unsupported host action")
 
 
