@@ -1,11 +1,10 @@
-from pathlib import Path
-
-
-WORKFLOW = Path(__file__).parents[1] / ".github" / "workflows" / "publish.yml"
+def _workflow_text() -> str:
+    with open(".github/workflows/publish.yml", encoding="utf-8") as workflow_file:
+        return workflow_file.read()
 
 
 def test_release_artifact_actions_use_runner_temp_expressions() -> None:
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+    workflow = _workflow_text()
 
     assert 'path: "$RUNNER_TEMP/' not in workflow
     assert "path: ${{ runner.temp }}/offline-release/" in workflow
@@ -15,7 +14,7 @@ def test_release_artifact_actions_use_runner_temp_expressions() -> None:
 
 
 def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> None:
-    workflow = WORKFLOW.read_text(encoding="utf-8")
+    workflow = _workflow_text()
 
     gateway_input = (
         "gateway_request_id:\n"
