@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import sqlite3
 import stat
@@ -198,6 +199,35 @@ def test_user_mutation_invalidates_client_and_tokens(tmp_path) -> None:
         )
         is None
     )
+
+
+def test_client_secrets_and_access_tokens_are_stored_only_as_digests(tmp_path) -> None:
+    auth_store, mcp_store, user = _stores(tmp_path)
+    client = mcp_store.create_client(
+        auth_store,
+        owner_user_id=user.user_id,
+        scopes=("mcp:connect", "query:execute"),
+    )
+    issued = mcp_store.issue_access_token(
+        auth_store,
+        client_id=client.client_id,
+        client_secret=client.client_secret,
+        resource="https://mcp.example.test/mcp",
+    )
+
+    with sqlite3.connect(mcp_store.path) as connection:
+        stored_secret = connection.execute(
+            "SELECT client_secret_sha256 FROM mcp_clients WHERE client_id = ?",
+            (client.client_id,),
+        ).fetchone()[0]
+        stored_token = connection.execute(
+            "SELECT token_sha256 FROM mcp_access_tokens WHERE client_id = ?",
+            (client.client_id,),
+        ).fetchone()[0]
+    assert stored_secret == hashlib.sha256(client.client_secret.encode()).hexdigest()
+    assert stored_token == hashlib.sha256(issued.access_token.encode()).hexdigest()
+    assert client.client_secret not in stored_secret
+    assert issued.access_token not in stored_token
 
 
 def test_user_disable_and_reenable_does_not_restore_old_client(tmp_path) -> None:
