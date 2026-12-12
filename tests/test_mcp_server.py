@@ -213,9 +213,11 @@ def test_oauth_rate_limiter_bounds_global_traffic_and_client_keys() -> None:
     assert not limiter.allow("client-c")
     assert len(limiter._attempts) <= 1
 
-    per_client = _ClientAuthLimiter(max_attempts=1, global_max_attempts=10)
+    per_client = _ClientAuthLimiter(max_attempts=1, global_max_attempts=2)
     assert per_client.allow("same-client")
     assert not per_client.allow("same-client")
+    assert per_client.allow("other-client")
+    assert not per_client.allow("third-client")
 
 
 def test_authenticated_streamable_http_uses_server_derived_identity(
@@ -500,6 +502,9 @@ def test_oauth_revocation_authentication_is_rate_limited(
         encoded = base64.b64encode(
             f"{credentials.client_id}:incorrect-secret".encode()
         ).decode("ascii")
+        valid_encoded = base64.b64encode(
+            f"{credentials.client_id}:{credentials.client_secret}".encode()
+        ).decode("ascii")
         async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
             transport = httpx2.ASGITransport(app=mcp_host["app"])
             async with httpx2.AsyncClient(
@@ -508,6 +513,16 @@ def test_oauth_revocation_authentication_is_rate_limited(
                 timeout=10.0,
                 trust_env=False,
             ) as client:
+                duplicate_authorization = await client.post(
+                    "/revoke",
+                    headers=[
+                        ("Authorization", f"Basic {valid_encoded}"),
+                        ("Authorization", f"Basic {valid_encoded}"),
+                    ],
+                    data={"token": "unknown-token"},
+                )
+                assert duplicate_authorization.status_code == HTTPStatus.UNAUTHORIZED
+
                 for attempt in range(11):
                     response = await client.post(
                         "/revoke",
@@ -551,6 +566,24 @@ def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host: dict[str,
                     headers={"Host": "attacker.example"},
                 )
                 assert bad_custom_host.status_code == 421
+                duplicate_host = await client.get(
+                    "/.well-known/oauth-authorization-server",
+                    headers=[
+                        ("Host", "127.0.0.1:8766"),
+                        ("Host", "attacker.example"),
+                    ],
+                )
+                assert duplicate_host.status_code == 421
+                duplicate_origin = await client.post(
+                    "/token",
+                    headers=[
+                        ("Origin", mcp_host["public_url"]),
+                        ("Origin", "https://attacker.example"),
+                        ("Content-Type", "application/x-www-form-urlencoded"),
+                    ],
+                    content="grant_type=client_credentials",
+                )
+                assert duplicate_origin.status_code == HTTPStatus.FORBIDDEN
                 bad_custom_origin = await client.post(
                     "/token",
                     headers={"Origin": "https://attacker.example"},
