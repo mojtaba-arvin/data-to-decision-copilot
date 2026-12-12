@@ -94,7 +94,7 @@ def test_client_credentials_and_resource_bound_access_token(tmp_path: Path) -> N
     )
 
 
-def test_client_cannot_escalate_scopes(tmp_path: Path) -> None:
+def test_discovery_scope_request_is_narrowed_to_client_grant(tmp_path: Path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
         auth_store,
@@ -102,14 +102,22 @@ def test_client_cannot_escalate_scopes(tmp_path: Path) -> None:
         scopes=("mcp:connect", "query:execute"),
     )
 
-    with pytest.raises(MCPAuthError, match="registered client's permissions"):
-        mcp_store.issue_access_token(
-            auth_store,
-            client_id=client.client_id,
-            client_secret=client.client_secret,
-            resource="http://127.0.0.1:8766/mcp",
-            scopes=("mcp:connect", "trace:read"),
-        )
+    issued = mcp_store.issue_access_token(
+        auth_store,
+        client_id=client.client_id,
+        client_secret=client.client_secret,
+        resource="http://127.0.0.1:8766/mcp",
+        scopes=("mcp:connect", "query:execute", "trace:read"),
+    )
+
+    assert issued.scopes == ("mcp:connect", "query:execute")
+    verified = mcp_store.verify_access_token(
+        auth_store,
+        token=issued.access_token,
+        resource=issued.resource,
+    )
+    assert verified is not None
+    assert verified.scopes == ("mcp:connect", "query:execute")
 
 
 def test_access_token_expiry_and_client_revocation(tmp_path: Path) -> None:
