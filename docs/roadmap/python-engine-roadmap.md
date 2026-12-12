@@ -60,7 +60,7 @@ Exit: exact wheel and image artifacts pass the current alpha contract suite; Doc
 
 - The 0.0.2 alpha publication is complete; it remains the only published Python package version.
 - Draft PR #371 prepares a 0.1.0 Beta non-alpha candidate: package/runtime/lock versions, release notes, README, and the bounded support matrix. It is not merged or published; maintainer approval in #234 and exact-candidate evidence are required before the annotated tag is pushed.
-- #298 implementation is merged. The first supported release still needs exact wheel/sdist SBOM and provenance, immutable GHCR digest attestations, and independent verification; the 0.0.2 alpha is not retroactively attested.
+- #298 implementation is merged. The candidate now prepares an exact Linux x86_64 / CPython 3.13 offline wheelhouse, verifies no-index installation in an artifact-only consumer job, attaches the archive to the GitHub Release, and adds a provenance attestation for its outer digest. The first supported release still needs the exact tag run plus independent verification of wheel/sdist SBOM/provenance, offline bundle provenance, and immutable GHCR digest attestations; the 0.0.2 alpha is not retroactively attested.
 - #136 freezes the schema/migration baseline in the candidate and captures immutable fixtures from the exact published release after publication; subsequent releases must test against all prior supported fixtures.
 - Docker full-volume backup/restore and previous-image upgrade/rollback acceptance are complete in #338; #338 remains open only for #298 release evidence.
 - Split integrations only when ownership/dependency/release cadence justify it.
