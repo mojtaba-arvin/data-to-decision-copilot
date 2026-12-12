@@ -78,6 +78,6 @@ d2d host mcp serve \
   --public-url http://127.0.0.1:8766
 ```
 
-For remote clients, keep the listener on loopback and set `--public-url` to the external HTTPS origin terminated by a reverse proxy. The proxy must preserve the public Host and Origin values and must not log Authorization headers or token request bodies.
+For remote clients, keep the listener on loopback and set `--public-url` to the external HTTPS origin terminated by a reverse proxy. The proxy must preserve the public Host, Origin, and Authorization headers, must not inject identity headers, and must not log Authorization headers or token request bodies. The configured `--public-url` must exactly match the external HTTPS origin clients use.
 
 Rotate or revoke a client with `d2d host mcp client-rotate` or `d2d host mcp client-revoke`, using the same tenant/database options and `--client-id`. Listing clients never returns secrets.
