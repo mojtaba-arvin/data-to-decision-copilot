@@ -100,7 +100,15 @@ jobs:
           D2D_HOST_BASE_URL: http://127.0.0.1:8765
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
           D2D_E2E_CONTAINER: data-to-decision-copilot
-        run: node tests/browser/host-auth.spec.mjs
+        run: |
+          set -euo pipefail
+          browser_output="$(node tests/browser/host-auth.spec.mjs)"
+          printf '%s\n' "${browser_output}"
+          evidence_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_EVIDENCE_ID=//p')"
+          trace_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_DECISION_TRACE_ID=//p')"
+          test -n "${evidence_id}" && test -n "${trace_id}"
+          echo "D2D_E2E_EXPECT_EVIDENCE_ID=${evidence_id}" >> "${GITHUB_ENV}"
+          echo "D2D_E2E_EXPECT_TRACE_ID=${trace_id}" >> "${GITHUB_ENV}"
       - name: Exercise authenticated MCP Compose profile
         env:
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
@@ -222,6 +230,9 @@ jobs:
               test -s /backup/auth.tar.gz
             '
           tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'analytics.duckdb'
+          tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'evidence.sqlite'
+          tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'history.sqlite'
+          tar -tzf "${backup_dir}/data.tar.gz" | grep -q 'traces.sqlite'
           tar -tzf "${backup_dir}/auth.tar.gz" | grep -q 'auth.sqlite'
           tar -tzf "${backup_dir}/auth.tar.gz" | grep -q 'mcp-auth.sqlite'
           tar -xzf "${backup_dir}/data.tar.gz" -C "${scan_dir}/data"
@@ -327,6 +338,8 @@ jobs:
           D2D_PULL_POLICY: never
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
           D2D_E2E_CONTAINER: data-to-decision-copilot-upgrade
+          D2D_E2E_EXPECT_EVIDENCE_ID: ""
+          D2D_E2E_EXPECT_TRACE_ID: ""
           D2D_HOST_BASE_URL: http://127.0.0.1:8765
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/d2d-playwright/node_modules/playwright/index.mjs
         run: |
@@ -365,7 +378,13 @@ jobs:
             sleep 1
           done
           test "${ready}" -eq 1
-          node tests/browser/host-auth.spec.mjs
+          browser_output="$(node tests/browser/host-auth.spec.mjs)"
+          printf '%s\n' "${browser_output}"
+          evidence_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_EVIDENCE_ID=//p')"
+          trace_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_DECISION_TRACE_ID=//p')"
+          test -n "${evidence_id}" && test -n "${trace_id}"
+          export D2D_E2E_EXPECT_EVIDENCE_ID="${evidence_id}"
+          export D2D_E2E_EXPECT_TRACE_ID="${trace_id}"
           export D2D_IMAGE="${current_image}"
           docker compose up -d --force-recreate
           ready=0
