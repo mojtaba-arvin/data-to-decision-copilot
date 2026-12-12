@@ -15,6 +15,7 @@ evidence.
 - Runtime CPU/RSS/concurrency metrics, reproducible sizing profiles, and operator-facing tenant usage/quota reports.
 - A clean-machine Docker Compose reference-host deployment with browser/MCP integration, persistent data and auth volumes, verified backup/restore, legacy-volume migration and rollback, and configurable resource limits.
 - Additional archive integrity, signed retained-prefix, redundant-copy verification, and recovery acceptance coverage.
+- A platform-specific Linux x86_64 / CPython 3.13 offline installation bundle with a dependency wheelhouse, source/build metadata, inner SHA-256 manifest, no-index install verification, and release-asset provenance.
 
 ### Changed
 - The proposed supported deployment boundary is a self-hosted, single-host reference deployment on Linux x86_64 with CPython 3.13; see the v0.1.0 support proposal and its explicit exclusions.
