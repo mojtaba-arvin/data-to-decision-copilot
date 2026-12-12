@@ -6,7 +6,7 @@ Status: implementation in progress under #336.
 
 The optional remote transport uses the maintained MCP Python SDK 2.x and Streamable HTTP. The dependency is isolated behind the `mcp` extra; the base application remains usable without the SDK. The server accepts the SDK-supported modern `2026-07-28` protocol and compatible legacy Streamable HTTP clients. JSON-RPC and transport framing are owned by the SDK, not reimplemented in this repository.
 
-The MCP endpoint is a resource server. A small self-hosted OAuth authorization-server surface issues resource-bound bearer tokens using the OAuth 2.1 `client_credentials` grant. This is intended for provisioned service clients and does not require an external identity provider. Client credentials are created by a trusted local operator and are not dynamically self-registered by unauthenticated callers.
+The MCP endpoint is a resource server. A small self-hosted OAuth authorization-server surface issues resource-bound bearer tokens using the OAuth 2.1 `client_credentials` grant. This is intended for provisioned service clients and does not require an external identity provider. Client credentials are created by a trusted local operator and are not dynamically self-registered by unauthenticated callers. Interactive authorization-code grants are deliberately unsupported; the advertised authorization endpoint returns `unsupported_response_type`.
 
 ## Identity and credential lifecycle
 
@@ -35,7 +35,7 @@ Tool schemas do not accept tenant IDs, user IDs, roles, capabilities, budgets, o
 ## Network and resource controls
 
 - The MCP listener binds to loopback by default. Remote use requires an explicitly configured TLS-terminating reverse proxy and exact public resource URL, Host allowlist, and Origin allowlist.
-- The SDK's DNS-rebinding/Host/Origin checks remain enabled. Do not disable them to make a proxy work; configure the public host/origin instead.
+- The SDK's DNS-rebinding/Host/Origin checks remain enabled for MCP transport requests. The same Host/Origin allowlists are applied to the public OAuth metadata, token, authorization, and revocation routes. Do not disable these checks to make a proxy work; configure the public host/origin instead.
 - Forwarded identity headers are ignored. The reverse proxy is responsible only for TLS and routing, not identity.
 - Request bodies are bounded to 1 MiB. Legacy Streamable HTTP sessions have a bounded idle lifetime and a maximum concurrent-session count.
 - Internal browser-host requests have explicit timeouts and never log credentials, cookies, CSRF values, request bodies, or bearer tokens.
