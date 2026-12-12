@@ -20,8 +20,10 @@ attestations:
 
 \`\`\`bash
 shasum -a 256 -c release-sbom.cdx.json.sha256
-gh attestation verify data_to_decision_copilot-<VERSION>-py3-none-any.whl --repo mojtaba-arvin/data-to-decision-copilot
-gh attestation verify data_to_decision_copilot-<VERSION>.tar.gz --repo mojtaba-arvin/data-to-decision-copilot
+gh attestation verify data_to_decision_copilot-<VERSION>-py3-none-any.whl --repo mojtaba-arvin/data-to-decision-copilot --signer-workflow mojtaba-arvin/data-to-decision-copilot/.github/workflows/publish.yml
+gh attestation verify data_to_decision_copilot-<VERSION>-py3-none-any.whl --repo mojtaba-arvin/data-to-decision-copilot --signer-workflow mojtaba-arvin/data-to-decision-copilot/.github/workflows/publish.yml --predicate-type https://cyclonedx.org/bom
+gh attestation verify data_to_decision_copilot-<VERSION>.tar.gz --repo mojtaba-arvin/data-to-decision-copilot --signer-workflow mojtaba-arvin/data-to-decision-copilot/.github/workflows/publish.yml
+gh attestation verify data_to_decision_copilot-<VERSION>.tar.gz --repo mojtaba-arvin/data-to-decision-copilot --signer-workflow mojtaba-arvin/data-to-decision-copilot/.github/workflows/publish.yml --predicate-type https://cyclonedx.org/bom
 \`\`\`
 
 The SBOM attestation is bound to the same wheel and sdist subjects. GitHub's
@@ -37,7 +39,7 @@ its GitHub build provenance before extracting it:
 
 ```bash
 shasum -a 256 -c data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz.sha256
-gh attestation verify data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz --repo mojtaba-arvin/data-to-decision-copilot
+gh attestation verify data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz --repo mojtaba-arvin/data-to-decision-copilot --signer-workflow mojtaba-arvin/data-to-decision-copilot/.github/workflows/publish.yml
 mkdir offline-bundle
 tar -xzf data_to_decision_copilot-<VERSION>-offline-linux-x86_64-cp313.tar.gz -C offline-bundle
 (cd offline-bundle && sha256sum --check SHA256SUMS)
@@ -55,9 +57,16 @@ source/workflow; its inner hashes bind the contents.
 ## Verify container image attestations
 
 Use the immutable digest recorded by the GHCR release workflow, not a mutable
-tag, when verifying the image's BuildKit SBOM and provenance. The published
-image is built with Buildx \`sbom=true\` and \`provenance=mode=max\`; those
-attestations are attached to the pushed image manifest/index.
+tag, when verifying the image's BuildKit SBOM and provenance. Authenticate to
+GHCR before using an OCI URI. The published image is built with Buildx `sbom=true`
+and `provenance=mode=max`; those attestations are attached to the pushed image
+manifest/index.
+
+```bash
+IMAGE=ghcr.io/mojtaba-arvin/data-to-decision-copilot@sha256:<DIGEST>
+gh attestation verify "oci://$IMAGE" --repo mojtaba-arvin/data-to-decision-copilot --signer-workflow mojtaba-arvin/data-to-decision-copilot/.github/workflows/docker-publish.yml
+gh attestation verify "oci://$IMAGE" --repo mojtaba-arvin/data-to-decision-copilot --signer-workflow mojtaba-arvin/data-to-decision-copilot/.github/workflows/docker-publish.yml --predicate-type https://cyclonedx.org/bom
+```
 
 The current 0.0.2 alpha is not retroactively claimed to have these supply-chain
 attestations. This workflow applies to future supported releases.
