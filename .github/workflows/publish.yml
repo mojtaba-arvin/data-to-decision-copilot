@@ -1,6 +1,5 @@
 name: Publish to PyPI
-run-name: >-
-  Publish ${{ inputs.tag || github.ref_name }} [gateway_request_id=${{ inputs.gateway_request_id || 'tag-push' }}]
+run-name: ${{ inputs.gateway_request_id || github.ref_name }}
 
 on:
   push:
