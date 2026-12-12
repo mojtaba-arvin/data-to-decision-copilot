@@ -1,9 +1,10 @@
 """Optional first-party reference-host primitives.
 
-This package deliberately has no web-framework dependency. The ASGI adapter is
-an optional layer built on these standard-library authentication primitives.
+This package deliberately has no web-framework dependency. The browser HTTP adapter
+is built on these standard-library authentication primitives.
 """
 
+from d2d.host.http import ReferenceHostHTTPServer, create_reference_server
 from d2d.host.auth import (
     AuthenticatedSession,
     BootstrapAlreadyCompletedError,
@@ -30,8 +31,10 @@ __all__ = [
     "LocalUser",
     "LoginRateLimitedError",
     "PasswordPolicyError",
+    "ReferenceHostHTTPServer",
     "SessionCredentials",
     "UserAlreadyExistsError",
     "UserNotFoundError",
     "capabilities_for_roles",
+    "create_reference_server",
 ]
