@@ -410,7 +410,7 @@ class LocalAuthStore:
     def _user_from_row(row: sqlite3.Row) -> LocalUser:
         try:
             roles = tuple(json.loads(row["roles_json"]))
-        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        except (TypeError, ValueError) as exc:
             raise HostAuthConfigurationError(
                 "credential database contains invalid role data"
             ) from exc
