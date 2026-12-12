@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 import pytest
 
 import d2d.runtime_metrics as runtime_metrics
