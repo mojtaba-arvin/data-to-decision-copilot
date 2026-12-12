@@ -41,7 +41,7 @@ architecture.
 
 ## Release authorization and evidence gates
 
-Before creating the annotated `v0.1.0` tag (which triggers PyPI publication), verify the approval recorded in PR #371 and Issue #234 still matches this exact support matrix and release notes. Then:
+The annotated `v0.1.0` tag already exists at `97f4a1173098f0b36858ec5397238f1808f896ef`; do not delete or retarget it. Its tag-triggered run validated the tag/version and produced the Docker image plus immutable-digest attestations, but Python publication stopped at an artifact-path defect. Use the guarded manual recovery workflow from `main` after PR #373 merges: publication requires `publish=true`, `confirm_tag` exactly equal to `tag`, and successful Python SBOM/provenance gates. Then:
 
 1. Merge one reviewed candidate PR based on `main`; run all required checks on its exact final head SHA.
 2. Complete the applicable release checklist, dependency audit, clean-machine Docker/browser/MCP acceptance, recovery/migration/rollback, and supported-platform checks on that candidate.
