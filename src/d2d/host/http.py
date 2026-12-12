@@ -109,7 +109,7 @@ button{cursor:pointer;background:#e9eef8;margin:.5rem .35rem .5rem 0}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fb;padding:1rem;border-radius:6px;max-height:360px;overflow:auto}
 [hidden]{display:none!important}.muted{color:#5d687b}.error{color:#9d2525;min-height:1.5rem}
 .toolbar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
-section{border-top:1px solid #e1e6ee;margin-top:1.25rem;padding-top:1rem}
+section{border-top:1px solid #e1e6ee;margin-top:1.25rem;padding-top:1rem}.spacer{flex:1}
 </style>
 </head>
 <body>
@@ -131,7 +131,7 @@ section{border-top:1px solid #e1e6ee;margin-top:1.25rem;padding-top:1rem}
   <div class="toolbar">
     <strong id="user-label"></strong>
     <span id="role-label" class="muted"></span>
-    <span style="flex:1"></span>
+    <span class="spacer"></span>
     <button id="logout-button" type="button">Sign out</button>
   </div>
   <section id="query-section">
@@ -615,8 +615,9 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(HTTPStatus.CREATED, self._user_payload(user))
                 return
-            self._route_admin_user(path, session)
-            return
+            if path.startswith("/api/admin/users/"):
+                self._route_admin_user(path, session)
+                return
 
         raise HostRequestError(HTTPStatus.NOT_FOUND, "route_not_found")
 
