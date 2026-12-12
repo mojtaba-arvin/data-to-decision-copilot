@@ -15,6 +15,7 @@ import re
 import secrets
 import sqlite3
 import stat
+import threading
 import time
 from collections import deque
 from contextlib import contextmanager
@@ -138,33 +139,35 @@ class _LoginRateLimiter:
         self._lockout_seconds = lockout_seconds
         self._attempts: dict[str, deque[int]] = {}
         self._blocked_until: dict[str, int] = {}
+        self._lock = threading.Lock()
 
     def _prune(self, key: str, now: int) -> deque[int]:
         attempts = self._attempts.setdefault(key, deque())
         cutoff = now - self._window_seconds
         while attempts and attempts[0] <= cutoff:
             attempts.popleft()
-        if not attempts:
-            self._attempts.pop(key, None)
         return attempts
 
     def allow(self, key: str, now: int) -> bool:
-        self._prune(key, now)
-        blocked_until = self._blocked_until.get(key, 0)
-        if blocked_until <= now:
-            self._blocked_until.pop(key, None)
-            return True
-        return False
+        with self._lock:
+            self._prune(key, now)
+            blocked_until = self._blocked_until.get(key, 0)
+            if blocked_until <= now:
+                self._blocked_until.pop(key, None)
+                return True
+            return False
 
     def failed(self, key: str, now: int) -> None:
-        attempts = self._prune(key, now)
-        attempts.append(now)
-        if len(attempts) >= self._max_attempts:
-            self._blocked_until[key] = now + self._lockout_seconds
+        with self._lock:
+            attempts = self._prune(key, now)
+            attempts.append(now)
+            if len(attempts) >= self._max_attempts:
+                self._blocked_until[key] = now + self._lockout_seconds
 
     def succeeded(self, key: str) -> None:
-        self._attempts.pop(key, None)
-        self._blocked_until.pop(key, None)
+        with self._lock:
+            self._attempts.pop(key, None)
+            self._blocked_until.pop(key, None)
 
 
 def capabilities_for_roles(roles: Sequence[str]) -> frozenset[str]:
@@ -510,7 +513,11 @@ class LocalAuthStore:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             admin = connection.execute(
-                "SELECT 1 FROM users WHERE active = 1 AND roles_json LIKE '%admin%' LIMIT 1"
+                """
+                SELECT 1 FROM users
+                WHERE active = 1 AND instr(roles_json, '"admin"') > 0
+                LIMIT 1
+                """
             ).fetchone()
             if admin is None:
                 connection.rollback()
@@ -562,9 +569,11 @@ class LocalAuthStore:
         try:
             _, username_key = _normalize_username(username)
         except ValueError:
-            username_key = hashlib.sha256(username[:256].encode("utf-8")).hexdigest()
+            username_key = hashlib.sha256(
+                str(username)[:256].encode("utf-8", errors="replace")
+            ).hexdigest()
 
-        client = client_key[:256] or "unknown"
+        client = str(client_key)[:256] or "unknown"
         limiter_key = hashlib.sha256(
             f"{username_key}\0{client}".encode("utf-8")
         ).hexdigest()
@@ -702,7 +711,12 @@ class LocalAuthStore:
         )
 
     def verify_csrf(self, session_token: str, csrf_token: str) -> bool:
-        if not session_token or not csrf_token or len(csrf_token) > 256:
+        if (
+            not session_token
+            or not csrf_token
+            or len(session_token) > 256
+            or len(csrf_token) > 256
+        ):
             return False
         now = self._now()
         with self._connect() as connection:
@@ -774,12 +788,24 @@ class LocalAuthStore:
                 supplied = current_password.encode("utf-8")
             except (AttributeError, UnicodeEncodeError):
                 supplied = b""
+            if len(supplied) > _MAX_PASSWORD_BYTES:
+                supplied = b""
+            n, r, p = (
+                int(row["password_n"]),
+                int(row["password_r"]),
+                int(row["password_p"]),
+            )
+            if n < (1 << 14) or n > (1 << 18) or r != 8 or p != 1:
+                connection.rollback()
+                raise HostAuthConfigurationError(
+                    "credential database contains unsupported password parameters"
+                )
             candidate = _derive_password_hash(
                 supplied,
                 bytes(row["password_salt"]),
-                n=int(row["password_n"]),
-                r=int(row["password_r"]),
-                p=int(row["password_p"]),
+                n=n,
+                r=r,
+                p=p,
             )
             if not hmac.compare_digest(candidate, bytes(row["password_hash"])):
                 connection.rollback()
@@ -843,7 +869,7 @@ class LocalAuthStore:
                     connection.execute(
                         """
                         SELECT COUNT(*) FROM users
-                        WHERE active = 1 AND roles_json LIKE '%admin%'
+                        WHERE active = 1 AND instr(roles_json, '"admin"') > 0
                         """
                     ).fetchone()[0]
                 )
