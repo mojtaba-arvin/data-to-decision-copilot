@@ -13,12 +13,18 @@ reference, not a retrospective gate for the already-published alpha.
 
 The v0.1.0 Beta support matrix, package metadata, and release notes were
 merged in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371)
-as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`. The maintainer's approval of
-that exact bounded support matrix is recorded in PR #371 and Issue #234.
-The candidate merge is not a published release. The annotated `v0.1.0` tag
-remains the explicit publication trigger and must target the exact approved
-candidate commit after the applicable exact-head gates pass; pushing it triggers
-the release workflow and PyPI publication.
+as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`; approval is recorded in PR #371
+and Issue #234. The annotated `v0.1.0` tag now targets final reviewed main
+commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published
+with immutable-digest SBOM/provenance. The tag-triggered Python workflow built
+and smoke-tested wheel/sdist and the offline bundle, but artifact upload failed
+because an `actions/upload-artifact` path used a literal `$RUNNER_TEMP` value;
+Python attestations, PyPI publication, and GitHub Release were skipped.
+
+PR #373 corrects all action artifact paths and adds a guarded recovery dispatch
+for the existing tag. A manual publish is permitted only with `publish=true`,
+`confirm_tag` exactly matching `tag`, and successful exact-tag SBOM/provenance
+checks. Do not delete or retarget the existing release tag.
 
 This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.
