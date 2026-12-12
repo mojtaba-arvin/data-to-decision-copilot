@@ -9,7 +9,8 @@ The historical [0.0.1 alpha scope](releases/0.0.1-alpha.md) is retained for
 provenance and is not the current release reference. Issue #234 tracks the
 published 0.0.2 alpha and subsequent supported non-alpha release.
 The first-supported-release checklist below is a supported-release readiness
-reference, not a retrospective gate for the already-published alpha. This
+reference, not a retrospective gate for the already-published alpha.
+
 The proposed v0.1.0 Beta support matrix, package metadata, and release notes are
 being prepared in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371).
 That PR is not a release authorization. No v0.1.0 tag may be created until the
