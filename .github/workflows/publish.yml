@@ -210,7 +210,7 @@ jobs:
           retention-days: 7
 
   attest:
-    name: Attest Python release artifacts
+    name: Attest Python and offline release artifacts
     needs: [build]
     if: needs.build.outputs.is_alpha != 'true'
     runs-on: ubuntu-24.04
