@@ -320,6 +320,71 @@ def test_mcp_scope_is_checked_before_internal_host_forwarding(mcp_host) -> None:
     asyncio.run(run())
 
 
+def test_oauth_resource_binding_and_revocation_endpoints(mcp_host) -> None:
+    async def run() -> None:
+        credentials = mcp_host["mcp_auth_store"].create_client(
+            mcp_host["auth_store"],
+            owner_user_id=mcp_host["user"].user_id,
+            scopes=("mcp:connect",),
+        )
+        app = mcp_host["app"]
+        async with app.router.lifespan_context(app):
+            transport = httpx2.ASGITransport(app=app)
+            async with httpx2.AsyncClient(
+                transport=transport,
+                base_url=mcp_host["public_url"],
+                timeout=10.0,
+                trust_env=False,
+                auth=(credentials.client_id, credentials.client_secret),
+            ) as client:
+                wrong_resource = await client.post(
+                    "/token",
+                    data={
+                        "grant_type": "client_credentials",
+                        "resource": "https://attacker.example/mcp",
+                        "scope": "mcp:connect",
+                    },
+                )
+                assert wrong_resource.status_code == HTTPStatus.BAD_REQUEST
+                assert wrong_resource.json()["error"] == "invalid_target"
+
+                issued = await client.post(
+                    "/token",
+                    data={
+                        "grant_type": "client_credentials",
+                        "resource": mcp_host["resource_url"],
+                        "scope": "mcp:connect",
+                    },
+                )
+                assert issued.status_code == HTTPStatus.OK
+                access_token = issued.json()["access_token"]
+                assert mcp_host["mcp_auth_store"].verify_access_token(
+                    mcp_host["auth_store"],
+                    token=access_token,
+                    resource=mcp_host["resource_url"],
+                ) is not None
+
+                revoked = await client.post(
+                    "/revoke",
+                    data={"token": access_token, "token_type_hint": "access_token"},
+                )
+                assert revoked.status_code == HTTPStatus.OK
+                assert mcp_host["mcp_auth_store"].verify_access_token(
+                    mcp_host["auth_store"],
+                    token=access_token,
+                    resource=mcp_host["resource_url"],
+                ) is None
+
+                oversized = await client.post(
+                    "/token",
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    content="x" * (16 * 1024 + 1),
+                )
+                assert oversized.status_code == HTTPStatus.BAD_REQUEST
+
+    asyncio.run(run())
+
+
 def test_mcp_oauth_metadata_and_transport_host_origin_guards(mcp_host) -> None:
     async def run() -> None:
         async with mcp_host["app"].router.lifespan_context(mcp_host["app"]):
