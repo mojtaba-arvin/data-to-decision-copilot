@@ -96,10 +96,15 @@ def _normalize_scopes(scopes: Sequence[str]) -> tuple[str, ...]:
             or not scope
             or len(scope) > 96
             or any(character.isspace() for character in scope)
-            or not all(character.isalnum() or character in ":._-" for character in scope)
+            or not all(
+                character in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:._-"
+                for character in scope
+            )
         ):
             raise MCPAuthError("scope name is invalid")
         normalized.add(scope)
+        if len(normalized) > 32:
+            raise MCPAuthError("at most 32 MCP scopes may be requested")
     if not normalized or _MCP_CONNECT_SCOPE not in normalized:
         raise MCPAuthError("mcp:connect scope is required")
     return tuple(sorted(normalized))
