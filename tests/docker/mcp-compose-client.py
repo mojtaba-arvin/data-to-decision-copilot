@@ -34,7 +34,7 @@ async def run() -> None:
     resource = f"{issuer}/mcp"
     client_id = os.environ["D2D_MCP_CLIENT_ID"]
     client_secret = os.environ["D2D_MCP_CLIENT_SECRET"]
-    if expectation == "revoked":
+    if expectation in {"revoked", "foreign"}:
         async with httpx2.AsyncClient(timeout=10.0, trust_env=False) as client:
             response = await client.post(
                 f"{issuer}/token",
@@ -47,7 +47,8 @@ async def run() -> None:
             )
         assert response.status_code == 401, response.text
         assert response.json().get("error") == "invalid_client", response.text
-        print("PASS: revoked MCP client credentials are rejected")
+        label = "foreign-tenant" if expectation == "foreign" else "revoked"
+        print(f"PASS: {label} MCP client credentials are rejected")
         return
 
     storage = InMemoryTokenStorage()
