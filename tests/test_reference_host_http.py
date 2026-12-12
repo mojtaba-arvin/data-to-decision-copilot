@@ -547,7 +547,7 @@ def test_host_cli_parser_and_interactive_bootstrap(
     monkeypatch.setattr(
         host_cli.sys,
         "stdin",
-        io.StringIO("stdin-bootstrap-password-42\\nstdin-bootstrap-password-42\\n"),
+        io.StringIO("stdin-bootstrap-password-42\nstdin-bootstrap-password-42\n"),
     )
     stdin_args = SimpleNamespace(
         host_action="bootstrap",
