@@ -178,7 +178,7 @@ jobs:
           D2D_E2E_PASSWORD: D2d-e2e-${{ github.run_id }}-${{ github.run_attempt }}-Secure-42
         run: |
           set -euo pipefail
-          docker compose down
+          docker compose --profile mcp down
           client_secret="$(cat "${RUNNER_TEMP}/d2d-mcp-client-secret")"
           image="${D2D_IMAGE}"
           backup_dir="${RUNNER_TEMP}/d2d-volume-backup"
@@ -300,7 +300,7 @@ jobs:
             D2D_AUTH_VOLUME="d2d-clean-install-auth-${GITHUB_RUN_ID}" \
             D2D_CONTAINER_NAME=data-to-decision-copilot \
             D2D_MCP_CONTAINER_NAME=data-to-decision-copilot-mcp \
-            docker compose -f "${RUNNER_TEMP}/d2d-clean-install/compose.yaml" \
+            docker compose --profile mcp -f "${RUNNER_TEMP}/d2d-clean-install/compose.yaml" \
               --project-name "d2d-clean-install-${GITHUB_RUN_ID}" down --volumes
           mkdir -p "${RUNNER_TEMP}/d2d-upgrade"
           cp compose.yaml "${RUNNER_TEMP}/d2d-upgrade/compose.yaml"
