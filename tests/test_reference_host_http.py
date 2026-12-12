@@ -444,6 +444,8 @@ def test_host_cli_parser_and_interactive_bootstrap(
         [
             "host",
             "serve",
+            "--tenant-root",
+            str(tmp_path),
             "--auth-db",
             str(tmp_path / "auth.sqlite"),
             "--tenant-id",
