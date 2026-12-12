@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
+import sqlite3
 import time
 from collections import deque
 from threading import Lock
+from collections.abc import Awaitable
 from typing import Any
 from urllib.parse import parse_qs, unquote_plus, urlsplit
 
@@ -28,6 +31,9 @@ from d2d.host.mcp_auth import (
     MCPAuthStore,
     MCPClientAuthenticationError,
 )
+
+
+logger = logging.getLogger("d2d.host.mcp")
 
 
 MCP_SCOPES = (
@@ -93,12 +99,20 @@ class LocalMCPTokenVerifier(TokenVerifier):
         self.resource_url = resource_url
 
     async def verify_token(self, token: str) -> AccessToken | None:
-        verified = self.mcp_auth_store.verify_access_token(
-            self.auth_store,
-            token=token,
-            resource=self.resource_url,
-        )
+        try:
+            verified = self.mcp_auth_store.verify_access_token(
+                self.auth_store,
+                token=token,
+                resource=self.resource_url,
+            )
+        except Exception as exc:
+            logger.error(
+                "mcp.auth.token_verification_error error_type=%s",
+                type(exc).__name__,
+            )
+            return None
         if verified is None:
+            logger.warning("mcp.auth.token_rejected")
             return None
         return AccessToken(
             token=token,
@@ -281,13 +295,65 @@ def _basic_credentials(request: Request) -> tuple[str, str]:
         raise MCPClientAuthenticationError("OAuth client authentication failed") from exc
 
 
-def _require_access_token(required_scope: str) -> AccessToken:
+def _require_access_token(required_scope: str, tool_name: str) -> AccessToken:
     token = get_access_token()
     if token is None or not token.subject:
+        logger.warning(
+            "mcp.tool.denied tool=%s outcome=missing_identity",
+            tool_name,
+        )
         raise ToolError("An authenticated MCP client is required.")
     if required_scope not in token.scopes:
+        logger.warning(
+            "mcp.tool.denied tool=%s client_id=%s subject=%s tenant_id=%s required_scope=%s outcome=insufficient_scope",
+            tool_name,
+            token.client_id,
+            token.subject,
+            token.claims.get("tenant_id", "unknown") if token.claims else "unknown",
+            required_scope,
+        )
         raise ToolError(f"The authenticated client lacks the required scope: {required_scope}")
     return token
+
+
+async def _audit_tool_call(
+    token: AccessToken,
+    tool_name: str,
+    operation: Awaitable[Any],
+) -> Any:
+    started = time.monotonic()
+    try:
+        result = await operation
+    except ToolError:
+        logger.warning(
+            "mcp.tool.completed tool=%s client_id=%s subject=%s tenant_id=%s outcome=rejected duration_ms=%d",
+            tool_name,
+            token.client_id,
+            token.subject,
+            token.claims.get("tenant_id", "unknown") if token.claims else "unknown",
+            int((time.monotonic() - started) * 1000),
+        )
+        raise
+    except Exception as exc:
+        logger.error(
+            "mcp.tool.completed tool=%s client_id=%s subject=%s tenant_id=%s outcome=error error_type=%s duration_ms=%d",
+            tool_name,
+            token.client_id,
+            token.subject,
+            token.claims.get("tenant_id", "unknown") if token.claims else "unknown",
+            type(exc).__name__,
+            int((time.monotonic() - started) * 1000),
+        )
+        raise ToolError("The local host operation failed.") from exc
+    logger.info(
+        "mcp.tool.completed tool=%s client_id=%s subject=%s tenant_id=%s outcome=success duration_ms=%d",
+        tool_name,
+        token.client_id,
+        token.subject,
+        token.claims.get("tenant_id", "unknown") if token.claims else "unknown",
+        int((time.monotonic() - started) * 1000),
+    )
+    return result
 
 
 def create_mcp_app(
@@ -373,6 +439,14 @@ def create_mcp_app(
                 ttl_seconds=_DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
             )
             limiter.clear(rate_key)
+            logger.info(
+                "mcp.oauth.token_issued client_id=%s subject=%s tenant_id=%s scopes=%s expires_in=%d",
+                issued.client_id,
+                issued.subject,
+                issued.tenant_id,
+                " ".join(issued.scopes),
+                issued.expires_at - issued.created_at,
+            )
             return _oauth_response(
                 {
                     "access_token": issued.access_token,
@@ -384,15 +458,21 @@ def create_mcp_app(
         except MCPClientAuthenticationError:
             if not client_id:
                 limiter.allow(rate_key)
+            logger.warning("mcp.oauth.client_auth_failed")
             return _oauth_response(
                 {"error": "invalid_client"},
                 401,
                 headers={"WWW-Authenticate": 'Basic realm="d2d-mcp"'},
             )
         except MCPAuthError:
+            logger.warning("mcp.oauth.scope_rejected client_id=%s", client_id)
             return _oauth_response({"error": "invalid_scope"}, 400)
         except ValueError:
+            logger.warning("mcp.oauth.invalid_request")
             return _oauth_response({"error": "invalid_request"}, 400)
+        except sqlite3.Error as exc:
+            logger.error("mcp.oauth.token_store_error error_type=%s", type(exc).__name__)
+            return _oauth_response({"error": "server_error"}, 500)
 
     @server.custom_route("/revoke", methods=["POST"])
     async def revoke_endpoint(request: Request) -> Response:
@@ -421,7 +501,12 @@ def create_mcp_app(
             return _oauth_response({"error": "invalid_request"}, 400)
         if set(form) - {"token", "token_type_hint"} or not form.get("token"):
             return _oauth_response({"error": "invalid_request"}, 400)
-        mcp_auth_store.revoke_access_token(token=form["token"], client_id=client_id)
+        revoked = mcp_auth_store.revoke_access_token(token=form["token"], client_id=client_id)
+        logger.info(
+            "mcp.oauth.token_revocation client_id=%s matched=%s",
+            client_id,
+            revoked,
+        )
         return Response(
             status_code=200,
             headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
@@ -432,14 +517,18 @@ def create_mcp_app(
         description="Ask a data question using the authenticated local user's query permissions.",
     )
     async def d2d_query(question: str) -> dict[str, Any]:
-        token = _require_access_token("query:execute")
+        token = _require_access_token("query:execute", "d2d_query")
         if not question.strip() or len(question) > 10_000:
             raise ToolError("Question must contain 1 to 10000 characters.")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="POST",
-            path="/api/query",
-            payload={"question": question},
+        return await _audit_tool_call(
+            token,
+            "d2d_query",
+            browser.request(
+                user_id=token.subject or "",
+                method="POST",
+                path="/api/query",
+                payload={"question": question},
+            ),
         )
 
     @server.tool(
@@ -447,11 +536,15 @@ def create_mcp_app(
         description="Read the tenant's available data schema.",
     )
     async def d2d_get_schema() -> dict[str, Any]:
-        token = _require_access_token("schema:read")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="GET",
-            path="/api/schema",
+        token = _require_access_token("schema:read", "d2d_get_schema")
+        return await _audit_tool_call(
+            token,
+            "d2d_get_schema",
+            browser.request(
+                user_id=token.subject or "",
+                method="GET",
+                path="/api/schema",
+            ),
         )
 
     @server.tool(
@@ -459,11 +552,15 @@ def create_mcp_app(
         description="Read recent decision and query history allowed for the authenticated user.",
     )
     async def d2d_get_history() -> list[dict[str, Any]]:
-        token = _require_access_token("history:read")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="GET",
-            path="/api/history",
+        token = _require_access_token("history:read", "d2d_get_history")
+        return await _audit_tool_call(
+            token,
+            "d2d_get_history",
+            browser.request(
+                user_id=token.subject or "",
+                method="GET",
+                path="/api/history",
+            ),
         )
 
     @server.tool(
@@ -471,11 +568,15 @@ def create_mcp_app(
         description="List execution traces available to the authenticated user.",
     )
     async def d2d_list_traces() -> list[dict[str, Any]]:
-        token = _require_access_token("trace:read")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="GET",
-            path="/api/traces",
+        token = _require_access_token("trace:read", "d2d_list_traces")
+        return await _audit_tool_call(
+            token,
+            "d2d_list_traces",
+            browser.request(
+                user_id=token.subject or "",
+                method="GET",
+                path="/api/traces",
+            ),
         )
 
     @server.tool(
@@ -483,15 +584,19 @@ def create_mcp_app(
         description="Read one execution trace by its identifier.",
     )
     async def d2d_get_trace(trace_id: str) -> dict[str, Any]:
-        token = _require_access_token("trace:read")
+        token = _require_access_token("trace:read", "d2d_get_trace")
         if not trace_id or len(trace_id) > 256:
             raise ToolError("Trace identifier is invalid.")
         from urllib.parse import quote
 
-        return await browser.request(
-            user_id=token.subject or "",
-            method="GET",
-            path=f"/api/traces/{quote(trace_id, safe='')}",
+        return await _audit_tool_call(
+            token,
+            "d2d_get_trace",
+            browser.request(
+                user_id=token.subject or "",
+                method="GET",
+                path=f"/api/traces/{quote(trace_id, safe='')}",
+            ),
         )
 
     @server.tool(
@@ -499,15 +604,19 @@ def create_mcp_app(
         description="Read one evidence record by its identifier.",
     )
     async def d2d_get_evidence(evidence_id: str) -> dict[str, Any]:
-        token = _require_access_token("evidence:read")
+        token = _require_access_token("evidence:read", "d2d_get_evidence")
         if not evidence_id or len(evidence_id) > 256:
             raise ToolError("Evidence identifier is invalid.")
         from urllib.parse import quote
 
-        return await browser.request(
-            user_id=token.subject or "",
-            method="GET",
-            path=f"/api/evidence/{quote(evidence_id, safe='')}",
+        return await _audit_tool_call(
+            token,
+            "d2d_get_evidence",
+            browser.request(
+                user_id=token.subject or "",
+                method="GET",
+                path=f"/api/evidence/{quote(evidence_id, safe='')}",
+            ),
         )
 
     @server.tool(
@@ -515,11 +624,15 @@ def create_mcp_app(
         description="Read the tenant service readiness state.",
     )
     async def d2d_readiness() -> dict[str, Any]:
-        token = _require_access_token("service:read")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="GET",
-            path="/api/readiness",
+        token = _require_access_token("service:read", "d2d_readiness")
+        return await _audit_tool_call(
+            token,
+            "d2d_readiness",
+            browser.request(
+                user_id=token.subject or "",
+                method="GET",
+                path="/api/readiness",
+            ),
         )
 
     @server.tool(
@@ -527,12 +640,16 @@ def create_mcp_app(
         description="Run the evidence integrity verification available to the authenticated user.",
     )
     async def d2d_verify_evidence() -> dict[str, Any]:
-        token = _require_access_token("evidence:verify")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="POST",
-            path="/api/evidence/verify",
-            payload={},
+        token = _require_access_token("evidence:verify", "d2d_verify_evidence")
+        return await _audit_tool_call(
+            token,
+            "d2d_verify_evidence",
+            browser.request(
+                user_id=token.subject or "",
+                method="POST",
+                path="/api/evidence/verify",
+                payload={},
+            ),
         )
 
     @server.tool(
@@ -540,12 +657,16 @@ def create_mcp_app(
         description="Run trace integrity verification available to the authenticated user.",
     )
     async def d2d_verify_traces() -> dict[str, Any]:
-        token = _require_access_token("trace:verify")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="POST",
-            path="/api/traces/verify",
-            payload={},
+        token = _require_access_token("trace:verify", "d2d_verify_traces")
+        return await _audit_tool_call(
+            token,
+            "d2d_verify_traces",
+            browser.request(
+                user_id=token.subject or "",
+                method="POST",
+                path="/api/traces/verify",
+                payload={},
+            ),
         )
 
     @server.tool(
@@ -558,21 +679,25 @@ def create_mcp_app(
         decision: dict[str, Any],
         claims: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        token = _require_access_token("decision:submit")
+        token = _require_access_token("decision:submit", "d2d_submit_decision")
         if not question.strip() or len(question) > 10_000:
             raise ToolError("Question must contain 1 to 10000 characters.")
         if not evidence_id or len(evidence_id) > 256 or len(claims) > 500:
             raise ToolError("Decision proposal parameters exceed the allowed bounds.")
-        return await browser.request(
-            user_id=token.subject or "",
-            method="POST",
-            path="/api/decisions",
-            payload={
-                "question": question,
-                "evidence_id": evidence_id,
-                "decision": decision,
-                "claims": claims,
-            },
+        return await _audit_tool_call(
+            token,
+            "d2d_submit_decision",
+            browser.request(
+                user_id=token.subject or "",
+                method="POST",
+                path="/api/decisions",
+                payload={
+                    "question": question,
+                    "evidence_id": evidence_id,
+                    "decision": decision,
+                    "claims": claims,
+                },
+            ),
         )
 
     return server.streamable_http_app(
@@ -612,7 +737,7 @@ def run_mcp_server(
         app,
         host=bind_host,
         port=port,
-        log_level="warning",
+        log_level="info",
         access_log=False,
         proxy_headers=False,
         server_header=False,
