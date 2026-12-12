@@ -84,6 +84,29 @@ def _image_metadata(process_metrics: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _provenance() -> dict[str, Any]:
+    source_commit = os.environ.get("D2D_SOURCE_COMMIT", "")
+    head_sha = os.environ.get("D2D_PR_HEAD_SHA", "")
+    run_id = os.environ.get("D2D_WORKFLOW_RUN_ID", "")
+    return {
+        "image_source_commit": (
+            {"value": source_commit, "status": "measured"}
+            if re.fullmatch(r"[0-9a-f]{40}", source_commit)
+            else {"value": None, "status": "unavailable"}
+        ),
+        "pull_request_head_sha": (
+            {"value": head_sha, "status": "measured"}
+            if re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            else {"value": None, "status": "unavailable"}
+        ),
+        "workflow_run_id": (
+            {"value": int(run_id), "status": "measured"}
+            if re.fullmatch(r"[0-9]{1,20}", run_id)
+            else {"value": None, "status": "unavailable"}
+        ),
+    }
+
+
 def run_benchmark(*, profile: str, rows: int, iterations: int) -> dict[str, Any]:
     cpu_started = time.process_time()
     with tempfile.TemporaryDirectory(prefix="d2d-benchmark-") as directory:
@@ -171,6 +194,7 @@ def run_benchmark(*, profile: str, rows: int, iterations: int) -> dict[str, Any]
         report = {
             "schema_version": 1,
             "profile": profile,
+            "provenance": _provenance(),
             "benchmark": {
                 "rows": rows,
                 "iterations": iterations,
