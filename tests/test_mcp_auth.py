@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import stat
 
 import pytest
@@ -144,6 +145,22 @@ def test_access_token_expiry_and_client_revocation(tmp_path) -> None:
         client_id=client.client_id,
         client_secret=client.client_secret,
     ) is None
+
+
+def test_revoked_internal_sessions_are_pruned_after_retention(tmp_path) -> None:
+    clock = Clock()
+    auth_store, _mcp_store, user = _stores(tmp_path, clock=clock)
+    session = auth_store.create_session(user.user_id)
+    assert auth_store.revoke_session(session.session_token)
+
+    clock.advance(24 * 60 * 60 + 1)
+    auth_store.create_session(user.user_id)
+
+    with sqlite3.connect(auth_store.path) as connection:
+        rows = connection.execute(
+            "SELECT revoked_at FROM sessions"
+        ).fetchall()
+    assert rows == [(None,)]
 
 
 def test_user_mutation_invalidates_client_and_tokens(tmp_path) -> None:
