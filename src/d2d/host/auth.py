@@ -832,7 +832,7 @@ class LocalAuthStore:
                 """
                 UPDATE users
                 SET password_salt = ?, password_hash = ?, password_n = ?,
-                    password_r = ?, password_p = ?, updated_at = ?
+                    password_r = ?, password_p = ?, updated_at = max(?, updated_at + 1)
                 WHERE user_id = ?
                 """,
                 (salt, password_hash, _SCRYPT_N, _SCRYPT_R, _SCRYPT_P, now, user_id),
@@ -894,7 +894,7 @@ class LocalAuthStore:
                         "the last active administrator cannot be disabled"
                     )
             connection.execute(
-                "UPDATE users SET active = 0, updated_at = ? WHERE user_id = ?",
+                "UPDATE users SET active = 0, updated_at = max(?, updated_at + 1) WHERE user_id = ?",
                 (now, user_id),
             )
             connection.execute(
@@ -908,7 +908,7 @@ class LocalAuthStore:
         now = self._now()
         with self._connect() as connection:
             cursor = connection.execute(
-                "UPDATE users SET active = 1, updated_at = ? WHERE user_id = ?",
+                "UPDATE users SET active = 1, updated_at = max(?, updated_at + 1) WHERE user_id = ?",
                 (now, user_id),
             )
         if cursor.rowcount != 1:
@@ -946,7 +946,7 @@ class LocalAuthStore:
                         "the last active administrator cannot lose admin role"
                     )
             connection.execute(
-                "UPDATE users SET roles_json = ?, updated_at = ? WHERE user_id = ?",
+                "UPDATE users SET roles_json = ?, updated_at = max(?, updated_at + 1) WHERE user_id = ?",
                 (json.dumps(normalized_roles, separators=(",", ":")), now, user_id),
             )
             connection.execute(
