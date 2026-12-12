@@ -92,6 +92,33 @@ only from the authenticated principal. Request bodies, query parameters, and
 URLs cannot select a tenant. Each tenant has independent service objects,
 catalog connections, journals, history, and per-principal concurrency slots.
 
+## Runtime usage reporting
+
+Authenticated principals with the `service:read` role can request
+`GET /v1/metrics`. The response combines:
+
+- Per-tenant Engine request counters: active and total requests, completed and
+  failed requests, budget denials, and query-duration count/total/mean/maximum.
+- Process-scoped measurements: CPU time, current/peak RSS where supported,
+  thread and process counts, runtime version, and detected cgroup-v2 limits.
+- Tenant logical storage usage when the server is configured with a
+  `TenantServicePool`.
+- The current HTTP handler count for the process.
+
+The response is a point-in-time operational snapshot, not a reservation or
+quota decision. `queued_requests` is zero because the current admission policy
+rejects immediately rather than maintaining a request queue. CPU percentage is
+reported as unavailable until a defined sampling interval is introduced.
+Every optional measurement carries an explicit measured/unavailable status and
+scope. Process measurements are shared by all tenants served by that process;
+they are not per-tenant OS accounting.
+
+The endpoint is authenticated and tenant-scoped. It does not expose query text,
+principal IDs, bearer tokens, environment contents, or filesystem paths. The
+storage figures are logical file lengths, not allocated blocks or physical
+capacity; configured storage quotas are reported separately by `d2d quota`.
+Keep the existing single-process-per-tenant-root deployment boundary.
+
 ## Recovery
 
 ### Non-destructive migration from an existing single-tenant installation
