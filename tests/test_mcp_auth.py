@@ -209,6 +209,28 @@ def test_user_disable_and_reenable_does_not_restore_old_client(tmp_path) -> None
     ) is None
 
 
+def test_password_reset_invalidates_client_credentials_even_with_same_clock(tmp_path) -> None:
+    clock = Clock()
+    auth_store, mcp_store, _admin = _stores(tmp_path, clock=clock)
+    user = auth_store.create_user(
+        "analyst",
+        "analyst-password-123",
+        roles=("analyst",),
+    )
+    client = mcp_store.create_client(
+        auth_store,
+        owner_user_id=user.user_id,
+        scopes=("mcp:connect", "query:execute"),
+    )
+
+    auth_store.reset_password(user.user_id, "new-analyst-password-456")
+    assert mcp_store.authenticate_client(
+        auth_store,
+        client_id=client.client_id,
+        client_secret=client.client_secret,
+    ) is None
+
+
 def test_secret_rotation_revokes_previous_access_tokens(tmp_path) -> None:
     auth_store, mcp_store, user = _stores(tmp_path)
     client = mcp_store.create_client(
