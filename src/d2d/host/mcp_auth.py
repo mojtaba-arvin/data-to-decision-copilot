@@ -14,7 +14,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from d2d.host.auth import LocalAuthStore, LocalUser, UserNotFoundError, capabilities_for_roles
+from d2d.host.auth import (
+    LocalAuthStore,
+    LocalUser,
+    UserNotFoundError,
+    capabilities_for_roles,
+)
 
 
 _SCHEMA_VERSION = 1
