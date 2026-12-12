@@ -42,15 +42,25 @@ import sqlite3
 
 source_path = os.environ["D2D_LEGACY_AUTH_DB"]
 target_path = os.environ["D2D_AUTH_DB"]
+temporary_path = target_path + ".migration.tmp"
 source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True)
-target = sqlite3.connect(target_path)
+target = sqlite3.connect(temporary_path)
 try:
     source.backup(target)
     result = target.execute("PRAGMA integrity_check").fetchone()
     if result != ("ok",):
         raise RuntimeError(f"legacy auth database integrity check failed: {result!r}")
-finally:
     target.close()
+    target = None
+    os.chmod(temporary_path, 0o600)
+    os.replace(temporary_path, target_path)
+except Exception:
+    if target is not None:
+        target.close()
+    if os.path.exists(temporary_path):
+        os.unlink(temporary_path)
+    raise
+finally:
     source.close()
 PY
     )
