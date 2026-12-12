@@ -7,8 +7,8 @@ The currently published PyPI/GitHub alpha baseline is `0.0.2`, released on
 2026-12-03; see the [v0.0.2 GitHub pre-release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.0.2).
 The historical [0.0.1 alpha scope](releases/0.0.1-alpha.md) is retained for
 provenance and is not the current release reference. Issue #234 tracks the
-published 0.0.2 alpha and subsequent supported production release.
-The first-supported-release checklist below is a future production-readiness
+published 0.0.2 alpha and subsequent supported non-alpha release.
+The first-supported-release checklist below is a supported-release readiness
 reference, not a retrospective gate for the already-published alpha. This
 The proposed v0.1.0 Beta support matrix, package metadata, and release notes are
 being prepared in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371).
