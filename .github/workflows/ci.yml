@@ -1,5 +1,5 @@
 name: CI
-run-name: CI / ${{ inputs.gateway_request_id || github.event.pull_request.number || github.ref_name }}
+run-name: CI / ${{ inputs.gateway_request_id }}
 
 on:
   push:
