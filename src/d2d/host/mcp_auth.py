@@ -21,7 +21,6 @@ from d2d.host.auth import (
     capabilities_for_roles,
 )
 
-
 _SCHEMA_VERSION = 1
 _MAX_CLIENT_ID_LENGTH = 128
 _MAX_SECRET_LENGTH = 256
