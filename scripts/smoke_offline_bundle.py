@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -59,6 +60,11 @@ def main() -> None:
     source_commit = str(metadata.get("source_commit", ""))
     if len(source_commit) != 40 or any(char not in "0123456789abcdef" for char in source_commit):
         raise SystemExit(f"offline bundle source commit is not a full lowercase SHA: {source_commit!r}")
+    requirements_digest = hashlib.sha256(
+        (bundle / "requirements-runtime.txt").read_bytes()
+    ).hexdigest()
+    if metadata.get("runtime_requirements_sha256") != requirements_digest:
+        raise SystemExit("offline bundle runtime requirements digest does not match build metadata")
 
     wheels = sorted(bundle.glob("*.whl"))
     sdists = sorted(bundle.glob("*.tar.gz"))
