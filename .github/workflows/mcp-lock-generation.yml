@@ -8,19 +8,25 @@ on:
       - ".github/workflows/mcp-lock-generation.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   lock:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
       - uses: astral-sh/setup-uv@v5
       - name: Resolve the optional MCP extra
         run: uv lock
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mcp-uv-lock
-          path: uv.lock
-          if-no-files-found: error
-          retention-days: 1
+      - name: Commit generated lockfile on the feature branch
+        run: |
+          git config user.name "Mojtaba Arvin"
+          git config user.email "m.arvin@live.com"
+          if ! git diff --quiet -- uv.lock; then
+            git add uv.lock
+            git commit -m "build(mcp): update uv lock for optional extra"
+            git push origin "HEAD:refs/heads/${GITHUB_HEAD_REF}"
+          fi
