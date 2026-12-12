@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import duckdb
+import pytest
 
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.query_planning import AggregateFunction, AggregateSpec, QueryPlan
@@ -143,7 +144,7 @@ def test_small_sizing_run_records_dataset_runtime_limits_and_growth() -> None:
 
 
 def test_image_metadata_records_only_valid_reference_and_digest(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = _load_benchmark_module()
     monkeypatch.setenv("D2D_IMAGE_REF", "d2d-local-smoke:abc123")
