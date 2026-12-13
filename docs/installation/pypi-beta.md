@@ -34,10 +34,21 @@ and SHA-256 files.
 The public Engine facade is available from the top-level `d2d` package:
 
 ```python
-from d2d import Engine, EngineConfig, QueryRequest
+import duckdb
+from d2d import Engine, EngineCapability, EngineConfig, ExecutionContext, QueryRequest
 
-with Engine.open(EngineConfig(catalog_path="./analytics.duckdb")) as engine:
-    result = engine.query(QueryRequest(question="count rows in sales"))
+catalog = "./analytics.duckdb"
+with duckdb.connect(catalog) as connection:
+    connection.execute("CREATE TABLE sales (amount DOUBLE)")
+    connection.execute("INSERT INTO sales VALUES (10.0), (20.0)")
+
+context = ExecutionContext(
+    subject_id="quickstart-user",
+    tenant_id="local",
+    capabilities=frozenset(EngineCapability),
+)
+with Engine.open(EngineConfig(catalog_path=catalog)) as engine:
+    result = engine.query(QueryRequest("count rows in sales"), context=context)
     print(result.evidence_id)
 ```
 
