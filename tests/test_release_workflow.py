@@ -39,6 +39,14 @@ def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> Non
     assert "inputs.gateway_request_id" in run_name
 
 
+def test_release_workflow_context_matches_exact_annotated_tag() -> None:
+    workflow = _workflow_text()
+
+    assert 'if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]' in workflow
+    assert 'if [[ "$GITHUB_SHA" != "$tagged_commit" ]]' in workflow
+    assert "Workflow must run against the exact release tag ref" in workflow
+    assert "Workflow context SHA must equal the annotated release tag commit" in workflow
+
 
 def test_release_attestations_are_independently_verified_and_fail_closed() -> None:
     workflow = _workflow_text()
