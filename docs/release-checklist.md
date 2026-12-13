@@ -48,6 +48,12 @@ delete or retarget the tag.
 This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.
 
+## Latest guarded recovery attempt — 2026-12-13
+
+Gateway-dispatched recovery run [#49123798634](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49123798634), requested in Gateway Issue [#5022](https://github.com/mojtaba-arvin/github-agent-gateway/issues/5022), ran against `main` SHA `05ca788605d2a28e0e9c3de9189c61ccf26a0b0f` with `tag=v0.1.0`, `publish=true`, and `confirm_tag=v0.1.0`. Wheel/sdist construction and smoke, offline bundle build/upload, CycloneDX SBOM, wheel/sdist/offline provenance, independent attestation verification, and invalid-evidence rejection passed. The PyPI job failed twice before runner allocation (`runner_id=0`, no steps and no job log URL); GitHub Release creation was skipped. No PyPI package or GitHub Release was published, and the existing annotated tag was not moved.
+
+The failure's root cause is not established by available job evidence. The `pypi` Environment has a custom deployment-branch policy, but it is not the required independent `release-approval` Environment. Do not widen its policy or retry publication as a workaround. Before another publish request, verify the independent reviewer and Prevent self-review, the protected `v*` tag rules, and the dedicated single-repository Release App configured for this target in the Gateway. The target's pinned Gateway Skill (`0.1.0-dev.19`) does not authorize Environment create/update; do not use newer, unqualified code or a direct API mutation to change release controls.
+
 ## Source and integration
 
 - [ ] Confirm the candidate is based on the intended integration branch and includes the reviewed dependency chain.
