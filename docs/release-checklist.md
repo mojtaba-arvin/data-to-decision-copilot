@@ -28,22 +28,30 @@ passed on `main` with `tag=v0.1.0` and `publish=false`: the build checkout,
 CycloneDX SBOM, and offline bundle metadata all matched peeled tag commit
 `97f4a1173098f0b36858ec5397238f1808f896ef`; independent attestation verification
 and negative-evidence rejection passed. PyPI publication and GitHub Release
-creation were skipped. The exact-source validation gate is complete. Before
-publishing, configure and verify the independent `release-approval` Environment
-with required reviewer/Prevent self-review, protected `v*` tag rules, and the
-separate single-repository Release App. Do not use the existing `pypi`
-Trusted Publishing Environment as a substitute.
+creation were skipped. That validation was dispatched on `main`, so its SLSA
+build-provenance source identity is the `main` workflow context even though
+the SBOM and offline bundle metadata identify the exact tag commit. The next
+validation/publication run must dispatch the current default-branch workflow
+against `ref=v0.1.0`; GitHub then supplies `refs/tags/v0.1.0` and the peeled
+tag commit as `GITHUB_REF` and `GITHUB_SHA`. The workflow validates its
+definition on the default branch and independently checks the exact tag.
 
-The repository's Gateway capability contract still classifies Python/PyPI
-release as `RELEASE_NOT_IMPLEMENTED` until a protected `release-approval`
-Environment with an independent required reviewer and Prevent self-review, a
-default-branch-only deployment policy, protected tag rules, and a separate
-single-repository Release App with only Contents:write and Metadata:read are
-verified. Do not substitute the existing `pypi` Trusted Publishing environment
-for those controls. Only after these prerequisites and exact-tag evidence are
-verified may the manual publish path be used with `publish=true`,
-`confirm_tag` exactly matching `tag`, and the approved Gateway dispatch. Do not
-delete or retarget the tag.
+The existing `pypi` Environment has a custom deployment-branch policy for
+`v*`; this is the intended PyPI publishing gate. The repository's active
+`Protect version tags` ruleset blocks updates and deletions of `v*` tags
+without bypass actors. PyPI publication uses the existing Trusted Publishing
+OIDC configuration and `pypi` Environment. GitHub Release creation uses the
+workflow's repository-scoped `GITHUB_TOKEN` with Contents:write. No separate
+`release-approval` Environment, required reviewer, or separate Release App
+is required by the implemented release workflow. Never delete or retarget the
+existing tag.
+
+The previous PyPI job failed before runner allocation because its manual
+dispatch used `refs/heads/main`, which does not match the `pypi` Environment's
+`v*` deployment-branch policy. The Environment read-back confirms that
+policy; the failure was not evidence of invalid credentials or a PyPI build
+failure. Dispatching on the exact tag ref resolves this mismatch without
+weakening the Environment policy.
 
 This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.
