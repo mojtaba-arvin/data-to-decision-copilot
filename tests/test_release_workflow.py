@@ -48,6 +48,9 @@ def test_manual_release_dispatch_uses_current_default_branch_context() -> None:
     assert 'test "$GITHUB_SHA" = "$default_branch_sha"' in workflow
     assert 'test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"' in workflow
     assert 'test "$GITHUB_SHA" = "$tagged_commit"' in workflow
+    assert 'tagged_commit: ${{ steps.validate.outputs.tagged_commit }}' in workflow
+    assert 'EXPECTED_TAG_COMMIT: ${{ needs.verify-release-ref.outputs.tagged_commit }}' in workflow
+    assert 'test "$SOURCE_COMMIT" = "$EXPECTED_TAG_COMMIT"' in workflow
 
 
 def test_release_metadata_binds_exact_tag_commit_to_sbom_and_offline_bundle() -> None:
