@@ -80,8 +80,9 @@ dependency manifest, build metadata (source commit, workflow run/attempt,
 runner, architecture, and Python patch version), verifier, public Engine
 quickstart acceptance example, operator guide, and an inner checksum manifest. The offline consumer job exercises the same
 no-index install and CLI journey without checking out source. The offline
-bundle's provenance attestation binds the outer archive digest to the tagged
-source/workflow; its inner hashes bind the contents.
+bundle's provenance attestation binds the outer archive digest to the
+workflow run; embedded build metadata binds the contents to the exact tag
+source, and inner hashes bind the files.
 
 ## Verify container image attestations
 
