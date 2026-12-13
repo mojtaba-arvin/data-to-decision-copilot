@@ -1,6 +1,6 @@
 name: Release schema fixtures
 
-run-name: ${{ inputs.gateway_request_id || github.event.release.tag_name || inputs.tag }}
+run-name: ${{ github.event.inputs.gateway_request_id || github.event.release.tag_name || github.event.inputs.tag }}
 
 on:
   release:
@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-schema-fixtures-${{ github.event.release.tag_name || inputs.tag }}
+  group: release-schema-fixtures-${{ github.event.release.tag_name || github.event.inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -32,14 +32,14 @@ jobs:
       - name: Check out the exact published tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
           fetch-depth: 1
 
       - name: Resolve release source identity
         id: source
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
           source_commit="$(git rev-parse HEAD)"
           test "$(git cat-file -t "$source_commit")" = commit
