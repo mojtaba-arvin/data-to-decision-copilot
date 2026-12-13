@@ -19,22 +19,20 @@ commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published
 with immutable-digest SBOM/provenance. PR #373 corrected the literal
 `$RUNNER_TEMP` artifact-path defect. PR #376 replaced the unsupported SBOM
 attestation action with generic `actions/attest` for the CycloneDX predicate.
-PR #377 adds independent verification of provenance/SBOM attestations and
-negative checks for artifact substitution, wrong tag/commit, repository or
-workflow identity, and missing evidence. Validation-only run #49013590279
-completed those checks. For Gateway manual recovery, SLSA provenance is
-expected to identify the protected default-branch workflow context; the build
-jobs separately check out the requested annotated tag. The missing check was
-an independent comparison of the exact source commit recorded in the
-CycloneDX SBOM and offline bundle metadata before attestation. PR #379 adds a
-fail-closed requirement that manual recovery run on the current protected
-default-branch SHA, verifies that the build checkout equals the peeled tag
-commit, and compares SBOM/offline metadata for the exact tag, commit, repository,
-version, and workflow run before signing. After it merges, dispatch validation
-against `main` with `tag=v0.1.0` and `publish=false`; verify the resulting
-attestations against the workflow context and the exact-tag metadata. Do not
-attempt a Gateway dispatch against the immutable tag ref: its workflow
-revision predates the required Gateway run-correlation input.
+PR #377 added independent provenance/SBOM verification and negative checks
+for artifact substitution, wrong tag/commit, repository/workflow identity, and
+missing evidence. PR #379 merged as `b23496d1d0adc1254f77c9db6b2a7bd4237451c9`
+and added exact tag-source metadata verification. Validation-only run
+[#49054559774](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49054559774)
+passed on `main` with `tag=v0.1.0` and `publish=false`: the build checkout,
+CycloneDX SBOM, and offline bundle metadata all matched peeled tag commit
+`97f4a1173098f0b36858ec5397238f1808f896ef`; independent attestation verification
+and negative-evidence rejection passed. PyPI publication and GitHub Release
+creation were skipped. The exact-source validation gate is complete. Before
+publishing, configure and verify the independent `release-approval` Environment
+with required reviewer/Prevent self-review, protected `v*` tag rules, and the
+separate single-repository Release App. Do not use the existing `pypi`
+Trusted Publishing Environment as a substitute.
 
 The repository's Gateway capability contract still classifies Python/PyPI
 release as `RELEASE_NOT_IMPLEMENTED` until a protected `release-approval`
