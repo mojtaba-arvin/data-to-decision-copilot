@@ -3,65 +3,65 @@
 A release is blocked until every applicable item below is verified against the
 exact candidate commit. A green check on an earlier head SHA is not sufficient.
 
-The currently published PyPI/GitHub alpha baseline is `0.0.2`, released on
-2026-12-03; see the [v0.0.2 GitHub pre-release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.0.2).
-The historical [0.0.1 alpha scope](releases/0.0.1-alpha.md) is retained for
-provenance and is not the current release reference. Issue #234 tracks the
-published 0.0.2 alpha and subsequent supported non-alpha release.
-The first-supported-release checklist below is a supported-release readiness
-reference, not a retrospective gate for the already-published alpha.
+The currently published release is [v0.1.0 Beta on PyPI](https://pypi.org/project/data-to-decision-copilot/0.1.0/)
+and the [v0.1.0 GitHub Release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.1.0),
+published 2026-12-13. The historical [0.0.2 alpha installation guide](installation/pypi-alpha.md)
+is retained for the previous release; it is not the current install reference.
 
-The v0.1.0 Beta support matrix, package metadata, and release notes were
-merged in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371)
-as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`; approval is recorded in PR #371
-and Issue #234. The annotated `v0.1.0` tag now targets final reviewed main
-commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published
-with immutable-digest SBOM/provenance. PR #373 corrected the literal
-`$RUNNER_TEMP` artifact-path defect. PR #376 replaced the unsupported SBOM
-attestation action with generic `actions/attest` for the CycloneDX predicate.
-PR #377 added independent provenance/SBOM verification and negative checks
-for artifact substitution, wrong tag/commit, repository/workflow identity, and
-missing evidence. PR #379 merged as `b23496d1d0adc1254f77c9db6b2a7bd4237451c9`
-and added exact tag-source metadata verification. Validation-only run
-[#49054559774](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49054559774)
-passed on `main` with `tag=v0.1.0` and `publish=false`: the build checkout,
-CycloneDX SBOM, and offline bundle metadata all matched peeled tag commit
-`97f4a1173098f0b36858ec5397238f1808f896ef`; independent attestation verification
-and negative-evidence rejection passed. PyPI publication and GitHub Release
-creation were skipped. That validation was dispatched on `main`, so its SLSA
-build-provenance source identity is the `main` workflow context even though
-the SBOM and offline bundle metadata identify the exact tag commit. The next
-validation/publication run must dispatch the current default-branch workflow
-against `ref=v0.1.0`; GitHub then supplies `refs/tags/v0.1.0` and the peeled
-tag commit as `GITHUB_REF` and `GITHUB_SHA`. The workflow validates its
-definition on the default branch and independently checks the exact tag.
+## Published v0.1.0 evidence — 2026-12-13
 
-The existing `pypi` Environment has a custom deployment-branch policy for
-`v*`; this is the intended PyPI publishing gate. The repository's active
-`Protect version tags` ruleset blocks updates and deletions of `v*` tags
-without bypass actors. PyPI publication uses the existing Trusted Publishing
-OIDC configuration and `pypi` Environment. GitHub Release creation uses the
-workflow's repository-scoped `GITHUB_TOKEN` with Contents:write. No separate
-`release-approval` Environment, required reviewer, or separate Release App
-is required by the implemented release workflow. Never delete or retarget the
-existing tag.
+- Immutable annotated tag `v0.1.0` targets source commit
+  `97f4a1173098f0b36858ec5397238f1808f896ef`; tag object was not moved.
+- Target PR #383 merged as the guarded manual-recovery update. Gateway GH-001
+  fix merged in Gateway PR #5156; the safe GitHub 422 diagnostic follow-up
+  merged in Gateway PR #5178.
+- Successful release workflow:
+  [run #49141635315](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49141635315),
+  Gateway request [#5181](https://github.com/mojtaba-arvin/github-agent-gateway/issues/5181).
+  It ran on protected `main` SHA
+  `df57abc634287b887fe6b45a9f3bfba633f5ce93` and checked out the exact
+  `v0.1.0` tag for distribution construction.
+- Build and smoke passed for wheel/sdist, the Linux x86_64 / CPython 3.13
+  offline bundle, and CycloneDX SBOM. The attestation job independently
+  verified the signed distribution/SBOM/offline evidence and negative-evidence
+  rejection tests.
+- PyPI publication succeeded using Trusted Publishing OIDC and the existing
+  `pypi` Environment. Both distribution uploads returned HTTP 200 and PyPI
+  publish attestations were generated.
+  - Wheel SHA-256:
+    `f43018cfb19d9130a7eb82d057ea3cd6b26ffc599ca6be38ac731a9e4240ce1f`
+  - sdist SHA-256:
+    `a904244b0c5b74ca4a38231e549451b532c036aadc1f886900426027701d4c50`
+- GitHub Release ID `480650196` was published with wheel, sdist, offline
+  bundle/checksum, and CycloneDX SBOM/checksum assets.
+- The `pypi` Environment retains its existing `v*` policy and now also allows
+  the exact protected `main` branch for guarded manual recovery. Admin bypass
+  is disabled. The workflow requires the current default-branch SHA, exact
+  requested tag, matching `confirm_tag`, tag ancestry, and successful
+  verification jobs. No additional reviewer Environment or separate Release
+  App is required.
+- Provenance is deliberately described as two linked attestations: the SLSA
+  build-provenance workflow identity is the guarded `main` invocation SHA;
+  the signed CycloneDX predicate attached to the distribution artifacts and
+  offline-bundle metadata bind them to exact tag commit
+  `97f4a1173098f0b36858ec5397238f1808f896ef`. Do not claim that the SLSA
+  workflow source identity itself is the tag commit.
+- Issue #298 is complete. Issue #136 remains the post-publication task to
+  capture immutable schema fixtures from the exact published artifact.
 
-The previous PyPI job failed before runner allocation because its manual
-dispatch used `refs/heads/main`, which does not match the `pypi` Environment's
-`v*` deployment-branch policy. The Environment read-back confirms that
-policy; the failure was not evidence of invalid credentials or a PyPI build
-failure. Dispatching on the exact tag ref resolves this mismatch without
-weakening the Environment policy.
+This document does not authorize or imply a future release; every subsequent
+release still requires exact-candidate CI and its applicable authorization.
 
-This document does not authorize or imply a new release; every future release still
-requires exact-candidate CI and its applicable authorization.
+## Latest published release — 2026-12-13
 
-## Latest guarded recovery attempt — 2026-12-13
-
-Gateway-dispatched recovery run [#49123798634](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49123798634), requested in Gateway Issue [#5022](https://github.com/mojtaba-arvin/github-agent-gateway/issues/5022), ran against `main` SHA `05ca788605d2a28e0e9c3de9189c61ccf26a0b0f` with `tag=v0.1.0`, `publish=true`, and `confirm_tag=v0.1.0`. Wheel/sdist construction and smoke, offline bundle build/upload, CycloneDX SBOM, wheel/sdist/offline provenance, independent attestation verification, and invalid-evidence rejection passed. The PyPI job failed before runner allocation (`runner_id=0`, no steps and no job log URL); GitHub Release creation was skipped. No PyPI package or GitHub Release was published, and the existing annotated tag was not moved.
-
-The cause is now identified from the verified Environment configuration: the dispatch used `refs/heads/main`, while the existing `pypi` Environment allows only `v*` deployment refs. GitHub rejected the job before allocating a runner. Do not widen or remove that policy. Gateway PR #5156 corrects workflow-dispatch validation to read the workflow definition from the default branch while retaining the exact requested tag as the execution ref. This repository PR changes the workflow's guarded manual-recovery check to accept the exact annotated tag context; after both changes merge, dispatch `publish.yml` against `v0.1.0`, not `main`. That preserves the tag rules, satisfies the PyPI Environment policy, and binds build provenance to the exact tag commit. The existing PyPI Trusted Publishing OIDC configuration and scoped `GITHUB_TOKEN` release job are sufficient; no additional reviewer Environment or Release App is needed.
-
+The earlier `main` dispatch failed before runner allocation because the
+`pypi` Environment did not yet include `main` in its deployment-branch
+policy. The policy was updated additively to include only the protected
+`main` branch while preserving the existing `v*` pattern; admin bypass was
+disabled. The final publish run then passed both the PyPI and GitHub Release
+jobs. The earlier attempt to dispatch the legacy tag-ref workflow was rejected
+because the immutable tag's historical workflow definition does not declare
+the newer dispatch inputs; the canonical tag was not modified.
 ## Source and integration
 
 - [ ] Confirm the candidate is based on the intended integration branch and includes the reviewed dependency chain.
