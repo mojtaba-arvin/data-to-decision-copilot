@@ -34,6 +34,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    outputs:
+      tagged_commit: ${{ steps.validate.outputs.tagged_commit }}
     steps:
       - name: Require exact manual publication confirmation
         if: github.event_name == 'workflow_dispatch' && inputs.publish == true
@@ -50,6 +52,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Validate annotated tag, main ancestry, and package version
+        id: validate
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -89,6 +92,7 @@ jobs:
             }
           fi
           git merge-base --is-ancestor "$tagged_commit" FETCH_HEAD
+          echo "tagged_commit=$tagged_commit" >> "$GITHUB_OUTPUT"
           python - <<'PY'
           import os
           import tomllib
@@ -155,11 +159,11 @@ jobs:
       - name: Build and verify exact-platform offline installation bundle
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          EXPECTED_TAG_COMMIT: ${{ needs.verify-release-ref.outputs.tagged_commit }}
         run: |
           set -euo pipefail
-          tagged_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
           SOURCE_COMMIT="$(git rev-parse HEAD)"
-          test "$SOURCE_COMMIT" = "$tagged_commit"
+          test "$SOURCE_COMMIT" = "$EXPECTED_TAG_COMMIT"
           export SOURCE_COMMIT
           bundle="$RUNNER_TEMP/offline-bundle"
           release_assets="$RUNNER_TEMP/offline-release"
