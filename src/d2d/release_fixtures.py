@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import shutil
 import sqlite3
 import tempfile
@@ -66,10 +65,13 @@ def capture_fixtures(
     output_dir: Path,
     *,
     release_tag: str,
+    source_commit: str,
     wheel_path: Path | None = None,
 ) -> dict[str, object]:
     """Build and verify representative SQLite fixtures from the installed package."""
     package_version = version("data-to-decision-copilot")
+    if len(source_commit) != 40 or any(char not in "0123456789abcdef" for char in source_commit):
+        raise ValueError("source_commit must be a full lowercase 40-character Git commit SHA")
     if release_tag.removeprefix("v") != package_version:
         raise ValueError(
             f"release tag {release_tag!r} does not match installed package {package_version!r}"
@@ -227,7 +229,7 @@ def capture_fixtures(
             "format_version": 1,
             "release_tag": release_tag,
             "package_version": package_version,
-            "source_commit": os.environ.get("GITHUB_SHA"),
+            "source_commit": source_commit,
             "captured_at": datetime.now(UTC).isoformat(),
             "wheel_sha256": wheel_digest,
             "fixture_kind": "synthetic release-owned schema and migration baseline",
@@ -256,12 +258,14 @@ def capture_fixtures(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-tag", required=True)
+    parser.add_argument("--source-commit", required=True)
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     manifest = capture_fixtures(
         args.output,
         release_tag=args.release_tag,
+        source_commit=args.source_commit,
         wheel_path=args.wheel,
     )
     print(json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2))
