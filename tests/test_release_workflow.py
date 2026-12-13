@@ -60,7 +60,7 @@ def test_release_metadata_binds_exact_tag_commit_to_sbom_and_offline_bundle() ->
     assert '"source_repository": os.environ["GITHUB_REPOSITORY"]' in workflow
     assert "Verify SBOM and offline metadata bind the exact release tag source" in workflow
     assert 'properties.get("d2d:source-commit"' in workflow
-    assert 'metadata.get("source_commit") != source_commit' in workflow
+    assert 'metadata.get("source_commit") != expected_tag_commit' in workflow
     assert 'metadata.get("release_tag") != release_tag' in workflow
     assert 'metadata.get("workflow_run_id")' in workflow
 
