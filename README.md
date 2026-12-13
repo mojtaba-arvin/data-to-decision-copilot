@@ -74,7 +74,7 @@ from a checkout of the tagged source as a temporary fallback. See the
 The public facade is included in the published 0.1.0 Beta wheel. Install the release in a clean environment:
 
 ```bash
-python -m pip install "data-to-decision-copilot==0.0.2"
+python -m pip install "data-to-decision-copilot==0.1.0"
 python examples/python/quickstart.py --catalog ./demo.duckdb
 ```
 
@@ -115,7 +115,7 @@ source is exercised in CI against the built and installed wheel.
 ### PostgreSQL status
 
 FastAPI applications can connect to PostgreSQL independently (for example via
-SQLAlchemy or asyncpg), but **the 0.0.2 D2D engine cannot execute queries against
+SQLAlchemy or asyncpg), but **the 0.1.0 D2D engine cannot execute queries against
 PostgreSQL**. Its current schema discovery and query executor are DuckDB-backed;
 a PostgreSQL URL is not a supported D2D catalog. A route that separately reads
 PostgreSQL does not create D2D evidence or provenance for that query. Native
@@ -123,7 +123,7 @@ PostgreSQL support requires a coordinated adapter, dialect-aware planning and
 compilation, parameter binding, read-only enforcement, and integration tests;
 it is not implied by using FastAPI.
 
-See [the alpha installation guide](docs/installation/pypi-alpha.md) for package
+See [the Beta installation guide](docs/installation/pypi-beta.md) for package
 boundaries and [the FastAPI example](examples/fastapi/app.py) for the exact
 runnable code.
 
