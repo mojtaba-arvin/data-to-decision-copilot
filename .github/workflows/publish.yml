@@ -52,6 +52,7 @@ jobs:
       - name: Validate annotated tag, main ancestry, and package version
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -65,16 +66,28 @@ jobs:
             echo "Release tags must be annotated." >&2
             exit 1
           }
-          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]; then
-            echo "Workflow must run against the exact release tag ref; dispatch workflow_dispatch with ref=$RELEASE_TAG." >&2
-            exit 1
-          fi
           tagged_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
-          if [[ "$GITHUB_SHA" != "$tagged_commit" ]]; then
-            echo "Workflow context SHA must equal the annotated release tag commit." >&2
-            exit 1
+          git fetch origin "$DEFAULT_BRANCH" --no-tags
+          default_branch_sha="$(git rev-parse FETCH_HEAD)"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" || {
+              echo "Manual recovery must run on the protected default branch." >&2
+              exit 1
+            }
+            test "$GITHUB_SHA" = "$default_branch_sha" || {
+              echo "Manual recovery workflow context is not the current default-branch SHA." >&2
+              exit 1
+            }
+          else
+            test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG" || {
+              echo "Tag-triggered release context does not match the requested tag." >&2
+              exit 1
+            }
+            test "$GITHUB_SHA" = "$tagged_commit" || {
+              echo "Tag-triggered workflow context SHA does not match the annotated tag commit." >&2
+              exit 1
+            }
           fi
-          git fetch origin main --no-tags
           git merge-base --is-ancestor "$tagged_commit" FETCH_HEAD
           python - <<'PY'
           import os
@@ -140,9 +153,14 @@ jobs:
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" "$GITHUB_WORKSPACE/scripts/smoke_installed_wheel.py"
       - name: Build and verify exact-platform offline installation bundle
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          export SOURCE_COMMIT="$(git rev-parse HEAD)"
+          tagged_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          SOURCE_COMMIT="$(git rev-parse HEAD)"
+          test "$SOURCE_COMMIT" = "$tagged_commit"
+          export SOURCE_COMMIT
           bundle="$RUNNER_TEMP/offline-bundle"
           release_assets="$RUNNER_TEMP/offline-release"
           mkdir -p "$bundle/wheelhouse" "$release_assets"
@@ -174,6 +192,8 @@ jobs:
               "package_version": tomllib.loads(
                   Path("pyproject.toml").read_text(encoding="utf-8")
               )["project"]["version"],
+              "release_tag": os.environ["RELEASE_TAG"],
+              "source_repository": os.environ["GITHUB_REPOSITORY"],
               "runtime_requirements_sha256": hashlib.sha256(
                   (Path(os.environ["RUNNER_TEMP"]) / "offline-bundle" / "requirements-runtime.txt").read_bytes()
               ).hexdigest(),
@@ -270,6 +290,65 @@ jobs:
         with:
           name: release-offline-bundle
           path: offline/
+      - name: Verify SBOM and offline metadata bind the exact release tag source
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          EXPECTED_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import glob
+          import json
+          import os
+          import re
+          import tarfile
+          from pathlib import Path
+
+          release_tag = os.environ["RELEASE_TAG"]
+          expected_repository = os.environ["EXPECTED_REPOSITORY"]
+          sbom = json.loads(Path("sbom/release-sbom.cdx.json").read_text(encoding="utf-8"))
+          properties = {
+              item["name"]: item["value"]
+              for item in sbom.get("metadata", {}).get("properties", [])
+              if isinstance(item, dict) and isinstance(item.get("name"), str)
+          }
+          source_commit = properties.get("d2d:source-commit", "")
+          if properties.get("d2d:release-tag") != release_tag:
+              raise SystemExit("SBOM release tag does not match the requested tag")
+          if properties.get("d2d:source-repository") != expected_repository:
+              raise SystemExit("SBOM source repository does not match this repository")
+          if re.fullmatch(r"[0-9a-f]{40}", source_commit) is None:
+              raise SystemExit("SBOM source commit is not a full Git SHA")
+
+          archives = glob.glob("offline/*.tar.gz")
+          if len(archives) != 1:
+              raise SystemExit("expected exactly one offline release bundle")
+          with tarfile.open(archives[0], "r:gz") as archive:
+              matches = [
+                  member for member in archive.getmembers()
+                  if member.isfile() and member.name.rstrip("./").endswith("build-metadata.json")
+              ]
+              if len(matches) != 1:
+                  raise SystemExit("offline bundle must contain exactly one build-metadata.json")
+              stream = archive.extractfile(matches[0])
+              if stream is None:
+                  raise SystemExit("offline build metadata could not be read")
+              metadata = json.load(stream)
+
+          expected_version = release_tag.removeprefix("v")
+          if metadata.get("source_commit") != source_commit:
+              raise SystemExit("offline bundle source commit differs from the signed SBOM source commit")
+          if metadata.get("release_tag") != release_tag:
+              raise SystemExit("offline bundle release tag differs from the requested tag")
+          if metadata.get("source_repository") != expected_repository:
+              raise SystemExit("offline bundle source repository differs from this repository")
+          if metadata.get("package_version") != expected_version:
+              raise SystemExit("offline bundle package version differs from the requested tag")
+          if str(metadata.get("workflow_run_id")) != os.environ["GITHUB_RUN_ID"]:
+              raise SystemExit("offline bundle build metadata belongs to a different workflow run")
+          print(f"Verified {release_tag} source commit {source_commit} in SBOM and offline bundle metadata.")
+          PY
+
       - name: Attest wheel and sdist build provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
