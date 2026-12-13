@@ -14,17 +14,29 @@ proof of bit-for-bit reproducible builds.
 
 ## Exact release source identity
 
-The attestation actions derive source identity from the workflow run context
-(`github.ref` and `github.sha`), not merely from a later checkout step. A manual
-`workflow_dispatch` that runs on `main` but checks out `v0.1.0` can therefore
-produce attestations whose source identity names `main`, even though the
-artifact bytes came from the tag. Such a run is not accepted as exact-tag release
-evidence. Dispatch the workflow with `ref=v0.1.0` and `tag=v0.1.0`; require the
-run ref to be `refs/tags/v0.1.0` and the run SHA to equal the annotated tag's
-peeled commit. The release workflow enforces this equality before building.
+The SLSA provenance attestation derives its source identity from the workflow
+run context (`github.ref` and `github.sha`), not merely from a later checkout
+step. For Gateway manual recovery, the workflow is intentionally dispatched on
+the current protected default branch and checks out the existing annotated
+release tag for the build. The SLSA provenance therefore identifies the trusted
+workflow revision; it is not, by itself, the tag-source assertion.
 
-A successful build or attestation verification on a different workflow ref/SHA
-must not be promoted into a release-success claim.
+The exact release source is separately bound by the CycloneDX SBOM properties
+(`d2d:release-tag`, `d2d:source-commit`, and `d2d:source-repository`) and the
+offline bundle's `build-metadata.json` (`release_tag`, `source_commit`,
+`source_repository`, `package_version`, and `workflow_run_id`). Before any
+attestation is created, the workflow verifies that the checked-out commit is
+the peeled annotated tag commit and that the SBOM/offline metadata agree on the
+same tag, commit, repository, version, and workflow run. The signed SBOM
+attestation binds the SBOM to the wheel/sdist; the offline bundle attestation
+binds the archive containing the source metadata. Independent verification
+must check both the workflow identity and these exact-tag metadata fields.
+
+For manual recovery, dispatch against the protected default branch with
+`tag=v0.1.0` and `publish=false`. Do not dispatch the immutable tag ref through
+Gateway: its older workflow definition predates the required Gateway run
+correlation input. A successful build or attestation verification without the
+exact-tag metadata checks must not be promoted into a release-success claim.
 
 ## Verify Python artifact provenance
 
