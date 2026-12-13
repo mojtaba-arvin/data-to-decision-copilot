@@ -29,10 +29,10 @@ jobs:
     name: Capture immutable schema fixtures from published release
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out the exact published tag
+      - name: Check out current protected fixture tooling
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+          ref: main
           fetch-depth: 1
 
       - name: Resolve release source identity
@@ -41,7 +41,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
-          source_commit="$(git rev-parse HEAD)"
+          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" --depth=1
+          source_commit="$(git rev-parse "$RELEASE_TAG^{commit}")"
           test "$(git cat-file -t "$source_commit")" = commit
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "source_commit=$source_commit" >> "$GITHUB_OUTPUT"
