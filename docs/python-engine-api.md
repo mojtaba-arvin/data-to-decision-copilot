@@ -1,13 +1,13 @@
 # Public Python Engine API (0.x)
 
-The 0.0.2 package provides an embeddable Python facade. The public `Engine` instance is bound to one configured tenant and a local DuckDB catalog. PostgreSQL is not supported. Structural adapter protocols and the conformance testkit are published, but the public Engine facade remains DuckDB-only.
+The 0.1.0 Beta package provides an embeddable Python facade. The public `Engine` instance is bound to one configured tenant and a local DuckDB catalog. PostgreSQL is not supported. Structural adapter protocols and the conformance testkit are published, but the public Engine facade remains DuckDB-only.
 
 ## Install from PyPI
 
-Install the released alpha in a clean environment:
+Install the published Beta in a clean environment:
 
 ~~~bash
-python -m pip install "data-to-decision-copilot==0.0.2"
+python -m pip install "data-to-decision-copilot==0.1.0"
 python examples/python/quickstart.py --catalog ./demo.duckdb
 ~~~
 
