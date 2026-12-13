@@ -1,12 +1,12 @@
 # ADR 0018: Initial database schema baseline and migration contract
 
-- Status: Accepted for the pre-release development baseline
-- Date: 2026-11-30
+- Status: Accepted for the first supported `v0.1.0` Beta candidate; immutable release fixtures remain post-publication work
+- Date: 2026-11-30 (status reconciled 2026-12-13)
 - Related: Issue #136
 
 ## Context
 
-The project persists application-owned query history, Evidence, and DecisionTrace data in SQLite. It also reads operator-owned DuckDB catalogs. Before the first supported release, each application-owned database needs an explicit schema version and a fail-closed upgrade contract. The repository has no published GitHub release or release tag, so no current development database may be represented as a prior supported-release fixture.
+The project persists application-owned query history, Evidence, and DecisionTrace data in SQLite. It also reads operator-owned DuckDB catalogs. The first supported `v0.1.0` Beta candidate is frozen at annotated tag `v0.1.0`, targeting source commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The tag exists, but no non-prerelease GitHub Release has been published; therefore no immutable fixture from a published supported artifact exists yet. Development databases must not be represented as prior supported-release fixtures.
 
 ## Decision
 
