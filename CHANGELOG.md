@@ -2,9 +2,12 @@
 
 All notable changes are recorded here. This project follows Keep a Changelog
 principles and Semantic Versioning. Version 0.0.2 is the first published public alpha baseline; 0.0.1 was
-superseded before PyPI publication. The 0.1.0 entry is a supported-release
-candidate approved in Issue #234 and merged in PR #371; publication and
-exact-release artifact evidence remain pending.
+superseded before PyPI publication. The 0.1.0 entry is a supported-release candidate approved in Issue #234
+and merged in PR #371. The Python package is not published. Validation-only
+run #49013590279 completed artifact attestation and independent verification,
+but its workflow context was `main` rather than the `v0.1.0` tag commit, so it
+is not accepted as exact-tag release evidence. The release workflow now requires
+an exact tag/ref/SHA match before it can produce publishable evidence.
 
 ## [0.1.0] - 2026-12-12
 
