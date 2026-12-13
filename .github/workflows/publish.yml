@@ -73,14 +73,20 @@ jobs:
           git fetch origin "$DEFAULT_BRANCH" --no-tags
           default_branch_sha="$(git rev-parse FETCH_HEAD)"
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" || {
-              echo "Manual recovery must run on the protected default branch." >&2
+            if [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+              test "$GITHUB_SHA" = "$default_branch_sha" || {
+                echo "Manual default-branch recovery context is not the current default-branch SHA." >&2
+                exit 1
+              }
+            elif [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]; then
+              test "$GITHUB_SHA" = "$tagged_commit" || {
+                echo "Manual tag-ref recovery context SHA does not match the annotated tag commit." >&2
+                exit 1
+              }
+            else
+              echo "Manual recovery must target either the protected default branch or the exact requested release tag." >&2
               exit 1
-            }
-            test "$GITHUB_SHA" = "$default_branch_sha" || {
-              echo "Manual recovery workflow context is not the current default-branch SHA." >&2
-              exit 1
-            }
+            fi
           else
             test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG" || {
               echo "Tag-triggered release context does not match the requested tag." >&2
