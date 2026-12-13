@@ -90,11 +90,13 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 
 ## Optional Python/PyPI release
 
-- Status: the repository-owned `.github/workflows/publish.yml` is implemented for annotated `v*` releases. It validates the workflow definition on the default branch and accepts a guarded `workflow_dispatch` against either the current default branch or the exact requested tag ref. For release provenance, dispatch against the immutable tag ref so GitHub supplies the tag commit as `GITHUB_SHA`.
-- PyPI publication uses the existing Trusted Publishing OIDC configuration and the `pypi` Environment, whose deployment-branch policy is restricted to `v*`. Do not dispatch the publish job from `main`: the Environment correctly rejects a non-tag ref before runner allocation.
+- Status: v0.1.0 Beta is published. The successful workflow is [run #49141635315](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49141635315); the immutable `v0.1.0` tag targets `97f4a1173098f0b36858ec5397238f1808f896ef`.
+- The repository-owned `.github/workflows/publish.yml` uses a guarded manual dispatch on the protected default branch. It requires the exact tag input, exact `confirm_tag`, current default-branch SHA, tag ancestry, and successful artifact/attestation checks; the build job checks out the requested tag for package construction.
+- PyPI uses the existing Trusted Publishing OIDC configuration and `pypi` Environment. The Environment preserves its existing `v*` deployment pattern and now also allows the exact protected `main` branch for guarded manual recovery. Admin bypass is disabled. The main-ref exception is safe only while the workflow's exact-tag and current-SHA guards remain in place.
 - GitHub Release creation uses the job-scoped repository `GITHUB_TOKEN` with Contents:write. No separate Release App or reviewer Environment is required by this workflow.
 - The active repository ruleset `Protect version tags` blocks update/deletion of `refs/tags/v*` and has no bypass actors. Never move or overwrite an existing tag.
-- A dispatch or successful build alone is not a published release. Verify the correlated exact-tag workflow run, terminal success of both PyPI and GitHub Release jobs, PyPI package/version/files/provenance read-back, GitHub Release assets, and independent artifact attestations.
+- Provenance distinction: SLSA build provenance records the guarded `main` workflow invocation SHA; signed CycloneDX attestations on the distribution artifacts and offline-bundle metadata bind them to the exact tag commit. Do not describe the SLSA invocation source identity itself as the tag commit.
+- Verify the correlated workflow run, terminal success of both PyPI and GitHub Release jobs, PyPI upload attestations, GitHub Release assets, and independent artifact verification. Issue #298 is complete; #136 remains the post-publication schema-fixture task.
 - Release workflows are not part of standard task-v1 and must be run only after explicit user authorization.
 
 
