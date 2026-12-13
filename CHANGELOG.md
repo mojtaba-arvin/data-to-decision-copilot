@@ -1,23 +1,28 @@
 # Changelog
 
 All notable changes are recorded here. This project follows Keep a Changelog
-principles and Semantic Versioning. Version 0.0.2 is the first published public alpha baseline; 0.0.1 was
-superseded before PyPI publication. The 0.1.0 entry is a supported-release candidate approved in Issue #234
-and merged in PR #371. The Python package is not yet published. Validation-only
-run #49054559774 built the exact tagged source and verified that the CycloneDX
-SBOM and offline bundle metadata identify peeled tag commit
-`97f4a1173098f0b36858ec5397238f1808f896ef`; its GitHub build-provenance
-attestations identify the manual-dispatch `main` context, so a new validation
-must run against the immutable `v0.1.0` tag ref before publication. The
-`pypi` Environment already restricts deployments to `v*`, and the repository
-has an active protected `v*` tag ruleset. Dispatch the guarded workflow on the
-tag ref (not `main`) so GitHub supplies the exact tag commit as
-`GITHUB_SHA`. PyPI uses the existing Trusted Publishing OIDC configuration;
-GitHub Release creation uses the workflow's repository-scoped `GITHUB_TOKEN`.
-No additional reviewer Environment or separate Release App is required by this
-release workflow.
+principles and Semantic Versioning. Version 0.1.0 is the first published
+supported Beta release (2026-12-13); 0.0.2 remains the historical public alpha
+baseline and 0.0.1 was superseded before publication.
 
-## [0.1.0] - 2026-12-12
+The immutable annotated `v0.1.0` tag targets
+`97f4a1173098f0b36858ec5397238f1808f896ef`. Publication run
+[#49141635315](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49141635315)
+built and smoke-tested the wheel/sdist, generated the Linux offline bundle and
+CycloneDX SBOM, independently verified attestations and negative-evidence
+rejection, published both distributions to PyPI with Trusted Publishing
+attestations, and created the GitHub Release assets. The SLSA build-provenance
+workflow identity records the guarded `main` invocation SHA
+`df57abc634287b887fe6b45a9f3bfba633f5ce93`; the signed CycloneDX attestation
+on the distributions and offline-bundle metadata bind the artifacts to the
+exact tag commit. The `pypi` Environment permits the protected `main` branch
+for the guarded manual recovery and retains its existing `v*` pattern; admin
+bypass is disabled. PyPI uses the existing Trusted Publishing OIDC
+configuration, and GitHub Release creation uses the scoped repository
+`GITHUB_TOKEN`. No additional reviewer Environment or separate Release App
+was required.
+
+## [0.1.0] - 2026-12-13
 
 ### Added
 - Optional first-party authenticated browser host with explicit first-administrator bootstrap, secure server-side sessions, local user lifecycle, role authorization, CSRF protection, and Host/Origin validation.
