@@ -19,17 +19,33 @@ commit `97f4a1173098f0b36858ec5397238f1808f896ef`. The Docker image is published
 with immutable-digest SBOM/provenance. PR #373 corrected the literal
 `$RUNNER_TEMP` artifact-path defect. PR #376 replaced the unsupported SBOM
 attestation action with generic `actions/attest` for the CycloneDX predicate.
-Validation-only run #49004362809 built and uploaded the wheel/sdist, offline
-bundle, and CycloneDX SBOM, and successfully created Python distribution,
-offline-bundle, and SBOM attestations. PyPI publication and GitHub Release were
-intentionally skipped.
-
 PR #377 adds independent verification of provenance/SBOM attestations and
 negative checks for artifact substitution, wrong tag/commit, repository or
-workflow identity, and missing evidence. After it merges and those checks pass,
-retry the existing tag only through the guarded Gateway dispatch. A manual
-publish is permitted only with `publish=true`, `confirm_tag` exactly matching
-`tag`, and successful verification gates. Do not delete or retarget the tag.
+workflow identity, and missing evidence. Validation-only run #49013590279
+completed those checks. For Gateway manual recovery, SLSA provenance is
+expected to identify the protected default-branch workflow context; the build
+jobs separately check out the requested annotated tag. The missing check was
+an independent comparison of the exact source commit recorded in the
+CycloneDX SBOM and offline bundle metadata before attestation. PR #379 adds a
+fail-closed requirement that manual recovery run on the current protected
+default-branch SHA, verifies that the build checkout equals the peeled tag
+commit, and compares SBOM/offline metadata for the exact tag, commit, repository,
+version, and workflow run before signing. After it merges, dispatch validation
+against `main` with `tag=v0.1.0` and `publish=false`; verify the resulting
+attestations against the workflow context and the exact-tag metadata. Do not
+attempt a Gateway dispatch against the immutable tag ref: its workflow
+revision predates the required Gateway run-correlation input.
+
+The repository's Gateway capability contract still classifies Python/PyPI
+release as `RELEASE_NOT_IMPLEMENTED` until a protected `release-approval`
+Environment with an independent required reviewer and Prevent self-review, a
+default-branch-only deployment policy, protected tag rules, and a separate
+single-repository Release App with only Contents:write and Metadata:read are
+verified. Do not substitute the existing `pypi` Trusted Publishing environment
+for those controls. Only after these prerequisites and exact-tag evidence are
+verified may the manual publish path be used with `publish=true`,
+`confirm_tag` exactly matching `tag`, and the approved Gateway dispatch. Do not
+delete or retarget the tag.
 
 This document does not authorize or imply a new release; every future release still
 requires exact-candidate CI and its applicable authorization.

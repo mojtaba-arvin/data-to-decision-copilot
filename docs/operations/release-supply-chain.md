@@ -12,6 +12,32 @@ The Docker Buildx workflow separately emits image SBOM and provenance
 attestations for the immutable image build. Do not treat either attestation as
 proof of bit-for-bit reproducible builds.
 
+## Exact release source identity
+
+The SLSA provenance attestation derives its source identity from the workflow
+run context (`github.ref` and `github.sha`), not merely from a later checkout
+step. For Gateway manual recovery, the workflow is intentionally dispatched on
+the current protected default branch and checks out the existing annotated
+release tag for the build. The SLSA provenance therefore identifies the trusted
+workflow revision; it is not, by itself, the tag-source assertion.
+
+The exact release source is separately bound by the CycloneDX SBOM properties
+(`d2d:release-tag`, `d2d:source-commit`, and `d2d:source-repository`) and the
+offline bundle's `build-metadata.json` (`release_tag`, `source_commit`,
+`source_repository`, `package_version`, and `workflow_run_id`). Before any
+attestation is created, the workflow verifies that the checked-out commit is
+the peeled annotated tag commit and that the SBOM/offline metadata agree on the
+same tag, commit, repository, version, and workflow run. The signed SBOM
+attestation binds the SBOM to the wheel/sdist; the offline bundle attestation
+binds the archive containing the source metadata. Independent verification
+must check both the workflow identity and these exact-tag metadata fields.
+
+For manual recovery, dispatch against the protected default branch with
+`tag=v0.1.0` and `publish=false`. Do not dispatch the immutable tag ref through
+Gateway: its older workflow definition predates the required Gateway run
+correlation input. A successful build or attestation verification without the
+exact-tag metadata checks must not be promoted into a release-success claim.
+
 ## Verify Python artifact provenance
 
 Download the wheel, source distribution, SBOM, and checksum sidecar from the
@@ -54,8 +80,9 @@ dependency manifest, build metadata (source commit, workflow run/attempt,
 runner, architecture, and Python patch version), verifier, public Engine
 quickstart acceptance example, operator guide, and an inner checksum manifest. The offline consumer job exercises the same
 no-index install and CLI journey without checking out source. The offline
-bundle's provenance attestation binds the outer archive digest to the tagged
-source/workflow; its inner hashes bind the contents.
+bundle's provenance attestation binds the outer archive digest to the
+workflow run; embedded build metadata binds the contents to the exact tag
+source, and inner hashes bind the files.
 
 ## Verify container image attestations
 
