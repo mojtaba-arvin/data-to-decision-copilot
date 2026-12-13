@@ -39,13 +39,27 @@ def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> Non
     assert "inputs.gateway_request_id" in run_name
 
 
-def test_release_workflow_context_matches_exact_annotated_tag() -> None:
+def test_manual_release_dispatch_uses_current_default_branch_context() -> None:
     workflow = _workflow_text()
 
-    assert 'if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]' in workflow
-    assert 'if [[ "$GITHUB_SHA" != "$tagged_commit" ]]' in workflow
-    assert "Workflow must run against the exact release tag ref" in workflow
-    assert "Workflow context SHA must equal the annotated release tag commit" in workflow
+    assert 'DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}' in workflow
+    assert 'if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]' in workflow
+    assert 'test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"' in workflow
+    assert 'test "$GITHUB_SHA" = "$default_branch_sha"' in workflow
+    assert 'test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"' in workflow
+    assert 'test "$GITHUB_SHA" = "$tagged_commit"' in workflow
+
+
+def test_release_metadata_binds_exact_tag_commit_to_sbom_and_offline_bundle() -> None:
+    workflow = _workflow_text()
+
+    assert '"release_tag": os.environ["RELEASE_TAG"]' in workflow
+    assert '"source_repository": os.environ["GITHUB_REPOSITORY"]' in workflow
+    assert "Verify SBOM and offline metadata bind the exact release tag source" in workflow
+    assert 'properties.get("d2d:source-commit"' in workflow
+    assert 'metadata.get("source_commit") != source_commit' in workflow
+    assert 'metadata.get("release_tag") != release_tag' in workflow
+    assert 'metadata.get("workflow_run_id")' in workflow
 
 
 def test_release_attestations_are_independently_verified_and_fail_closed() -> None:
