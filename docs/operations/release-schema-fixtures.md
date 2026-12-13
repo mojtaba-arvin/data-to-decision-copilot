@@ -32,7 +32,7 @@ migration tests.
 
 A published release is required before this workflow can produce the
 historical baseline. The workflow verifies the downloaded wheel against the
-PyPI JSON digest and records the peeled source commit from the exact checked-out
+PyPI JSON digest and records the peeled source commit from the exact fetched
 tag, not the manual-dispatch workflow SHA. Do not manually fabricate or label
 fixtures as prior release data before the release tag exists. The first
 release's schema versions become the starting point for the upgrade matrix;
