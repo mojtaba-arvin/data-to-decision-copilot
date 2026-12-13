@@ -112,6 +112,7 @@ jobs:
       contents: read
     outputs:
       is_alpha: ${{ steps.release-classification.outputs.is_alpha }}
+      tagged_commit: ${{ needs.verify-release-ref.outputs.tagged_commit }}
     steps:
       - name: Check out tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -271,7 +272,7 @@ jobs:
 
   attest:
     name: Attest Python and offline release artifacts
-    needs: [build]
+    needs: [build, verify-release-ref]
     if: needs.build.outputs.is_alpha != 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -298,6 +299,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
           EXPECTED_REPOSITORY: ${{ github.repository }}
+          EXPECTED_TAG_COMMIT: ${{ needs.verify-release-ref.outputs.tagged_commit }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -317,6 +319,9 @@ jobs:
               if isinstance(item, dict) and isinstance(item.get("name"), str)
           }
           source_commit = properties.get("d2d:source-commit", "")
+          expected_tag_commit = os.environ["EXPECTED_TAG_COMMIT"]
+          if source_commit != expected_tag_commit:
+              raise SystemExit("SBOM source commit does not equal the verified annotated tag commit")
           if properties.get("d2d:release-tag") != release_tag:
               raise SystemExit("SBOM release tag does not match the requested tag")
           if properties.get("d2d:source-repository") != expected_repository:
@@ -330,7 +335,7 @@ jobs:
           with tarfile.open(archives[0], "r:gz") as archive:
               matches = [
                   member for member in archive.getmembers()
-                  if member.isfile() and member.name.rstrip("./").endswith("build-metadata.json")
+                  if member.isfile() and member.name.split("/")[-1] == "build-metadata.json"
               ]
               if len(matches) != 1:
                   raise SystemExit("offline bundle must contain exactly one build-metadata.json")
@@ -340,7 +345,10 @@ jobs:
               metadata = json.load(stream)
 
           expected_version = release_tag.removeprefix("v")
-          if metadata.get("source_commit") != source_commit:
+          component = sbom.get("metadata", {}).get("component", {})
+          if component.get("version") != expected_version:
+              raise SystemExit("SBOM package version differs from the requested tag")
+          if metadata.get("source_commit") != expected_tag_commit:
               raise SystemExit("offline bundle source commit differs from the signed SBOM source commit")
           if metadata.get("release_tag") != release_tag:
               raise SystemExit("offline bundle release tag differs from the requested tag")
