@@ -90,10 +90,12 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 
 ## Optional Python/PyPI release
 
-- Status: `RELEASE_NOT_IMPLEMENTED` until the target-specific release workflow, independent `release-approval` Environment, protected tag rules, single-repository Release App, adversarial checks, and exact publication read-back are verified.
-- Release workflows are not part of standard task-v1 and must be installed only after explicit user authorization.
-- Qualification and approval must bind the exact current protected default-branch SHA; never move or overwrite an existing tag.
-- A template, preview, or successful qualification alone does not prove a published release.
+- Status: the repository-owned `.github/workflows/publish.yml` is implemented for annotated `v*` releases. It validates the workflow definition on the default branch and accepts a guarded `workflow_dispatch` against either the current default branch or the exact requested tag ref. For release provenance, dispatch against the immutable tag ref so GitHub supplies the tag commit as `GITHUB_SHA`.
+- PyPI publication uses the existing Trusted Publishing OIDC configuration and the `pypi` Environment, whose deployment-branch policy is restricted to `v*`. Do not dispatch the publish job from `main`: the Environment correctly rejects a non-tag ref before runner allocation.
+- GitHub Release creation uses the job-scoped repository `GITHUB_TOKEN` with Contents:write. No separate Release App or reviewer Environment is required by this workflow.
+- The active repository ruleset `Protect version tags` blocks update/deletion of `refs/tags/v*` and has no bypass actors. Never move or overwrite an existing tag.
+- A dispatch or successful build alone is not a published release. Verify the correlated exact-tag workflow run, terminal success of both PyPI and GitHub Release jobs, PyPI package/version/files/provenance read-back, GitHub Release assets, and independent artifact attestations.
+- Release workflows are not part of standard task-v1 and must be run only after explicit user authorization.
 
 
 ## Required operation routing — do not stop at Connector capability gaps

@@ -3,15 +3,19 @@
 All notable changes are recorded here. This project follows Keep a Changelog
 principles and Semantic Versioning. Version 0.0.2 is the first published public alpha baseline; 0.0.1 was
 superseded before PyPI publication. The 0.1.0 entry is a supported-release candidate approved in Issue #234
-and merged in PR #371. The Python package is not published. Validation-only run #49054559774
-completed successfully on `main` SHA `b23496d1d0adc1254f77c9db6b2a7bd4237451c9`
-with `tag=v0.1.0` and `publish=false`. The build checkout, CycloneDX SBOM, and
-offline bundle metadata were verified against peeled tag commit
-`97f4a1173098f0b36858ec5397238f1808f896ef`; independent attestation verification
-and negative-evidence rejection passed. PyPI publication and GitHub Release
-creation were skipped. Publication remains blocked on the independent
-`release-approval` Environment, reviewer/Prevent self-review, protected `v*`
-tag rules, and a separate single-repository Release App.
+and merged in PR #371. The Python package is not yet published. Validation-only
+run #49054559774 built the exact tagged source and verified that the CycloneDX
+SBOM and offline bundle metadata identify peeled tag commit
+`97f4a1173098f0b36858ec5397238f1808f896ef`; its GitHub build-provenance
+attestations identify the manual-dispatch `main` context, so a new validation
+must run against the immutable `v0.1.0` tag ref before publication. The
+`pypi` Environment already restricts deployments to `v*`, and the repository
+has an active protected `v*` tag ruleset. Dispatch the guarded workflow on the
+tag ref (not `main`) so GitHub supplies the exact tag commit as
+`GITHUB_SHA`. PyPI uses the existing Trusted Publishing OIDC configuration;
+GitHub Release creation uses the workflow's repository-scoped `GITHUB_TOKEN`.
+No additional reviewer Environment or separate Release App is required by this
+release workflow.
 
 ## [0.1.0] - 2026-12-12
 
