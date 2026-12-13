@@ -12,6 +12,20 @@ The Docker Buildx workflow separately emits image SBOM and provenance
 attestations for the immutable image build. Do not treat either attestation as
 proof of bit-for-bit reproducible builds.
 
+## Exact release source identity
+
+The attestation actions derive source identity from the workflow run context
+(`github.ref` and `github.sha`), not merely from a later checkout step. A manual
+`workflow_dispatch` that runs on `main` but checks out `v0.1.0` can therefore
+produce attestations whose source identity names `main`, even though the
+artifact bytes came from the tag. Such a run is not accepted as exact-tag release
+evidence. Dispatch the workflow with `ref=v0.1.0` and `tag=v0.1.0`; require the
+run ref to be `refs/tags/v0.1.0` and the run SHA to equal the annotated tag's
+peeled commit. The release workflow enforces this equality before building.
+
+A successful build or attestation verification on a different workflow ref/SHA
+must not be promoted into a release-success claim.
+
 ## Verify Python artifact provenance
 
 Download the wheel, source distribution, SBOM, and checksum sidecar from the
