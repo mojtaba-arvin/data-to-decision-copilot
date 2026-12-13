@@ -39,17 +39,21 @@ def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> Non
     assert "inputs.gateway_request_id" in run_name
 
 
-def test_manual_release_dispatch_uses_current_default_branch_context() -> None:
+def test_manual_release_dispatch_accepts_default_branch_or_exact_tag_context() -> None:
     workflow = _workflow_text()
 
     assert 'DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}' in workflow
     assert 'if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]' in workflow
-    assert 'test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"' in workflow
+    assert 'if [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]' in workflow
+    assert 'elif [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]]' in workflow
     assert 'test "$GITHUB_SHA" = "$default_branch_sha"' in workflow
-    assert 'test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"' in workflow
     assert 'test "$GITHUB_SHA" = "$tagged_commit"' in workflow
+    assert 'Manual recovery must target either the protected default branch or the exact requested release tag.' in workflow
+    assert 'test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"' in workflow
     assert 'tagged_commit: ${{ steps.validate.outputs.tagged_commit }}' in workflow
     assert 'EXPECTED_TAG_COMMIT: ${{ needs.verify-release-ref.outputs.tagged_commit }}' in workflow
+    assert 'SOURCE_REF: ${{ github.ref }}' in workflow
+    assert 'SOURCE_DIGEST: ${{ github.sha }}' in workflow
     assert 'test "$SOURCE_COMMIT" = "$EXPECTED_TAG_COMMIT"' in workflow
 
 
