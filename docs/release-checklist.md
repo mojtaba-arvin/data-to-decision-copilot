@@ -22,15 +22,19 @@ attestation action with generic `actions/attest` for the CycloneDX predicate.
 PR #377 adds independent verification of provenance/SBOM attestations and
 negative checks for artifact substitution, wrong tag/commit, repository or
 workflow identity, and missing evidence. Validation-only run #49013590279
-completed those checks, but was dispatched against `main` SHA
-`e8c691fd4611058a4aa21ca7195c1de19e175b83` while checking out the tag commit
-`97f4a1173098f0b36858ec5397238f1808f896ef`. Because the attestation actions use
-the workflow context `github.ref` and `github.sha`, this is not accepted as
-exact-tag provenance. The release workflow now rejects any run whose context
-ref/SHA does not match the annotated `v0.1.0` tag commit. After this guard
-merges, run validation with `publish=false` and dispatch ref `v0.1.0` (not
-`main`); verify the run SHA equals the tag target and independently verify the
-resulting wheel, sdist, SBOM, and offline-bundle attestations.
+completed those checks. For Gateway manual recovery, SLSA provenance is
+expected to identify the protected default-branch workflow context; the build
+jobs separately check out the requested annotated tag. The missing check was
+an independent comparison of the exact source commit recorded in the
+CycloneDX SBOM and offline bundle metadata before attestation. PR #379 adds a
+fail-closed requirement that manual recovery run on the current protected
+default-branch SHA, verifies that the build checkout equals the peeled tag
+commit, and compares SBOM/offline metadata for the exact tag, commit, repository,
+version, and workflow run before signing. After it merges, dispatch validation
+against `main` with `tag=v0.1.0` and `publish=false`; verify the resulting
+attestations against the workflow context and the exact-tag metadata. Do not
+attempt a Gateway dispatch against the immutable tag ref: its workflow
+revision predates the required Gateway run-correlation input.
 
 The repository's Gateway capability contract still classifies Python/PyPI
 release as `RELEASE_NOT_IMPLEMENTED` until a protected `release-approval`
