@@ -3,14 +3,15 @@
 All notable changes are recorded here. This project follows Keep a Changelog
 principles and Semantic Versioning. Version 0.0.2 is the first published public alpha baseline; 0.0.1 was
 superseded before PyPI publication. The 0.1.0 entry is a supported-release candidate approved in Issue #234
-and merged in PR #371. The Python package is not published. Validation-only run #49013590279
-completed artifact attestation and independent verification. Its SLSA
-provenance identifies the protected `main` workflow context used for Gateway
-manual recovery; the remaining gap was that the workflow did not independently
-compare the exact tag commit in the CycloneDX SBOM with the offline bundle's
-build metadata before attestation. The release workflow now verifies that both
-records bind to the same peeled tag commit, repository, version, and workflow
-run before signing. A fresh validation run is still required.
+and merged in PR #371. The Python package is not published. Validation-only run #49054559774
+completed successfully on `main` SHA `b23496d1d0adc1254f77c9db6b2a7bd4237451c9`
+with `tag=v0.1.0` and `publish=false`. The build checkout, CycloneDX SBOM, and
+offline bundle metadata were verified against peeled tag commit
+`97f4a1173098f0b36858ec5397238f1808f896ef`; independent attestation verification
+and negative-evidence rejection passed. PyPI publication and GitHub Release
+creation were skipped. Publication remains blocked on the independent
+`release-approval` Environment, reviewer/Prevent self-review, protected `v*`
+tag rules, and a separate single-repository Release App.
 
 ## [0.1.0] - 2026-12-12
 
