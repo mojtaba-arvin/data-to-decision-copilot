@@ -2,9 +2,9 @@
 
 An embeddable, evidence-first Python analytics and decision engine. Turn natural-language questions over governed data into bounded, read-only queries with verifiable evidence and explicit decision traces.
 
-> **Published package:** `0.0.2` remains the current PyPI/GitHub alpha. The `main` branch and GHCR `latest` image now contain the forthcoming `0.1.0` Beta candidate, including the authenticated browser/Compose host and optional remote MCP host. The v0.1.0 support matrix and release notes were approved and merged in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371) as `8c0d62a9cb0e44f6de76dddf9b9da3d9961440eb`. The `v0.1.0` tag now exists and the Docker image is published with digest-bound SBOM/provenance. PR #373 fixed the artifact-upload path defect from the first tag-triggered run, and PR #376 replaced the unsupported SPDX-specific SBOM action with generic CycloneDX predicate attestation. Validation-only run [#49054559774](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49054559774) completed successfully on `main` SHA `b23496d1d0adc1254f77c9db6b2a7bd4237451c9`, with `tag=v0.1.0` and `publish=false`. It verified that the build checkout, CycloneDX SBOM, and offline bundle metadata bind to the peeled tag commit `97f4a1173098f0b36858ec5397238f1808f896ef`; independent provenance/SBOM verification and negative-evidence rejection both passed. PyPI publication and GitHub Release creation were skipped. The tag and package remain unchanged; publication still requires the independent `release-approval` Environment, reviewer/Prevent self-review, protected `v*` tag rules, and a separate single-repository Release App. The published `0.0.2` wheel does not contain the later host/Compose features.
+> **Current published release:** [`0.1.0` Beta on PyPI](https://pypi.org/project/data-to-decision-copilot/0.1.0/) and [GitHub Release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.1.0), published 2026-12-13 from immutable tag `v0.1.0` (source commit `97f4a1173098f0b36858ec5397238f1808f896ef`). The release includes the authenticated browser/Compose host and optional remote MCP host. Publication run [#49141635315](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49141635315) built and smoke-tested wheel/sdist, generated the offline bundle and CycloneDX SBOM, independently verified attestations and negative-evidence rejection, published both PyPI files with Trusted Publishing attestations, and created the GitHub Release assets. The release's SLSA build-provenance identity records the guarded `main` workflow invocation; signed CycloneDX attestations on the distribution artifacts and offline-bundle metadata bind them to the exact `v0.1.0` tag commit. `0.0.2` remains the historical public alpha baseline. The Engine remains DuckDB-backed; PostgreSQL, multi-replica/active-active operation, and autonomous/model-generated decisions are not included.
 
-> **Published package 0.0.2:** Install `data-to-decision-copilot==0.0.2` using the [alpha installation guide](docs/installation/pypi-alpha.md). This released wheel provides the DuckDB-backed Python Engine, bounded read-only queries, evidence and trace journals, CLI, REST, local MCP tools, and browser UI; it does not include the later authenticated browser/MCP reference host. The `main` branch and current GHCR `latest` image add an optional first-party browser host with first-admin bootstrap, secure sessions, local user lifecycle, CSRF/Host/Origin checks, and role authorization, plus an opt-in Streamable HTTP MCP host using OAuth 2.1 client credentials, resource-bound tokens, server-derived tenant identity, scoped tools, and credential revocation. These newer host features are integrated in the clean-machine Compose path and are included in the approved v0.1.0 Beta candidate merged in [PR #371](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/371); they are not yet part of a published Python package release. The Engine remains DuckDB-backed; PostgreSQL connectivity is not included. The optional tenant-resource registry and authenticated host keep one active process per tenant data root; adversarial cross-tenant acceptance is complete in [#236](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/236). Cross-process/multi-replica fencing and crash/network-partition behavior remain unimplemented in [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276); active/active is unsupported. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. Linux deployments can explicitly select the additional Docker worker backend with `--sandbox-image` and an immutable local image ID; see [the Docker sandbox operations guide](docs/operations/docker-sandbox.md). That boundary requires a trusted local Docker Engine, whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. Autonomous/model-generated decision planning is excluded from current scope; [#31](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/31) and [#35](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/35) were closed as not planned.
+> **Install the published Beta:** `python -m pip install "data-to-decision-copilot==0.1.0"` using the [0.1.0 installation guide](docs/installation/pypi-beta.md). This release provides the public DuckDB-backed Python Engine, bounded read-only queries, evidence and trace journals, CLI, REST, local MCP tools, the optional authenticated browser host, and the optional OAuth 2.1 Streamable HTTP MCP host. The Compose reference host includes first-admin bootstrap, secure sessions, local user lifecycle, CSRF/Host/Origin checks, role authorization, resource-bound MCP tokens, server-derived tenant identity, scoped tools, and credential revocation. The supported deployment remains bounded: Python 3.13, Linux x86_64 for the offline bundle, one active process per tenant data root, no PostgreSQL backend, no multi-replica/active-active topology, and no autonomous/model-generated decision planning. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. The Linux Docker worker backend requires a trusted local Docker Engine whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. See [the Docker sandbox operations guide](docs/operations/docker-sandbox.md), [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276), and [#31/#35](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/31).
 
 ## Try it locally with Docker (no Git or Python required)
 
@@ -53,10 +53,10 @@ CSV/Parquet import workflow.
 ## Use the Python package
 
 The package exposes the `d2d` command (Python 3.13+). Install the published
-alpha distribution in a clean environment:
+Beta distribution in a clean environment:
 
 ```bash
-python -m pip install "data-to-decision-copilot==0.0.2"
+python -m pip install "data-to-decision-copilot==0.1.0"
 d2d demo --output ./analytics.duckdb
 d2d schema --catalog ./analytics.duckdb
 d2d query --catalog ./analytics.duckdb --question "count rows in sales"
@@ -66,12 +66,12 @@ The demo creates synthetic data and refuses to overwrite an existing catalog.
 No model or API key is required for the deterministic rules provider. If the
 PyPI index has not propagated in your region yet, use `python -m pip install .`
 from a checkout of the tagged source as a temporary fallback. See the
-[0.0.2 installation guide](docs/installation/pypi-alpha.md) and
-[GitHub alpha release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.0.2).
+[0.1.0 installation guide](docs/installation/pypi-beta.md) and
+[GitHub v0.1.0 release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.1.0).
 
-### Embed the Python Engine (0.0.2)
+### Embed the Python Engine (0.1.0)
 
-The public facade is included in the published 0.0.2 wheel. Install the release in a clean environment:
+The public facade is included in the published 0.1.0 Beta wheel. Install the release in a clean environment:
 
 ```bash
 python -m pip install "data-to-decision-copilot==0.0.2"
@@ -82,7 +82,7 @@ The runnable [Python quickstart](examples/python/quickstart.py) uses only public
 d2d imports, persists query evidence, retrieves it, and verifies the evidence
 and trace journals. The same script is executed against the installed wheel in
 CI. See the [public Engine API guide](docs/python-engine-api.md) for sync/async
-semantics, capabilities, lifecycle, and current limitations. The 0.0.2 API is
+semantics, capabilities, lifecycle, and current limitations. The 0.1.0 API is
 DuckDB-only per public Engine instance. Structural adapter protocols are
 available, but PostgreSQL and third-party Engine backends are not supported.
 
@@ -90,7 +90,7 @@ available, but PostgreSQL and third-party Engine backends are not supported.
 
 A complete, executable example lives in
 [`examples/fastapi/`](examples/fastapi/). It wraps the current DuckDB-backed
-alpha service in a FastAPI host; it is not a stable public Engine API:
+DuckDB-backed reference service in a FastAPI host; it is not a replacement for the public Engine API:
 
 ```bash
 python -m pip install "fastapi>=0.115,<1" "uvicorn>=0.30,<1"
