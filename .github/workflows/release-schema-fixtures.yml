@@ -1,63 +1,118 @@
 name: Release schema fixtures
 
+run-name: ${{ inputs.gateway_request_id || github.event.release.tag_name || inputs.tag }}
+
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact published release tag to use as the fixture baseline
+        required: true
+        type: string
+      gateway_request_id:
+        description: Gateway correlation identifier
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-schema-fixtures-${{ github.event.release.tag_name }}
+  group: release-schema-fixtures-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   capture:
-    if: ${{ github.event.release.prerelease == false }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false }}
     name: Capture immutable schema fixtures from published release
     runs-on: ubuntu-24.04
     steps:
       - name: Check out the exact published tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
           fetch-depth: 1
+
+      - name: Resolve release source identity
+        id: source
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          source_commit="$(git rev-parse HEAD)"
+          test "$(git cat-file -t "$source_commit")" = commit
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$source_commit" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: pyproject.toml
-
-      - name: Build exact release wheel
-        run: uv build --wheel --out-dir dist
-
-      - name: Install only the release wheel
+      - name: Download the exact published PyPI wheel
+        id: wheel
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
         run: |
+          version="${RELEASE_TAG#v}"
+          mkdir -p dist
+          python -m pip download --no-deps --only-binary=:all: \
+            "data-to-decision-copilot==$version" --dest dist
           wheel="$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
           test -n "$wheel"
-          python -m pip install "$wheel"
-          echo "RELEASE_WHEEL=$wheel" >> "$GITHUB_ENV"
+          python - "$version" "$wheel" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import sys
+          import urllib.request
+
+          version, wheel_name = sys.argv[1:]
+          wheel = pathlib.Path(wheel_name)
+          with urllib.request.urlopen(
+              f"https://pypi.org/pypi/data-to-decision-copilot/{version}/json",
+              timeout=30,
+          ) as response:
+              metadata = json.load(response)
+          matches = [
+              item for item in metadata["urls"]
+              if item["filename"] == wheel.name and item["packagetype"] == "bdist_wheel"
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f"expected exactly one published wheel entry for {wheel.name}")
+          expected = matches[0]["digests"]["sha256"]
+          actual = hashlib.sha256(wheel.read_bytes()).hexdigest()
+          if actual != expected:
+              raise SystemExit("downloaded wheel SHA-256 does not match the PyPI release metadata")
+          print(f"Verified published PyPI wheel {wheel.name}: sha256:{actual}")
+          PY
+          echo "release_wheel=$wheel" >> "$GITHUB_OUTPUT"
+
+      - name: Install only the published release wheel
+        shell: bash
+        env:
+          RELEASE_WHEEL: ${{ steps.wheel.outputs.release_wheel }}
+        run: python -m pip install "$RELEASE_WHEEL"
 
       - name: Capture and verify release-owned fixtures
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.source_commit }}
+          RELEASE_WHEEL: ${{ steps.wheel.outputs.release_wheel }}
         run: |
           python scripts/capture_release_schema_fixtures.py \
             --release-tag "$RELEASE_TAG" \
+            --source-commit "$SOURCE_COMMIT" \
             --wheel "$RELEASE_WHEEL" \
             --output release-schema-fixtures
 
       - name: Package fixture set and checksums
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
         run: |
           archive="release-schema-fixtures-$RELEASE_TAG.tar.gz"
           tar -czf "$archive" -C release-schema-fixtures .
@@ -67,7 +122,7 @@ jobs:
       - name: Attach fixture archive without overwriting existing release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
         run: |
           gh release upload "$RELEASE_TAG" "$FIXTURE_ARCHIVE" "$FIXTURE_ARCHIVE.sha256" \
             --repo "$GITHUB_REPOSITORY"
