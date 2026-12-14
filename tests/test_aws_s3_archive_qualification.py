@@ -102,3 +102,33 @@ def test_public_principal_lists_are_rejected() -> None:
         }],
     }
     assert not has_no_public_allow(policy)
+
+
+def test_aws_s3_qualification_cli_accepts_canonical_object_lock_modes() -> None:
+    import pytest
+
+    from scripts.aws_s3_archive_qualification import _build_parser
+
+    common = [
+        "--bucket", "archive-bucket",
+        "--prefix", "archives",
+        "--region", "us-east-1",
+        "--guard-account-id", "111122223333",
+        "--admin-profile", "archive-admin",
+        "--workload-profile", "workload",
+        "--workload-admin-profile", "workload-admin",
+        "--workload-role-arn", "arn:aws:iam::444455556666:role/archive-writer",
+        "--cloudtrail-trail-arn", "arn:aws:cloudtrail:us-east-1:111122223333:trail/archive",
+        "--object-lock-days", "30",
+        "--age-recipient", "age1example",
+        "--age-identity-file", "identity.txt",
+        "--restore-output", "restore-output",
+        "--report-output", "report.json",
+    ]
+
+    for mode in ("GOVERNANCE", "COMPLIANCE"):
+        parsed = _build_parser().parse_args([*common, "--object-lock-mode", mode])
+        assert parsed.object_lock_mode == mode
+
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args([*common, "--object-lock-mode", "governance"])
