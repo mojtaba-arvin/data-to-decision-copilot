@@ -82,7 +82,7 @@ def _create_synthetic_runtime(root: Path) -> tuple[Path, Path, Path, Path]:
     return catalog, evidence, traces, history
 
 
-def main() -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--prefix", required=True)
@@ -93,13 +93,17 @@ def main() -> int:
     parser.add_argument("--workload-admin-profile", required=True)
     parser.add_argument("--workload-role-arn", required=True)
     parser.add_argument("--cloudtrail-trail-arn", required=True)
-    parser.add_argument("--object-lock-mode", choices=("governance", "compliance", "none"), required=True)
+    parser.add_argument("--object-lock-mode", choices=("GOVERNANCE", "COMPLIANCE", "none"), required=True)
     parser.add_argument("--object-lock-days", type=int, default=0)
     parser.add_argument("--age-recipient", required=True)
     parser.add_argument("--age-identity-file", type=Path, required=True)
     parser.add_argument("--restore-output", type=Path, required=True)
     parser.add_argument("--report-output", type=Path, required=True)
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = _build_parser().parse_args()
 
     if args.object_lock_mode == "none" and args.object_lock_days != 0:
         raise SystemExit("--object-lock-days must be 0 when object-lock-mode is none")
