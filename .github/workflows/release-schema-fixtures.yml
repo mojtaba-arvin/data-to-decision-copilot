@@ -47,6 +47,33 @@ jobs:
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "source_commit=$source_commit" >> "$GITHUB_OUTPUT"
 
+      - name: Verify the exact tag belongs to a published stable GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+        run: |
+          metadata_file="$RUNNER_TEMP/release-metadata.json"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,isDraft,isPrerelease,publishedAt > "$metadata_file"
+          python - "$RELEASE_TAG" "$metadata_file" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          expected_tag, metadata_path = sys.argv[1:]
+          metadata = json.loads(pathlib.Path(metadata_path).read_text(encoding="utf-8"))
+          if metadata.get("tagName") != expected_tag:
+              raise SystemExit("GitHub Release tag does not match the requested fixture tag")
+          if metadata.get("isDraft") is not False:
+              raise SystemExit("schema fixtures require a published, non-draft GitHub Release")
+          if metadata.get("isPrerelease") is not False:
+              raise SystemExit("schema fixtures cannot be captured from a prerelease")
+          if not metadata.get("publishedAt"):
+              raise SystemExit("schema fixtures require a published GitHub Release timestamp")
+          print(f"Verified published stable GitHub Release: {expected_tag}")
+          PY
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
