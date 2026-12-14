@@ -5,7 +5,6 @@ object and never deletes any remote object or version.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import tempfile
@@ -17,6 +16,7 @@ from uuid import uuid4
 
 import duckdb
 
+from d2d.aws_s3_qualification_cli import build_parser
 from d2d.aws_s3_qualification_checks import (
     check_object_lock,
     has_abort_incomplete_multipart,
@@ -80,30 +80,6 @@ def _create_synthetic_runtime(root: Path) -> tuple[Path, Path, Path, Path]:
     history_store = SQLiteQueryHistoryStore(history)
     history_store.close()
     return catalog, evidence, traces, history
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bucket", required=True)
-    parser.add_argument("--prefix", required=True)
-    parser.add_argument("--region", required=True)
-    parser.add_argument("--guard-account-id", required=True)
-    parser.add_argument("--admin-profile", required=True)
-    parser.add_argument("--workload-profile", required=True)
-    parser.add_argument("--workload-admin-profile", required=True)
-    parser.add_argument("--workload-role-arn", required=True)
-    parser.add_argument("--cloudtrail-trail-arn", required=True)
-    parser.add_argument(
-        "--object-lock-mode",
-        choices=("GOVERNANCE", "COMPLIANCE", "none"),
-        required=True,
-    )
-    parser.add_argument("--object-lock-days", type=int, default=0)
-    parser.add_argument("--age-recipient", required=True)
-    parser.add_argument("--age-identity-file", type=Path, required=True)
-    parser.add_argument("--restore-output", type=Path, required=True)
-    parser.add_argument("--report-output", type=Path, required=True)
-    return parser
 
 
 def main() -> int:
