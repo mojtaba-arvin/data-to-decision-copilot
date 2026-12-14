@@ -1,6 +1,6 @@
 # ADR 0018: Initial database schema baseline and migration contract
 
-- Status: Accepted for the first supported `v0.1.0` Beta candidate; immutable release fixtures remain post-publication work
+- Status: Accepted; the published `v0.1.0` fixture baseline is captured, and subsequent stable releases are gated against prior fixtures
 - Date: 2026-11-30 (status reconciled 2026-12-13)
 - Related: Issue #136
 
@@ -33,7 +33,7 @@ DuckDB catalogs are external source data, opened read-only by the application. T
 
 ## Consequences
 
-The application-owned stores now have a consistent version marker. Query history receives an additive 0 → 1 migration; Evidence and DecisionTrace already carry version 1. DuckDB source files remain read-only and outside the application's migration boundary. The first release's immutable fixtures and full migration/rollback matrix remain release-gated work tracked by Issue #136.
+The application-owned stores now have a consistent version marker. Query history receives an additive 0 → 1 migration; Evidence and DecisionTrace already carry version 1. DuckDB source files remain read-only and outside the application's migration boundary. The v0.1.0 immutable fixtures are retained on the release. The candidate publish workflow verifies every earlier stable fixture with the candidate package, including open, integrity, paired-journal backup/restore, and query-history backup/restore. Issue #136 remains open as a rolling gate until a subsequent stable release passes this compatibility workflow.
 
 
 ## Existing-store open contract
