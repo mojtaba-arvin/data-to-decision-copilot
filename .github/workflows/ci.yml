@@ -44,6 +44,22 @@ jobs:
         run: uv sync --locked --all-groups --extra mcp
       - name: Run repository gates through Makefile
         run: make check
+      - name: Verify the published v0.1.0 schema fixture against current code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fixture_dir="$RUNNER_TEMP/v0.1.0-schema-fixture"
+          mkdir -p "$fixture_dir"
+          gh release download v0.1.0 --repo "$GITHUB_REPOSITORY" \
+            --pattern "release-schema-fixtures-v0.1.0.tar.gz" \
+            --pattern "release-schema-fixtures-v0.1.0.tar.gz.sha256" \
+            --dir "$fixture_dir"
+          uv run --locked python -m d2d.release_schema_compatibility \
+            --archive "$fixture_dir/release-schema-fixtures-v0.1.0.tar.gz" \
+            --checksum "$fixture_dir/release-schema-fixtures-v0.1.0.tar.gz.sha256" \
+            --release-tag v0.1.0 \
+            --work-parent "$RUNNER_TEMP/schema-fixture-compatibility"
       - name: Record tested wheel and source distribution digests
         if: success()
         run: |

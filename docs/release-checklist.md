@@ -273,6 +273,7 @@ recovery procedure is documented in
 - [ ] Freeze immutable fixtures from the first supported release and verify
   upgrade/open/backup/restore behavior against those exact artifacts.
 - [ ] Upgrade tests cover databases created by the previous supported release.
+- [ ] The exact-candidate publish workflow verifies every earlier stable release fixture archive and completes journal/query-history backup and restore checks before PyPI publication.
 - [ ] Offline installation is verified on each published OS/architecture/Python
   combination, including required native dependencies.
 
