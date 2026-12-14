@@ -132,3 +132,78 @@ def test_aws_s3_qualification_cli_accepts_canonical_object_lock_modes() -> None:
 
     with pytest.raises(SystemExit):
         build_parser().parse_args([*common, "--object-lock-mode", "governance"])
+
+def test_tls_deny_rejects_lookalike_bucket_and_incomplete_coverage() -> None:
+    base = {
+        "Effect": "Deny",
+        "Principal": "*",
+        "Action": "s3:*",
+        "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+    }
+    lookalike = {
+        "Statement": [{
+            **base,
+            "Resource": [
+                "arn:aws:s3:::archive-bucket-evil",
+                "arn:aws:s3:::archive-bucket-evil/*",
+            ],
+        }],
+    }
+    missing_objects = {
+        "Statement": [{
+            **base,
+            "Resource": "arn:aws:s3:::archive-bucket",
+        }],
+    }
+    missing_bucket = {
+        "Statement": [{
+            **base,
+            "Resource": "arn:aws:s3:::archive-bucket/*",
+        }],
+    }
+
+    assert not has_tls_deny(lookalike, "arn:aws:s3:::archive-bucket")
+    assert not has_tls_deny(missing_objects, "arn:aws:s3:::archive-bucket")
+    assert not has_tls_deny(missing_bucket, "arn:aws:s3:::archive-bucket")
+
+
+def test_tls_deny_requires_s3_actions_and_false_transport_condition() -> None:
+    statement = {
+        "Effect": "Deny",
+        "Principal": "*",
+        "Action": "s3:GetObject",
+        "Resource": [
+            "arn:aws:s3:::archive-bucket",
+            "arn:aws:s3:::archive-bucket/*",
+        ],
+        "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+    }
+    assert not has_tls_deny(
+        {"Statement": [statement]}, "arn:aws:s3:::archive-bucket"
+    )
+
+    statement["Action"] = "s3:*"
+    statement["Condition"] = {
+        "Bool": {"aws:SecureTransport": "false"},
+        "BoolIfExists": {"aws:SecureTransport": "true"},
+    }
+    assert not has_tls_deny(
+        {"Statement": [statement]}, "arn:aws:s3:::archive-bucket"
+    )
+
+
+def test_tls_deny_accepts_bool_if_exists_and_exact_resources() -> None:
+    policy = {
+        "Statement": [{
+            "Effect": "Deny",
+            "Principal": "*",
+            "Action": ["s3:*"],
+            "Resource": [
+                "arn:aws:s3:::archive-bucket",
+                "arn:aws:s3:::archive-bucket/*",
+            ],
+            "Condition": {"BoolIfExists": {"aws:SecureTransport": False}},
+        }],
+    }
+    assert has_tls_deny(policy, "arn:aws:s3:::archive-bucket")
+

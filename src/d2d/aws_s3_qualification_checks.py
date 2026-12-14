@@ -51,25 +51,34 @@ def has_tls_deny(policy: Mapping[str, object], bucket_arn: str) -> bool:
             continue
         if not _is_public_principal(statement.get("Principal")):
             continue
+        raw_actions = statement.get("Action", [])
+        actions = [raw_actions] if isinstance(raw_actions, str) else raw_actions
+        if not isinstance(actions, list) or not any(
+            isinstance(action, str) and action.lower() in {"*", "s3:*"}
+            for action in cast(list[object], actions)
+        ):
+            continue
         condition = _mapping(statement.get("Condition"))
         if condition is None:
             continue
-        secure = _mapping(condition.get("Bool"))
-        if secure is None:
-            secure = _mapping(condition.get("BoolIfExists"))
-        if secure is None:
+        transport_values: list[object] = []
+        for operator in ("Bool", "BoolIfExists"):
+            values = _mapping(condition.get(operator))
+            if values is not None and "aws:SecureTransport" in values:
+                transport_values.append(values["aws:SecureTransport"])
+        if not transport_values or any(
+            value not in (False, "false", "False") for value in transport_values
+        ):
             continue
-        transport = secure.get("aws:SecureTransport")
         raw_resources = statement.get("Resource", [])
         resources = [raw_resources] if isinstance(raw_resources, str) else raw_resources
-        if (
-            transport in (False, "false", "False")
-            and isinstance(resources, list)
-            and any(
-                isinstance(resource, str) and resource.startswith(bucket_arn)
-                for resource in cast(list[object], resources)
-            )
-        ):
+        if not isinstance(resources, list):
+            continue
+        resource_values = {
+            resource for resource in cast(list[object], resources)
+            if isinstance(resource, str)
+        }
+        if {bucket_arn, f"{bucket_arn}/*"}.issubset(resource_values):
             return True
     return False
 
