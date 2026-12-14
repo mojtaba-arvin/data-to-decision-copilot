@@ -16,7 +16,6 @@ from uuid import uuid4
 
 import duckdb
 
-from d2d.aws_s3_qualification_cli import build_parser
 from d2d.aws_s3_qualification_checks import (
     check_object_lock,
     has_abort_incomplete_multipart,
@@ -25,6 +24,7 @@ from d2d.aws_s3_qualification_checks import (
     has_tls_deny,
     public_access_blocked,
 )
+from d2d.aws_s3_qualification_cli import build_parser
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.offhost_archive import restore_offhost_archive, upload_runtime_archive
