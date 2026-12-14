@@ -41,7 +41,7 @@ def _head(generation: int, marker: str) -> RetentionAnchorHead:
     return RetentionAnchorHead(generation, marker * 64)
 
 
-def _validate_table_contract(
+def validate_table_contract(
     table_value: object,
     *,
     table_name: str,
@@ -120,7 +120,7 @@ def main() -> None:
     )
 
     table_response = admin_client.describe_table(TableName=table)
-    table_value = _validate_table_contract(
+    table_value = validate_table_contract(
         table_response.get("Table"),
         table_name=table,
         region=region,
