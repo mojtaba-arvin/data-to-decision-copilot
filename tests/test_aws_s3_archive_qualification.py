@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from d2d.aws_s3_qualification_checks import (
     check_object_lock,
     has_abort_incomplete_multipart,
@@ -105,8 +107,6 @@ def test_public_principal_lists_are_rejected() -> None:
 
 
 def test_aws_s3_qualification_cli_accepts_canonical_object_lock_modes() -> None:
-    import pytest
-
     from scripts.aws_s3_archive_qualification import _build_parser
 
     common = [
