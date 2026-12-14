@@ -31,7 +31,7 @@ No candidate currently meets the complete end-to-end requirements with the exist
 
 | Mutation family | Current durable target | Required fence point |
 |---|---|---|
-| Catalog mutation / metadata publication | DuckDB catalog and provenance sidecar | Same transaction or a storage gateway that rejects stale generation before commit |
+| Catalog mutation / metadata publication | DuckDB catalog and provenance sidecar | same transaction or a storage gateway that rejects stale generation before commit |
 | Evidence append | Evidence SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
 | DecisionTrace append | DecisionTrace SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
 | Query-history update | History SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
