@@ -270,10 +270,16 @@ recovery procedure is documented in
 - [x] Define schema-version-1 baselines for Evidence and DecisionTrace and add
   an additive, transactional unversioned-to-version-1 migration for query
   history; unsupported future versions fail closed (ADR 0018).
-- [ ] Freeze immutable fixtures from the first supported release and verify
-  upgrade/open/backup/restore behavior against those exact artifacts.
+- [x] Freeze immutable fixtures from the first supported release and verify
+  upgrade/open/backup/restore behavior against those exact artifacts. The exact
+  v0.1.0 wheel was verified and its immutable fixture archive/checksum was
+  attached to the v0.1.0 GitHub Release (Issue #136; workflow run #49145079789).
 - [ ] Upgrade tests cover databases created by the previous supported release.
-- [ ] The exact-candidate publish workflow verifies every earlier stable release fixture archive and completes journal/query-history backup and restore checks before PyPI publication.
+  This remains a future-release execution gate: no subsequent supported release
+  has yet exercised compatibility against the v0.1.0 baseline.
+- [x] The exact-candidate publish workflow verifies every earlier stable release
+  fixture archive and completes journal/query-history backup and restore checks
+  before PyPI publication (PR #394; metadata preflight PR #391).
 - [ ] Offline installation is verified on each published OS/architecture/Python
   combination, including required native dependencies.
 
