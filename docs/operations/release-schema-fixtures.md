@@ -40,11 +40,13 @@ subsequent releases must add their own fixture generation and upgrade tests.
 
 ## Remaining #136 acceptance
 
-This tooling does not publish a release or prove upgrades from each supported
-prior schema. Issue #136 remains open until the first supported release's
-fixture archive and hashes are retained and fixture-based open/upgrade/backup/
-restore plus corrupt/future-version rejection tests pass on the exact
-published artifact.
+This capture workflow does not publish a release or itself exercise a candidate
+against historical schemas. The v0.1.0 fixture archive and checksum are now
+retained on the published release. The candidate-release compatibility gate is
+implemented in `publish.yml`; Issue #136 remains open until a subsequent stable
+release executes that gate successfully against every prior supported fixture.
+Corrupt and unsupported-future-schema rejection remain covered by the store
+contract tests and must continue to pass in the exact-candidate CI run.
 
 
 ## Subsequent-release compatibility gate
