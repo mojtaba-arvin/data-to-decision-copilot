@@ -78,7 +78,10 @@ def validate_dynamodb_encryption_metadata(
         or not expected_parts[5].startswith("key/")
         or not expected_parts[5][4:]
     ):
-        raise AssertionError("expected KMS key ARN must identify a key in the configured region and administrator account")
+        raise AssertionError(
+            "expected KMS key ARN must identify a key in the configured region "
+            "and administrator account"
+        )
     if encryption.get("KMSMasterKeyArn") != expected_kms_key_arn:
         raise AssertionError("DynamoDB guard table is not encrypted with the exact approved KMS key ARN")
     return encryption
