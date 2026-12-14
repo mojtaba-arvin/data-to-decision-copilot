@@ -1,5 +1,35 @@
 # Live branch inventory
 
+Snapshot: 2026-12-14 UTC, after PR #394 merged.
+Repository: mojtaba-arvin/data-to-decision-copilot.
+Default branch: main.
+Default-branch HEAD: 9131386bd153d720ea4bb7e46b09c2cca8fc01b2.
+Branch inventory: 1 ref total (main only); GitHub REST `/branches?per_page=100` returned one item and no next page.
+Open pull requests: 0; GitHub PR search for `is:open` returned no results.
+Merged PR #394: `test(storage): gate releases on prior schema fixtures`; merge SHA `9131386bd153d720ea4bb7e46b09c2cca8fc01b2`.
+PR #394 source ref: `work/issue-136-execution`; direct lookup of `refs/heads/work/issue-136-execution` returned authoritative 404 after merge.
+Main CI: run [#49269038968](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49269038968), success on the exact main SHA.
+Docker local-install smoke: run [#49269038951](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49269038951), success on the exact main SHA.
+GHCR publication: run [#49269038842](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49269038842), success on the exact main SHA.
+The v0.1.0 stable GitHub Release remains published; its immutable release fixtures are retained as release assets.
+
+## Current disposition
+
+| Ref | Exact head SHA | PR | Disposition | Evidence / result |
+|---|---|---|---|---|
+| `main` | `9131386bd153d720ea4bb7e46b09c2cca8fc01b2` | — | PRESERVE_DEFAULT | Default branch; no mutation performed. |
+| `work/issue-136-execution` | `836ec51df21bedcb989617fa5039e7b20c5512ef` | #394 (merged) | DELETE / ABSENT | PR merged at the SHA above; exact source ref independently returned 404. Useful work is represented by merged PR #394, main history, CI runs, and the release compatibility workflow. |
+
+## Inventory conclusion
+
+There are no non-default branches and no open pull requests at this snapshot. No branch deletion was required in this reconciliation; the sole former task branch was already absent after PR #394 merged. The PR merge, source-ref absence, and evidence retention are recorded as separate facts. No protected default branch was rewritten and no required check was bypassed.
+
+Branch listing and open-PR search were complete for the available GitHub responses. The main branch reports `protected: true`; the branch metadata also reports branch-protection enforcement disabled with no required status contexts, so required-check enforcement is not claimed.
+
+---
+
+# Live branch inventory
+
 Snapshot: 2026-12-02 UTC, after PRs #226, #230, and #232 merged.
 Repository: mojtaba-arvin/data-to-decision-copilot.
 Default branch: main.
