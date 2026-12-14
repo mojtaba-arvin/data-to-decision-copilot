@@ -67,8 +67,8 @@ def _load_manifest(root: Path, expected_tag: str) -> dict[str, object]:
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise ValueError("fixture archive is missing a regular manifest.json")
     parsed = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if not isinstance(parsed, dict) or not all(isinstance(key, str) for key in parsed):
-        raise ValueError("fixture manifest must be a JSON object with string keys")
+    if not isinstance(parsed, dict):
+        raise ValueError("fixture manifest must be a JSON object")
     value = cast(dict[str, object], parsed)
     if value.get("format_version") != 1:
         raise ValueError("unsupported fixture manifest format")
@@ -84,17 +84,13 @@ def _load_manifest(root: Path, expected_tag: str) -> dict[str, object]:
     if not isinstance(wheel_digest, str) or _SHA256.fullmatch(wheel_digest) is None:
         raise ValueError("fixture manifest published wheel digest is invalid")
     fixtures_value = value.get("fixtures")
-    if not isinstance(fixtures_value, dict) or not all(
-        isinstance(key, str) for key in fixtures_value
-    ):
+    if not isinstance(fixtures_value, dict):
         raise ValueError("fixture manifest must identify the complete three-database baseline")
     fixtures = cast(dict[str, object], fixtures_value)
     if set(fixtures) != _FIXTURE_FILES:
         raise ValueError("fixture manifest must identify the complete three-database baseline")
     verification_value = value.get("verification")
-    if not isinstance(verification_value, dict) or not all(
-        isinstance(key, str) for key in verification_value
-    ):
+    if not isinstance(verification_value, dict):
         raise ValueError("fixture manifest does not contain complete capture verification")
     verification = cast(dict[str, object], verification_value)
     if not all(
@@ -111,9 +107,7 @@ def _load_manifest(root: Path, expected_tag: str) -> dict[str, object]:
         raise ValueError("fixture manifest does not contain complete capture verification")
     for filename in sorted(_FIXTURE_FILES):
         metadata_value = fixtures.get(filename)
-        if not isinstance(metadata_value, dict) or not all(
-            isinstance(key, str) for key in metadata_value
-        ):
+        if not isinstance(metadata_value, dict):
             raise ValueError(f"fixture manifest entry is invalid: {filename}")
         metadata = cast(dict[str, object], metadata_value)
         expected_sha = metadata.get("sha256")
@@ -172,9 +166,7 @@ def verify_fixture_archive(
                 raise ValueError(f"{expected_tag} query-history fixture failed: {history_report.error}")
 
             fixtures_value = manifest["fixtures"]
-            if not isinstance(fixtures_value, dict) or not all(
-                isinstance(key, str) for key in fixtures_value
-            ):
+            if not isinstance(fixtures_value, dict):
                 raise ValueError("fixture manifest has an invalid database map")
             fixtures = cast(dict[str, object], fixtures_value)
             expected_records = {
@@ -184,9 +176,7 @@ def verify_fixture_archive(
             }
             for filename, count in expected_records.items():
                 entry_value = fixtures[filename]
-                if not isinstance(entry_value, dict) or not all(
-                    isinstance(key, str) for key in entry_value
-                ):
+                if not isinstance(entry_value, dict):
                     raise ValueError(f"{expected_tag} fixture entry is invalid: {filename}")
                 entry = cast(dict[str, object], entry_value)
                 if entry.get("records") != count:
@@ -242,9 +232,7 @@ def verify_fixture_archive(
             raise ValueError(f"{expected_tag} DecisionTrace restore lost records")
         fixture_hashes: dict[str, str] = {}
         for name, metadata_value in fixtures.items():
-            if not isinstance(metadata_value, dict) or not all(
-                isinstance(key, str) for key in metadata_value
-            ):
+            if not isinstance(metadata_value, dict):
                 raise ValueError(f"{expected_tag} fixture metadata is invalid: {name}")
             metadata = cast(dict[str, object], metadata_value)
             digest = metadata.get("sha256")
