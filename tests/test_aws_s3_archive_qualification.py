@@ -107,7 +107,7 @@ def test_public_principal_lists_are_rejected() -> None:
 
 
 def test_aws_s3_qualification_cli_accepts_canonical_object_lock_modes() -> None:
-    from scripts.aws_s3_archive_qualification import _build_parser
+    from scripts.aws_s3_archive_qualification import build_parser
 
     common = [
         "--bucket", "archive-bucket",
@@ -127,8 +127,8 @@ def test_aws_s3_qualification_cli_accepts_canonical_object_lock_modes() -> None:
     ]
 
     for mode in ("GOVERNANCE", "COMPLIANCE"):
-        parsed = _build_parser().parse_args([*common, "--object-lock-mode", mode])
+        parsed = build_parser().parse_args([*common, "--object-lock-mode", mode])
         assert parsed.object_lock_mode == mode
 
     with pytest.raises(SystemExit):
-        _build_parser().parse_args([*common, "--object-lock-mode", "governance"])
+        build_parser().parse_args([*common, "--object-lock-mode", "governance"])
