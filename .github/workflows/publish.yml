@@ -218,7 +218,7 @@ jobs:
             test -s "$archive"
             test -s "$checksum"
             "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" \
-              scripts/verify_prior_release_schema_fixtures.py \
+              -m d2d.release_schema_compatibility \
               --archive "$archive" \
               --checksum "$checksum" \
               --release-tag "$prior_tag" \
