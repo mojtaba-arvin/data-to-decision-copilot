@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.verify_prior_release_schema_fixtures import (
+from d2d.release_schema_compatibility import (
     extract_archive_safely,
     verify_checksum,
 )
