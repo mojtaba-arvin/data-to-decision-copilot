@@ -5,7 +5,6 @@ object and never deletes any remote object or version.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import tempfile
@@ -25,6 +24,7 @@ from d2d.aws_s3_qualification_checks import (
     has_tls_deny,
     public_access_blocked,
 )
+from d2d.aws_s3_qualification_cli import build_parser
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.offhost_archive import restore_offhost_archive, upload_runtime_archive
@@ -83,23 +83,7 @@ def _create_synthetic_runtime(root: Path) -> tuple[Path, Path, Path, Path]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bucket", required=True)
-    parser.add_argument("--prefix", required=True)
-    parser.add_argument("--region", required=True)
-    parser.add_argument("--guard-account-id", required=True)
-    parser.add_argument("--admin-profile", required=True)
-    parser.add_argument("--workload-profile", required=True)
-    parser.add_argument("--workload-admin-profile", required=True)
-    parser.add_argument("--workload-role-arn", required=True)
-    parser.add_argument("--cloudtrail-trail-arn", required=True)
-    parser.add_argument("--object-lock-mode", choices=("governance", "compliance", "none"), required=True)
-    parser.add_argument("--object-lock-days", type=int, default=0)
-    parser.add_argument("--age-recipient", required=True)
-    parser.add_argument("--age-identity-file", type=Path, required=True)
-    parser.add_argument("--restore-output", type=Path, required=True)
-    parser.add_argument("--report-output", type=Path, required=True)
-    args = parser.parse_args()
+    args = build_parser().parse_args()
 
     if args.object_lock_mode == "none" and args.object_lock_days != 0:
         raise SystemExit("--object-lock-days must be 0 when object-lock-mode is none")
