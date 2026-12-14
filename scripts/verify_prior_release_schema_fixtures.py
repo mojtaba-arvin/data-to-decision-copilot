@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_restore import backup_paired_journals, restore_paired_journals
-from d2d.query_history import SQLiteQueryHistoryStore, verify_history_database
+from d2d.query_history import SQLiteQueryHistoryStore
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _FIXTURE_FILES = {
@@ -175,13 +175,23 @@ def verify_fixture_archive(
             history.close()
 
         paired_backup = root / "paired-backup"
-        backup_paired_journals(evidence_path, trace_path, paired_backup)
+        paired_backup_report = backup_paired_journals(evidence_path, trace_path, paired_backup)
+        if (
+            paired_backup_report.evidence_records != expected_records["evidence.sqlite"]
+            or paired_backup_report.trace_records != expected_records["decision-trace.sqlite"]
+        ):
+            raise ValueError(f"{expected_tag} paired-journal backup lost records")
         restored_directory = root / "restored"
         restore_report = restore_paired_journals(
             paired_backup / "evidence",
             paired_backup / "traces",
             restored_directory,
         )
+        if (
+            restore_report.evidence_records_restored != expected_records["evidence.sqlite"]
+            or restore_report.trace_records_restored != expected_records["decision-trace.sqlite"]
+        ):
+            raise ValueError(f"{expected_tag} paired-journal restore lost records")
         restored_evidence = SQLiteEvidenceStore(restored_directory / "evidence.sqlite")
         restored_traces = SQLiteDecisionTraceStore(restored_directory / "decision-traces.sqlite")
         restored_evidence_report = restored_evidence.verify()
