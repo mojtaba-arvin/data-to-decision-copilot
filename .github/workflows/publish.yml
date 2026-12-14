@@ -173,7 +173,7 @@ jobs:
           gh release list --repo "$GITHUB_REPOSITORY" \
             --exclude-drafts --exclude-pre-releases \
             --json tagName --limit 1000 > "$RUNNER_TEMP/stable-releases.json"
-          mapfile -t previous_tags < <(python - "$RELEASE_TAG" "$RUNNER_TEMP/stable-releases.json" <<'PY'
+          python - "$RELEASE_TAG" "$RUNNER_TEMP/stable-releases.json" > "$RUNNER_TEMP/previous-tags.txt" <<'PY'
           import json
           import re
           import sys
@@ -202,7 +202,7 @@ jobs:
           for tag in tags:
               print(tag)
           PY
-          )
+          mapfile -t previous_tags < "$RUNNER_TEMP/previous-tags.txt"
           if [ "${#previous_tags[@]}" -eq 0 ]; then
             echo "No earlier supported stable release exists; no historical fixture is required."
           fi
