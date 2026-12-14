@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from scripts.dynamodb_anchor_aws_qualification import _validate_table_contract
+from scripts.dynamodb_anchor_aws_qualification import validate_table_contract
 
 
 def _table() -> dict[str, object]:
@@ -17,7 +17,7 @@ def _table() -> dict[str, object]:
 
 
 def test_qualification_requires_exact_active_table_identity_and_schema() -> None:
-    result = _validate_table_contract(
+    result = validate_table_contract(
         _table(),
         table_name="d2d-guard-test",
         region="eu-central-1",
@@ -46,7 +46,7 @@ def test_qualification_rejects_wrong_table_identity_or_schema(
     metadata = deepcopy(_table())
     metadata[field] = value
     with pytest.raises(AssertionError, match=message):
-        _validate_table_contract(
+        validate_table_contract(
             metadata,
             table_name="d2d-guard-test",
             region="eu-central-1",
