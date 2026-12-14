@@ -120,7 +120,7 @@ Gateway must:
 - reject private/internal/unknown targets before any public Gateway Inbox write;
 - fetch source artifacts only from the fixed Bootstrap repository at the supplied immutable SHA;
 - execute the same versioned plan semantics and validate the plan digest;
-- scope the App token to the exact target repository and minimum Contents/Issues/Pull requests permissions;
+- scope the App token to the exact target repository and minimum Contents/Workflows/Issues/Pull requests permissions;
 - serialize or reconcile concurrent/replayed Apply requests;
 - recheck the exact destination base immediately before writes;
 - create one issue-linked branch/commit/PR and read back the exact result;
@@ -131,7 +131,7 @@ The Gateway capability must be implemented and registered before it is advertise
 ## Safety invariants
 
 - No writes to the destination default branch.
-- No force push, ref force update, ruleset bypass, auto-merge, or required-check weakening.
+- No force push, ref force update, ruleset bypass, direct merge, per-PR Auto-merge mutation inside the adoption Apply transaction, or required-check weakening. After Apply verifies the exact PR head, the invoking agent may separately enable Auto-merge on that exact PR only when the repository-level setting is enabled and all destination-required checks, reviews, protections, and merge-queue rules remain enforced.
 - No repository settings, secrets, variables, environments, App installations, collaborators, rulesets, or branch protection mutations.
 - No target-side Gateway credential or PAT.
 - No trust allowlist enrollment as part of adoption; Task-v1 remains inactive by default.
