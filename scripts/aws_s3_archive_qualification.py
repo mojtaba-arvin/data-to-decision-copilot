@@ -82,7 +82,7 @@ def _create_synthetic_runtime(root: Path) -> tuple[Path, Path, Path, Path]:
     return catalog, evidence, traces, history
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--prefix", required=True)
@@ -107,7 +107,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
-    args = _build_parser().parse_args()
+    args = build_parser().parse_args()
 
     if args.object_lock_mode == "none" and args.object_lock_days != 0:
         raise SystemExit("--object-lock-days must be 0 when object-lock-mode is none")
