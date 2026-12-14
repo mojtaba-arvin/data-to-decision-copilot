@@ -45,3 +45,27 @@ prior schema. Issue #136 remains open until the first supported release's
 fixture archive and hashes are retained and fixture-based open/upgrade/backup/
 restore plus corrupt/future-version rejection tests pass on the exact
 published artifact.
+
+
+## Subsequent-release compatibility gate
+
+The exact-candidate PyPI publish workflow now checks every earlier published,
+non-prerelease semantic-version release before attestation and publication.
+For each earlier stable release it requires both immutable fixture assets
+(the tar.gz archive and SHA-256 sidecar), verifies the sidecar and manifest,
+checks every database digest and record count, and opens the copied databases
+with the candidate wheel installed in an isolated environment.
+
+The candidate must verify the Evidence journal and its linked DecisionTrace
+journal, verify query history, create a verified paired-journal backup, restore
+that backup into a new directory, and verify the restored journals again.
+Query history is independently backed up, restored to a new path, reopened,
+and verified. A missing prior-release fixture, malformed archive, checksum
+mismatch, unsupported schema, lost record, or failed restore blocks the
+candidate release workflow. The first stable release has no earlier stable
+fixture and therefore skips only this historical compatibility loop; its own
+fixture capture remains a post-publication step.
+
+This gate tests the candidate package against every prior stable release
+fixture before PyPI publication. It does not claim compatibility with
+unpublished development databases or operator-owned DuckDB source catalogs.
