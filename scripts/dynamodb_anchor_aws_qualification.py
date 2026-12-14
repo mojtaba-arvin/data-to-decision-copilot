@@ -11,6 +11,7 @@ from typing import Any, Protocol
 
 from d2d.core.retention_anchor_dynamodb import (
     DynamoDBRetentionAnchorHeadGuard,
+    validate_dynamodb_encryption_metadata,
     validate_dynamodb_table_metadata,
 )
 from d2d.core.retention_anchors import RetentionAnchorHead
@@ -51,12 +52,14 @@ def main() -> None:
 
     table = os.environ.get("D2D_AWS_GUARD_TABLE", "")
     region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    kms_key_arn = os.environ.get("D2D_AWS_GUARD_KMS_KEY_ARN", "")
     workload_profile = os.environ.get("D2D_AWS_GUARD_WORKLOAD_PROFILE", "")
     admin_profile = os.environ.get("D2D_AWS_GUARD_ADMIN_PROFILE", "")
-    if not table or not region or not workload_profile or not admin_profile:
+    if not table or not region or not kms_key_arn or not workload_profile or not admin_profile:
         raise SystemExit(
             "set D2D_AWS_GUARD_TABLE, AWS_REGION, "
-            "D2D_AWS_GUARD_WORKLOAD_PROFILE, and D2D_AWS_GUARD_ADMIN_PROFILE"
+            "D2D_AWS_GUARD_KMS_KEY_ARN, D2D_AWS_GUARD_WORKLOAD_PROFILE, "
+            "and D2D_AWS_GUARD_ADMIN_PROFILE"
         )
     config = Config(
         connect_timeout=3,
@@ -95,9 +98,12 @@ def main() -> None:
     )
     if table_value.get("DeletionProtectionEnabled") is not True:
         raise AssertionError("DynamoDB table deletion protection is not enabled")
-    encryption = table_value.get("SSEDescription")
-    if not isinstance(encryption, dict) or encryption.get("Status") != "ENABLED":
-        raise AssertionError("DynamoDB server-side encryption is not enabled")
+    validate_dynamodb_encryption_metadata(
+        table_value.get("SSEDescription"),
+        expected_kms_key_arn=kms_key_arn,
+        region=region,
+        admin_account=admin_identity["Account"],
+    )
     backups = admin_client.describe_continuous_backups(TableName=table)
     backup_description = backups.get("ContinuousBackupsDescription")
     if not isinstance(backup_description, dict):
@@ -153,7 +159,7 @@ def main() -> None:
     else:
         raise AssertionError("workload principal unexpectedly has dynamodb:DeleteItem")
 
-    print("PASS: separate AWS accounts, deletion protection, SSE, PITR, strong read, initial CAS, concurrent writer exclusion, stale/fork rejection, lost-response retry, DeleteItem denied")
+    print("PASS: separate AWS accounts, deletion protection, exact SSE-KMS key, PITR, strong read, initial CAS, concurrent writer exclusion, stale/fork rejection, lost-response retry, DeleteItem denied")
 
 
 if __name__ == "__main__":

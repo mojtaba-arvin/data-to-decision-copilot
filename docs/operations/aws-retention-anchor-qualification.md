@@ -56,7 +56,10 @@ table only after the disposable drill and policy review.
 
 The qualification script validates the returned table ARN against the configured
 region, exact table name, and independent administrator account before it
-writes anything. It also requires an `ACTIVE` table with exactly one String
+writes anything. It requires `D2D_AWS_GUARD_KMS_KEY_ARN` to contain the exact
+customer-managed KMS key ARN and verifies that the table reports `SSEType=KMS`
+and the same `KMSMasterKeyArn`; AWS-owned-key SSE or a key in another account
+or region is rejected before the guard head is touched. It also requires an `ACTIVE` table with exactly one String
 partition key named `guard_id` and no sort key. A similarly named table in a
 different account/region, a table with a different key schema, or a table still
 being created is rejected before the guard head is touched.
@@ -98,6 +101,7 @@ environment, then run:
     uv pip install 'boto3>=1.35,<2'
     export AWS_REGION=us-east-1
     export D2D_AWS_GUARD_TABLE=d2d-retention-anchor-qualification
+    export D2D_AWS_GUARD_KMS_KEY_ARN="$KMS_KEY_ARN"
     uv run python scripts/dynamodb_anchor_aws_qualification.py
 
 The script refuses a table whose fixed retention-anchor head already exists. It does not scan for unrelated table items; use a newly provisioned, dedicated disposable table. It records the caller account/role and

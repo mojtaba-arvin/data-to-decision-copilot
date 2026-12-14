@@ -52,6 +52,41 @@ def validate_dynamodb_table_metadata(
     return table
 
 
+def validate_dynamodb_encryption_metadata(
+    encryption_value: object,
+    *,
+    expected_kms_key_arn: str,
+    region: str,
+    admin_account: str,
+) -> dict[str, Any]:
+    """Require DynamoDB SSE-KMS with the exact independently administered key."""
+    if not isinstance(encryption_value, dict):
+        raise AssertionError("DynamoDB SSE-KMS metadata is missing")
+    encryption = cast(dict[str, Any], encryption_value)
+    if encryption.get("Status") != "ENABLED":
+        raise AssertionError("DynamoDB server-side encryption is not enabled")
+    if encryption.get("SSEType") != "KMS":
+        raise AssertionError("DynamoDB guard table must use SSE-KMS, not an AWS-owned key")
+    expected_parts = expected_kms_key_arn.split(":", 5)
+    if (
+        len(expected_parts) != 6
+        or expected_parts[0] != "arn"
+        or expected_parts[1] not in {"aws", "aws-us-gov", "aws-cn"}
+        or expected_parts[2] != "kms"
+        or expected_parts[3] != region
+        or expected_parts[4] != admin_account
+        or not expected_parts[5].startswith("key/")
+        or not expected_parts[5][4:]
+    ):
+        raise AssertionError(
+            "expected KMS key ARN must identify a key in the configured region "
+            "and administrator account"
+        )
+    if encryption.get("KMSMasterKeyArn") != expected_kms_key_arn:
+        raise AssertionError("DynamoDB guard table is not encrypted with the exact approved KMS key ARN")
+    return encryption
+
+
 class DynamoDBClient(Protocol):
     """Minimal subset of the boto3 DynamoDB client used by this adapter."""
 
