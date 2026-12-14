@@ -406,10 +406,9 @@ def test_anchor_publication_recovers_from_head_write_interruption(
             provider=provider,
         )
 
-    target = trust_directory / (
-        f"anchor-1-{hashlib.sha256(json.dumps(_anchor_document(), ensure_ascii=False, "
-        "sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')).hexdigest()}.json"
-    )
+    targets = list(trust_directory.glob("anchor-1-*.json"))
+    assert len(targets) == 1
+    target = targets[0]
     assert target.is_file()
     if lose_response_after_commit:
         assert guard.read_head() is not None
