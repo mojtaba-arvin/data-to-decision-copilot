@@ -7,11 +7,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Protocol
-
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
+from typing import Any, Protocol, cast
 
 from d2d.core.retention_anchor_dynamodb import DynamoDBRetentionAnchorHeadGuard
 from d2d.core.retention_anchors import RetentionAnchorHead
@@ -45,7 +41,47 @@ def _head(generation: int, marker: str) -> RetentionAnchorHead:
     return RetentionAnchorHead(generation, marker * 64)
 
 
+def _validate_table_contract(
+    table_value: object,
+    *,
+    table_name: str,
+    region: str,
+    admin_account: str,
+) -> dict[str, Any]:
+    if not isinstance(table_value, dict):
+        raise AssertionError("administrator could not read DynamoDB table metadata")
+    table = cast(dict[str, Any], table_value)
+    arn = table.get("TableArn")
+    if not isinstance(arn, str):
+        raise AssertionError("DynamoDB table ARN is missing")
+    arn_parts = arn.split(":", 5)
+    if (
+        len(arn_parts) != 6
+        or arn_parts[0] != "arn"
+        or arn_parts[2] != "dynamodb"
+        or arn_parts[3] != region
+        or arn_parts[4] != admin_account
+        or arn_parts[5] != "table/" + table_name
+    ):
+        raise AssertionError(
+            "DynamoDB table ARN does not match the configured region, administrator account, and table"
+        )
+    if table.get("TableStatus") != "ACTIVE":
+        raise AssertionError("DynamoDB qualification table must be ACTIVE")
+    if table.get("KeySchema") != [{"AttributeName": "guard_id", "KeyType": "HASH"}]:
+        raise AssertionError("DynamoDB qualification table must have only the guard_id partition key")
+    if table.get("AttributeDefinitions") != [
+        {"AttributeName": "guard_id", "AttributeType": "S"}
+    ]:
+        raise AssertionError("DynamoDB guard_id partition key must be a String with no sort key")
+    return table
+
+
 def main() -> None:
+    import boto3
+    from botocore.config import Config
+    from botocore.exceptions import ClientError
+
     table = os.environ.get("D2D_AWS_GUARD_TABLE", "")
     region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
     workload_profile = os.environ.get("D2D_AWS_GUARD_WORKLOAD_PROFILE", "")
@@ -84,9 +120,12 @@ def main() -> None:
     )
 
     table_response = admin_client.describe_table(TableName=table)
-    table_value = table_response.get("Table")
-    if not isinstance(table_value, dict):
-        raise AssertionError("administrator could not read DynamoDB table metadata")
+    table_value = _validate_table_contract(
+        table_response.get("Table"),
+        table_name=table,
+        region=region,
+        admin_account=admin_identity["Account"],
+    )
     if table_value.get("DeletionProtectionEnabled") is not True:
         raise AssertionError("DynamoDB table deletion protection is not enabled")
     encryption = table_value.get("SSEDescription")
