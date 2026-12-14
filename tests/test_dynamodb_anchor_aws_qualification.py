@@ -64,7 +64,11 @@ def test_qualification_rejects_wrong_table_identity_or_schema(
 
 def test_qualification_requires_exact_independent_kms_key() -> None:
     result = validate_dynamodb_encryption_metadata(
-        _table()["SSEDescription"],
+        {
+            "Status": "ENABLED",
+            "SSEType": "KMS",
+            "KMSMasterKeyArn": "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+        },
         expected_kms_key_arn="arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555",
         region="eu-central-1",
         admin_account="123456789012",
@@ -75,10 +79,26 @@ def test_qualification_requires_exact_independent_kms_key() -> None:
 @pytest.mark.parametrize(
     ("metadata", "expected_arn", "message"),
     [
-        ({"Status": "ENABLED", "SSEType": "AES256"}, "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555", "SSE-KMS"),
-        ({"Status": "DISABLED", "SSEType": "KMS", "KMSMasterKeyArn": "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555"}, "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555", "not enabled"),
-        ({"Status": "ENABLED", "SSEType": "KMS", "KMSMasterKeyArn": "arn:aws:kms:eu-central-1:999999999999:key/11111111-2222-3333-4444-555555555555"}, "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555", "exact approved KMS"),
-        ({"Status": "ENABLED", "SSEType": "KMS", "KMSMasterKeyArn": "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555"}, "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555", "configured region"),
+        (
+            {"Status": "ENABLED", "SSEType": "AES256"},
+            "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+            "SSE-KMS",
+        ),
+        (
+            {"Status": "DISABLED", "SSEType": "KMS", "KMSMasterKeyArn": "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555"},
+            "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+            "not enabled",
+        ),
+        (
+            {"Status": "ENABLED", "SSEType": "KMS", "KMSMasterKeyArn": "arn:aws:kms:eu-central-1:999999999999:key/11111111-2222-3333-4444-555555555555"},
+            "arn:aws:kms:eu-central-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+            "exact approved KMS",
+        ),
+        (
+            {"Status": "ENABLED", "SSEType": "KMS", "KMSMasterKeyArn": "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555"},
+            "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+            "configured region",
+        ),
     ],
 )
 def test_qualification_rejects_non_kms_or_unapproved_key(
