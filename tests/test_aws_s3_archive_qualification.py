@@ -107,7 +107,7 @@ def test_public_principal_lists_are_rejected() -> None:
 
 
 def test_aws_s3_qualification_cli_accepts_canonical_object_lock_modes() -> None:
-    from scripts.aws_s3_archive_qualification import build_parser
+    from d2d.aws_s3_qualification_cli import build_parser
 
     common = [
         "--bucket", "archive-bucket",
