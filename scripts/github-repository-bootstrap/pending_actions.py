@@ -10,7 +10,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 API = "https://api.github.com"
@@ -316,7 +316,7 @@ def collect_current_state(repository: str, token: str) -> tuple[dict[str, Any], 
     snapshot = build_snapshot(
         repository, repo_data, prs, issues, refs,
         {"pull_requests": prs_complete, "issues": issues_complete, "branches": refs_complete},
-        generated_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        generated_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     )
     return snapshot, issues
 
