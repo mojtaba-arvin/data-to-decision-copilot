@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from copy import deepcopy
+
+import pytest
+
+from d2d.core.retention_anchor_dynamodb import validate_dynamodb_table_metadata
+
+
+def _table() -> dict[str, object]:
+    return {
+        "TableArn": "arn:aws:dynamodb:eu-central-1:123456789012:table/d2d-guard-test",
+        "TableStatus": "ACTIVE",
+        "KeySchema": [{"AttributeName": "guard_id", "KeyType": "HASH"}],
+        "AttributeDefinitions": [{"AttributeName": "guard_id", "AttributeType": "S"}],
+    }
+
+
+def test_qualification_requires_exact_active_table_identity_and_schema() -> None:
+    result = validate_dynamodb_table_metadata(
+        _table(),
+        table_name="d2d-guard-test",
+        region="eu-central-1",
+        admin_account="123456789012",
+    )
+    assert result["TableStatus"] == "ACTIVE"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("TableArn", "arn:aws:dynamodb:eu-west-1:123456789012:table/d2d-guard-test", "ARN"),
+        ("TableArn", "arn:aws:dynamodb:eu-central-1:999999999999:table/d2d-guard-test", "ARN"),
+        ("TableArn", "arn:aws:dynamodb:eu-central-1:123456789012:table/other", "ARN"),
+        ("TableStatus", "CREATING", "ACTIVE"),
+        ("KeySchema", [
+            {"AttributeName": "guard_id", "KeyType": "HASH"},
+            {"AttributeName": "sort", "KeyType": "RANGE"},
+        ], "partition key"),
+        ("AttributeDefinitions", [{"AttributeName": "guard_id", "AttributeType": "N"}], "String"),
+    ],
+)
+def test_qualification_rejects_wrong_table_identity_or_schema(
+    field: str, value: object, message: str
+) -> None:
+    metadata = deepcopy(_table())
+    metadata[field] = value
+    with pytest.raises(AssertionError, match=message):
+        validate_dynamodb_table_metadata(
+            metadata,
+            table_name="d2d-guard-test",
+            region="eu-central-1",
+            admin_account="123456789012",
+        )

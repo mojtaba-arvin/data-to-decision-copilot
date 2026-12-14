@@ -9,11 +9,10 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
-
-from d2d.core.retention_anchor_dynamodb import DynamoDBRetentionAnchorHeadGuard
+from d2d.core.retention_anchor_dynamodb import (
+    DynamoDBRetentionAnchorHeadGuard,
+    validate_dynamodb_table_metadata,
+)
 from d2d.core.retention_anchors import RetentionAnchorHead
 
 
@@ -46,6 +45,10 @@ def _head(generation: int, marker: str) -> RetentionAnchorHead:
 
 
 def main() -> None:
+    import boto3
+    from botocore.config import Config
+    from botocore.exceptions import ClientError
+
     table = os.environ.get("D2D_AWS_GUARD_TABLE", "")
     region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
     workload_profile = os.environ.get("D2D_AWS_GUARD_WORKLOAD_PROFILE", "")
@@ -84,9 +87,12 @@ def main() -> None:
     )
 
     table_response = admin_client.describe_table(TableName=table)
-    table_value = table_response.get("Table")
-    if not isinstance(table_value, dict):
-        raise AssertionError("administrator could not read DynamoDB table metadata")
+    table_value = validate_dynamodb_table_metadata(
+        table_response.get("Table"),
+        table_name=table,
+        region=region,
+        admin_account=admin_identity["Account"],
+    )
     if table_value.get("DeletionProtectionEnabled") is not True:
         raise AssertionError("DynamoDB table deletion protection is not enabled")
     encryption = table_value.get("SSEDescription")

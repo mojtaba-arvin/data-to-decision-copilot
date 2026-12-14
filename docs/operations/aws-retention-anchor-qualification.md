@@ -54,6 +54,13 @@ status. The production guard table must have deletion protection, PITR, SSE,
 and a documented restore owner. Apply the same controls to the production
 table only after the disposable drill and policy review.
 
+The qualification script validates the returned table ARN against the configured
+region, exact table name, and independent administrator account before it
+writes anything. It also requires an `ACTIVE` table with exactly one String
+partition key named `guard_id` and no sort key. A similarly named table in a
+different account/region, a table with a different key schema, or a table still
+being created is rejected before the guard head is touched.
+
 ## 3. Least-privilege workload policy
 
 Start from deploy/aws/retention-anchor-workload-policy.json. Replace the three
