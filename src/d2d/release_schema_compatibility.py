@@ -10,6 +10,7 @@ import shutil
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
+from typing import cast
 
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
@@ -65,9 +66,10 @@ def _load_manifest(root: Path, expected_tag: str) -> dict[str, object]:
     manifest_path = root / "manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise ValueError("fixture archive is missing a regular manifest.json")
-    value = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError("fixture manifest must be a JSON object")
+    parsed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(parsed, dict) or not all(isinstance(key, str) for key in parsed):
+        raise ValueError("fixture manifest must be a JSON object with string keys")
+    value = cast(dict[str, object], parsed)
     if value.get("format_version") != 1:
         raise ValueError("unsupported fixture manifest format")
     if value.get("release_tag") != expected_tag:
@@ -81,11 +83,21 @@ def _load_manifest(root: Path, expected_tag: str) -> dict[str, object]:
     wheel_digest = value.get("wheel_sha256")
     if not isinstance(wheel_digest, str) or _SHA256.fullmatch(wheel_digest) is None:
         raise ValueError("fixture manifest published wheel digest is invalid")
-    fixtures = value.get("fixtures")
-    if not isinstance(fixtures, dict) or set(fixtures) != _FIXTURE_FILES:
+    fixtures_value = value.get("fixtures")
+    if not isinstance(fixtures_value, dict) or not all(
+        isinstance(key, str) for key in fixtures_value
+    ):
         raise ValueError("fixture manifest must identify the complete three-database baseline")
-    verification = value.get("verification")
-    if not isinstance(verification, dict) or not all(
+    fixtures = cast(dict[str, object], fixtures_value)
+    if set(fixtures) != _FIXTURE_FILES:
+        raise ValueError("fixture manifest must identify the complete three-database baseline")
+    verification_value = value.get("verification")
+    if not isinstance(verification_value, dict) or not all(
+        isinstance(key, str) for key in verification_value
+    ):
+        raise ValueError("fixture manifest does not contain complete capture verification")
+    verification = cast(dict[str, object], verification_value)
+    if not all(
         verification.get(key) is True
         for key in (
             "evidence_source",
@@ -98,9 +110,12 @@ def _load_manifest(root: Path, expected_tag: str) -> dict[str, object]:
     ):
         raise ValueError("fixture manifest does not contain complete capture verification")
     for filename in sorted(_FIXTURE_FILES):
-        metadata = fixtures.get(filename)
-        if not isinstance(metadata, dict):
+        metadata_value = fixtures.get(filename)
+        if not isinstance(metadata_value, dict) or not all(
+            isinstance(key, str) for key in metadata_value
+        ):
             raise ValueError(f"fixture manifest entry is invalid: {filename}")
+        metadata = cast(dict[str, object], metadata_value)
         expected_sha = metadata.get("sha256")
         expected_bytes = metadata.get("bytes")
         if not isinstance(expected_sha, str) or _SHA256.fullmatch(expected_sha) is None:
@@ -156,16 +171,24 @@ def verify_fixture_archive(
             if not history_report.valid:
                 raise ValueError(f"{expected_tag} query-history fixture failed: {history_report.error}")
 
-            fixtures = manifest["fixtures"]
-            assert isinstance(fixtures, dict)
+            fixtures_value = manifest["fixtures"]
+            if not isinstance(fixtures_value, dict) or not all(
+                isinstance(key, str) for key in fixtures_value
+            ):
+                raise ValueError("fixture manifest has an invalid database map")
+            fixtures = cast(dict[str, object], fixtures_value)
             expected_records = {
                 "evidence.sqlite": evidence_report.records_checked,
                 "decision-trace.sqlite": trace_report.records_checked,
                 "query-history.sqlite": history_report.records_checked,
             }
             for filename, count in expected_records.items():
-                entry = fixtures[filename]
-                assert isinstance(entry, dict)
+                entry_value = fixtures[filename]
+                if not isinstance(entry_value, dict) or not all(
+                    isinstance(key, str) for key in entry_value
+                ):
+                    raise ValueError(f"{expected_tag} fixture entry is invalid: {filename}")
+                entry = cast(dict[str, object], entry_value)
                 if entry.get("records") != count:
                     raise ValueError(f"{expected_tag} record count changed: {filename}")
 
@@ -217,6 +240,17 @@ def verify_fixture_archive(
             raise ValueError(f"{expected_tag} Evidence restore lost records")
         if restored_trace_report.records_checked != expected_records["decision-trace.sqlite"]:
             raise ValueError(f"{expected_tag} DecisionTrace restore lost records")
+        fixture_hashes: dict[str, str] = {}
+        for name, metadata_value in fixtures.items():
+            if not isinstance(metadata_value, dict) or not all(
+                isinstance(key, str) for key in metadata_value
+            ):
+                raise ValueError(f"{expected_tag} fixture metadata is invalid: {name}")
+            metadata = cast(dict[str, object], metadata_value)
+            digest = metadata.get("sha256")
+            if not isinstance(digest, str):
+                raise ValueError(f"{expected_tag} fixture digest is invalid: {name}")
+            fixture_hashes[name] = digest
         return {
             "release_tag": expected_tag,
             "source_commit": manifest["source_commit"],
@@ -225,11 +259,7 @@ def verify_fixture_archive(
             "query_history_records": restored_history_report.records_checked,
             "paired_backup_restore": "passed",
             "query_history_backup_restore": "passed",
-            "fixture_sha256": {
-                name: metadata["sha256"]
-                for name, metadata in fixtures.items()
-                if isinstance(metadata, dict)
-            },
+            "fixture_sha256": fixture_hashes,
         }
 
 
