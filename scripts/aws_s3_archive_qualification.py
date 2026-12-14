@@ -93,7 +93,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--workload-admin-profile", required=True)
     parser.add_argument("--workload-role-arn", required=True)
     parser.add_argument("--cloudtrail-trail-arn", required=True)
-    parser.add_argument("--object-lock-mode", choices=("GOVERNANCE", "COMPLIANCE", "none"), required=True)
+    parser.add_argument(
+        "--object-lock-mode",
+        choices=("GOVERNANCE", "COMPLIANCE", "none"),
+        required=True,
+    )
     parser.add_argument("--object-lock-days", type=int, default=0)
     parser.add_argument("--age-recipient", required=True)
     parser.add_argument("--age-identity-file", type=Path, required=True)
