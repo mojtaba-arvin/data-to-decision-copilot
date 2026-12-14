@@ -170,7 +170,9 @@ def verify_fixture_archive(
                     raise ValueError(f"{expected_tag} record count changed: {filename}")
 
             history_backup = working / "query-history.backup.sqlite"
-            history.backup(history_backup)
+            history_backup_report = history.backup(history_backup)
+            if history_backup_report.records != expected_records["query-history.sqlite"]:
+                raise ValueError(f"{expected_tag} query-history backup lost records")
         finally:
             history.close()
 
