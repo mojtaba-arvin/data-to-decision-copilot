@@ -163,6 +163,67 @@ jobs:
           export PATH="$RUNNER_TEMP/d2d-wheel-smoke/bin:$PATH"
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" "$GITHUB_WORKSPACE/scripts/smoke_installed_wheel.py"
+      - name: Verify every prior stable release fixture with the candidate wheel
+        if: steps.release-classification.outputs.is_alpha != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release list --repo "$GITHUB_REPOSITORY" \
+            --exclude-drafts --exclude-pre-releases \
+            --json tagName --limit 1000 > "$RUNNER_TEMP/stable-releases.json"
+          mapfile -t previous_tags < <(python - "$RELEASE_TAG" "$RUNNER_TEMP/stable-releases.json" <<'PY'
+          import json
+          import re
+          import sys
+
+          candidate, releases_path = sys.argv[1:]
+          pattern = re.compile(r"^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+          def version(tag):
+              match = pattern.fullmatch(tag)
+              if match is None:
+                  return None
+              return tuple(int(part) for part in match.groups())
+
+          candidate_version = version(candidate)
+          if candidate_version is None:
+              raise SystemExit(f"invalid stable release tag: {candidate}")
+          releases = json.loads(open(releases_path, encoding="utf-8").read())
+          tags = sorted({
+              item["tagName"]
+              for item in releases
+              if isinstance(item, dict)
+              and isinstance(item.get("tagName"), str)
+              and item["tagName"] != candidate
+              and version(item["tagName"]) is not None
+              and version(item["tagName"]) < candidate_version
+          }, key=version)
+          for tag in tags:
+              print(tag)
+          PY
+          )
+          if [ "${#previous_tags[@]}" -eq 0 ]; then
+            echo "No earlier supported stable release exists; no historical fixture is required."
+          fi
+          for prior_tag in "${previous_tags[@]}"; do
+            destination="$RUNNER_TEMP/prior-release-fixtures/$prior_tag"
+            mkdir -p "$destination"
+            gh release download "$prior_tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern "release-schema-fixtures-$prior_tag.tar.gz" \
+              --pattern "release-schema-fixtures-$prior_tag.tar.gz.sha256" \
+              --dir "$destination"
+            archive="$destination/release-schema-fixtures-$prior_tag.tar.gz"
+            checksum="$archive.sha256"
+            test -s "$archive"
+            test -s "$checksum"
+            "$RUNNER_TEMP/d2d-wheel-smoke/bin/python" \
+              scripts/verify_prior_release_schema_fixtures.py \
+              --archive "$archive" \
+              --checksum "$checksum" \
+              --release-tag "$prior_tag" \
+              --work-parent "$destination/work"
+          done
       - name: Build and verify exact-platform offline installation bundle
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
