@@ -1,0 +1,61 @@
+# Governed retention runtime integration
+
+Status: implementation contract for Issue #409. This document does not enable or authorize deletion.
+
+## Current verified inputs
+
+The runtime must compose existing verification boundaries rather than infer trust from filenames:
+
+- `verify_paired_journal_archives` validates the complete Evidence and DecisionTrace chains.
+- `verify_retained_prefix_pair` validates both retained chains from one signed paired anchor.
+- `verify_archive_copies` validates the configured redundant copies and publishes immutable evidence containing the registry digest, copy IDs, failure domains, verification time, and exact segment inventory.
+- `RetentionPolicy`, `RetentionCandidate`, `RetentionDeletionIntent`, and `RetentionDeletionExecutor` provide policy assessment, exact plan binding, durable intent, and restart-safe file deletion.
+
+These components currently remain separate primitives. A caller-supplied boolean or metadata object is not proof that the upstream verifier ran; the runtime adapter must own the calls and retain the exact reports used to construct a plan.
+
+## Archive inventory gap
+
+The current v2 segment manifest records the journal kind, segment ID, inclusive sequence range, predecessor entry/manifest digests, database size, database digest, and manifest digest. It does not record a trusted creation timestamp or a shared paired-rotation identifier.
+
+The copy-verification evidence adds a verification timestamp and reproduces the segment inventory, but that timestamp describes when copies were checked, not when a segment was created. Filesystem mtimes and directory names are not acceptable substitutes for immutable creation metadata.
+
+Consequently, a retention runtime cannot currently calculate minimum segment age or prove that Evidence and DecisionTrace segments belong to the same rotation solely from the immutable v2 manifest inventory. Candidate discovery must fail closed rather than guess.
+
+## Required manifest evolution
+
+Before age-based candidate discovery is enabled, introduce a backward-compatible manifest version that adds:
+
+- `rotation_id`: the exact durable paired-rotation intent ID shared by the Evidence and DecisionTrace segments published by one rotation;
+- `created_at_utc`: the UTC timestamp taken from the durable rotation intent, not from a later filesystem scan;
+- strict format-version-specific field validation and canonical digest coverage for both fields.
+
+The rotation coordinator must pass the same immutable values to both manifest writers. Existing v2 manifests remain verifiable historical artifacts but are not assigned fabricated timestamps or pair IDs. A candidate containing legacy segments without the required metadata is reported as blocked with `segment_pair_metadata_missing`.
+
+## Read-only review contract
+
+Candidate discovery and review must:
+
+1. Verify the signed current anchor and both retained prefixes using the configured trust store and anchor-head source.
+2. Verify the exact archive chains and redundant-copy evidence; bind the evidence file digest, registry digest, copy IDs, failure domains, and verification timestamps.
+3. Build complete paired candidates from manifest `rotation_id` values and require identical rotation IDs and sequence boundaries across both journal kinds.
+4. Derive segment age only from manifest `created_at_utc`; reject malformed, future, or inconsistent timestamps.
+5. Apply legal holds, minimum age, minimum copy count, distinct failure domains, dependency checks, and verification freshness. Return stable blocker codes for every candidate.
+6. Produce a deterministic plan digest over policy revision, exact segment identities and digests, current/next signed anchor identities, copy evidence, and UTC expiry.
+7. Make dry-run strictly read-only. It must not publish anchors, create intents, unlink files, or change policy.
+
+## Execution and recovery contract
+
+Execution must reload and reverify every source artifact immediately before mutation. The exact approved plan digest, policy digest, current/next anchor succession, candidate pair, and copy evidence must match the durable intent.
+
+The append-only intent must be durable before the first unlink. Recovery may continue only when the exact intent, remaining file identities, trusted anchor state, and surviving copies prove the next safe transition. Missing or changed evidence, an ambiguous operation result, invalid audit storage, or failed retained-prefix verification must retain all remaining data and return a stable recovery-required result.
+
+After deletion, verify the retained Evidence and DecisionTrace prefixes and every required surviving copy before recording completion. A completed retry must prove that the exact target files have not reappeared. Never infer completion from a missing file alone.
+
+## Rollout boundary
+
+- Automatic deletion remains disabled by default.
+- Local/self-hosted product tests must use temporary directories and deterministic fault injection; they must not require AWS, DynamoDB, external operators, or live customer data.
+- Local mode does not claim resistance to a privileged host administrator rolling back the entire local trust state.
+- Optional external anti-rollback qualification is deployment-specific and must not block the local product implementation.
+- No production archive is to be used as a destructive test fixture.
+- Issue #149 remains open until its full acceptance criteria pass; this integration document is not evidence of implementation completion.
