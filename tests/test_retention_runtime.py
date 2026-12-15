@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
 from types import SimpleNamespace
+from typing import Any, Literal
 
 from d2d.core.journal_chain import ArchiveSegmentMetadata
 from d2d.core.retention_audit import RetentionAnchorIdentity
