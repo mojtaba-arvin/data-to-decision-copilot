@@ -1,10 +1,9 @@
-"""Durable, append-only audit journal for governed retention deletion.
+"""Durable, append-only audit journal for policy-governed retention deletion.
 
-This module records deletion intent and externally completed deletion events. It
-never deletes archive files. The caller must not record completion until the
-separate #194 copy verifier and #207 independent guard have qualified the
-surviving copies and an authorized operator has completed the deletion.
+The journal records exact deletion intent and verified completion. The executor
+is a separate component; this journal remains the durable audit source of truth.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -428,6 +427,18 @@ class RetentionDeletionJournal:
                 if self._connection.in_transaction:
                     self._connection.execute("ROLLBACK")
                 raise
+
+    def has_event(self, deletion_id: str, event_type: Literal["intent", "completion"]) -> bool:
+        """Return whether one exact audit event is already durable."""
+        _identifier(deletion_id, "deletion_id")
+        if event_type not in {"intent", "completion"}:
+            raise ValueError("retention audit event type is unsupported")
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT 1 FROM retention_audit WHERE deletion_id = ? AND event_type = ?",
+                (deletion_id, event_type),
+            ).fetchone()
+        return row is not None
 
     def pending_deletion_ids(self) -> tuple[str, ...]:
         """Return intents that have no matching completion event."""
