@@ -152,7 +152,7 @@ def test_surviving_copy_verifier_rejects_changed_target_segment_identity(tmp_pat
         *intent.segments[1:],
     )
 
-    with pytest.raises(ValueError, match="exact intended segment pair"):
+    with pytest.raises(ValueError, match="exact deletion intent"):
         verify_surviving_archive_copies(registry, evidence, intent)
 
     assert list(evidence.iterdir()) == []
