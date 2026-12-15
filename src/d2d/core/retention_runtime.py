@@ -167,7 +167,12 @@ def _manifest_index(
                 raise ValueError("archive segment journal kind mismatch")
             if document.get("database_file") != database.name:
                 raise ValueError("archive segment database filename mismatch")
-            indexed[segment_id] = (kind, database, manifest, document)
+            indexed[segment_id] = (
+                cast(Literal["evidence", "decision_trace"], kind),
+                database,
+                manifest,
+                document,
+            )
     return indexed
 
 
@@ -215,12 +220,23 @@ def build_retention_review_from_verified_metadata(
             None, None, ("anchor_surviving_copy_inventory_invalid",), (), anchor_identity,
             primary_root, (), evidence_path, evidence_digest,
         )
-    anchor_copies = {
-        str(item.get("copy_id")): str(item.get("failure_domain"))
-        for item in anchor_copies_value
-        if isinstance(item, dict)
-    }
-    current_copies = {
+    anchor_copies: dict[str, str] = {}
+    for index, value in enumerate(cast(list[object], anchor_copies_value)):
+        item = _mapping(value, f"anchor surviving copy {index}")
+        copy_id = item.get("copy_id")
+        failure_domain = item.get("failure_domain")
+        if not isinstance(copy_id, str) or not isinstance(failure_domain, str):
+            return RetentionRuntimeReview(
+                None, None, ("anchor_surviving_copy_inventory_invalid",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        if copy_id in anchor_copies:
+            return RetentionRuntimeReview(
+                None, None, ("anchor_surviving_copy_inventory_invalid",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        anchor_copies[copy_id] = failure_domain
+    current_copies: dict[str, str] = {
         str(item.get("copy_id")): str(item.get("failure_domain"))
         for item in copies
     }
