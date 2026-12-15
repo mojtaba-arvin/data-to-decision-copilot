@@ -21,15 +21,18 @@ The copy-verification evidence adds a verification timestamp and reproduces the 
 
 Consequently, a retention runtime cannot currently calculate minimum segment age or prove that Evidence and DecisionTrace segments belong to the same rotation solely from the immutable v2 manifest inventory. Candidate discovery must fail closed rather than guess.
 
-## Required manifest evolution
+## Paired rotation metadata
 
-Before age-based candidate discovery is enabled, introduce a backward-compatible manifest version that adds:
+New non-genesis segments published by the paired rotation coordinator use manifest format v3. The coordinator copies the exact rotation ID and UTC creation time from the durable prepared rotation-intent event into each new segment manifest, and the manifest digest covers both fields. Recovery rejects a published segment manifest whose rotation ID or creation time differs from that durable intent.
+
+The chain verifier continues to accept v2 historical manifests and exposes verified per-segment metadata through `ArchiveChainReport.segment_metadata`. A v2 segment has no inferred rotation ID or creation time and remains ineligible for age-based retention candidate discovery.
+
+The v3 fields are:
 
 - `rotation_id`: the exact durable paired-rotation intent ID shared by the Evidence and DecisionTrace segments published by one rotation;
-- `created_at_utc`: the UTC timestamp taken from the durable rotation intent, not from a later filesystem scan;
-- strict format-version-specific field validation and canonical digest coverage for both fields.
+- `created_at_utc`: the UTC timestamp taken from the durable rotation intent, not from a later filesystem scan.
 
-The rotation coordinator must pass the same immutable values to both manifest writers. Existing v2 manifests remain verifiable historical artifacts but are not assigned fabricated timestamps or pair IDs. A candidate containing legacy segments without the required metadata is reported as blocked with `segment_pair_metadata_missing`.
+The writer validates strict format-version-specific fields and includes both values in canonical digest coverage. Existing v2 manifests remain verifiable historical artifacts but are not assigned fabricated timestamps or pair IDs. A candidate containing legacy segments without the required metadata is reported as blocked with `segment_pair_metadata_missing`.
 
 ## Read-only review contract
 

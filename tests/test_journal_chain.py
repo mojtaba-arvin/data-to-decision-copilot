@@ -692,6 +692,74 @@ def test_create_non_genesis_manifest_and_verify_segment_chain(tmp_path: Path):
     assert report.head_sha256 == second[3]
 
 
+def test_create_non_genesis_manifest_records_durable_rotation_metadata(tmp_path: Path):
+    first = make_segment(
+        tmp_path, name="rotation-metadata-first", first=1, last=2,
+        previous_entry=GENESIS, previous_manifest=GENESIS,
+    )
+    second = make_segment(
+        tmp_path, name="rotation-metadata-second", first=3, last=4,
+        previous_entry=first[3], previous_manifest=first[2],
+    )
+    manifest = tmp_path / "rotation-metadata-second-created.manifest.json"
+    rotation_id = "a" * 32
+    created_at = "2026-12-01T08:00:00Z"
+
+    digest = create_archive_segment_manifest(
+        second[0],
+        manifest,
+        journal_kind="evidence",
+        schema_version=1,
+        first_sequence=3,
+        previous_sha256=first[3],
+        previous_manifest_sha256=first[2],
+        verify_segment=segment_verifier,
+        rotation_id=rotation_id,
+        created_at_utc=created_at,
+    )
+
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    assert document["format_version"] == 3
+    assert document["rotation_id"] == rotation_id
+    assert document["created_at_utc"] == created_at
+    assert document["manifest_sha256"] == digest
+
+    report = verify_archive_chain(
+        [(first[0], first[1]), (second[0], manifest)],
+        journal_kind="evidence",
+        schema_version=1,
+        verify_segment=segment_verifier,
+    )
+    assert report.valid
+    assert report.segment_metadata[0].rotation_id is None
+    assert report.segment_metadata[0].created_at_utc is None
+    assert report.segment_metadata[1].rotation_id == rotation_id
+    assert report.segment_metadata[1].created_at_utc == created_at
+
+
+def test_create_non_genesis_manifest_requires_rotation_metadata_as_a_pair(tmp_path: Path):
+    segment = make_segment(
+        tmp_path, name="incomplete-rotation-metadata", first=1, last=1,
+        previous_entry=GENESIS, previous_manifest=GENESIS,
+    )
+    manifest = tmp_path / "incomplete-rotation-metadata-created.manifest.json"
+
+    with pytest.raises(ValueError, match="must be supplied together"):
+        create_archive_segment_manifest(
+            segment[0],
+            manifest,
+            journal_kind="evidence",
+            schema_version=1,
+            first_sequence=1,
+            previous_sha256=GENESIS,
+            previous_manifest_sha256=GENESIS,
+            verify_segment=segment_verifier,
+            rotation_id="b" * 32,
+        )
+
+    assert not manifest.exists()
+
+
 def test_create_non_genesis_manifest_rejects_untrusted_predecessor(
     tmp_path: Path,
 ):

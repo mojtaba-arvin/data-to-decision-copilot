@@ -8,11 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import tempfile
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 from uuid import uuid4
@@ -23,13 +25,15 @@ _TABLES = {
     "evidence": ("evidence_journal", "journal_meta"),
     "decision_trace": ("decision_trace_journal", "trace_store_meta"),
 }
-_SEGMENT_FIELDS = {
+_SEGMENT_FIELDS_V2 = {
     "format_version", "journal_kind", "database_file", "schema_version",
     "segment_id", "first_sequence", "last_sequence", "records",
     "first_previous_sha256", "first_entry_sha256", "last_entry_sha256",
     "previous_manifest_sha256", "database_bytes", "database_sha256",
     "manifest_sha256",
 }
+_SEGMENT_FIELDS_V3 = _SEGMENT_FIELDS_V2 | {"rotation_id", "created_at_utc"}
+_ROTATION_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
 class SegmentVerification(Protocol):
@@ -57,6 +61,19 @@ class ArchiveChainRestoreReport:
 
 
 @dataclass(frozen=True, slots=True)
+class ArchiveSegmentMetadata:
+    """Immutable identity and optional rotation provenance for one verified segment."""
+
+    segment_id: str
+    journal_kind: JournalKind
+    first_sequence: int
+    last_sequence: int
+    manifest_sha256: str
+    rotation_id: str | None = None
+    created_at_utc: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ArchiveChainReport:
     """Result of verifying an ordered set of immutable archive segments."""
 
@@ -71,6 +88,7 @@ class ArchiveChainReport:
     retained_prefix: bool = False
     anchor_id: str | None = None
     anchor_generation: int | None = None
+    segment_metadata: tuple[ArchiveSegmentMetadata, ...] = ()
 
 
 def _canonical(value: Any) -> bytes:
@@ -98,8 +116,10 @@ def create_archive_segment_manifest(
     previous_sha256: str,
     previous_manifest_sha256: str,
     verify_segment: Callable[[Path, int, str], SegmentVerification],
+    rotation_id: str | None = None,
+    created_at_utc: str | None = None,
 ) -> str:
-    """Create an immutable v2 manifest for one already-snapshotted journal segment.
+    """Create an immutable v2 legacy or v3 rotation-linked segment manifest.
 
     The caller must create the database with SQLite's online backup API while
     holding the journal writer lock. This function validates the explicit
@@ -126,6 +146,12 @@ def create_archive_segment_manifest(
         raise ValueError("first_sequence must be a positive integer")
     predecessor = _digest(previous_sha256, "previous entry hash")
     previous_manifest = _digest(previous_manifest_sha256, "previous manifest digest")
+    if (rotation_id is None) != (created_at_utc is None):
+        raise ValueError("rotation_id and created_at_utc must be supplied together")
+    if rotation_id is not None:
+        if not _ROTATION_ID.fullmatch(rotation_id):
+            raise ValueError("rotation_id must be 32 lowercase hexadecimal characters")
+        created_at_utc = _rotation_timestamp(created_at_utc)
 
     table_name, meta_table = _TABLES[journal_kind]
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
@@ -187,7 +213,7 @@ def create_archive_segment_manifest(
         raise ValueError("segment database changed during manifest verification")
 
     payload: dict[str, Any] = {
-        "format_version": 2,
+        "format_version": 3 if rotation_id is not None else 2,
         "journal_kind": journal_kind,
         "database_file": database.name,
         "schema_version": schema_version,
@@ -202,6 +228,9 @@ def create_archive_segment_manifest(
         "database_bytes": snapshot_bytes,
         "database_sha256": snapshot_digest,
     }
+    if rotation_id is not None:
+        payload["rotation_id"] = rotation_id
+        payload["created_at_utc"] = created_at_utc
     document = {
         **payload,
         "manifest_sha256": hashlib.sha256(_canonical(payload)).hexdigest(),
@@ -229,6 +258,21 @@ def create_archive_segment_manifest(
     finally:
         temporary.unlink(missing_ok=True)
     return str(document["manifest_sha256"])
+
+
+def _rotation_timestamp(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError("segment creation timestamp is missing")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("segment creation timestamp is invalid") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        raise ValueError("segment creation timestamp must use UTC")
+    normalized = parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    if value != normalized:
+        raise ValueError("segment creation timestamp must be canonical UTC")
+    return normalized
 
 
 def _digest(value: object, field: str) -> str:
@@ -279,6 +323,7 @@ def verify_archive_chain(
             raise ValueError('anchor generation must be positive')
         total_records = 0
         seen_ids: set[str] = set()
+        segment_metadata: list[ArchiveSegmentMetadata] = []
         final_manifest: str | None = None
 
         for index, (database_value, manifest_value) in enumerate(segments, start=1):
@@ -291,18 +336,35 @@ def verify_archive_chain(
             if not isinstance(parsed, dict):
                 raise ValueError(f"segment {index}: manifest must be an object")
             document = cast(dict[str, Any], parsed)
-            if set(document) != _SEGMENT_FIELDS:
-                raise ValueError(f"segment {index}: manifest fields do not match format version 2")
+            format_version = document.get("format_version")
+            if (
+                not isinstance(format_version, int)
+                or isinstance(format_version, bool)
+                or format_version not in {2, 3}
+            ):
+                raise ValueError(f"segment {index}: unsupported manifest format version")
+            expected_fields = _SEGMENT_FIELDS_V3 if format_version == 3 else _SEGMENT_FIELDS_V2
+            if set(document) != expected_fields:
+                raise ValueError(
+                    f"segment {index}: manifest fields do not match format version {format_version}"
+                )
             if raw.rstrip(b"\n") != _canonical(document):
                 raise ValueError(f"segment {index}: manifest is not canonical JSON")
-            if document["format_version"] != 2:
-                raise ValueError(f"segment {index}: unsupported manifest format version")
             if document["journal_kind"] != journal_kind:
                 raise ValueError(f"segment {index}: journal kind mismatch")
             if document["database_file"] != database.name:
                 raise ValueError(f"segment {index}: database filename mismatch")
             if document["schema_version"] != schema_version:
                 raise ValueError(f"segment {index}: schema version mismatch")
+
+            rotation_id: str | None = None
+            created_at: str | None = None
+            if format_version == 3:
+                candidate_rotation_id = document["rotation_id"]
+                if not isinstance(candidate_rotation_id, str) or not _ROTATION_ID.fullmatch(candidate_rotation_id):
+                    raise ValueError(f"segment {index}: invalid rotation ID")
+                rotation_id = candidate_rotation_id
+                created_at = _rotation_timestamp(document["created_at_utc"])
 
             segment_id = document["segment_id"]
             if not isinstance(segment_id, str) or not segment_id.strip() or segment_id in seen_ids:
@@ -410,6 +472,17 @@ def verify_archive_chain(
             expected_previous = last_entry
             expected_manifest = claimed_manifest
             final_manifest = claimed_manifest
+            segment_metadata.append(
+                ArchiveSegmentMetadata(
+                    segment_id=segment_id,
+                    journal_kind=journal_kind,
+                    first_sequence=first,
+                    last_sequence=last,
+                    manifest_sha256=claimed_manifest,
+                    rotation_id=rotation_id,
+                    created_at_utc=created_at,
+                )
+            )
 
         return ArchiveChainReport(
             valid=True, segments_checked=len(segments), records_checked=total_records,
@@ -419,6 +492,7 @@ def verify_archive_chain(
             retained_prefix=start_sequence > 1,
             anchor_id=anchor_id,
             anchor_generation=anchor_generation,
+            segment_metadata=tuple(segment_metadata),
         )
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, sqlite3.Error) as exc:
         return ArchiveChainReport(

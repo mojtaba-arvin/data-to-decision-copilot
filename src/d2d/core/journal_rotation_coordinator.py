@@ -453,6 +453,8 @@ def _snapshot_segment(
 def _create_segments_and_replacements(
     prepared: dict[str, Any],
     *,
+    rotation_id: str,
+    created_at_utc: str,
     fault_injector: FaultInjector,
     storage_reservation: StorageReservation | None = None,
 ) -> Path:
@@ -542,6 +544,8 @@ def _create_segments_and_replacements(
                 verify_segment=lambda path, first, previous, cls=store_class, cp=base: cls(
                     path, trusted_checkpoint=cp
                 ).verify_segment(start_sequence=first, previous_sha256=previous),
+                rotation_id=rotation_id,
+                created_at_utc=created_at_utc,
             )
             if not report:
                 raise RuntimeError(f"{kind} segment manifest creation failed")
@@ -628,6 +632,9 @@ def _quiescence_context(
 def _published_payload(
     prepared: dict[str, Any],
     published_directory: Path,
+    *,
+    rotation_id: str,
+    created_at_utc: str,
 ) -> dict[str, Any]:
     checkpoints: dict[str, StoreCheckpoint] = {}
     manifests: dict[str, str] = {}
@@ -649,6 +656,26 @@ def _published_payload(
                 raise RuntimeError("published rotation manifest must be an object")
             manifest_document = cast(dict[str, Any], document)
             if manifest_document.get("journal_kind") == journal_kind:
+                empty_genesis = (
+                    manifest_document.get("first_sequence") == 1
+                    and manifest_document.get("last_sequence") == 0
+                    and manifest_document.get("records") == 0
+                )
+                if empty_genesis:
+                    if (
+                        manifest_document.get("format_version") != 2
+                        or "rotation_id" in manifest_document
+                        or "created_at_utc" in manifest_document
+                    ):
+                        raise RuntimeError("empty genesis manifest has unexpected rotation provenance")
+                elif (
+                    manifest_document.get("format_version") != 3
+                    or manifest_document.get("rotation_id") != rotation_id
+                    or manifest_document.get("created_at_utc") != created_at_utc
+                ):
+                    raise RuntimeError(
+                        "published rotation manifest provenance does not match its durable intent"
+                    )
                 candidates.append(manifest_document)
         if len(candidates) > 1:
             raise RuntimeError(f"multiple new {kind} manifests in one paired rotation")
@@ -744,10 +771,17 @@ def _resume_intent_unlocked(
         if not published_directory.exists():
             _create_segments_and_replacements(
                 prepared,
+                rotation_id=report.rotation_id,
+                created_at_utc=report.created_at_utc,
                 fault_injector=fault_injector,
                 storage_reservation=storage_reservation,
             )
-        payload = _published_payload(prepared, published_directory)
+        payload = _published_payload(
+            prepared,
+            published_directory,
+            rotation_id=report.rotation_id,
+            created_at_utc=report.created_at_utc,
+        )
         report = RotationIntentLog.append(intent_path, "segments_published", payload)
         _inject(fault_injector, "after_segments_published")
 
