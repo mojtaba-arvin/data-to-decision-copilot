@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+
+import pytest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -121,7 +123,7 @@ def test_review_builds_only_oldest_complete_pair_and_keeps_deletion_disabled(tmp
     now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
     anchor, identity, reports, indexed, copies = _fixture(now)
 
-    review = build_retention_review_from_verified_metadata(
+    review = build_retentionbuild_retention_review_from_verified_metadata(
         policy=_policy(),
         now=now,
         anchor=anchor,
