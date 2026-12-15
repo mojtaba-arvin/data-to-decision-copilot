@@ -44,7 +44,7 @@ def _archive_pair(root: Path) -> Path:
                 separators=(",", ":"),
                 allow_nan=False,
             )
-            + "\\n",
+            + "\n",
             encoding="utf-8",
         )
     return archive
