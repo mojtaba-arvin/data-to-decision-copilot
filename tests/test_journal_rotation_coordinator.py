@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import os
 import socket
 import sqlite3
@@ -192,6 +193,17 @@ def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
     assert report.trace_checkpoint == (0, "0" * 64)
     assert report.next_action == "done"
     assert report.published_directory is not None
+    evidence_manifest = json.loads(
+        (report.published_directory / "evidence.manifest.json").read_text(encoding="utf-8")
+    )
+    prepared_event = json.loads(
+        (report.published_directory.parent / "rotation-intent.jsonl")
+        .read_text(encoding="utf-8").splitlines()[0]
+    )
+    assert evidence_manifest["format_version"] == 3
+    assert evidence_manifest["rotation_id"] == report.rotation_id
+    assert evidence_manifest["created_at_utc"] == prepared_event["created_at_utc"]
+    assert evidence_manifest["created_at_utc"] == "2026-12-01T08:00:00Z"
     _assert_active_pair_verifies(evidence, traces, archive)
 
     restored = restore_paired_journals(archive, archive, tmp_path / "restored")
