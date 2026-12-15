@@ -353,6 +353,8 @@ def review_oldest_retention_candidate(
         verified_at = evidence_document.get("verified_at_utc")
         if not isinstance(verified_at, str) or verified_at != verification.verified_at_utc:
             raise ValueError("copy verification timestamp mismatch")
+        for item in copies:
+            item["verified_at_utc"] = verified_at
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return RetentionRuntimeReview(
             None, None, ("copy_evidence_invalid",), (), None,
