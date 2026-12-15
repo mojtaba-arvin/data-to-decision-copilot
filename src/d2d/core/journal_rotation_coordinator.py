@@ -453,6 +453,8 @@ def _snapshot_segment(
 def _create_segments_and_replacements(
     prepared: dict[str, Any],
     *,
+    rotation_id: str,
+    created_at_utc: str,
     fault_injector: FaultInjector,
     storage_reservation: StorageReservation | None = None,
 ) -> Path:
@@ -542,6 +544,8 @@ def _create_segments_and_replacements(
                 verify_segment=lambda path, first, previous, cls=store_class, cp=base: cls(
                     path, trusted_checkpoint=cp
                 ).verify_segment(start_sequence=first, previous_sha256=previous),
+                rotation_id=rotation_id,
+                created_at_utc=created_at_utc,
             )
             if not report:
                 raise RuntimeError(f"{kind} segment manifest creation failed")
@@ -744,6 +748,8 @@ def _resume_intent_unlocked(
         if not published_directory.exists():
             _create_segments_and_replacements(
                 prepared,
+                rotation_id=report.rotation_id,
+                created_at_utc=report.created_at_utc,
                 fault_injector=fault_injector,
                 storage_reservation=storage_reservation,
             )
