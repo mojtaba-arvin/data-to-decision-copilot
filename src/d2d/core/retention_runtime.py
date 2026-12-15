@@ -456,11 +456,15 @@ def review_oldest_retention_candidate(
             verification_evidence_sha256=cast(str, anchor_document.get("verification_evidence_sha256")),
         )
         anchor_journals = _mapping(anchor_document.get("journals"), "anchor journals")
-        last_pruned = (
-            _mapping(anchor_journals.get("evidence"), "evidence anchor").get("last_pruned_sequence"),
-            _mapping(anchor_journals.get("decision_trace"), "decision-trace anchor").get("last_pruned_sequence"),
-        )
-        if anchor.generation > 1 or any(value != 0 for value in last_pruned):
+        evidence_anchor = _mapping(anchor_journals.get("evidence"), "evidence anchor")
+        trace_anchor = _mapping(anchor_journals.get("decision_trace"), "decision-trace anchor")
+        first_evidence_id = evidence_anchor.get("first_retained_segment_id")
+        first_trace_id = trace_anchor.get("first_retained_segment_id")
+        if (
+            not isinstance(first_evidence_id, str)
+            or not isinstance(first_trace_id, str)
+            or anchor.generation > 1
+        ):
             return RetentionRuntimeReview(
                 None, None, ("anchor_aware_copy_verification_required",), (),
                 anchor_identity, None, (), None, None,
@@ -546,10 +550,16 @@ def review_oldest_retention_candidate(
         try:
             segments = {
                 "evidence": discover_archive_segments(
-                    root, journal_kind="evidence", schema_version=EVIDENCE_SCHEMA_VERSION
+                    root,
+                    journal_kind="evidence",
+                    schema_version=EVIDENCE_SCHEMA_VERSION,
+                    first_segment_id=first_evidence_id,
                 ),
                 "decision_trace": discover_archive_segments(
-                    root, journal_kind="decision_trace", schema_version=TRACE_SCHEMA_VERSION
+                    root,
+                    journal_kind="decision_trace",
+                    schema_version=TRACE_SCHEMA_VERSION,
+                    first_segment_id=first_trace_id,
                 ),
             }
             reports = verify_retained_prefix_pair(
