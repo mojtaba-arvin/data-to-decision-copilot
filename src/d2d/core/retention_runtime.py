@@ -178,7 +178,7 @@ def _copy_inventory_fingerprint(reports: dict[str, Any]) -> tuple[tuple[object, 
     )
 
 
-def build_retention_review_from_verified_metadata(
+def build_retentionbuild_retention_review_from_verified_metadata(
     *,
     policy: RetentionPolicy,
     now: datetime,
@@ -411,16 +411,53 @@ def review_oldest_retention_candidate(
     provider: Any,
     now_utc: datetime,
 ) -> RetentionRuntimeReview:
-    """Verify all copies and the signed retained prefix, then review only its oldest pair.
+    """Verify all copies and the signed retained prefix, then review its oldest pair.
 
-    Legacy v2 segments, incomplete pairs, and pairs without a verified successor
-    are blocked. The operation is read-only with respect to archive content;
-    it only writes a fresh immutable copy-verification evidence record.
+    This first-generation adapter uses the full-copy verifier only while the
+    current anchor still represents an unpruned genesis-to-head inventory.
+    Repeated pruning requires the mixed-inventory verifier tracked in #416.
     """
     now = _utc_now(now_utc)
     evidence_root = Path(copy_evidence_directory)
     if evidence_root.is_symlink() or not evidence_root.is_dir():
         raise ValueError("copy_evidence_directory must be an existing real directory")
+
+    anchor_path = Path(current_anchor_path)
+    if anchor_path.is_symlink() or not anchor_path.is_file():
+        return RetentionRuntimeReview(
+            None, None, ("current_anchor_unavailable",), (), None,
+            None, (), None, None,
+        )
+    anchor_raw = anchor_path.read_bytes()
+    try:
+        anchor = verify_retention_anchor(
+            anchor_raw,
+            trust_store=trust_store,
+            provider=provider,
+        )
+        anchor_document = _mapping(anchor.document, "verified retention anchor")
+        anchor_identity = RetentionAnchorIdentity(
+            anchor_id=anchor.anchor_id,
+            generation=anchor.generation,
+            sha256=anchor.sha256,
+            previous_anchor_sha256=cast(str | None, anchor_document.get("previous_anchor_sha256")),
+            verification_evidence_sha256=cast(str, anchor_document.get("verification_evidence_sha256")),
+        )
+        anchor_journals = _mapping(anchor_document.get("journals"), "anchor journals")
+        last_pruned = (
+            _mapping(anchor_journals.get("evidence"), "evidence anchor").get("last_pruned_sequence"),
+            _mapping(anchor_journals.get("decision_trace"), "decision-trace anchor").get("last_pruned_sequence"),
+        )
+        if anchor.generation > 1 or any(value != 0 for value in last_pruned):
+            return RetentionRuntimeReview(
+                None, None, ("anchor_aware_copy_verification_required",), (),
+                anchor_identity, None, (), None, None,
+            )
+    except (OSError, ValueError, TypeError, KeyError):
+        return RetentionRuntimeReview(
+            None, None, ("anchor_verification_failed",), (), None,
+            None, (), None, None,
+        )
 
     try:
         verification = verify_archive_copies(
@@ -430,14 +467,14 @@ def review_oldest_retention_candidate(
         )
     except (OSError, ValueError, RuntimeError):
         return RetentionRuntimeReview(
-            None, None, ("copy_verification_failed",), (), None,
+            None, None, ("copy_verification_failed",), (), anchor_identity,
             None, (), None, None,
         )
 
     evidence_path = Path(verification.evidence_path)
     if evidence_path.is_symlink() or not evidence_path.is_file():
         return RetentionRuntimeReview(
-            None, None, ("copy_evidence_unavailable",), (), None,
+            None, None, ("copy_evidence_unavailable",), (), anchor_identity,
             None, (), None, None,
         )
     raw_evidence = evidence_path.read_bytes()
@@ -466,34 +503,7 @@ def review_oldest_retention_candidate(
             item["verified_at_utc"] = verified_at
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return RetentionRuntimeReview(
-            None, None, ("copy_evidence_invalid",), (), None,
-            None, (), evidence_path, evidence_digest,
-        )
-
-    anchor_path = Path(current_anchor_path)
-    if anchor_path.is_symlink() or not anchor_path.is_file():
-        return RetentionRuntimeReview(
-            None, None, ("current_anchor_unavailable",), (), None,
-            None, (), evidence_path, evidence_digest,
-        )
-    anchor_raw = anchor_path.read_bytes()
-    try:
-        anchor = verify_retention_anchor(
-            anchor_raw,
-            trust_store=trust_store,
-            provider=provider,
-        )
-        anchor_document = _mapping(anchor.document, "verified retention anchor")
-        anchor_identity = RetentionAnchorIdentity(
-            anchor_id=anchor.anchor_id,
-            generation=anchor.generation,
-            sha256=anchor.sha256,
-            previous_anchor_sha256=cast(str | None, anchor_document.get("previous_anchor_sha256")),
-            verification_evidence_sha256=cast(str, anchor_document.get("verification_evidence_sha256")),
-        )
-    except (OSError, ValueError, TypeError, KeyError):
-        return RetentionRuntimeReview(
-            None, None, ("anchor_verification_failed",), (), None,
+            None, None, ("copy_evidence_invalid",), (), anchor_identity,
             None, (), evidence_path, evidence_digest,
         )
 
@@ -509,7 +519,9 @@ def review_oldest_retention_candidate(
     primary_root = Path(cast(str, primary["archive_root"])).resolve(strict=True)
 
     primary_reports: dict[str, Any] | None = None
-    primary_index: dict[str, tuple[str, Path, Path, JsonObject]] | None = None
+    primary_index: dict[
+        str, tuple[Literal["evidence", "decision_trace"], Path, Path, JsonObject]
+    ] | None = None
     expected_fingerprint: tuple[tuple[object, ...], ...] | None = None
     for copy in copies:
         root_value = copy.get("archive_root")
@@ -524,7 +536,7 @@ def review_oldest_retention_candidate(
                 "evidence": discover_archive_segments(
                     root, journal_kind="evidence", schema_version=EVIDENCE_SCHEMA_VERSION
                 ),
-                "decision_trace": _discover_segments(
+                "decision_trace": discover_archive_segments(
                     root, journal_kind="decision_trace", schema_version=TRACE_SCHEMA_VERSION
                 ),
             }
@@ -564,7 +576,7 @@ def review_oldest_retention_candidate(
             primary_root, (), evidence_path, evidence_digest,
         )
 
-    return _review_from_verified_metadata(
+    return build_retention_review_from_verified_metadata(
         policy=policy,
         now=now,
         anchor=anchor,
@@ -578,4 +590,9 @@ def review_oldest_retention_candidate(
     )
 
 
-__all__ = ["RetentionRuntimeReview", "build_retention_review_from_verified_metadata", "discover_archive_segments", "review_oldest_retention_candidate"]
+__all__ = [
+    "RetentionRuntimeReview",
+    "build_retention_review_from_verified_metadata",
+    "discover_archive_segments",
+    "review_oldest_retention_candidate",
+]
