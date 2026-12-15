@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+from d2d.core.journal_chain import ArchiveSegmentMetadata
+from d2d.core.retention_audit import RetentionAnchorIdentity
+from d2d.core.retention_policy import RETENTION_POLICY_SCHEMA_VERSION, RetentionPolicy
+from d2d.core.retention_runtime import _review_from_verified_metadata
+
+
+def _policy() -> RetentionPolicy:
+    return RetentionPolicy.from_document(
+        {
+            "schema_version": RETENTION_POLICY_SCHEMA_VERSION,
+            "policy_id": "local-policy",
+            "revision": 1,
+            "minimum_age_seconds": 86_400,
+            "minimum_verified_copies": 2,
+            "verification_max_age_seconds": 3_600,
+            "require_distinct_failure_domains": True,
+            "automatic_deletion_enabled": False,
+            "legal_hold_pair_ids": [],
+        }
+    )
+
+
+def _metadata(
+    segment_id: str,
+    kind: str,
+    rotation_id: str | None,
+    created_at: str | None,
+    first: int,
+    last: int,
+) -> ArchiveSegmentMetadata:
+    return ArchiveSegmentMetadata(
+        segment_id=segment_id,
+        journal_kind=kind,  # type: ignore[arg-type]
+        first_sequence=first,
+        last_sequence=last,
+        manifest_sha256=(segment_id[0].lower() if segment_id else "a") * 64,
+        rotation_id=rotation_id,
+        created_at_utc=created_at,
+    )
+
+
+def _fixture(now: datetime):
+    old_id = "a" * 32
+    next_id = "b" * 32
+    old_time = (now - timedelta(days=3)).isoformat().replace("+00:00", "Z")
+    next_time = (now - timedelta(days=2)).isoformat().replace("+00:00", "Z")
+    evidence = (
+        _metadata("evidence-old", "evidence", old_id, old_time, 1, 10),
+        _metadata("evidence-next", "evidence", next_id, next_time, 11, 20),
+    )
+    traces = (
+        _metadata("trace-old", "decision_trace", old_id, old_time, 1, 5),
+        _metadata("trace-next", "decision_trace", next_id, next_time, 6, 10),
+    )
+    anchor = SimpleNamespace(
+        document={
+            "journals": {
+                "evidence": {"first_retained_segment_id": "evidence-old"},
+                "decision_trace": {"first_retained_segment_id": "trace-old"},
+            }
+        }
+    )
+    identity = RetentionAnchorIdentity(
+        anchor_id="anchor-current",
+        generation=1,
+        sha256="c" * 64,
+        previous_anchor_sha256=None,
+        verification_evidence_sha256="d" * 64,
+    )
+    indexed = {}
+    for item in (*evidence, *traces):
+        indexed[item.segment_id] = (
+            item.journal_kind,
+            Path(f"/archive/{item.segment_id}.sqlite"),
+            Path(f"/archive/{item.segment_id}.manifest.json"),
+            {
+                "database_sha256": "e" * 64,
+                "manifest_sha256": item.manifest_sha256,
+                "first_sequence": item.first_sequence,
+                "last_sequence": item.last_sequence,
+            },
+        )
+    copies = [
+        {"copy_id": "primary", "placement_claim": "primary", "failure_domain": "host-a", "verified_at_utc": now.isoformat().replace("+00:00", "Z")},
+        {"copy_id": "copy-b", "placement_claim": "local", "failure_domain": "host-b", "verified_at_utc": now.isoformat().replace("+00:00", "Z")},
+        {"copy_id": "copy-c", "placement_claim": "local", "failure_domain": "host-c", "verified_at_utc": now.isoformat().replace("+00:00", "Z")},
+    ]
+    reports = {
+        "evidence": SimpleNamespace(segment_metadata=evidence),
+        "decision_trace": SimpleNamespace(segment_metadata=traces),
+    }
+    return anchor, identity, reports, indexed, copies
+
+
+def test_review_builds_only_oldest_complete_pair_and_keeps_deletion_disabled(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
+    anchor, identity, reports, indexed, copies = _fixture(now)
+
+    review = _review_from_verified_metadata(
+        policy=_policy(),
+        now=now,
+        anchor=anchor,
+        anchor_identity=identity,
+        reports=reports,
+        indexed=indexed,
+        copies=copies,
+        evidence_path=tmp_path / "copy-evidence.json",
+        evidence_digest="f" * 64,
+        primary_root=tmp_path,
+    )
+
+    assert review.candidate is not None
+    assert review.candidate.pair_id == "a" * 32
+    assert review.candidate.evidence_segment_ids == ("evidence-old",)
+    assert review.candidate.decision_trace_segment_ids == ("trace-old",)
+    assert {item.copy_id for item in review.candidate.surviving_copies} == {"copy-b", "copy-c"}
+    assert review.assessment is not None
+    assert review.assessment.eligible_for_review is True
+    assert review.assessment.deletion_permitted is False
+    assert review.blockers == ("automatic_deletion_disabled",)
+    assert {item.segment_id for item in review.segments} == {"evidence-old", "trace-old"}
+
+
+def test_review_blocks_legacy_v2_first_pair_without_inventing_metadata(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
+    anchor, identity, reports, indexed, copies = _fixture(now)
+    reports["evidence"].segment_metadata = (
+        _metadata("evidence-old", "evidence", None, None, 1, 10),
+        reports["evidence"].segment_metadata[1],
+    )
+    reports["decision_trace"].segment_metadata = (
+        _metadata("trace-old", "decision_trace", None, None, 1, 5),
+        reports["decision_trace"].segment_metadata[1],
+    )
+
+    review = _review_from_verified_metadata(
+        policy=_policy(),
+        now=now,
+        anchor=anchor,
+        anchor_identity=identity,
+        reports=reports,
+        indexed=indexed,
+        copies=copies,
+        evidence_path=tmp_path / "copy-evidence.json",
+        evidence_digest="f" * 64,
+        primary_root=tmp_path,
+    )
+
+    assert review.candidate is None
+    assert review.blockers == ("segment_pair_metadata_missing",)
+
+
+def test_review_blocks_mismatched_evidence_and_trace_rotation_ids(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
+    anchor, identity, reports, indexed, copies = _fixture(now)
+    original = reports["decision_trace"].segment_metadata
+    reports["decision_trace"].segment_metadata = (
+        _metadata("trace-old", "decision_trace", "9" * 32, original[0].created_at_utc, 1, 5),
+        original[1],
+    )
+
+    review = _review_from_verified_metadata(
+        policy=_policy(),
+        now=now,
+        anchor=anchor,
+        anchor_identity=identity,
+        reports=reports,
+        indexed=indexed,
+        copies=copies,
+        evidence_path=tmp_path / "copy-evidence.json",
+        evidence_digest="f" * 64,
+        primary_root=tmp_path,
+    )
+
+    assert review.candidate is None
+    assert review.blockers == ("segment_pair_metadata_mismatch",)
