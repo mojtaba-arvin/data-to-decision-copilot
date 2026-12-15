@@ -67,7 +67,7 @@ def _fsync_directory(path: Path) -> None:
 class RetentionDeletionExecutor:
     """Execute one exact, durable deletion intent and reconcile interrupted retries.
 
-    \`resolve_segment_files\` returns the segment data file first, followed by
+    `resolve_segment_files` returns the segment data file first, followed by
     its manifest/sidecar files. The first file must match the segment SHA-256.
     The verifier callbacks must independently re-read and validate the target
     anchor/chain and surviving copies; returning false fails closed.
