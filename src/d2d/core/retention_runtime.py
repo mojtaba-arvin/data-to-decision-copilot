@@ -190,7 +190,7 @@ def _copy_inventory_fingerprint(reports: dict[str, Any]) -> tuple[tuple[object, 
     )
 
 
-def build_retentionbuild_retention_review_from_verified_metadata(
+def build_retention_review_from_verified_metadata(
     *,
     policy: RetentionPolicy,
     now: datetime,
