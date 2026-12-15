@@ -248,3 +248,32 @@ def test_expired_approval_plan_retains_archive_and_does_not_record_intent(tmp_pa
         assert journal.verify().valid is True
     finally:
         journal.close()
+
+
+def test_reconciles_deleted_pair_when_completion_audit_write_was_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
+    original_record_completion = journal.record_completion
+
+    def interrupt_completion(completion: object) -> None:
+        raise OSError("simulated crash before completion audit")
+
+    try:
+        monkeypatch.setattr(journal, "record_completion", interrupt_completion)
+        with pytest.raises(OSError, match="before completion audit"):
+            executor.execute(policy, candidate, intent, now_utc=now)
+
+        assert journal.pending_deletion_ids() == (intent.deletion_id,)
+        assert all(not path.exists() for files in paths.values() for path in files)
+        assert journal.verify().valid is True
+
+        monkeypatch.setattr(journal, "record_completion", original_record_completion)
+        result = executor.execute(policy, candidate, intent, now_utc=now)
+
+        assert result.already_completed is False
+        assert journal.pending_deletion_ids() == ()
+        assert journal.has_event(intent.deletion_id, "completion") is True
+        assert journal.verify().valid is True
+    finally:
+        journal.close()
