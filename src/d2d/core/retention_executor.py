@@ -133,13 +133,13 @@ class RetentionDeletionExecutor:
         for segment, paths in targets:
             data_path = paths[0]
             if not data_path.exists():
-                if allow_missing:
-                    continue
-                raise FileNotFoundError("retention segment data file is missing before intent")
-            if not data_path.is_file():
-                raise ValueError("retention segment data path is not a regular file")
-            if _sha256_file(data_path) != segment.sha256:
-                raise ValueError("retention segment data digest does not match the approved intent")
+                if not allow_missing:
+                    raise FileNotFoundError("retention segment data file is missing before intent")
+            else:
+                if not data_path.is_file():
+                    raise ValueError("retention segment data path is not a regular file")
+                if _sha256_file(data_path) != segment.sha256:
+                    raise ValueError("retention segment data digest does not match the approved intent")
             for sidecar in paths[1:]:
                 if not sidecar.exists():
                     if allow_missing:
@@ -200,14 +200,16 @@ class RetentionDeletionExecutor:
         with journal_write_lock(f"{self.journal.path}.executor"):
             intent_exists = self.journal.has_event(intent.deletion_id, "intent")
             completion_exists = self.journal.has_event(intent.deletion_id, "completion")
+            targets = self._resolve_targets(intent.segments)
             if completion_exists:
+                if any(path.exists() for _segment, paths in targets for path in paths):
+                    raise RuntimeError("completed retention segment files unexpectedly reappeared")
                 return RetentionDeletionResult(
                     deletion_id=intent.deletion_id,
                     deleted_segment_ids=tuple(item.segment_id for item in intent.segments),
                     completed_at_utc=now.isoformat().replace("+00:00", "Z"),
                     already_completed=True,
                 )
-            targets = self._resolve_targets(intent.segments)
             self._validate_existing_files(targets, allow_missing=intent_exists)
 
             if not self.verify_deletion_evidence(intent):
