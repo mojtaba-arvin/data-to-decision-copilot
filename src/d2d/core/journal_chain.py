@@ -149,7 +149,7 @@ def create_archive_segment_manifest(
     if (rotation_id is None) != (created_at_utc is None):
         raise ValueError("rotation_id and created_at_utc must be supplied together")
     if rotation_id is not None:
-        if not isinstance(rotation_id, str) or not _ROTATION_ID.fullmatch(rotation_id):
+        if not _ROTATION_ID.fullmatch(rotation_id):
             raise ValueError("rotation_id must be 32 lowercase hexadecimal characters")
         created_at_utc = _rotation_timestamp(created_at_utc)
 
