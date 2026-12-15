@@ -80,7 +80,7 @@ def _intent(primary: Path, surviving_ids: tuple[str, ...]) -> SimpleNamespace:
                 sequence_end=document["last_sequence"],
             )
         )
-    domains = {"secondary": "rack-b", "tertiary": "rack-c"}
+    domains = {"primary": "rack-a", "secondary": "rack-b", "tertiary": "rack-c"}
     return SimpleNamespace(
         deletion_id="delete-pair-001",
         pair_id="a" * 32,
