@@ -701,7 +701,7 @@ def test_create_non_genesis_manifest_records_durable_rotation_metadata(tmp_path:
         tmp_path, name="rotation-metadata-second", first=3, last=4,
         previous_entry=first[3], previous_manifest=first[2],
     )
-    manifest = tmp_path / "rotation-metadata-second.manifest.json"
+    manifest = tmp_path / "rotation-metadata-second-created.manifest.json"
     rotation_id = "a" * 32
     created_at = "2026-12-01T08:00:00Z"
 
@@ -742,7 +742,7 @@ def test_create_non_genesis_manifest_requires_rotation_metadata_as_a_pair(tmp_pa
         tmp_path, name="incomplete-rotation-metadata", first=1, last=1,
         previous_entry=GENESIS, previous_manifest=GENESIS,
     )
-    manifest = tmp_path / "incomplete-rotation-metadata.manifest.json"
+    manifest = tmp_path / "incomplete-rotation-metadata-created.manifest.json"
 
     with pytest.raises(ValueError, match="must be supplied together"):
         create_archive_segment_manifest(
