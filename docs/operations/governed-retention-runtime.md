@@ -11,7 +11,9 @@ The runtime must compose existing verification boundaries rather than infer trus
 - `verify_archive_copies` validates the configured redundant copies and publishes immutable evidence containing the registry digest, copy IDs, failure domains, verification time, and exact segment inventory.
 - `RetentionPolicy`, `RetentionCandidate`, `RetentionDeletionIntent`, and `RetentionDeletionExecutor` provide policy assessment, exact plan binding, durable intent, and restart-safe file deletion.
 
-These components currently remain separate primitives. A caller-supplied boolean or metadata object is not proof that the upstream verifier ran; the runtime adapter must own the calls and retain the exact reports used to construct a plan.
+The read-only adapter `review_oldest_retention_candidate` now owns the pre-review verification calls: it verifies the complete registered copy inventory, verifies the signed current anchor against every retained prefix, and constructs a candidate only from the oldest complete Evidence/DecisionTrace pair. It requires a verified successor pair so a later anchor can retain a non-empty prefix. Legacy v2 segments, mismatched pair IDs/timestamps, missing successors, invalid anchors, and incomplete copy evidence fail closed with stable reason codes. The returned review binds the exact segment artifact digests, primary archive paths, current anchor identity, and fresh copy-verification evidence digest.
+
+This is review-only. It does not publish a next anchor, create a deletion intent, or unlink data. The existing full-copy verifier requires all registered copies to have an identical inventory; after pruning the primary copy, it cannot yet produce fresh evidence for the remaining copies. The dedicated surviving-copy verification extension is tracked in Issue #414. Until that is implemented and wired into the executor, no runtime deletion path is enabled.
 
 ## Archive inventory gap
 
