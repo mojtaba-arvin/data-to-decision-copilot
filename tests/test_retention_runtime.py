@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, Literal
 from types import SimpleNamespace
 
 from d2d.core.journal_chain import ArchiveSegmentMetadata
 from d2d.core.retention_audit import RetentionAnchorIdentity
 from d2d.core.retention_policy import RETENTION_POLICY_SCHEMA_VERSION, RetentionPolicy
-from d2d.core.retention_runtime import _review_from_verified_metadata
+from d2d.core.retention_runtime import build_retention_review_from_verified_metadata
 
 
 def _policy() -> RetentionPolicy:
@@ -28,7 +29,7 @@ def _policy() -> RetentionPolicy:
 
 def _metadata(
     segment_id: str,
-    kind: str,
+    kind: Literal["evidence", "decision_trace"],
     rotation_id: str | None,
     created_at: str | None,
     first: int,
@@ -36,7 +37,7 @@ def _metadata(
 ) -> ArchiveSegmentMetadata:
     return ArchiveSegmentMetadata(
         segment_id=segment_id,
-        journal_kind=kind,  # type: ignore[arg-type]
+        journal_kind=kind,
         first_sequence=first,
         last_sequence=last,
         manifest_sha256=(segment_id[0].lower() if segment_id else "a") * 64,
@@ -45,7 +46,7 @@ def _metadata(
     )
 
 
-def _fixture(now: datetime):
+def _fixture(now: datetime) -> tuple[Any, Any, Any, Any, Any]:
     old_id = "a" * 32
     next_id = "b" * 32
     old_time = (now - timedelta(days=3)).isoformat().replace("+00:00", "Z")
@@ -73,7 +74,7 @@ def _fixture(now: datetime):
         previous_anchor_sha256=None,
         verification_evidence_sha256="d" * 64,
     )
-    indexed = {}
+    indexed: dict[str, tuple[Literal["evidence", "decision_trace"], Path, Path, dict[str, Any]]] = {}
     for item in (*evidence, *traces):
         indexed[item.segment_id] = (
             item.journal_kind,
@@ -91,7 +92,7 @@ def _fixture(now: datetime):
         {"copy_id": "copy-b", "placement_claim": "local", "failure_domain": "host-b", "verified_at_utc": now.isoformat().replace("+00:00", "Z")},
         {"copy_id": "copy-c", "placement_claim": "local", "failure_domain": "host-c", "verified_at_utc": now.isoformat().replace("+00:00", "Z")},
     ]
-    reports = {
+    reports: dict[str, Any] = {
         "evidence": SimpleNamespace(segment_metadata=evidence),
         "decision_trace": SimpleNamespace(segment_metadata=traces),
     }
@@ -102,7 +103,7 @@ def test_review_builds_only_oldest_complete_pair_and_keeps_deletion_disabled(tmp
     now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
     anchor, identity, reports, indexed, copies = _fixture(now)
 
-    review = _review_from_verified_metadata(
+    review = build_retention_review_from_verified_metadata(
         policy=_policy(),
         now=now,
         anchor=anchor,
