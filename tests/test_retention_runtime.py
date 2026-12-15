@@ -8,7 +8,10 @@ from types import SimpleNamespace
 from d2d.core.journal_chain import ArchiveSegmentMetadata
 from d2d.core.retention_audit import RetentionAnchorIdentity
 from d2d.core.retention_policy import RETENTION_POLICY_SCHEMA_VERSION, RetentionPolicy
-from d2d.core.retention_runtime import build_retention_review_from_verified_metadata
+from d2d.core.retention_runtime import (
+    build_retention_review_from_verified_metadata,
+    discover_archive_segments,
+)
 
 
 def _policy() -> RetentionPolicy:
@@ -218,3 +221,57 @@ def test_review_blocks_when_anchor_pair_id_does_not_match_first_retained_pair(tm
 
     assert review.candidate is None
     assert review.blockers == ("anchor_pair_identity_mismatch",)
+
+
+
+def test_discovery_starts_at_anchor_segment_and_ignores_older_prefix_files(tmp_path: Path) -> None:
+    root = tmp_path / "archive"
+    root.mkdir()
+    for index, segment_id in enumerate(("legacy", "retained", "successor"), start=1):
+        database = root / f"{segment_id}.sqlite"
+        database.write_bytes(b"segment")
+        manifest = root / f"{segment_id}.manifest.json"
+        manifest.write_text(
+            __import__("json").dumps(
+                {
+                    "journal_kind": "evidence",
+                    "schema_version": 1,
+                    "segment_id": segment_id,
+                    "database_file": database.name,
+                    "first_sequence": index,
+                    "last_sequence": index,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    discovered = discover_archive_segments(
+        root,
+        journal_kind="evidence",
+        schema_version=1,
+        first_segment_id="retained",
+    )
+
+    assert [manifest.stem for _database, manifest in discovered] == [
+        "retained",
+        "successor",
+    ]
+
+
+def test_discovery_rejects_missing_anchor_segment(tmp_path: Path) -> None:
+    root = tmp_path / "archive"
+    root.mkdir()
+    database = root / "segment.sqlite"
+    database.write_bytes(b"segment")
+    (root / "segment.manifest.json").write_text(
+        '{"journal_kind":"evidence","schema_version":1,"segment_id":"segment","database_file":"segment.sqlite","first_sequence":1,"last_sequence":1}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="anchor first retained segment is missing"):
+        discover_archive_segments(
+            root,
+            journal_kind="evidence",
+            schema_version=1,
+            first_segment_id="not-present",
+        )
