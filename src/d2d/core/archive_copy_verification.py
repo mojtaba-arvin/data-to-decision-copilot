@@ -433,3 +433,222 @@ def verify_archive_copies(
         segments_verified=total_segments,
         evidence_records_written=total_segments,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class SurvivingArchiveCopyVerificationReport:
+    """Fresh verification evidence for copies that remain after primary pruning."""
+
+    verification_id: str
+    evidence_path: str
+    verified_at_utc: str
+    excluded_primary_copy_id: str
+    copies_verified: int
+    segments_verified: int
+
+
+def _verify_intent_segments_present(
+    archive_root: Path,
+    intent_segments: tuple[Any, ...],
+) -> None:
+    expected: dict[str, Any] = {}
+    for segment in intent_segments:
+        segment_id = getattr(segment, "segment_id", None)
+        if not isinstance(segment_id, str) or not segment_id or segment_id in expected:
+            raise ValueError("deletion intent segment identities must be unique")
+        expected[segment_id] = segment
+    if {getattr(item, "kind", None) for item in intent_segments} != {
+        "evidence", "decision_trace"
+    }:
+        raise ValueError("deletion intent must bind both journal kinds")
+
+    found: set[str] = set()
+    for manifest_path in archive_root.rglob("*.manifest.json"):
+        relative = manifest_path.relative_to(archive_root)
+        if any(part.startswith(".") for part in relative.parts):
+            continue
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise ValueError("surviving archive manifest must be a regular file")
+        document = _require_mapping(json.loads(manifest_path.read_bytes()), "segment manifest")
+        segment_id = document.get("segment_id")
+        if segment_id not in expected:
+            continue
+        segment = expected[cast(str, segment_id)]
+        database_name = document.get("database_file")
+        if not isinstance(database_name, str) or Path(database_name).name != database_name:
+            raise ValueError("surviving target segment database filename is unsafe")
+        database = manifest_path.parent / database_name
+        if database.is_symlink() or not database.is_file():
+            raise ValueError("surviving target segment database is missing or unsafe")
+        if (
+            document.get("journal_kind") != getattr(segment, "kind", None)
+            or document.get("database_sha256") != getattr(segment, "sha256", None)
+            or document.get("first_sequence") != getattr(segment, "sequence_start", None)
+            or document.get("last_sequence") != getattr(segment, "sequence_end", None)
+            or _sha256_file(database) != getattr(segment, "sha256", None)
+        ):
+            raise ValueError("surviving target segment differs from the exact deletion intent")
+        found.add(cast(str, segment_id))
+    if found != set(expected):
+        raise ValueError("surviving copies do not contain the exact intended segment pair")
+
+
+def verify_surviving_archive_copies(
+    registry_path: str | Path,
+    evidence_directory: str | Path,
+    intent: Any,
+    *,
+    now: datetime | None = None,
+    fault_injector: FaultInjector = None,
+) -> SurvivingArchiveCopyVerificationReport:
+    """Verify fresh, independent copies while excluding only the pruned primary.
+
+    The remaining copies intentionally retain the full pre-prune archive. They
+    are recovery copies, not the pruned primary prefix. Their inventory must
+    remain identical to one another and contain the exact segment pair named
+    by the deletion intent. The original full-copy verifier is unchanged.
+    """
+    registry, registry_digest = _read_registry(registry_path)
+    copies, require_devices, require_domains, minimum = _load_copies(registry)
+    primary_values = [item for item in copies if item.placement_claim == "primary"]
+    if len(primary_values) != 1:
+        raise ValueError("copy registry must declare exactly one primary copy")
+    primary = primary_values[0]
+    if primary.copy_id in {item.copy_id for item in intent.surviving_copies}:
+        raise ValueError("the primary archive copy cannot be listed as a surviving copy")
+
+    survivors = [
+        item for item in copies
+        if item.copy_id != primary.copy_id and item.placement_claim != "offsite_attested"
+    ]
+    expected_ids = {item.copy_id for item in intent.surviving_copies}
+    actual_ids = {item.copy_id for item in survivors}
+    if not expected_ids or expected_ids != actual_ids:
+        raise ValueError("surviving copy identities do not match the durable deletion intent")
+    if len(survivors) < minimum:
+        raise ValueError("fewer than the required number of surviving archive copies remain")
+    _validate_independence(
+        survivors,
+        require_distinct_devices=require_devices,
+        require_distinct_failure_domains=require_domains,
+    )
+
+    expected_domains = {
+        item.copy_id: item.failure_domain for item in intent.surviving_copies
+    }
+    for copy in survivors:
+        if expected_domains.get(copy.copy_id) != copy.failure_domain:
+            raise ValueError("surviving copy failure domain differs from the durable deletion intent")
+
+    evidence_root, _ = _secure_directory(
+        evidence_directory,
+        field="surviving-copy verification evidence directory",
+    )
+    for copy in copies:
+        if (
+            evidence_root == copy.archive_root
+            or evidence_root in copy.archive_root.parents
+            or copy.archive_root in evidence_root.parents
+        ):
+            raise ValueError("verification evidence directory must be outside every archive copy")
+
+    timestamp = now or datetime.now(UTC)
+    if timestamp.tzinfo is None or timestamp.utcoffset() != UTC.utcoffset(timestamp):
+        raise ValueError("verification timestamp must be timezone-aware UTC")
+    verified_at = timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    verification_id = uuid4().hex
+
+    target_segments = [
+        {
+            "kind": item.kind,
+            "segment_id": item.segment_id,
+            "sha256": item.sha256,
+            "sequence_start": item.sequence_start,
+            "sequence_end": item.sequence_end,
+        }
+        for item in intent.segments
+    ]
+    if len(target_segments) != 2:
+        raise ValueError("deletion intent must contain exactly one complete paired segment set")
+
+    verified_copies: list[dict[str, Any]] = []
+    common_fingerprint: tuple[tuple[object, ...], ...] | None = None
+    total_segments = 0
+    for copy in survivors:
+        paired_report = verify_paired_journal_archives(copy.archive_root, copy.archive_root)
+        segments = _collect_segments(
+            copy.archive_root,
+            evidence_segments_checked=paired_report.evidence_segments_checked,
+            trace_segments_checked=paired_report.trace_segments_checked,
+        )
+        _verify_intent_segments_present(copy.archive_root, tuple(intent.segments))
+        fingerprint = tuple(
+            (
+                item["journal_kind"],
+                item["first_sequence"],
+                item["last_sequence"],
+                item["manifest_sha256"],
+                item["manifest_file_sha256"],
+                item["artifact_sha256"],
+            )
+            for item in segments
+        )
+        if common_fingerprint is None:
+            common_fingerprint = fingerprint
+        elif fingerprint != common_fingerprint:
+            raise ValueError("surviving archive copies do not contain identical verified segments")
+        total_segments += len(segments)
+        verified_copies.append(
+            {
+                "copy_id": copy.copy_id,
+                "archive_root": str(copy.archive_root),
+                "failure_domain": copy.failure_domain,
+                "placement_claim": copy.placement_claim,
+                "offsite_independently_verified": False,
+                "device_id": copy.device_id,
+                "evidence_head_sha256": paired_report.evidence_head_sha256,
+                "evidence_manifest_sha256": paired_report.evidence_manifest_sha256,
+                "trace_head_sha256": paired_report.trace_head_sha256,
+                "trace_manifest_sha256": paired_report.trace_manifest_sha256,
+                "segments": [
+                    {
+                        **segment,
+                        "verified_at_utc": verified_at,
+                        "verifier_version": COPY_VERIFIER_VERSION,
+                    }
+                    for segment in segments
+                ],
+            }
+        )
+
+    prior_evidence_digests = sorted(
+        {item.verification_sha256 for item in intent.surviving_copies}
+    )
+    document: dict[str, Any] = {
+        "schema_version": COPY_EVIDENCE_SCHEMA_VERSION,
+        "event": "surviving_archive_copy_verification",
+        "verification_id": verification_id,
+        "verified_at_utc": verified_at,
+        "verifier_version": COPY_VERIFIER_VERSION,
+        "registry_sha256": registry_digest,
+        "deletion_id": intent.deletion_id,
+        "pair_id": intent.pair_id,
+        "excluded_primary_copy_id": primary.copy_id,
+        "prior_verification_evidence_sha256": prior_evidence_digests,
+        "target_segments": target_segments,
+        "copies": verified_copies,
+    }
+    _inject(fault_injector, "before_evidence_publish")
+    evidence_path = _publish_evidence(
+        evidence_root,
+        document,
+        fault_injector=fault_injector,
+    )
+    return SurvivingArchiveCopyVerificationReport(
+        verification_id=verification_id,
+        evidence_path=str(evidence_path),
+        verified_at_utc=verified_at,
+        excluded_primary_copy_id=primary.copy_id,
+        copies_verified=len(verified_copies),
+        segments_verified=total_segments,
+    )
