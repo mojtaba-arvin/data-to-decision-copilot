@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -21,6 +22,31 @@ def _archive_pair(root: Path) -> Path:
     SQLiteDecisionTraceStore(traces)
     archive = root / "archive"
     backup_paired_journals(evidence, traces, archive)
+    for manifest in archive.rglob("*.manifest.json"):
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        document["format_version"] = 3
+        document["rotation_id"] = "rotation-001"
+        document["created_at_utc"] = "2026-12-01T10:00:00Z"
+        payload = {key: value for key, value in document.items() if key != "manifest_sha256"}
+        canonical = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+        document["manifest_sha256"] = hashlib.sha256(canonical).hexdigest()
+        manifest.write_text(
+            json.dumps(
+                document,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+            + "\\n",
+            encoding="utf-8",
+        )
     return archive
 
 
