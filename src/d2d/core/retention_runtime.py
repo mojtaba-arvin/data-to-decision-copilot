@@ -10,14 +10,13 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from d2d.core.archive_copy_verification import verify_archive_copies
 from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.journal_restore import _discover_segments
 from d2d.core.retention_anchors import (
     verify_retained_prefix_pair,
     verify_retention_anchor,
@@ -71,10 +70,76 @@ def _verify_trace(path: Path, start: int, previous: str):
     return store.verify_segment(start_sequence=start, previous_sha256=previous)
 
 
+def discover_archive_segments(
+    root: str | Path,
+    *,
+    journal_kind: Literal["evidence", "decision_trace"],
+    schema_version: int,
+) -> list[tuple[Path, Path]]:
+    """Discover immutable segment files; the chain verifier validates their content."""
+    supplied_root = Path(root)
+    if supplied_root.is_symlink():
+        raise ValueError("archive directory must not be a symlink")
+    resolved_root = supplied_root.resolve(strict=True)
+    if not resolved_root.is_dir():
+        raise ValueError("archive path must be a directory")
+    discovered: list[tuple[int, int, Path, Path]] = []
+    for manifest_path in sorted(resolved_root.rglob("*.manifest.json")):
+        relative = manifest_path.relative_to(resolved_root)
+        if any(part.startswith(".") for part in relative.parts):
+            continue
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise ValueError("archive manifest must be a regular, non-symlink file")
+        document = _mapping(json.loads(manifest_path.read_bytes()), "segment manifest")
+        kind = document.get("journal_kind")
+        if kind not in {"evidence", "decision_trace"}:
+            raise ValueError("archive manifest has an unsupported journal kind")
+        if kind != journal_kind:
+            continue
+        if document.get("schema_version") != schema_version:
+            raise ValueError("archive segment schema version mismatch")
+        first = document.get("first_sequence")
+        last = document.get("last_sequence")
+        database_name = document.get("database_file")
+        if (
+            isinstance(first, bool)
+            or not isinstance(first, int)
+            or first < 1
+            or isinstance(last, bool)
+            or not isinstance(last, int)
+            or last < 0
+            or not isinstance(database_name, str)
+            or not database_name
+            or Path(database_name).name != database_name
+            or "/" in database_name
+            or "\\" in database_name
+        ):
+            raise ValueError("archive segment manifest has an invalid identity or sequence range")
+        database = manifest_path.parent / database_name
+        if database.is_symlink() or not database.is_file():
+            raise ValueError("archive segment database is missing or unsafe")
+        resolved_manifest = manifest_path.resolve(strict=True)
+        resolved_database = database.resolve(strict=True)
+        if resolved_root not in resolved_manifest.parents:
+            raise ValueError("archive manifest escapes its root")
+        if resolved_database.parent != resolved_manifest.parent:
+            raise ValueError("archive segment artifacts must remain together")
+        cursor = manifest_path.parent
+        while cursor != resolved_root:
+            if cursor.is_symlink():
+                raise ValueError("archive segment directory must not contain symlinks")
+            cursor = cursor.parent
+        discovered.append((first, last, resolved_database, resolved_manifest))
+    if not discovered:
+        raise ValueError(f"{journal_kind} archive contains no segment manifests")
+    discovered.sort(key=lambda item: (item[0], item[1]))
+    return [(database, manifest) for _, _, database, manifest in discovered]
+
+
 def _manifest_index(
     root: Path,
     segments: dict[str, list[tuple[Path, Path]]],
-) -> dict[str, tuple[str, Path, Path, JsonObject]]:
+) -> dict[str, tuple[Literal["evidence", "decision_trace"], Path, Path, JsonObject]]:
     indexed: dict[str, tuple[str, Path, Path, JsonObject]] = {}
     for kind, entries in segments.items():
         for database, manifest in entries:
@@ -113,14 +178,14 @@ def _copy_inventory_fingerprint(reports: dict[str, Any]) -> tuple[tuple[object, 
     )
 
 
-def _review_from_verified_metadata(
+def build_retention_review_from_verified_metadata(
     *,
     policy: RetentionPolicy,
     now: datetime,
     anchor: Any,
     anchor_identity: RetentionAnchorIdentity,
     reports: dict[str, Any],
-    indexed: dict[str, tuple[str, Path, Path, JsonObject]],
+    indexed: dict[str, tuple[Literal["evidence", "decision_trace"], Path, Path, JsonObject]],
     copies: list[JsonObject],
     evidence_path: Path,
     evidence_digest: str,
@@ -412,7 +477,7 @@ def review_oldest_retention_candidate(
         root = Path(root_value).resolve(strict=True)
         try:
             segments = {
-                "evidence": _discover_segments(
+                "evidence": discover_archive_segments(
                     root, journal_kind="evidence", schema_version=EVIDENCE_SCHEMA_VERSION
                 ),
                 "decision_trace": _discover_segments(
@@ -469,4 +534,4 @@ def review_oldest_retention_candidate(
     )
 
 
-__all__ = ["RetentionRuntimeReview", "review_oldest_retention_candidate"]
+__all__ = ["RetentionRuntimeReview", "build_retention_review_from_verified_metadata", "discover_archive_segments", "review_oldest_retention_candidate"]
