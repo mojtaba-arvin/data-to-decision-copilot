@@ -109,7 +109,6 @@ class FileRetentionAnchorHeadGuard:
         )
         temporary = Path(temporary_name)
         try:
-            os.fchmod(descriptor, 0o600)
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(raw)
                 stream.flush()
