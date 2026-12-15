@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-
-import pytest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
+
+import pytest
 
 from d2d.core.journal_chain import ArchiveSegmentMetadata
 from d2d.core.retention_audit import RetentionAnchorIdentity
