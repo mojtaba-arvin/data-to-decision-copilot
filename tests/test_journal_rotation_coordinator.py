@@ -193,11 +193,12 @@ def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
     assert report.trace_checkpoint == (0, "0" * 64)
     assert report.next_action == "done"
     assert report.published_directory is not None
+    published_directory = Path(report.published_directory)
     evidence_manifest = json.loads(
-        (report.published_directory / "evidence.manifest.json").read_text(encoding="utf-8")
+        (published_directory / "evidence.manifest.json").read_text(encoding="utf-8")
     )
     prepared_event = json.loads(
-        (report.published_directory.parent / "rotation-intent.jsonl")
+        (published_directory.parent / "rotation-intent.jsonl")
         .read_text(encoding="utf-8").splitlines()[0]
     )
     assert evidence_manifest["format_version"] == 3
