@@ -75,15 +75,16 @@ def discover_archive_segments(
     *,
     journal_kind: Literal["evidence", "decision_trace"],
     schema_version: int,
+    first_segment_id: str | None = None,
 ) -> list[tuple[Path, Path]]:
-    """Discover immutable segment files; the chain verifier validates their content."""
+    """Discover the anchor's retained suffix; the chain verifier validates content."""
     supplied_root = Path(root)
     if supplied_root.is_symlink():
         raise ValueError("archive directory must not be a symlink")
     resolved_root = supplied_root.resolve(strict=True)
     if not resolved_root.is_dir():
         raise ValueError("archive path must be a directory")
-    discovered: list[tuple[int, int, Path, Path]] = []
+    discovered: list[tuple[int, int, str, Path, Path]] = []
     for manifest_path in sorted(resolved_root.rglob("*.manifest.json")):
         relative = manifest_path.relative_to(resolved_root)
         if any(part.startswith(".") for part in relative.parts):
@@ -100,6 +101,7 @@ def discover_archive_segments(
             raise ValueError("archive segment schema version mismatch")
         first = document.get("first_sequence")
         last = document.get("last_sequence")
+        segment_id = document.get("segment_id")
         database_name = document.get("database_file")
         if (
             isinstance(first, bool)
@@ -108,6 +110,8 @@ def discover_archive_segments(
             or isinstance(last, bool)
             or not isinstance(last, int)
             or last < 0
+            or not isinstance(segment_id, str)
+            or not segment_id
             or not isinstance(database_name, str)
             or not database_name
             or Path(database_name).name != database_name
@@ -129,11 +133,19 @@ def discover_archive_segments(
             if cursor.is_symlink():
                 raise ValueError("archive segment directory must not contain symlinks")
             cursor = cursor.parent
-        discovered.append((first, last, resolved_database, resolved_manifest))
+        discovered.append((first, last, segment_id, resolved_database, resolved_manifest))
     if not discovered:
         raise ValueError(f"{journal_kind} archive contains no segment manifests")
     discovered.sort(key=lambda item: (item[0], item[1]))
-    return [(database, manifest) for _, _, database, manifest in discovered]
+    if first_segment_id is not None:
+        start = next(
+            (index for index, item in enumerate(discovered) if item[2] == first_segment_id),
+            None,
+        )
+        if start is None:
+            raise ValueError("anchor first retained segment is missing from the archive")
+        discovered = discovered[start:]
+    return [(database, manifest) for _, _, _, database, manifest in discovered]
 
 
 def _manifest_index(
