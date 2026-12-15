@@ -33,7 +33,7 @@ _SEGMENT_FIELDS_V2 = {
     "manifest_sha256",
 }
 _SEGMENT_FIELDS_V3 = _SEGMENT_FIELDS_V2 | {"rotation_id", "created_at_utc"}
-_ROTATION_ID = re.compile(r"[0-9a-f]{32}\\Z")
+_ROTATION_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
 class SegmentVerification(Protocol):
