@@ -87,6 +87,7 @@ class RotationIntentReport:
 
     path: str
     rotation_id: str
+    created_at_utc: str
     phase: RotationPhase
     sequence: int
     event_sha256: str
@@ -752,6 +753,7 @@ class RotationIntentLog:
         return RotationIntentReport(
             path=str(target.resolve()),
             rotation_id=current["rotation_id"],
+            created_at_utc=str(events[0]["created_at_utc"]),
             phase=phase,
             sequence=current["sequence"],
             event_sha256=current["event_sha256"],
