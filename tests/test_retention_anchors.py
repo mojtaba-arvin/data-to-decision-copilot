@@ -354,3 +354,147 @@ def test_publish_retention_anchor_rejects_stale_external_head(
             trust_store=_trust_store(),
             provider=provider,
         )
+
+
+class _InterruptedHeadGuard(_MemoryHeadGuard):
+    def __init__(self, *, lose_response_after_commit: bool) -> None:
+        super().__init__()
+        self.lose_response_after_commit = lose_response_after_commit
+        self.failed_once = False
+
+    def compare_and_swap(
+        self,
+        expected: RetentionAnchorHead | None,
+        replacement: RetentionAnchorHead,
+    ) -> bool:
+        if not self.failed_once:
+            self.failed_once = True
+            if self.lose_response_after_commit:
+                assert super().compare_and_swap(expected, replacement)
+            raise TimeoutError("simulated interruption during external head publication")
+        return super().compare_and_swap(expected, replacement)
+
+
+@pytest.mark.parametrize("lose_response_after_commit", [False, True])
+def test_anchor_publication_recovers_from_head_write_interruption(
+    tmp_path: Path, lose_response_after_commit: bool,
+) -> None:
+    provider = _TestProvider()
+    envelope = sign_retention_anchor(
+        RetentionAnchor(_anchor_document()),
+        key_id="anchor-key",
+        trust_store=_trust_store(),
+        provider=provider,
+        now=datetime(2026, 12, 1, 10, 5, tzinfo=UTC),
+    )
+    trust_directory = tmp_path / "independent-trust"
+    archive_directory = tmp_path / "archive-copy"
+    trust_directory.mkdir()
+    archive_directory.mkdir()
+    guard = _InterruptedHeadGuard(
+        lose_response_after_commit=lose_response_after_commit
+    )
+
+    with pytest.raises(TimeoutError, match="external head publication"):
+        publish_retention_anchor(
+            envelope.to_bytes(),
+            trust_directory=trust_directory,
+            protected_paths=[archive_directory],
+            expected_head=None,
+            head_guard=guard,
+            trust_store=_trust_store(),
+            provider=provider,
+        )
+
+    targets = list(trust_directory.glob("anchor-1-*.json"))
+    assert len(targets) == 1
+    target = targets[0]
+    assert target.is_file()
+    if lose_response_after_commit:
+        assert guard.read_head() is not None
+    else:
+        assert guard.read_head() is None
+
+    recovered = publish_retention_anchor(
+        envelope.to_bytes(),
+        trust_directory=trust_directory,
+        protected_paths=[archive_directory],
+        expected_head=None,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert guard.read_head() == recovered
+    assert target.read_bytes() == envelope.to_bytes()
+    loaded = load_current_retention_anchor(
+        trust_directory=trust_directory,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert loaded is not None
+    assert loaded.sha256 == recovered.sha256
+
+
+def test_anchor_publication_recovers_when_directory_fsync_is_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+    import stat
+
+    provider = _TestProvider()
+    envelope = sign_retention_anchor(
+        RetentionAnchor(_anchor_document()),
+        key_id="anchor-key",
+        trust_store=_trust_store(),
+        provider=provider,
+        now=datetime(2026, 12, 1, 10, 5, tzinfo=UTC),
+    )
+    trust_directory = tmp_path / "independent-trust"
+    archive_directory = tmp_path / "archive-copy"
+    trust_directory.mkdir()
+    archive_directory.mkdir()
+    guard = _MemoryHeadGuard()
+    real_fsync = os.fsync
+    interrupted = False
+
+    def fail_directory_sync_once(descriptor: int) -> None:
+        nonlocal interrupted
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode) and not interrupted:
+            interrupted = True
+            raise OSError("simulated crash before directory durability confirmation")
+        real_fsync(descriptor)
+
+    monkeypatch.setattr("d2d.core.retention_anchors.os.fsync", fail_directory_sync_once)
+    with pytest.raises(OSError, match="directory durability"):
+        publish_retention_anchor(
+            envelope.to_bytes(),
+            trust_directory=trust_directory,
+            protected_paths=[archive_directory],
+            expected_head=None,
+            head_guard=guard,
+            trust_store=_trust_store(),
+            provider=provider,
+        )
+
+    assert interrupted
+    assert guard.read_head() is None
+    assert len(list(trust_directory.glob("anchor-1-*.json"))) == 1
+
+    monkeypatch.setattr("d2d.core.retention_anchors.os.fsync", real_fsync)
+    recovered = publish_retention_anchor(
+        envelope.to_bytes(),
+        trust_directory=trust_directory,
+        protected_paths=[archive_directory],
+        expected_head=None,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert guard.read_head() == recovered
+    assert load_current_retention_anchor(
+        trust_directory=trust_directory,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    ) is not None
