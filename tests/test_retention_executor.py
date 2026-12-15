@@ -179,6 +179,29 @@ def test_failed_surviving_copy_verification_retains_all_archive_files(tmp_path: 
         journal.close()
 
 
+def test_failed_predelete_retained_prefix_verification_retains_all_archive_files(
+    tmp_path: Path,
+) -> None:
+    now, _root, policy, candidate, intent, journal, _executor, paths = _setup(tmp_path)
+    executor = RetentionDeletionExecutor(
+        journal=journal,
+        archive_root=tmp_path / "archive",
+        resolve_segment_files=lambda segment: paths[segment.segment_id],
+        verify_deletion_evidence=lambda _intent: True,
+        verify_surviving_copies=lambda _intent: True,
+        verify_retained_prefix=lambda _intent: False,
+    )
+    try:
+        with pytest.raises(RuntimeError, match="retained-prefix verification failed before deletion"):
+            executor.execute(policy, candidate, intent, now_utc=now)
+        assert all(path.exists() for files in paths.values() for path in files)
+        assert journal.pending_deletion_ids() == ()
+        assert journal.has_event(intent.deletion_id, "intent") is False
+        assert journal.verify().valid is True
+    finally:
+        journal.close()
+
+
 def test_interrupted_pair_deletion_recovers_from_durable_intent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -290,7 +313,7 @@ def test_reconciles_pending_deletion_when_retained_prefix_verification_is_interr
     def interrupt_prefix_verification(_intent: RetentionDeletionIntent) -> bool:
         nonlocal prefix_checks
         prefix_checks += 1
-        return prefix_checks > 1
+        return prefix_checks != 2
 
     executor = RetentionDeletionExecutor(
         journal=journal,
@@ -305,7 +328,7 @@ def test_reconciles_pending_deletion_when_retained_prefix_verification_is_interr
         with pytest.raises(RuntimeError, match="retained-prefix verification failed"):
             executor.execute(policy, candidate, intent, now_utc=now)
 
-        assert prefix_checks == 1
+        assert prefix_checks == 2
         assert all(not path.exists() for files in paths.values() for path in files)
         assert journal.pending_deletion_ids() == (intent.deletion_id,)
         assert journal.has_event(intent.deletion_id, "completion") is False
@@ -314,7 +337,7 @@ def test_reconciles_pending_deletion_when_retained_prefix_verification_is_interr
         result = executor.execute(policy, candidate, intent, now_utc=now)
 
         assert result.already_completed is False
-        assert prefix_checks == 2
+        assert prefix_checks == 4
         assert journal.pending_deletion_ids() == ()
         assert journal.has_event(intent.deletion_id, "completion") is True
         assert journal.verify().valid is True

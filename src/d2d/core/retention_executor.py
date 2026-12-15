@@ -70,7 +70,8 @@ class RetentionDeletionExecutor:
     `resolve_segment_files` returns the segment data file first, followed by
     its manifest/sidecar files. The first file must match the segment SHA-256.
     The verifier callbacks must independently re-read and validate the target
-    anchor/chain and surviving copies; returning false fails closed.
+    anchor/chain and surviving copies; returning false fails closed. The retained
+    prefix is checked before the durable intent and again after deletion.
     """
 
     def __init__(
@@ -220,8 +221,16 @@ class RetentionDeletionExecutor:
             if not self.verify_surviving_copies(intent):
                 raise RuntimeError("surviving-copy verification failed; archive data retained")
 
-            # The first durable intent is written only after every target file
-            # has been found and its content identity has been verified.
+            # Verify the exact post-deletion retained prefix while every source
+            # segment is still present. A bad next anchor must never be discovered
+            # only after the old segments have already been unlinked.
+            if not self.verify_retained_prefix(intent):
+                raise RuntimeError(
+                    "retained-prefix verification failed before deletion; archive data retained"
+                )
+
+            # The first durable intent is written only after every target file,
+            # the next retained prefix, and surviving copies have been verified.
             self.journal.record_intent(intent)
             for _segment, paths in targets:
                 for path in paths:
