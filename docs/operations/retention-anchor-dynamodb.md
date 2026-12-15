@@ -120,6 +120,9 @@ correctness, provider availability, disaster recovery, or customer
 acceptance. Before production use, run a disposable AWS integration drill
 with two independent principals and verify concurrent writers, lost responses,
 provider outages, credential denial and rotation, restore/rollback attempts,
-and recovery. Keep retention deletion disabled until #149 independently
-passes its governance and fault-injection gates and the complete deployment
-is qualified.
+and recovery. This AWS qualification is optional deployment-specific hardening, not a
+product prerequisite. Local/self-hosted automatic retention deletion is governed
+by #149's policy, verified-copy, anchor, audit, executor, and crash-recovery
+gates and must be testable without AWS. Deployments that require a separately
+administered anti-rollback boundary must complete this AWS qualification before
+claiming that stronger threat model.
