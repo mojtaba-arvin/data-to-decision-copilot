@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from d2d.core.journal_lock import journal_write_lock
-from d2d.core.retention_anchors import RetentionAnchorHead
+from d2d.core.retention_anchors import RetentionAnchorHead, RetentionAnchorHeadGuard
 
 
 _SCHEMA_VERSION = 1
@@ -38,7 +38,7 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-class FileRetentionAnchorHeadGuard:
+class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
     """Persist the anchor head with atomic, durable, cross-process CAS semantics.
 
     The state file belongs inside the same independently protected trust
