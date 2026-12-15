@@ -134,9 +134,12 @@ timestamps, table ARN, role ARNs, region, adapter commit, and reviewer identity.
 
 ## 7. Safety boundary
 
-This runbook and the disposable script do not establish that the real AWS
-environment has passed. Issue #207 stays open until independent account/IAM
-administration, provider outage/recovery, credential rotation, rollback and
-crash-boundary evidence are reviewed. Keep retention deletion disabled until
-#207 and the separate governed deletion gates in #149 pass. Never use the
-qualification table for production anchors or customer archives.
+This runbook and the disposable script do not establish that any real AWS
+environment is qualified. Issue #207 is closed as `not_planned`; this optional
+procedure does not gate local/self-hosted retention implementation or use.
+Deployments that select an independently administered AWS guard must complete
+their own account/IAM, provider outage/recovery, credential rotation, rollback,
+and crash-boundary review before claiming that stronger threat model. Keep
+retention deletion disabled until the separate governed deletion gates in #149
+pass. Never use the qualification table for production anchors or customer
+archives.
