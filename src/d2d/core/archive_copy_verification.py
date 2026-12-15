@@ -450,6 +450,8 @@ class SurvivingArchiveCopyVerificationReport:
 def _verify_intent_segments_present(
     archive_root: Path,
     intent_segments: tuple[Any, ...],
+    *,
+    expected_pair_id: str,
 ) -> None:
     expected: dict[str, Any] = {}
     for segment in intent_segments:
@@ -463,6 +465,7 @@ def _verify_intent_segments_present(
         raise ValueError("deletion intent must bind both journal kinds")
 
     found: set[str] = set()
+    paired_created_at: str | None = None
     for manifest_path in archive_root.rglob("*.manifest.json"):
         relative = manifest_path.relative_to(archive_root)
         if any(part.startswith(".") for part in relative.parts):
@@ -480,14 +483,23 @@ def _verify_intent_segments_present(
         database = manifest_path.parent / database_name
         if database.is_symlink() or not database.is_file():
             raise ValueError("surviving target segment database is missing or unsafe")
+        created_at = document.get("created_at_utc")
         if (
-            document.get("journal_kind") != getattr(segment, "kind", None)
+            document.get("format_version") != 3
+            or document.get("rotation_id") != expected_pair_id
+            or not isinstance(created_at, str)
+            or (
+                paired_created_at is not None
+                and created_at != paired_created_at
+            )
+            or document.get("journal_kind") != getattr(segment, "kind", None)
             or document.get("database_sha256") != getattr(segment, "sha256", None)
             or document.get("first_sequence") != getattr(segment, "sequence_start", None)
             or document.get("last_sequence") != getattr(segment, "sequence_end", None)
             or _sha256_file(database) != getattr(segment, "sha256", None)
         ):
             raise ValueError("surviving target segment differs from the exact deletion intent")
+        paired_created_at = created_at
         found.add(cast(str, segment_id))
     if found != set(expected):
         raise ValueError("surviving copies do not contain the exact intended segment pair")
@@ -581,7 +593,11 @@ def verify_surviving_archive_copies(
             evidence_segments_checked=paired_report.evidence_segments_checked,
             trace_segments_checked=paired_report.trace_segments_checked,
         )
-        _verify_intent_segments_present(copy.archive_root, tuple(intent.segments))
+        _verify_intent_segments_present(
+            copy.archive_root,
+            tuple(intent.segments),
+            expected_pair_id=intent.pair_id,
+        )
         fingerprint = tuple(
             (
                 item["journal_kind"],
