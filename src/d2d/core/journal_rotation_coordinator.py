@@ -656,7 +656,19 @@ def _published_payload(
                 raise RuntimeError("published rotation manifest must be an object")
             manifest_document = cast(dict[str, Any], document)
             if manifest_document.get("journal_kind") == journal_kind:
-                if (
+                empty_genesis = (
+                    manifest_document.get("first_sequence") == 1
+                    and manifest_document.get("last_sequence") == 0
+                    and manifest_document.get("records") == 0
+                )
+                if empty_genesis:
+                    if (
+                        manifest_document.get("format_version") != 2
+                        or "rotation_id" in manifest_document
+                        or "created_at_utc" in manifest_document
+                    ):
+                        raise RuntimeError("empty genesis manifest has unexpected rotation provenance")
+                elif (
                     manifest_document.get("format_version") != 3
                     or manifest_document.get("rotation_id") != rotation_id
                     or manifest_document.get("created_at_utc") != created_at_utc
