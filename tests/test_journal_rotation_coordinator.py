@@ -214,6 +214,48 @@ def test_paired_rotation_publishes_verified_segments_and_empty_active_journals(
     assert restored.traces_evidence_checked == 0
 
 
+def test_paired_rotation_uses_one_durable_provenance_for_both_segments(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    evidence, traces = _journal_pair(tmp_path)
+    _append_evidence(evidence)
+    _append_trace(evidence, traces)
+    acknowledgement = _maintenance_ack(
+        tmp_path, evidence=evidence, traces=traces, now=now
+    )
+    archive = tmp_path / "archive"
+
+    report = rotate_paired_journals(
+        evidence,
+        traces,
+        archive,
+        acknowledgement,
+        now=now,
+        process_provider=lambda: [],
+    )
+    assert report.published_directory is not None
+    published_directory = Path(report.published_directory)
+    evidence_manifest = json.loads(
+        (published_directory / "evidence.manifest.json").read_text(encoding="utf-8")
+    )
+    trace_manifest = json.loads(
+        (published_directory / "trace.manifest.json").read_text(encoding="utf-8")
+    )
+    prepared_event = json.loads(
+        (published_directory.parent / "rotation-intent.jsonl")
+        .read_text(encoding="utf-8").splitlines()[0]
+    )
+
+    assert evidence_manifest["format_version"] == 3
+    assert trace_manifest["format_version"] == 3
+    assert evidence_manifest["rotation_id"] == trace_manifest["rotation_id"]
+    assert evidence_manifest["rotation_id"] == prepared_event["rotation_id"]
+    assert evidence_manifest["created_at_utc"] == trace_manifest["created_at_utc"]
+    assert evidence_manifest["created_at_utc"] == prepared_event["created_at_utc"]
+    _assert_active_pair_verifies(evidence, traces, archive)
+
+
 def test_paired_rotation_advances_verified_archive_chain_across_cycles(
     tmp_path: Path,
 ) -> None:
