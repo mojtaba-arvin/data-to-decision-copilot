@@ -230,3 +230,21 @@ def test_segment_path_escape_is_rejected_before_intent_or_deletion(tmp_path: Pat
         assert journal.pending_deletion_ids() == ()
     finally:
         journal.close()
+
+
+def test_expired_approval_plan_retains_archive_and_does_not_record_intent(tmp_path: Path) -> None:
+    now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
+    expired_now = datetime.fromisoformat(
+        intent.plan_expires_at_utc.replace("Z", "+00:00")
+    ) + timedelta(seconds=1)
+
+    try:
+        with pytest.raises(ValueError, match="approval plan has expired"):
+            executor.execute(policy, candidate, intent, now_utc=expired_now)
+
+        assert all(path.exists() for files in paths.values() for path in files)
+        assert journal.pending_deletion_ids() == ()
+        assert journal.has_event(intent.deletion_id, "intent") is False
+        assert journal.verify().valid is True
+    finally:
+        journal.close()
