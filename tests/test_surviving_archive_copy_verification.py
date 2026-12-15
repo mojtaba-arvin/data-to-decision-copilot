@@ -42,7 +42,7 @@ def _registry(path: Path, copies: list[dict[str, str]]) -> Path:
 
 
 def _intent(primary: Path, surviving_ids: tuple[str, ...]) -> SimpleNamespace:
-    segments = []
+    segments: list[SimpleNamespace] = []
     for manifest in primary.rglob("*.manifest.json"):
         document = json.loads(manifest.read_text(encoding="utf-8"))
         segments.append(
