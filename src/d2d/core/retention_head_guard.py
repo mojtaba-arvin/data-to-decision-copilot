@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from pathlib import Path
 from typing import Any, cast
@@ -52,9 +53,10 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
         if not supplied.is_absolute() or supplied.is_symlink() or not supplied.is_dir():
             raise ValueError("trust_directory must be an existing absolute real directory")
         self.trust_directory = supplied.resolve(strict=True)
-        mode = self.trust_directory.stat().st_mode
-        if mode & 0o022:
+        directory_stat = self.trust_directory.stat()
+        if directory_stat.st_mode & 0o022:
             raise ValueError("trust_directory must not be group- or world-writable")
+        self._directory_identity = (directory_stat.st_dev, directory_stat.st_ino)
         self.path = self.trust_directory / "retention-anchor-head.json"
         if self.path.is_symlink():
             raise ValueError("retention anchor head must not be a symlink")
@@ -64,16 +66,35 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
             if self.path.stat().st_mode & 0o022:
                 raise ValueError("retention anchor head must not be group- or world-writable")
 
+    def _validate_directory(self) -> None:
+        if self.trust_directory.is_symlink() or not self.trust_directory.is_dir():
+            raise ValueError("retention anchor trust directory changed or is unavailable")
+        current = self.trust_directory.stat()
+        if (current.st_dev, current.st_ino) != self._directory_identity:
+            raise ValueError("retention anchor trust directory identity changed")
+        if current.st_mode & 0o022:
+            raise ValueError("trust_directory must not be group- or world-writable")
+
     def _read_unlocked(self) -> RetentionAnchorHead | None:
+        self._validate_directory()
         if self.path.is_symlink():
             raise ValueError("retention anchor head must not be a symlink")
-        if not self.path.exists():
+        try:
+            descriptor = os.open(
+                self.path,
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+            )
+        except FileNotFoundError:
             return None
-        if not self.path.is_file():
-            raise ValueError("retention anchor head must be a regular file")
-        if self.path.stat().st_mode & 0o022:
-            raise ValueError("retention anchor head must not be group- or world-writable")
-        raw = self.path.read_bytes()
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("retention anchor head must be a regular file")
+            if info.st_mode & 0o022:
+                raise ValueError("retention anchor head must not be group- or world-writable")
+            raw = os.read(descriptor, 1025)
+        finally:
+            os.close(descriptor)
         if len(raw) > 1024:
             raise ValueError("retention anchor head exceeds the size limit")
         try:
@@ -96,6 +117,7 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
         return RetentionAnchorHead(generation, digest)
 
     def _write_unlocked(self, head: RetentionAnchorHead) -> None:
+        self._validate_directory()
         document = {
             "schema_version": _SCHEMA_VERSION,
             "generation": head.generation,
@@ -119,6 +141,7 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
             temporary.unlink(missing_ok=True)
 
     def read_head(self) -> RetentionAnchorHead | None:
+        self._validate_directory()
         with journal_write_lock(self.path):
             return self._read_unlocked()
 
@@ -131,6 +154,7 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
             raise TypeError("replacement must be a RetentionAnchorHead")
         if expected is not None and not isinstance(expected, RetentionAnchorHead):
             raise TypeError("expected must be a RetentionAnchorHead or None")
+        self._validate_directory()
         with journal_write_lock(self.path):
             current = self._read_unlocked()
             if current == replacement:
