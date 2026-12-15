@@ -61,10 +61,24 @@ def _fixture(now: datetime) -> tuple[Any, Any, Any, Any, Any]:
     )
     anchor = SimpleNamespace(
         document={
+            "pair_id": old_id,
+            "surviving_copies": [
+                {"copy_id": "primary", "failure_domain": "host-a", "verification_evidence_sha256": "d" * 64},
+                {"copy_id": "copy-b", "failure_domain": "host-b", "verification_evidence_sha256": "d" * 64},
+                {"copy_id": "copy-c", "failure_domain": "host-c", "verification_evidence_sha256": "d" * 64},
+            ],
             "journals": {
-                "evidence": {"first_retained_segment_id": "evidence-old"},
-                "decision_trace": {"first_retained_segment_id": "trace-old"},
-            }
+                "evidence": {
+                    "first_retained_segment_id": "evidence-old",
+                    "first_retained_first_sequence": 1,
+                    "first_retained_last_sequence": 10,
+                },
+                "decision_trace": {
+                    "first_retained_segment_id": "trace-old",
+                    "first_retained_first_sequence": 1,
+                    "first_retained_last_sequence": 5,
+                },
+            },
         }
     )
     identity = RetentionAnchorIdentity(
@@ -181,3 +195,26 @@ def test_review_blocks_mismatched_evidence_and_trace_rotation_ids(tmp_path: Path
 
     assert review.candidate is None
     assert review.blockers == ("segment_pair_metadata_mismatch",)
+
+
+
+def test_review_blocks_when_anchor_pair_id_does_not_match_first_retained_pair(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
+    anchor, identity, reports, indexed, copies = _fixture(now)
+    anchor.document["pair_id"] = "9" * 32
+
+    review = build_retention_review_from_verified_metadata(
+        policy=_policy(),
+        now=now,
+        anchor=anchor,
+        anchor_identity=identity,
+        reports=reports,
+        indexed=indexed,
+        copies=copies,
+        evidence_path=tmp_path / "copy-evidence.json",
+        evidence_digest="f" * 64,
+        primary_root=tmp_path,
+    )
+
+    assert review.candidate is None
+    assert review.blockers == ("anchor_pair_identity_mismatch",)
