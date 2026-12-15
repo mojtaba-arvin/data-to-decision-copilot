@@ -160,7 +160,7 @@ def test_review_blocks_legacy_v2_first_pair_without_inventing_metadata(tmp_path:
         reports["decision_trace"].segment_metadata[1],
     )
 
-    review = _review_from_verified_metadata(
+    review = build_retention_review_from_verified_metadata(
         policy=_policy(),
         now=now,
         anchor=anchor,
@@ -186,7 +186,7 @@ def test_review_blocks_mismatched_evidence_and_trace_rotation_ids(tmp_path: Path
         original[1],
     )
 
-    review = _review_from_verified_metadata(
+    review = build_retention_review_from_verified_metadata(
         policy=_policy(),
         now=now,
         anchor=anchor,
@@ -209,7 +209,7 @@ def test_review_blocks_when_anchor_pair_id_does_not_match_first_retained_pair(tm
     anchor, identity, reports, indexed, copies = _fixture(now)
     anchor.document["pair_id"] = "9" * 32
 
-    review = build_retention_review_from_verified_metadata(
+    review = build_retentionbuild_retention_review_from_verified_metadata(
         policy=_policy(),
         now=now,
         anchor=anchor,
