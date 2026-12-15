@@ -202,6 +202,9 @@ class RetentionDeletionExecutor:
             completion_exists = self.journal.has_event(intent.deletion_id, "completion")
             targets = self._resolve_targets(intent.segments)
             if completion_exists:
+                # Re-submit the exact intent so the journal rejects a reused
+                # deletion ID whose payload differs from the completed record.
+                self.journal.record_intent(intent)
                 if any(path.exists() for _segment, paths in targets for path in paths):
                     raise RuntimeError("completed retention segment files unexpectedly reappeared")
                 return RetentionDeletionResult(
