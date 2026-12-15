@@ -233,7 +233,7 @@ def test_segment_path_escape_is_rejected_before_intent_or_deletion(tmp_path: Pat
 
 
 def test_expired_approval_plan_retains_archive_and_does_not_record_intent(tmp_path: Path) -> None:
-    now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
+    _now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
     expired_now = datetime.fromisoformat(
         intent.plan_expires_at_utc.replace("Z", "+00:00")
     ) + timedelta(seconds=1)
