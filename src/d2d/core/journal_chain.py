@@ -336,12 +336,20 @@ def verify_archive_chain(
             if not isinstance(parsed, dict):
                 raise ValueError(f"segment {index}: manifest must be an object")
             document = cast(dict[str, Any], parsed)
-            if set(document) != _SEGMENT_FIELDS:
-                raise ValueError(f"segment {index}: manifest fields do not match format version 2")
+            format_version = document.get("format_version")
+            if (
+                not isinstance(format_version, int)
+                or isinstance(format_version, bool)
+                or format_version not in {2, 3}
+            ):
+                raise ValueError(f"segment {index}: unsupported manifest format version")
+            expected_fields = _SEGMENT_FIELDS_V3 if format_version == 3 else _SEGMENT_FIELDS_V2
+            if set(document) != expected_fields:
+                raise ValueError(
+                    f"segment {index}: manifest fields do not match format version {format_version}"
+                )
             if raw.rstrip(b"\n") != _canonical(document):
                 raise ValueError(f"segment {index}: manifest is not canonical JSON")
-            if document["format_version"] != 2:
-                raise ValueError(f"segment {index}: unsupported manifest format version")
             if document["journal_kind"] != journal_kind:
                 raise ValueError(f"segment {index}: journal kind mismatch")
             if document["database_file"] != database.name:
