@@ -197,6 +197,27 @@ def build_retention_review_from_verified_metadata(
     first_evidence_id = evidence_anchor.get("first_retained_segment_id")
     first_trace_id = trace_anchor.get("first_retained_segment_id")
 
+    anchor_copies_value = anchor.document.get("surviving_copies")
+    if not isinstance(anchor_copies_value, list):
+        return RetentionRuntimeReview(
+            None, None, ("anchor_surviving_copy_inventory_invalid",), (), anchor_identity,
+            primary_root, (), evidence_path, evidence_digest,
+        )
+    anchor_copies = {
+        str(item.get("copy_id")): str(item.get("failure_domain"))
+        for item in anchor_copies_value
+        if isinstance(item, dict)
+    }
+    current_copies = {
+        str(item.get("copy_id")): str(item.get("failure_domain"))
+        for item in copies
+    }
+    if anchor_copies != current_copies:
+        return RetentionRuntimeReview(
+            None, None, ("anchor_surviving_copy_inventory_mismatch",), (), anchor_identity,
+            primary_root, (), evidence_path, evidence_digest,
+        )
+
     evidence_metadata = reports["evidence"].segment_metadata
     trace_metadata = reports["decision_trace"].segment_metadata
     if not evidence_metadata or not trace_metadata:
@@ -217,6 +238,16 @@ def build_retention_review_from_verified_metadata(
 
     first_evidence, first_trace = evidence_metadata[0], trace_metadata[0]
     next_evidence, next_trace = evidence_metadata[1], trace_metadata[1]
+    if (
+        first_evidence.first_sequence != evidence_anchor.get("first_retained_first_sequence")
+        or first_evidence.last_sequence != evidence_anchor.get("first_retained_last_sequence")
+        or first_trace.first_sequence != trace_anchor.get("first_retained_first_sequence")
+        or first_trace.last_sequence != trace_anchor.get("first_retained_last_sequence")
+    ):
+        return RetentionRuntimeReview(
+            None, None, ("anchor_first_segment_range_mismatch",), (), anchor_identity,
+            primary_root, (), evidence_path, evidence_digest,
+        )
     if (
         first_evidence.rotation_id is None
         or first_trace.rotation_id is None
@@ -258,6 +289,19 @@ def build_retention_review_from_verified_metadata(
     created_at = first_evidence.created_at_utc
     if pair_id is None or created_at is None:
         raise AssertionError("validated paired metadata unexpectedly missing")
+    if (
+        anchor.document.get("pair_id") != pair_id
+        or first_trace.rotation_id != pair_id
+    ):
+        return RetentionRuntimeReview(
+            None, None, ("anchor_pair_identity_mismatch",), (), anchor_identity,
+            primary_root, (), evidence_path, evidence_digest,
+        )
+    if next_evidence.rotation_id == pair_id:
+        return RetentionRuntimeReview(
+            None, None, ("successor_pair_identity_reused",), (), anchor_identity,
+            primary_root, (), evidence_path, evidence_digest,
+        )
 
     primary = next(
         (item for item in copies if item.get("placement_claim") == "primary"),
