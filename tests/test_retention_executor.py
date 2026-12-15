@@ -166,14 +166,16 @@ def test_failed_surviving_copy_verification_retains_all_archive_files(tmp_path: 
         journal.close()
 
 
-def test_interrupted_pair_deletion_recovers_from_durable_intent(tmp_path: Path, monkeypatch):
+def test_interrupted_pair_deletion_recovers_from_durable_intent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
     now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
     original_unlink = Path.unlink
 
-    def interrupt_trace_delete(path: Path, *args, **kwargs):
+    def interrupt_trace_delete(path: Path, *, missing_ok: bool = False) -> None:
         if path.name == "trace-1.sqlite":
             raise OSError("simulated crash during paired archive deletion")
-        return original_unlink(path, *args, **kwargs)
+        original_unlink(path, missing_ok=missing_ok)
 
     try:
         monkeypatch.setattr(Path, "unlink", interrupt_trace_delete)
