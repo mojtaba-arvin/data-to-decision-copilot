@@ -70,7 +70,7 @@ Repository guidance contains the minimum always-on GitHub routing invariants. Th
 |---|---|---|
 | [Versioning and Release Engineering](versioning-and-release-engineering/SKILL.md) | Choose version semantics, determine the next version, prepare/publish a release, define artifact destinations, or manage compatibility and support. | Routine feature work, branch/PR lifecycle, general acceptance evidence, or deployment-only changes. |
 
-The canonical policies and end-to-end release procedure are in [versioning policy](../../docs/versioning-policy.md) and [release lifecycle](../../docs/release-lifecycle.md).
+The canonical policies and end-to-end release procedure are in [versioning policy](versioning-and-release-engineering/references/versioning-policy.md) and [release lifecycle](versioning-and-release-engineering/references/release-lifecycle.md).
 
 ## Repository engineering governance
 

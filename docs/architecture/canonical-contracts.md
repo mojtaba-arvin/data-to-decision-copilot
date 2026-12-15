@@ -1,6 +1,7 @@
 # Canonical Contract Map
 
-**Status:** Architecture index  
+**Status:** Architecture index
+
 **Authority:** This file is an inventory and navigation aid only. It does not redefine or override the canonical sources listed below.
 
 ## Contract ownership
@@ -22,8 +23,8 @@
 | Package declaration schema | `schemas/package-integrity-v1.schema.json` | Package validator and package-contract parser | Owns the JSON data shape; do not restate field-level constraints. |
 | Package membership and dependency inventory | `package-integrity.json` | Package validator, adoption Preview/Apply | Owns selected package members and explicit dependency edges; does not grant file ownership. |
 | Package integrity semantics | `docs/architecture/package-integrity-contract.md` | Package validator, adoption Preview/Apply, source CI | Owns dependency closure, diagnostics, final-filesystem validation, and plan-binding semantics. |
-| Version semantics and compatibility | `docs/versioning-policy.md` plus `component-compatibility.json` | SemVer/deprecation guidance, compatibility validator, manifest compatibility checks | The matrix owns supported pair values; the policy owns their interpretation. |
-| Release transaction and publication evidence | `docs/release-lifecycle.md` | Release validators, protected tag/Release workflows and versioning Skill | Owns source snapshot, reviewed PR head, final release commit, publication read-back, and consumer acceptance procedure; links to version policy for semantics. |
+| Version semantics and compatibility | `.agents/skills/versioning-and-release-engineering/references/versioning-policy.md` plus `component-compatibility.json` | SemVer/deprecation guidance, compatibility validator, manifest compatibility checks | The matrix owns supported pair values; the policy owns their interpretation. |
+| Release transaction and publication evidence | `.agents/skills/versioning-and-release-engineering/references/release-lifecycle.md` | Release validators, protected tag/Release workflows and versioning Skill | Owns source snapshot, reviewed PR head, final release commit, publication read-back, and consumer acceptance procedure; links to version policy for semantics. |
 | Agent Skill discovery | `.agents/skills/README.md` | Host-specific Skill discovery and Bootstrap manifest | Individual Skills define their own trigger and responsibility; the catalog is the only public discovery index. |
 | Consumer Gateway operation routing | `docs/gateway-operation-routing.md` and the locked Gateway Skill/configuration | Consumer `.github/agent-capabilities.md` and Gateway Issue Inbox | Bootstrap documents the boundary; Gateway owns privileged operation semantics. |
 

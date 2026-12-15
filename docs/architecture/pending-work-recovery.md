@@ -1,7 +1,9 @@
 # Pending Work Recovery and Auto-merge Lifecycle
 
-**Status:** Accepted implementation decision  
-**Scope:** New template repositories, schema-v2 template updates, and first-time adoption of existing repositories  
+**Status:** Accepted implementation decision
+
+**Scope:** New template repositories, schema-v2 template updates, and first-time adoption of existing repositories
+
 **Implementation:** `.github/workflows/pending-actions.yml`, `.github/workflows/pending-actions-manual.yml`, `scripts/github-repository-bootstrap/pending_actions.py`, `schemas/pending-actions-v2.schema.json`, and `scripts/github-repository-bootstrap/configure_auto_merge.py`
 
 ## 1. Problem and outcome

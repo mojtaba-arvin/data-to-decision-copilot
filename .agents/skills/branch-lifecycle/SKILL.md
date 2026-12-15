@@ -89,8 +89,9 @@ For each non-default branch, choose exactly one primary disposition:
 | REPAIR_THEN_REVIEW | Wanted work has conflicts, failing checks, missing evidence, or incomplete implementation; preserve it and specify repairs. |
 | CLOSE_OBSOLETE | Work is superseded, abandoned, duplicated, invalidated, or no longer desired; close PR with reason, then decide branch retention separately. |
 | PRESERVE_ACTIVE | A current Issue, PR, workflow, release, checkpoint, or owner-confirmed task depends on it. |
-| ARCHIVE_THEN_DELETE | Terminal branch contains specific, still-needed unique information that cannot reasonably be integrated into the default branch or an existing durable record; preserve only that material via a verified annotated tag or accepted PR before deletion. |
-| DELETE | Terminal branch has no unique material to preserve, no active dependency, and deletion is authorized. |
+| DELETE | Terminal branch has no unique tree content to preserve, no active dependency, and deletion is authorized. |
+| DISCARD | Unique tree content was reviewed and explicitly determined unwanted; no active dependency remains. Use only exact-SHA Gateway GH-005 with `lifecycle_disposition=DISCARD` and `confirm_unique_content_discard=true`; verify the discarded-path list and ref absence. |
+| ARCHIVE_THEN_DELETE | The user explicitly requires recoverability, and the unique material cannot reasonably be integrated into the default branch or an existing durable record. Preserve only the minimum required material, verify it, then delete under the guarded route. |
 | UNRESOLVED | Evidence is incomplete, contradictory, inaccessible, or purpose/ownership is unclear; no destructive action. |
 
 A branch with an open PR is not automatically mergeable. A merged or closed PR is not by itself permission to delete the branch. A branch without an open PR is not automatically abandoned.
@@ -108,8 +109,8 @@ Use this table as the primary decision aid after classification. Record the obse
 | حذف خودکار یا حذف کنترل‌شدهٔ شاخه | برای PR ادغام‌شده، ابتدا تنظیم/نتیجهٔ auto-delete را بررسی کن. برای حذف دستی، تمام پیش‌شرط‌ها، ref و SHA دقیق، عدم وابستگی فعال و تأیید صریح ریسک GH-005 را احراز کن؛ سپس نبود ref را از GitHub بخوان. |
 | تغییرات مفید و هنوز لازم | تغییرات منحصربه‌فرد را با default و کارهای جاری مقایسه کن؛ فقط مواردی را که هنوز معتبر و مطلوب‌اند به PR مستقل و کوچک منتقل کن. |
 | انتقال به PR جدید و ادغام پس از تست | از شاخهٔ تازه بر پایهٔ SHA جاری default استفاده کن؛ تغییرات منتخب را منتقل کن، تست‌ها و review لازم را روی head دقیق اجرا کن و فقط پس از سبزشدن همهٔ gateها merge کن. سپس شاخهٔ موقت را حذف/تأیید کن. |
-| تلاش منسوخ و بدون ارزش مستقل | اگر کار superseded، نامعتبر یا تکراری است و هیچ دادهٔ یکتای لازم ندارد، PR مرتبط را با دلیل ببند و پس از بررسی وابستگی‌ها شاخه را حذف کن؛ صرفاً برای حفظ تعداد commit شاخه را نگه ندار. |
-| آرشیو provenance در صورت نیاز و حذف شاخه | فقط اگر artifact یا state یکتای لازم را نمی‌توان در PR، Issue، manifest، report یا evidence index رسمی ثبت کرد، حداقل provenance لازم را در محل مجاز آرشیو کن؛ صحت و قابلیت بازیابی آن را تأیید و سپس شاخه را حذف کن. آرشیو کامل شاخه پیش‌فرض نیست. |
+| تلاش منسوخ و بدون ارزش مستقل | اگر محتوای یکتای tree وجود ندارد، PR مرتبط را با دلیل ببند و پس از بررسی وابستگی‌ها `DELETE` کن. اگر محتوای یکتا وجود دارد، ابتدا آن را بررسی کن؛ فقط اگر صریحاً ناخواسته تشخیص داده شد از `DISCARD` با GH-005، SHA دقیق و `confirm_unique_content_discard=true` استفاده کن. کار مفید را به PR منتقل کن؛ archive پیش‌فرض نیست. |
+| آرشیو provenance فقط با درخواست صریح کاربر | فقط وقتی کاربر صریحاً بازیابی را خواسته و artifact/state یکتا را نمی‌توان در PR، Issue، manifest، report یا evidence index رسمی ثبت کرد، حداقل material لازم را archive کن؛ صحت مقصد را تأیید و سپس با مسیر مجاز شاخه را حذف کن. archive/tag پیش‌فرض نیست. |
 | شواهد آزمایش لازم | manifest، raw trace، test inventory، suite summary، workflow conclusion، artifact و publication/index را بررسی کن. اجرای موفق یا صفر failure به‌تنهایی اثبات کامل‌بودن evidence نیست. |
 | نگهداری شواهد در مسیر رسمی و حذف شاخهٔ موقت پس از اطمینان | شواهد پذیرفته‌شده را در مسیر رسمی پروژه و index مربوط ثبت کن؛ وجود آن‌ها را در SHA دقیق default بررسی کن؛ بعد از اطمینان از کامل‌بودن و دسترس‌پذیری، شاخهٔ موقت را با مسیر مجاز حذف کن. شواهد ناموفق/ناقص را success معرفی نکن. |
 | کار واقعاً فعال | اگر Issue باز، PR، workflow غیرنهایی، milestone، checkpoint یا وابستگی صریح مالک وجود دارد، ref را نگه دار و مدرک و milestone بعدی را ثبت کن. |
@@ -151,11 +152,12 @@ Before cleanup, inspect the branch's unique commits, changed files, metadata, an
 - Integrate wanted, unique, reusable changes into the default branch through the normal reviewed PR path when they belong in the product or shared documentation.
 - Record necessary provenance or decisions in the relevant existing Issue, PR, manifest, report, or evidence index. Keep exact commit SHAs where they add traceability.
 - A commit being reachable from a merged PR/default-branch history, or its SHA being recorded in a manifest/PR/Issue, does not create a need for a second archive tag or a retained branch.
-- If all useful information is already durably represented and no active dependency remains, choose `DELETE` directly when cleanup is authorized. Do not archive, tag, or retain the branch merely for ceremony, to preserve a redundant commit pointer, or to make the inventory look more complete.
-- Choose `ARCHIVE_THEN_DELETE` only when a specific unique artifact or state must remain recoverable, cannot reasonably be integrated into the default branch or an existing durable record, and repository policy permits an archive tag. Name the exact material and why ordinary records are insufficient. Prefer extracting the material into an appropriate durable record over archiving an entire branch.
-- If useful unique information exists but its destination is unclear, keep the branch `UNRESOLVED` while deciding where that information belongs; do not silently discard it.
+- If no unique tree content or active dependency remains, choose `DELETE` directly when cleanup is authorized. Do not archive, tag, or retain a branch merely for ceremony or redundant history.
+- If unique tree content exists, review the exact changed paths and decide whether each item is wanted. Integrate wanted changes through a reviewed PR or durable record. Use `DISCARD` only when the user has explicitly determined the unique content is unwanted; require exact branch SHA, exact default-branch SHA, Gateway GH-005 `lifecycle_disposition=DISCARD`, and `confirm_unique_content_discard=true`. Verify the result's discarded paths and authoritative ref absence.
+- Choose `ARCHIVE_THEN_DELETE` only when the user explicitly requires recoverability and the unique material cannot reasonably be integrated into the default branch or an existing durable record. Name the exact material and why ordinary records are insufficient; preserve only the minimum required content.
+- If useful unique information exists but its destination or disposition is unclear, keep the branch `UNRESOLVED`; do not discard or archive it by reflex.
 
-Archiving is an exceptional preservation mechanism, not a mandatory intermediate step before deletion. A tag is not a substitute for integrating wanted work or recording its meaning.
+Archiving is an exceptional preservation mechanism; it is not a default action and requires the user's explicit preservation request. A tag is not a substitute for integrating wanted work or recording its meaning.
 
 ## Evidence preservation
 
@@ -163,7 +165,7 @@ Archiving is an exceptional preservation mechanism, not a mandatory intermediate
 - complete_against_suite_summaries=false, missing suite entries, truncated logs, incomplete pagination, or run_conclusion=incomplete means evidence is incomplete even when all observed tests passed.
 - Never put an incomplete or failed run into a success-only evidence index or describe it as a successful evaluation.
 - A newer successful run does not retroactively change the status of an older incomplete run.
-- If a terminal evidence-only branch contains specific unique evidence that must remain recoverable and is not already retained in a durable record, preserve only the necessary material (preferably by integrating it into the evidence index/report; use an annotated tag only when integration is not reasonable). Verify the preservation target before deleting the branch.
+- If a terminal evidence-only branch contains wanted unique evidence, integrate it into the evidence index/report where possible. Use an annotated tag only when the user explicitly requires recoverability and integration is not reasonable. If the unique evidence is explicitly unwanted, use the reviewed `DISCARD` path with exact-SHA GH-005 authorization; never archive it by default.
 - If repository policy disallows tags or requires evidence to be merged, use an accepted PR or retain the branch. Never invent an archive mechanism.
 
 ## Safe execution and deletion
@@ -181,12 +183,34 @@ Archiving is an exceptional preservation mechanism, not a mandatory intermediate
 - Close or merge PRs only under explicit user intent and the target's merge procedure.
 - Close obsolete stacked child PRs before their parent; merge parent dependencies before reevaluating child PRs.
 - Delete a branch only when cleanup is explicitly authorized, the exact ref and expected SHA are verified, it is not the default/protected branch, no open PR or active workflow/checkpoint depends on it, and target policy permits deletion.
-- If evidence is unique, archive and verify it before deleting the branch.
+- If unique tree content exists, do not use `DELETE`. After reviewing the exact paths, use `DISCARD` only when the content is explicitly unwanted and the exact-SHA GH-005 request includes `lifecycle_disposition=DISCARD`, `expected_sha`, `expected_default_branch_sha`, and `confirm_unique_content_discard=true`; verify the returned discarded paths and ref absence.
+- Archive only when the user explicitly requires preservation and ordinary durable records cannot retain the material; verify the minimal preservation target before deleting.
 - Re-read the ref immediately before deletion. If the SHA changed, stop and re-evaluate.
-- Never describe an expected-SHA guard as atomic unless the exact live operation contract proves atomic compare-and-delete. Gateway GH-005 explicitly documents a non-atomic preflight SHA comparison because GitHub's delete-ref endpoint has no atomic compare-and-delete. Before a GH-005 deletion, obtain explicit operator confirmation for the exact repository, ref, expected SHA, and acknowledged race window. General cleanup authorization is not acknowledgement of this non-atomic limitation. If that confirmation, the exact live contract, or the expected SHA is unavailable or changes, stop and preserve the branch; never substitute raw REST/GraphQL/CLI deletion.
+- Never describe an expected-SHA guard as atomic unless the exact live operation contract proves atomic compare-and-delete. Gateway GH-005 explicitly documents a non-atomic preflight SHA comparison because GitHub's delete-ref endpoint has no atomic compare-and-delete. For a cleanup batch, create one closed Gateway authorization Issue using the versioned `gateway-authorization:v1` JSON contract in the [Gateway batch authorization guide](https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/docs/security/gh005-batch-authorization.md). The record must bind the exact target repository, default-branch name/SHA, non-atomic acknowledgement, and complete unique set of `(ref, expected_sha, disposition)` tuples. Compute SHA-256 over the exact UTF-8 Issue body. Every per-ref GH-005 child request must carry `batch_authorization_issue_number`, `batch_authorization_sha256`, and `batch_authorization_default_branch`, plus that branch's exact `expected_sha`, reviewed `expected_default_branch_sha`, disposition/evidence, and required no-linked-work confirmation. Do not ask the user to repeat the same race acknowledgement for every branch. Gateway verifies that the record is closed, unchanged, authored by the same actor, and contains the exact child tuple before Apply dispatch; each branch still receives independent live checks for SHA, protection/rulesets, PRs, linked Issues, active workflows, and unique content. A changed SHA or failed precondition stops only that branch. Batch authorization never overrides a failed safety check, authorizes default/protected refs, or permits discarding unique content without the explicit `DISCARD` contract. If the exact live Gateway contract or per-branch expected SHA is unavailable, preserve the affected branch; never substitute raw REST/GraphQL/CLI deletion.
 - Re-read the exact ref after deletion and verify authoritative absence. A dispatch or preview is not proof of success.
 - Re-enumerate the full branch and open-PR inventories after cleanup and verify pagination completion.
 - Prefer GitHub's automatic deletion after a merged PR when configured; do not manually delete an unmerged or advanced branch.
+
+### Required GH-005 child evidence (non-optional)
+
+Before creating each per-ref `rest.refs.delete` Gateway request, write a self-contained, branch-specific `lifecycle_evidence` string. The string MUST contain, verbatim:
+
+- The complete target ref including the `heads/` prefix (for example, `heads/feature/example`).
+- The complete 40-character `expected_sha` for that exact ref.
+- The exact protected default-branch name and its complete 40-character `expected_default_branch_sha`.
+- The selected disposition (`DELETE` or `DISCARD`) and why this exact ref is terminal.
+- The completed branch/PR/linked-Issue/active-workflow checks and the evidence that no active dependency remains.
+- For `DISCARD`, the exact unique paths reviewed, why each is explicitly unwanted, and confirmation that no wanted change is being thrown away. A closed Issue or merged PR alone does not establish that unique content is unwanted.
+
+Generic statements such as "reviewed obsolete working ref", "no active work remains", or "exact SHA revalidated" are invalid on their own. They do not identify which ref or SHA the evidence concerns and Gateway request validation will reject them. Do not rely on sibling requests, the batch authorization Issue, or the request's other fields to supply identifiers missing from `lifecycle_evidence`.
+
+Use this shape, substituting actual observed values before submitting the request (never submit angle-bracket placeholders):
+
+```text
+Exact target ref heads/<branch> at expected SHA <40-character-expected_sha>. Protected default branch <default_branch> was revalidated at expected SHA <40-character-expected_default_branch_sha>. Disposition: <DELETE-or-DISCARD>. Branch and PR inventories are complete; exact PR, linked Issue, and active-workflow checks found no remaining dependency on this ref. <State the branch-specific reason it is terminal. For DISCARD, enumerate every reviewed unique path and state why it is explicitly unwanted.> The exact batch authorization record and per-ref tuple were verified.
+```
+
+The `<...>` tokens above are documentation placeholders only. The submitted string must contain the actual full ref and actual full SHAs. If any value or inventory evidence is unavailable, do not create the request; keep that branch UNRESOLVED.
 
 ## Execution routing
 
@@ -214,3 +238,8 @@ Never report "all branches resolved" if any branch is UNRESOLVED or inventory is
 ## Consumer customization
 
 Check agent-customizations/skills/branch-lifecycle.md; if present, load it under the [Consumer Skill Customization Contract](../../../docs/architecture/skill-customization.md). It may add repository-specific inventory sources, branch naming context, and cleanup safeguards, but it may not impose a shared numeric branch limit or weaken explicit authorization and exact-SHA checks.
+
+
+### Machine-maintained pending-work indexes
+
+Do not close or edit the Bootstrap pending-work index merely to unblock branch deletion. The pinned Gateway GH-005 executor ignores an open Issue only when it is authored by `github-actions[bot]` and carries the exact `bootstrap:state` or `gateway:state` label. The excluded count is recorded as sanitized preflight evidence. Human-authored Issues and bot Issues without those exact labels remain blockers and must be resolved normally. See the [Gateway GH-005 state-index policy](https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/docs/security/gh005-batch-authorization.md#machine-maintained-state-indexes).

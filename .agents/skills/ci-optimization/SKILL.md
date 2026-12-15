@@ -96,7 +96,7 @@ Treat a published image or other expensive artifact as its own lifecycle, separa
 2. Add or update a deterministic classifier where path-based selection is complex. Keep its logic testable outside GitHub Actions.
 3. Add table-driven tests for each change class, mixed changes, renames/deletions, unknown paths, empty input, and classifier failure. Assert the exact output flags.
 4. Test the aggregate gate with success, failure, cancelled, skipped, and missing dependency scenarios.
-5. Validate workflow syntax, expressions, permissions, dependency graph, output wiring, and job names. Run focused local tests and repository ci tests available.
+5. Validate workflow syntax, expressions, permissions, dependency graph, output wiring, and job names. For the documented `concurrency.queue` parser gap, use [the narrowly scoped actionlint compatibility wrapper](references/actionlint-concurrency-queue.md); never remove queue semantics or suppress unrelated findings. Run focused local tests and repository ci tests available.
 
 #### Classifier contract and event semantics
 

@@ -170,7 +170,7 @@ The Gateway Skill runs in `BOOTSTRAP_CHILD` mode and is strictly read-only. Its 
 - `source_qualification.status=VERIFIED` and `target_scope.status=VERIFIED`;
 - exact target repository, default branch and destination base SHA;
 - exactly three allowed Gateway-owned artifacts, with source paths, `externally-managed` ownership, regular-file modes, base64 content and SHA-256 digests;
-- locator/lock parity with the pinned Gateway source; a capability migration base selected from the destination's exact immutable Skill-lock ref (`gateway-capabilities-v1` at `1e7789d9948655adafc62615d00926d4049377cb` or `gateway-capabilities-v2` at `bf0f9a8904b66ce827e7790f3b22be2c32b8b141` or `615e6e0984dedf5e53482ea3496f52fda0089c64` (the template blob is byte-identical));
+- locator/lock parity with the pinned Gateway source; a capability migration base selected only from the destination's exact immutable Skill-lock ref and version through `GATEWAY_CAPABILITY_BASES`; the registry pins exact `templates/agent-capabilities.md` bytes and SHA-256 for each supported historical commit, while the returned child capability document must match the current pinned source SHA-256. Unknown refs, mismatched versions, and locally customized routing sections fail closed.
 
 `build_gateway_child_plan` validates the child response and plans only the three Gateway-owned paths. `combine_composite_plan` rejects path ownership overlap and binds both plans, reconciliation evidence, file owners, before/after hashes and modes, routing-section digest, and compact AGENTS evidence. `canonical_plan_document` refuses to produce a digest unless the child result and AGENTS integration are both READY. The digest is computed over canonical UTF-8 JSON with sorted keys and compact separators.
 
