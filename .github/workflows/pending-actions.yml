@@ -1,8 +1,6 @@
 name: Refresh pending work index
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, closed, ready_for_review, converted_to_draft]
   issues:
     types: [opened, edited, assigned, unassigned, closed, reopened, labeled, unlabeled, deleted]
   create:
@@ -22,8 +20,7 @@ jobs:
       (github.event_name == 'issues' && (!contains(github.event.issue.labels.*.name, 'bootstrap:state') || contains(fromJSON('["closed","deleted","edited","unlabeled"]'), github.event.action))) ||
       (github.event_name == 'create' && github.event.ref_type == 'branch' && contains(github.event.ref, 'issue-')) ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && contains(github.event.ref, 'issue-')) ||
-      (github.event_name == 'delete' && github.event.ref_type == 'branch') ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == github.event.repository.default_branch)
+      (github.event_name == 'delete' && github.event.ref_type == 'branch')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     concurrency:
@@ -56,8 +53,8 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Pending work index"
-            echo "- Storage: the open Issue labeled `bootstrap:state`"
-            echo "- Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery."
-            echo "- This is an eventually consistent read model, not a real-time event ledger."
+            printf '%s\n' '### Pending work index'
+            printf '%s\n' '- Storage: the open Issue labeled `bootstrap:state`'
+            printf '%s\n' '- Routine state-Issue events are excluded; close/delete/edit/unlabel events are admitted for recovery.'
+            printf '%s\n' '- This is an eventually consistent read model, not a real-time event ledger.'
           } >> "$GITHUB_STEP_SUMMARY"
