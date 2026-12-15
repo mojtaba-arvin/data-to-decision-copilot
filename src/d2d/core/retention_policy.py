@@ -1,12 +1,13 @@
-"""Fail-closed retention policy validation and read-only candidate assessment.
+"""Fail-closed retention policy validation and candidate eligibility assessment.
 
-This module does not delete archive data. It only determines whether a complete
-paired archive candidate satisfies the policy inputs for operator review.
-Destructive execution remains a separate, disabled gate. The caller must pass
-anchor and copy-verification facts only after the upstream #194/#199 verifiers
-have independently validated their source evidence; this module does not read
-or cryptographically verify archive files, manifests, anchors, or copy proofs.
+This module determines whether a complete paired archive candidate satisfies
+the configured policy. Destructive execution is performed by the separate
+retention executor after the exact plan is durably journaled and the upstream
+archive, anchor, and surviving-copy verifiers have validated their evidence.
+This module validates metadata shape; it does not authenticate caller-supplied
+verification facts.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -233,11 +234,11 @@ class RetentionCandidate:
 
 @dataclass(frozen=True, slots=True)
 class RetentionAssessment:
-    """Read-only assessment; it never verifies source artifacts or performs deletion.
+    """Policy assessment; it never verifies source artifacts or performs deletion.
 
-    eligible_for_review means the caller-supplied evidence metadata meets the
-    policy predicates. It is not a cryptographic verification result or delete
-    authorization. deletion_permitted is always false in this implementation.
+    deletion_permitted means the policy is enabled and all supplied evidence
+    metadata satisfies the policy predicates. The executor still requires a
+    matching durable intent and fresh verification callbacks before unlinking.
     """
 
     pair_id: str
@@ -296,11 +297,11 @@ def assess_retention_candidate(
         if len(domains) < policy.minimum_verified_copies:
             blockers.append("insufficient_failure_domains")
 
-    execution_blockers = ["destructive_execution_not_implemented"]
+    execution_blockers: list[str] = []
     if not policy.automatic_deletion_enabled:
         execution_blockers.append("automatic_deletion_disabled")
-    execution_blockers.append("operator_approval_required")
-    execution_blockers.append("independent_guard_qualification_required")
+    if blockers:
+        execution_blockers.append("candidate_not_eligible")
 
     return RetentionAssessment(
         pair_id=candidate.pair_id,
@@ -308,7 +309,7 @@ def assess_retention_candidate(
         policy_revision=policy.revision,
         policy_sha256=policy.sha256,
         eligible_for_review=not blockers,
-        deletion_permitted=False,
+        deletion_permitted=not blockers and policy.automatic_deletion_enabled,
         blockers=tuple(blockers),
         execution_blockers=tuple(execution_blockers),
     )

@@ -112,17 +112,14 @@ def test_policy_rejects_unknown_fields() -> None:
         RetentionPolicy.from_document(document)
 
 
-def test_valid_candidate_is_reviewable_but_deletion_is_never_permitted() -> None:
+def test_disabled_policy_keeps_an_otherwise_valid_candidate_non_destructive() -> None:
     now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
     result = assess_retention_candidate(_policy(), _candidate(now), now_utc=now)
 
     assert result.eligible_for_review is True
     assert result.deletion_permitted is False
     assert result.blockers == ()
-    assert "destructive_execution_not_implemented" in result.execution_blockers
-    assert "automatic_deletion_disabled" in result.execution_blockers
-    assert "operator_approval_required" in result.execution_blockers
-    assert "independent_guard_qualification_required" in result.execution_blockers
+    assert result.execution_blockers == ("automatic_deletion_disabled",)
 
 
 def test_candidate_is_blocked_by_anchor_dependency_and_legal_hold() -> None:
@@ -225,7 +222,7 @@ def test_policy_json_rejects_oversized_input() -> None:
         RetentionPolicy.from_json(" " * 65_537)
 
 
-def test_deletion_is_never_permitted_even_when_policy_requests_it() -> None:
+def test_enabled_policy_permits_a_candidate_when_all_policy_predicates_pass() -> None:
     now = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
     result = assess_retention_candidate(
         _policy(automatic_deletion_enabled=True),
@@ -234,9 +231,9 @@ def test_deletion_is_never_permitted_even_when_policy_requests_it() -> None:
     )
 
     assert result.eligible_for_review is True
-    assert result.deletion_permitted is False
-    assert "destructive_execution_not_implemented" in result.execution_blockers
-    assert "independent_guard_qualification_required" in result.execution_blockers
+    assert result.deletion_permitted is True
+    assert result.blockers == ()
+    assert result.execution_blockers == ()
 
 
 def test_policy_constructor_rejects_unsafe_direct_values() -> None:
