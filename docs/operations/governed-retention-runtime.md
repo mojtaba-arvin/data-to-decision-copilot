@@ -45,11 +45,11 @@ Candidate discovery and review must:
 
 ## Execution and recovery contract
 
-Execution must reload and reverify every source artifact immediately before mutation. The exact approved plan digest, policy digest, current/next anchor succession, candidate pair, and copy evidence must match the durable intent.
+Execution must reload and reverify every source artifact immediately before mutation. The exact approved plan digest, policy digest, current/next anchor succession, candidate pair, and copy evidence must match the durable intent. The next retained Evidence and DecisionTrace prefixes must also be verified before the intent is committed, while all source segments are still intact; verify them again after deletion.
 
 The append-only intent must be durable before the first unlink. Recovery may continue only when the exact intent, remaining file identities, trusted anchor state, and surviving copies prove the next safe transition. Missing or changed evidence, an ambiguous operation result, invalid audit storage, or failed retained-prefix verification must retain all remaining data and return a stable recovery-required result.
 
-After deletion, verify the retained Evidence and DecisionTrace prefixes and every required surviving copy before recording completion. A completed retry must prove that the exact target files have not reappeared. Never infer completion from a missing file alone.
+After deletion, verify the retained Evidence and DecisionTrace prefixes and every required surviving copy again before recording completion. A completed retry must prove that the exact target files have not reappeared. Never infer completion from a missing file alone.
 
 ## Rollout boundary
 
