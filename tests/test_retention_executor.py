@@ -8,6 +8,7 @@ import pytest
 
 from d2d.core.retention_audit import (
     RetentionAnchorIdentity,
+    RetentionDeletionCompletion,
     RetentionDeletionIntent,
     RetentionDeletionJournal,
     RetentionSegmentRef,
@@ -256,7 +257,7 @@ def test_reconciles_deleted_pair_when_completion_audit_write_was_interrupted(
     now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
     original_record_completion = journal.record_completion
 
-    def interrupt_completion(completion: object) -> None:
+    def interrupt_completion(completion: RetentionDeletionCompletion) -> None:
         raise OSError("simulated crash before completion audit")
 
     try:
