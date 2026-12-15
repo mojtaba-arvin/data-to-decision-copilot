@@ -8,6 +8,7 @@ import pytest
 
 from d2d.core.retention_audit import (
     RetentionAnchorIdentity,
+    RetentionDeletionIntent,
     RetentionDeletionJournal,
     RetentionSegmentRef,
 )
@@ -22,7 +23,18 @@ from d2d.core.retention_policy import (
 )
 
 
-def _setup(tmp_path: Path):
+def _setup(
+    tmp_path: Path,
+) -> tuple[
+    datetime,
+    Path,
+    RetentionPolicy,
+    RetentionCandidate,
+    RetentionDeletionIntent,
+    RetentionDeletionJournal,
+    RetentionDeletionExecutor,
+    dict[str, tuple[Path, Path]],
+]:
     now = datetime(2026, 12, 15, 4, 0, tzinfo=UTC)
     root = tmp_path / "archive"
     root.mkdir()
@@ -120,7 +132,7 @@ def _setup(tmp_path: Path):
     return now, root, policy, candidate, intent, journal, executor, paths
 
 
-def test_policy_enabled_executor_deletes_exact_complete_pair_and_audits(tmp_path: Path):
+def test_policy_enabled_executor_deletes_exact_complete_pair_and_audits(tmp_path: Path) -> None:
     now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
     try:
         result = executor.execute(policy, candidate, intent, now_utc=now)
@@ -133,7 +145,7 @@ def test_policy_enabled_executor_deletes_exact_complete_pair_and_audits(tmp_path
         journal.close()
 
 
-def test_disabled_policy_never_deletes_files(tmp_path: Path):
+def test_disabled_policy_never_deletes_files(tmp_path: Path) -> None:
     now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
     disabled = RetentionPolicy.from_document({
         **policy.to_document(), "automatic_deletion_enabled": False,
@@ -147,7 +159,7 @@ def test_disabled_policy_never_deletes_files(tmp_path: Path):
         journal.close()
 
 
-def test_failed_surviving_copy_verification_retains_all_archive_files(tmp_path: Path):
+def test_failed_surviving_copy_verification_retains_all_archive_files(tmp_path: Path) -> None:
     now, _root, policy, candidate, intent, journal, _executor, paths = _setup(tmp_path)
     executor = RetentionDeletionExecutor(
         journal=journal,
@@ -168,7 +180,7 @@ def test_failed_surviving_copy_verification_retains_all_archive_files(tmp_path: 
 
 def test_interrupted_pair_deletion_recovers_from_durable_intent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-):
+) -> None:
     now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
     original_unlink = Path.unlink
 
@@ -195,7 +207,7 @@ def test_interrupted_pair_deletion_recovers_from_durable_intent(
         journal.close()
 
 
-def test_segment_path_escape_is_rejected_before_intent_or_deletion(tmp_path: Path):
+def test_segment_path_escape_is_rejected_before_intent_or_deletion(tmp_path: Path) -> None:
     now, _root, policy, candidate, intent, journal, _executor, paths = _setup(tmp_path)
     outside = tmp_path / "outside.sqlite"
     outside.write_bytes(b"outside")
