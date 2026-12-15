@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import json
 from pathlib import Path
 from typing import Any, Literal
 from types import SimpleNamespace
@@ -232,7 +233,7 @@ def test_discovery_starts_at_anchor_segment_and_ignores_older_prefix_files(tmp_p
         database.write_bytes(b"segment")
         manifest = root / f"{segment_id}.manifest.json"
         manifest.write_text(
-            __import__("json").dumps(
+            json.dumps(
                 {
                     "journal_kind": "evidence",
                     "schema_version": 1,
