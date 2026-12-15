@@ -192,3 +192,15 @@ def test_surviving_copy_verifier_rejects_mismatched_surviving_copy_set(tmp_path:
         verify_surviving_archive_copies(registry, evidence, intent)
 
     assert list(evidence.iterdir()) == []
+
+
+
+def test_surviving_copy_verifier_rejects_rotation_id_mismatch(tmp_path: Path) -> None:
+    primary, _secondary, _tertiary, registry, evidence = _setup(tmp_path)
+    intent = _intent(primary, ("secondary", "tertiary"))
+    intent.pair_id = "b" * 32
+
+    with pytest.raises(ValueError, match="exact deletion intent"):
+        verify_surviving_archive_copies(registry, evidence, intent)
+
+    assert list(evidence.iterdir()) == []
