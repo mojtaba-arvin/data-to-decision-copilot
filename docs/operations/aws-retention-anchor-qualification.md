@@ -1,9 +1,11 @@
 # AWS DynamoDB retention-anchor qualification runbook
 
-This is an operator procedure for the real-AWS portion of Issue #207. It is
-not an assertion that any AWS account has been provisioned or qualified.
-Run it only with an archive/guard account controlled independently from the
-D2D workload account. LocalStack remains a compatibility test, not AWS proof.
+This is an optional operator procedure for deployments that explicitly require
+an independently administered AWS anti-rollback boundary. Historical Issue #207
+is closed as `not_planned`; AWS qualification is not required for local/self-hosted
+implementation or use of #149. Run this procedure only when the deployment
+selects that stronger threat model. LocalStack remains a compatibility test,
+not AWS proof.
 
 ## 1. Required separation and evidence
 
@@ -113,7 +115,7 @@ one-shot test does not qualify provider outage recovery, credential rotation,
 backup/restore, account recovery, or crash boundaries in the full archive
 publication coordinator.
 
-## 6. Mandatory independent qualification matrix
+## 6. Optional independent qualification matrix
 
 | Scenario | Required evidence | Result |
 |---|---|---|
