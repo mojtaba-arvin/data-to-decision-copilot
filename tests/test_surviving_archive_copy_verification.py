@@ -25,7 +25,7 @@ def _archive_pair(root: Path) -> Path:
     for manifest in archive.rglob("*.manifest.json"):
         document = json.loads(manifest.read_text(encoding="utf-8"))
         document["format_version"] = 3
-        document["rotation_id"] = "rotation-001"
+        document["rotation_id"] = "a" * 32
         document["created_at_utc"] = "2026-12-01T10:00:00Z"
         payload = {key: value for key, value in document.items() if key != "manifest_sha256"}
         canonical = json.dumps(
@@ -83,7 +83,7 @@ def _intent(primary: Path, surviving_ids: tuple[str, ...]) -> SimpleNamespace:
     domains = {"secondary": "rack-b", "tertiary": "rack-c"}
     return SimpleNamespace(
         deletion_id="delete-pair-001",
-        pair_id="rotation-001",
+        pair_id="a" * 32,
         segments=tuple(segments),
         surviving_copies=tuple(
             SimpleNamespace(
@@ -146,7 +146,7 @@ def test_surviving_copy_verifier_excludes_only_primary_and_publishes_fresh_evide
     assert report.segments_verified == 4
     assert document["event"] == "surviving_archive_copy_verification"
     assert document["deletion_id"] == "delete-pair-001"
-    assert document["pair_id"] == "rotation-001"
+    assert document["pair_id"] == "a" * 32
     assert document["excluded_primary_copy_id"] == "primary"
     assert {item["copy_id"] for item in document["copies"]} == {"secondary", "tertiary"}
     assert len(document["target_segments"]) == 2
