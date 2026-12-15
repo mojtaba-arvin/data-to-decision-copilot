@@ -149,6 +149,19 @@ guard evidence.
 
 No deletion is authorized by this proposed ADR.
 
+
+## Superseding product boundary (2026-12-15)
+
+The original rollout text below treated an independently administered external monotonic guard as a universal prerequisite. That was too restrictive for the local/self-hosted product and is superseded by this boundary:
+
+- The governed deletion engine is a product capability. Its implementation and deterministic crash-recovery tests must run locally and must not require an AWS account, cloud credentials, a customer-operated service, or an external operator.
+- The configured local retention policy, verified paired anchors, independently verified surviving copies, exact approval/plan binding, append-only intent/completion journal, and restart-safe executor form the product deletion gate.
+- Automatic deletion is available when the deployment explicitly enables it in its versioned policy and every evidence/governance predicate passes. A policy that does not enable automatic deletion remains non-destructive.
+- The DynamoDB adapter and cross-account AWS qualification are optional deployment-specific hardening for operators who require an independently administered anti-rollback boundary. They are not a prerequisite for implementing or testing the local/self-hosted deletion engine.
+- Local mode does not claim resistance to a privileged host administrator restoring or rewriting the entire local trust state. This threat-model limitation must be explicit; ambiguous state, invalid evidence, unavailable audit storage, and failed retained-prefix verification always retain data.
+
+This superseding decision changes the implementation boundary, not the safety predicates. It does not declare deletion implemented or enabled: #149 remains open until the executor, integration, recovery tests, and policy-driven automatic path are merged and verified.
+
 ## Implemented read-only approval binding increment (2026-12-04)
 
 The current policy/intent preparation path computes a canonical plan digest over
