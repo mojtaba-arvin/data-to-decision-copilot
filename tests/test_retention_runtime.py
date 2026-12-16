@@ -48,7 +48,7 @@ def _metadata(
         journal_kind=kind,
         first_sequence=first,
         last_sequence=last,
-        manifest_sha256=("a" if kind == "evidence" else "b") * 64,
+        manifest_sha256=("e" if kind == "evidence" else "b") * 64,
         rotation_id=rotation_id,
         created_at_utc=created_at,
     )
