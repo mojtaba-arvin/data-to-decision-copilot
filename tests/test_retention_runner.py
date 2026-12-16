@@ -155,7 +155,11 @@ def test_runner_rejects_a_different_machine_identity_before_preview(
     [
         _policy(schema_version=1, automatic_deletion_enabled=True, trusted_machine_actor_id=None),
         _policy(approval_mode="manual", automatic_deletion_enabled=True, trusted_machine_actor_id=None),
-        _policy(automatic_deletion_enabled=False),
+        _policy(
+            approval_mode="manual",
+            automatic_deletion_enabled=False,
+            trusted_machine_actor_id=None,
+        ),
     ],
 )
 def test_runner_rejects_legacy_manual_or_disabled_policy(
