@@ -122,7 +122,6 @@ this path.
 
 - Automatic deletion remains disabled by default.
 - Local/self-hosted product tests must use temporary directories and deterministic fault injection; they must not require AWS, DynamoDB, external operators, or live customer data.
-- Local mode does not claim resistance to a privileged host administrator rolling back the entire local trust state.
 - Optional external anti-rollback qualification is deployment-specific and must not block the local product implementation.
 - No production archive is to be used as a destructive test fixture.
 - Local mode does not claim resistance to a privileged host administrator rolling back the entire local trust state. Optional DynamoDB/cross-account qualification is deployment-specific hardening, not a local product dependency.
