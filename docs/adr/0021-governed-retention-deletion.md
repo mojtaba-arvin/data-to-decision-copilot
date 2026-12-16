@@ -228,3 +228,17 @@ a new completion record because they lack the required anchor binding. No
 executor or deletion path is introduced; `deletion_permitted` remains false. Any previously issued plan-digest v1 approval is
 invalid for a new v2 intent and must be reissued against the anchor-bound digest;
 no automatic approval migration or fallback is permitted.
+
+
+## Mixed retained-prefix and full-history copy verification (2026-12-16)
+
+The read-only review path distinguishes the working primary archive from redundant recovery copies:
+
+- The primary is verified from the current signed retained-prefix anchor; it is not included in the anchor's `surviving_copies` set.
+- Every independently verified local recovery copy listed by the anchor must still verify from genesis. The anchor's survivor inventory must match those local copies exactly; the primary and unverified `offsite_attested` copies are excluded from that set.
+- Offsite-attested copies may be content-verified, but they do not count as independently verified survivors.
+- The verifier walks the immutable signed anchor chain from generation one to the current generation. Each generation must advance exactly one paired Evidence/DecisionTrace rotation, and its signed sequence/hash boundary must match the corresponding full-history manifests.
+- A legacy prefix that predates generation one is verified against the full-history recovery copies and may remain on the primary. It is outside the active retained suffix and is not a pending deletion target.
+- Files from rotations already crossed by later signed anchors are different: if any remain on the primary, the verifier records their exact IDs and the review returns `pre_anchor_segments_require_intent_recovery`. It must not reinterpret those files as a fresh retention candidate.
+
+This verification is read-only. It does not publish an anchor, create or repair a deletion intent, or unlink data. A pending/partial prune must be reconciled by the durable intent/executor path before another candidate is reviewed. No deletion path is enabled by this increment.
