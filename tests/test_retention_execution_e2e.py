@@ -32,7 +32,13 @@ from d2d.core.retention_anchors import (
 from d2d.core.retention_audit import RetentionDeletionJournal
 from d2d.core.retention_execution import LocalRetentionExecutionCoordinator
 from d2d.core.retention_head_guard import FileRetentionAnchorHeadGuard
-from d2d.core.retention_policy import RETENTION_POLICY_SCHEMA_VERSION, RetentionPolicy
+from d2d.core.retention_policy import (
+    RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED,
+    RetentionPolicy,
+)
+import d2d.core.retention_runner as retention_runner_module
+from d2d.core.retention_identity import local_machine_actor_id
+from d2d.core.retention_runner import LocalRetentionPolicyRunner
 from d2d.core.sql_executor import QueryResult
 
 
@@ -351,7 +357,7 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
 
     policy = RetentionPolicy.from_document(
         {
-            "schema_version": RETENTION_POLICY_SCHEMA_VERSION,
+            "schema_version": RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED,
             "policy_id": "local-retention-e2e",
             "revision": 1,
             "minimum_age_seconds": 86_400,
@@ -360,6 +366,8 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
             "require_distinct_failure_domains": True,
             "automatic_deletion_enabled": True,
             "legal_hold_pair_ids": [],
+            "approval_mode": "policy_authorized",
+            "trusted_machine_actor_id": local_machine_actor_id(),
         }
     )
     journal = RetentionDeletionJournal(tmp_path / "retention-audit.sqlite")
@@ -374,11 +382,18 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
         journal=journal,
         signing_key_id="anchor-key",
     )
-    expires = (now + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
-    plan = coordinator.preview(plan_expires_at_utc=expires, now_utc=now)
-    assert plan.review.candidate is not None
-    assert plan.review.candidate.pair_id == rotations[0].rotation_id
-    target_segment = plan.review.segments[0]
+    captured_plans: list[Any] = []
+    original_preview = coordinator.preview
+
+    def capture_preview(**kwargs: Any) -> Any:
+        plan = original_preview(**kwargs)
+        captured_plans.append(plan)
+        return plan
+
+    monkeypatch.setattr(coordinator, "preview", capture_preview)
+    monkeypatch.setattr(retention_runner_module, "_now_utc", lambda: now)
+    plan: Any = None
+    target_segment: Any = None
     target_database, target_manifest = dict(plan.review.segment_files)[
         target_segment.segment_id
     ]
@@ -399,15 +414,15 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
 
     monkeypatch.setattr(Path, "unlink", interrupt_after_manifest_unlink)
     with pytest.raises(OSError, match="between manifest and database unlink"):
-        coordinator.execute(
-            plan,
-            deletion_id="delete-oldest-pair",
-            actor="local-maintainer",
-            approval_reference="local-approval-001",
-            approved_plan_sha256=plan.plan_sha256,
-            requested_at_utc=now.isoformat().replace("+00:00", "Z"),
-            now_utc=now,
-        )
+        LocalRetentionPolicyRunner(coordinator).run_once()
+    assert len(captured_plans) == 1
+    plan = captured_plans[0]
+    assert plan.review.candidate is not None
+    assert plan.review.candidate.pair_id == rotations[0].rotation_id
+    target_segment = plan.review.segments[0]
+    target_database, target_manifest = dict(plan.review.segment_files)[
+        target_segment.segment_id
+    ]
     monkeypatch.undo()
 
     assert interrupted
