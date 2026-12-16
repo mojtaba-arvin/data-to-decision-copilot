@@ -20,6 +20,7 @@ from d2d.core.journal_chain import GENESIS
 from d2d.core.journal_quiescence import canonical_json
 from d2d.core.journal_restore import verify_paired_journal_archives
 from d2d.core.retention_anchors import verify_retained_prefix_pair, verify_retention_anchor
+from d2d.core.retention_audit import RetentionSegmentRef
 
 COPY_REGISTRY_SCHEMA_VERSION = 1
 COPY_EVIDENCE_SCHEMA_VERSION = 1
@@ -689,6 +690,9 @@ class AnchorAwareArchiveCopyVerificationReport:
     primary_index: dict[
         str, tuple[Literal["evidence", "decision_trace"], Path, Path, dict[str, Any]]
     ]
+    primary_unanchored_prefix_segments: tuple[RetentionSegmentRef, ...]
+    previous_anchor_pair_segments: tuple[RetentionSegmentRef, ...]
+    previous_anchor_pair_created_at_utc: str | None
 
 
 def _discover_anchor_inventory(
@@ -1269,6 +1273,44 @@ def verify_anchor_aware_archive_copies(
             record["legacy_prefix_segment_ids"] = legacy_prefix_ids
             record["unanchored_prefix_segment_ids"] = unanchored_prefix_ids
 
+    primary_unanchored_prefix_segments: list[RetentionSegmentRef] = []
+    for value in unanchored_prefix_ids:
+        kind_value, segment_id = value.split(":", 1)
+        kind = cast(Literal["evidence", "decision_trace"], kind_value)
+        record = inventories[primary.copy_id][(kind, segment_id)][5]
+        primary_unanchored_prefix_segments.append(
+            RetentionSegmentRef(
+                kind=kind,
+                segment_id=segment_id,
+                sha256=cast(str, record["database_sha256"]),
+                sequence_start=cast(int, record["first_sequence"]),
+                sequence_end=cast(int, record["last_sequence"]),
+            )
+        )
+
+    previous_anchor_pair_segments: list[RetentionSegmentRef] = []
+    previous_anchor_pair_created_at_utc: str | None = None
+    if len(anchor_chain) > 1:
+        previous_pair_records: dict[str, dict[str, Any]] = {}
+        for kind in ("evidence", "decision_trace"):
+            previous_segment_id = anchor_chain_segment_ids[kind][-2]
+            record = reference_inventory[(kind, previous_segment_id)]
+            previous_pair_records[kind] = record
+            previous_anchor_pair_segments.append(
+                RetentionSegmentRef(
+                    kind=cast(Literal["evidence", "decision_trace"], kind),
+                    segment_id=previous_segment_id,
+                    sha256=cast(str, record["database_sha256"]),
+                    sequence_start=cast(int, record["first_sequence"]),
+                    sequence_end=cast(int, record["last_sequence"]),
+                )
+            )
+        evidence_created_at = previous_pair_records["evidence"].get("created_at_utc")
+        trace_created_at = previous_pair_records["decision_trace"].get("created_at_utc")
+        if not isinstance(evidence_created_at, str) or evidence_created_at != trace_created_at:
+            raise ValueError("previous anchor pair creation timestamps differ")
+        previous_anchor_pair_created_at_utc = evidence_created_at
+
     verification_id = uuid4().hex
     document = {
         "schema_version": COPY_EVIDENCE_SCHEMA_VERSION,
@@ -1314,6 +1356,27 @@ def verify_anchor_aware_archive_copies(
         "primary_copy_id": primary.copy_id,
         "primary_legacy_prefix_segment_ids": legacy_prefix_ids,
         "primary_unanchored_prefix_segment_ids": unanchored_prefix_ids,
+        "primary_unanchored_prefix_segments": [
+            {
+                "kind": item.kind,
+                "segment_id": item.segment_id,
+                "sha256": item.sha256,
+                "sequence_start": item.sequence_start,
+                "sequence_end": item.sequence_end,
+            }
+            for item in primary_unanchored_prefix_segments
+        ],
+        "previous_anchor_pair_segments": [
+            {
+                "kind": item.kind,
+                "segment_id": item.segment_id,
+                "sha256": item.sha256,
+                "sequence_start": item.sequence_start,
+                "sequence_end": item.sequence_end,
+            }
+            for item in previous_anchor_pair_segments
+        ],
+        "previous_anchor_pair_created_at_utc": previous_anchor_pair_created_at_utc,
         "minimum_verified_copies": minimum,
         "verified_surviving_copy_count": len(survivors),
         "copies_verified": len(copies),
@@ -1331,4 +1394,7 @@ def verify_anchor_aware_archive_copies(
         primary_unanchored_prefix_segment_ids=tuple(unanchored_prefix_ids),
         primary_reports=primary_reports,
         primary_index=primary_index,
+        primary_unanchored_prefix_segments=tuple(primary_unanchored_prefix_segments),
+        previous_anchor_pair_segments=tuple(previous_anchor_pair_segments),
+        previous_anchor_pair_created_at_utc=previous_anchor_pair_created_at_utc,
     )
