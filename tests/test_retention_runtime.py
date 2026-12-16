@@ -255,7 +255,7 @@ def test_discovery_starts_at_anchor_segment_and_ignores_older_prefix_files(tmp_p
         first_segment_id="retained",
     )
 
-    assert [manifest.stem for _database, manifest in discovered] == [
+    assert [manifest.name.removesuffix('.manifest.json') for _database, manifest in discovered] == [
         "retained",
         "successor",
     ]
