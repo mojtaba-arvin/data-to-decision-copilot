@@ -8,12 +8,15 @@ The runtime must compose existing verification boundaries rather than infer trus
 
 - `verify_paired_journal_archives` validates the complete Evidence and DecisionTrace chains.
 - `verify_retained_prefix_pair` validates both retained chains from one signed paired anchor.
-- `verify_archive_copies` validates the configured redundant copies and publishes immutable evidence containing the registry digest, copy IDs, failure domains, verification time, and exact segment inventory.
+- `verify_archive_copies` validates a generation-one full-history inventory.
+- `verify_anchor_aware_archive_copies` validates the primary from the current signed retained-prefix anchor while independently verifying each trusted local recovery copy from genesis; it publishes immutable evidence bound to the anchor history, registry digest, copy IDs, failure domains, and exact segment inventories.
 - `RetentionPolicy`, `RetentionCandidate`, `RetentionDeletionIntent`, and `RetentionDeletionExecutor` provide policy assessment, exact plan binding, durable intent, and restart-safe file deletion.
 
-The read-only adapter `review_oldest_retention_candidate` now owns the pre-review verification calls: it verifies the complete registered copy inventory, verifies the signed current anchor against every retained prefix, and constructs a candidate only from the oldest complete Evidence/DecisionTrace pair. It requires a verified successor pair so a later anchor can retain a non-empty prefix. Legacy v2 segments, mismatched pair IDs/timestamps, missing successors, invalid anchors, and incomplete copy evidence fail closed with stable reason codes. The returned review binds the exact segment artifact digests, primary archive paths, current anchor identity, and fresh copy-verification evidence digest.
+The read-only adapter `review_oldest_retention_candidate` owns the pre-review verification calls. Generation one verifies the full registered history. Later generations verify the primary's signed retained suffix and independently verify each local recovery copy from genesis, then compare the retained suffix across all verified copies. The anchor's `surviving_copies` inventory must match the verified local recovery copies exactly; it excludes the primary and unverified `offsite_attested` entries. The immutable anchor chain is loaded from generation one through the current generation, and every generation must advance exactly one paired rotation with boundaries matching the full-history manifests.
 
-This is review-only. It does not publish a next anchor, create a deletion intent, or unlink data. The current review path is limited to an initial full-history inventory: it returns `anchor_aware_copy_verification_required` for later anchor generations because the full-copy verifier requires all registered copies to have an identical genesis-to-head inventory. The surviving-copy verification extension is tracked in Issue #414; mixed retained-prefix/full-history verification for repeated pruning is tracked in Issue #416. Until those verification paths and the executor are wired together, no runtime deletion path is enabled.
+The primary may retain a pre-generation-one legacy prefix. Those files are verified against the full-history copies but are not treated as active retained segments or pending deletion targets. If files from any previously anchored/pruned pair remain in the primary, the review emits `pre_anchor_segments_require_intent_recovery` and creates no new candidate. This covers the crash window after publishing the next anchor but before completing the exact prior prune. A candidate is derived only from the current verified suffix and requires a verified successor pair. Legacy v2 segments without v3 rotation metadata, mismatched pair IDs/timestamps, missing successors, invalid anchors, changed recovery copies, and incomplete copy evidence fail closed with stable reason codes.
+
+This remains review-only. It does not publish a next anchor, create a deletion intent, or unlink data. Issue #414 supplies the post-prune full-history survivor verification; Issue #416 adds mixed retained-prefix/full-history verification and signed anchor-history reconciliation. The executor and next-anchor publication still require the remaining #409 acceptance work, so no runtime deletion path is enabled.
 
 ## Archive inventory gap
 
@@ -41,7 +44,7 @@ The writer validates strict format-version-specific fields and includes both val
 Candidate discovery and review must:
 
 1. Verify the signed current anchor and both retained prefixes using the configured trust store and anchor-head source.
-2. Verify the exact archive chains and redundant-copy evidence; bind the evidence file digest, registry digest, copy IDs, failure domains, and verification timestamps.
+2. For generation one, verify all copies from genesis. For later generations, verify the primary retained suffix and every trusted recovery copy from genesis; compare the exact retained suffix and bind the evidence file digest, registry digest, anchor chain, copy IDs, failure domains, and verification timestamps.
 3. Build complete paired candidates from manifest `rotation_id` values and require identical rotation IDs and sequence boundaries across both journal kinds.
 4. Derive segment age only from manifest `created_at_utc`; reject malformed, future, or inconsistent timestamps.
 5. Apply legal holds, minimum age, minimum copy count, distinct failure domains, dependency checks, and verification freshness. Return stable blocker codes for every candidate.

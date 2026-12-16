@@ -9,11 +9,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
+from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
+from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.journal_chain import GENESIS
 from d2d.core.journal_quiescence import canonical_json
 from d2d.core.journal_restore import verify_paired_journal_archives
+from d2d.core.retention_anchors import verify_retained_prefix_pair, verify_retention_anchor
 
 COPY_REGISTRY_SCHEMA_VERSION = 1
 COPY_EVIDENCE_SCHEMA_VERSION = 1
@@ -667,4 +673,662 @@ def verify_surviving_archive_copies(
         excluded_primary_copy_id=primary.copy_id,
         copies_verified=len(verified_copies),
         segments_verified=total_segments,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorAwareArchiveCopyVerificationReport:
+    verification_id: str
+    evidence_path: str
+    verified_at_utc: str
+    copies_verified: int
+    segments_verified: int
+    primary_copy_id: str
+    primary_unanchored_prefix_segment_ids: tuple[str, ...]
+    primary_reports: dict[str, Any]
+    primary_index: dict[
+        str, tuple[Literal["evidence", "decision_trace"], Path, Path, dict[str, Any]]
+    ]
+
+
+def _discover_anchor_inventory(
+    archive_root: Path,
+    *,
+    journal_kind: Literal["evidence", "decision_trace"],
+    schema_version: int,
+) -> list[tuple[int, int, str, Path, Path, dict[str, Any]]]:
+    if archive_root.is_symlink():
+        raise ValueError("archive directory must not be a symlink")
+    root = archive_root.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("archive path must be a directory")
+    discovered: list[tuple[int, int, str, Path, Path, dict[str, Any]]] = []
+    for manifest_path in sorted(root.rglob("*.manifest.json")):
+        relative = manifest_path.relative_to(root)
+        if any(part.startswith(".") for part in relative.parts):
+            continue
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise ValueError("archive manifest must be a regular, non-symlink file")
+        document = _require_mapping(json.loads(manifest_path.read_bytes()), "segment manifest")
+        kind = document.get("journal_kind")
+        if kind not in {"evidence", "decision_trace"}:
+            raise ValueError("archive manifest has an unsupported journal kind")
+        if kind != journal_kind:
+            continue
+        document_schema = document.get("schema_version")
+        if (
+            isinstance(document_schema, bool)
+            or not isinstance(document_schema, int)
+            or document_schema != schema_version
+        ):
+            raise ValueError("archive segment schema version mismatch")
+        first = document.get("first_sequence")
+        last = document.get("last_sequence")
+        segment_id = document.get("segment_id")
+        database_name = document.get("database_file")
+        if (
+            isinstance(first, bool)
+            or not isinstance(first, int)
+            or first < 1
+            or isinstance(last, bool)
+            or not isinstance(last, int)
+            or last < 0
+            or not isinstance(segment_id, str)
+            or not segment_id
+            or not isinstance(database_name, str)
+            or not database_name
+            or Path(database_name).name != database_name
+            or "/" in database_name
+            or "\\" in database_name
+        ):
+            raise ValueError("archive segment manifest has an invalid identity or sequence range")
+        database = manifest_path.parent / database_name
+        if database.is_symlink() or not database.is_file():
+            raise ValueError("archive segment database is missing or unsafe")
+        resolved_manifest = manifest_path.resolve(strict=True)
+        resolved_database = database.resolve(strict=True)
+        if root not in resolved_manifest.parents or resolved_database.parent != resolved_manifest.parent:
+            raise ValueError("archive segment artifacts escape their published directory")
+        cursor = manifest_path.parent
+        while cursor != root:
+            if cursor.is_symlink():
+                raise ValueError("archive segment directory must not contain symlinks")
+            cursor = cursor.parent
+        discovered.append((first, last, segment_id, resolved_database, resolved_manifest, document))
+    if not discovered:
+        raise ValueError(f"{journal_kind} archive contains no segment manifests")
+    discovered.sort(key=lambda item: (item[0], item[1]))
+    ids = [item[2] for item in discovered]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"{journal_kind} archive contains duplicate segment IDs")
+    return discovered
+
+
+def _anchor_inventory_record(
+    journal_kind: Literal["evidence", "decision_trace"],
+    segment: tuple[int, int, str, Path, Path, dict[str, Any]],
+) -> dict[str, Any]:
+    first, last, segment_id, database, manifest, document = segment
+    raw_manifest = manifest.read_bytes()
+    payload = {key: value for key, value in document.items() if key != "manifest_sha256"}
+    manifest_digest = hashlib.sha256(canonical_json(payload)).hexdigest()
+    if document.get("manifest_sha256") != manifest_digest:
+        raise ValueError("archive manifest self-digest mismatch")
+    database_digest = _sha256_file(database)
+    if document.get("database_sha256") != database_digest:
+        raise ValueError("archive segment database digest mismatch")
+    return {
+        "segment_id": segment_id,
+        "journal_kind": journal_kind,
+        "first_sequence": first,
+        "last_sequence": last,
+        "last_entry_sha256": document.get("last_entry_sha256"),
+        "first_previous_sha256": document.get("first_previous_sha256"),
+        "previous_manifest_sha256": document.get("previous_manifest_sha256"),
+        "rotation_id": document.get("rotation_id"),
+        "created_at_utc": document.get("created_at_utc"),
+        "manifest_sha256": manifest_digest,
+        "manifest_file_sha256": hashlib.sha256(raw_manifest).hexdigest(),
+        "database_sha256": database_digest,
+    }
+
+
+def _anchor_suffix_index(
+    inventory: list[tuple[int, int, str, Path, Path, dict[str, Any]]],
+    first_segment_id: str,
+) -> int:
+    index = next(
+        (position for position, item in enumerate(inventory) if item[2] == first_segment_id),
+        None,
+    )
+    if index is None:
+        raise ValueError("anchor first retained segment is missing from the archive")
+    return index
+
+
+def _verify_evidence_segment(path: Path, start: int, previous: str):
+    store = SQLiteEvidenceStore(path, trusted_checkpoint=(start - 1, previous))
+    return store.verify_segment(start_sequence=start, previous_sha256=previous)
+
+
+def _verify_trace_segment(path: Path, start: int, previous: str):
+    store = SQLiteDecisionTraceStore(path, trusted_checkpoint=(start - 1, previous))
+    return store.verify_segment(start_sequence=start, previous_sha256=previous)
+
+
+def _anchor_retained_fingerprint(reports: dict[str, Any]) -> tuple[tuple[object, ...], ...]:
+    return tuple(
+        sorted(
+            (
+                item.journal_kind,
+                item.segment_id,
+                item.first_sequence,
+                item.last_sequence,
+                item.manifest_sha256,
+                item.rotation_id,
+                item.created_at_utc,
+            )
+            for kind in ("evidence", "decision_trace")
+            for item in reports[kind].segment_metadata
+        )
+    )
+
+
+def _load_anchor_chain(
+    trust_directory: str | Path,
+    current_anchor_raw: bytes,
+    *,
+    trust_store: Any,
+    provider: Any,
+) -> list[Any]:
+    root, _trust_device = _secure_directory(
+        trust_directory,
+        field="anchor trust directory",
+    )
+    current = verify_retention_anchor(
+        current_anchor_raw,
+        trust_store=trust_store,
+        provider=provider,
+    )
+    current_path = root / f"anchor-{current.generation}-{current.sha256}.json"
+    if current_path.is_symlink() or not current_path.is_file():
+        raise ValueError("current signed anchor file is missing or unsafe")
+    if current_path.read_bytes() != current_anchor_raw:
+        raise ValueError("current signed anchor bytes differ from the trust-directory file")
+
+    chain = [current]
+    while current.generation > 1:
+        document = _require_mapping(current.document, "current anchor document")
+        previous_sha = document.get("previous_anchor_sha256")
+        if not isinstance(previous_sha, str) or not _DIGEST.fullmatch(previous_sha):
+            raise ValueError("previous anchor digest is missing or invalid")
+        previous_path = root / f"anchor-{current.generation - 1}-{previous_sha}.json"
+        if previous_path.is_symlink() or not previous_path.is_file():
+            raise ValueError("previous signed anchor file is missing or unsafe")
+        previous = verify_retention_anchor(
+            previous_path.read_bytes(),
+            trust_store=trust_store,
+            provider=provider,
+        )
+        if (
+            previous.generation != current.generation - 1
+            or previous.sha256 != previous_sha
+        ):
+            raise ValueError("signed anchor history is not a contiguous generation chain")
+        chain.append(previous)
+        current = previous
+
+    genesis_document = _require_mapping(chain[-1].document, "genesis anchor document")
+    if genesis_document.get("previous_anchor_sha256") is not None:
+        raise ValueError("genesis anchor must not reference a previous anchor")
+    chain.reverse()
+    return chain
+
+
+def verify_anchor_aware_archive_copies(
+    registry_path: str | Path,
+    evidence_directory: str | Path,
+    anchor_raw: bytes,
+    *,
+    trust_directory: str | Path,
+    trust_store: Any,
+    provider: Any,
+    now: datetime | None = None,
+) -> AnchorAwareArchiveCopyVerificationReport:
+    """Verify a retained primary suffix against full-history redundant copies.
+
+    The primary may have a pruned prefix, while every independently verified
+    recovery copy must still verify from genesis. A pre-generation-one legacy
+    prefix is verified against those copies and preserved; files from previously
+    anchored/pruned pairs are reported for intent recovery, never treated as
+    part of the current retained chain.
+    """
+    anchor_chain = _load_anchor_chain(
+        trust_directory,
+        anchor_raw,
+        trust_store=trust_store,
+        provider=provider,
+    )
+    verified_anchor = anchor_chain[-1]
+    anchor_document = _require_mapping(verified_anchor.document, "verified retention anchor")
+    journals = _require_mapping(anchor_document.get("journals"), "anchor journals")
+    evidence_anchor = _require_mapping(journals.get("evidence"), "evidence anchor")
+    trace_anchor = _require_mapping(journals.get("decision_trace"), "decision-trace anchor")
+    first_evidence_id = _require_text(
+        evidence_anchor.get("first_retained_segment_id"),
+        "anchor first evidence segment ID",
+    )
+    first_trace_id = _require_text(
+        trace_anchor.get("first_retained_segment_id"),
+        "anchor first DecisionTrace segment ID",
+    )
+    anchor_survivors_value = anchor_document.get("surviving_copies")
+    if not isinstance(anchor_survivors_value, list):
+        raise ValueError("anchor surviving-copy inventory must be an array")
+    anchor_survivors: dict[str, str] = {}
+    anchor_prior_evidence: dict[str, str] = {}
+    for value in cast(list[object], anchor_survivors_value):
+        item = _require_mapping(value, "anchor surviving copy")
+        copy_id = _require_text(item.get("copy_id"), "anchor surviving copy ID")
+        failure_domain = _require_text(item.get("failure_domain"), "anchor surviving failure domain")
+        prior_digest = item.get("verification_evidence_sha256")
+        if not isinstance(prior_digest, str) or not _DIGEST.fullmatch(prior_digest):
+            raise ValueError("anchor surviving-copy evidence digest is invalid")
+        if copy_id in anchor_survivors:
+            raise ValueError("anchor surviving-copy IDs must be unique")
+        anchor_survivors[copy_id] = failure_domain
+        anchor_prior_evidence[copy_id] = prior_digest
+
+    registry_document, registry_digest = _read_registry(registry_path)
+    copies, require_devices, require_domains, minimum = _load_copies(registry_document)
+    _validate_independence(
+        copies,
+        require_distinct_devices=require_devices,
+        require_distinct_failure_domains=require_domains,
+    )
+    primary_matches = [copy for copy in copies if copy.placement_claim == "primary"]
+    if len(primary_matches) != 1:
+        raise ValueError("copy registry must contain exactly one primary archive")
+    primary = primary_matches[0]
+    survivors = [
+        copy
+        for copy in copies
+        if copy.placement_claim not in {"primary", "offsite_attested"}
+    ]
+    survivor_inventory = {
+        copy.copy_id: copy.failure_domain
+        for copy in survivors
+    }
+    if anchor_survivors != survivor_inventory:
+        raise ValueError("anchor surviving-copy inventory differs from verified local survivors")
+    if len(copies) < minimum:
+        raise ValueError("fewer than the required number of archive copies are registered")
+
+    evidence_root, _evidence_device = _secure_directory(evidence_directory, field="evidence_directory")
+    trust_root, _trust_device = _secure_directory(
+        trust_directory,
+        field="anchor trust directory",
+    )
+    if (
+        trust_root == evidence_root
+        or trust_root in evidence_root.parents
+        or evidence_root in trust_root.parents
+    ):
+        raise ValueError("anchor trust and copy evidence directories must be independent")
+    for copy in copies:
+        for protected_root, label in (
+            (evidence_root, "copy evidence"),
+            (trust_root, "anchor trust"),
+        ):
+            if (
+                protected_root == copy.archive_root
+                or copy.archive_root in protected_root.parents
+                or protected_root in copy.archive_root.parents
+            ):
+                raise ValueError(f"{label} directory must be outside every archive copy")
+
+    timestamp = datetime.now(UTC) if now is None else now
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        raise ValueError("verification timestamp must be timezone-aware")
+    verified_at = timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    inventories: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+    inventory_orders: dict[str, dict[str, list[str]]] = {}
+    primary_reports: dict[str, Any] | None = None
+    primary_index: dict[
+        str, tuple[Literal["evidence", "decision_trace"], Path, Path, dict[str, Any]]
+    ] | None = None
+    primary_prefix_ids: list[str] = []
+    expected_retained_fingerprint: tuple[tuple[object, ...], ...] | None = None
+    segments_verified = 0
+    copy_records: list[dict[str, Any]] = []
+
+    for copy in copies:
+        evidence_inventory = _discover_anchor_inventory(
+            copy.archive_root,
+            journal_kind="evidence",
+            schema_version=EVIDENCE_SCHEMA_VERSION,
+        )
+        trace_inventory = _discover_anchor_inventory(
+            copy.archive_root,
+            journal_kind="decision_trace",
+            schema_version=TRACE_SCHEMA_VERSION,
+        )
+        evidence_start = _anchor_suffix_index(evidence_inventory, first_evidence_id)
+        trace_start = _anchor_suffix_index(trace_inventory, first_trace_id)
+        evidence_suffix = evidence_inventory[evidence_start:]
+        trace_suffix = trace_inventory[trace_start:]
+        suffix_segments = {
+            "evidence": [(item[3], item[4]) for item in evidence_suffix],
+            "decision_trace": [(item[3], item[4]) for item in trace_suffix],
+        }
+        reports = verify_retained_prefix_pair(
+            anchor_raw,
+            segments=suffix_segments,
+            schema_versions={
+                "evidence": EVIDENCE_SCHEMA_VERSION,
+                "decision_trace": TRACE_SCHEMA_VERSION,
+            },
+            verify_segments={
+                "evidence": _verify_evidence_segment,
+                "decision_trace": _verify_trace_segment,
+            },
+            trust_store=trust_store,
+            provider=provider,
+        )
+        if any(not reports[kind].valid for kind in ("evidence", "decision_trace")):
+            raise ValueError("retained-prefix verification failed")
+        fingerprint = _anchor_retained_fingerprint(reports)
+        if expected_retained_fingerprint is None:
+            expected_retained_fingerprint = fingerprint
+        elif fingerprint != expected_retained_fingerprint:
+            raise ValueError("retained-prefix inventories differ across archive copies")
+
+        full_inventory = {
+            ("evidence", item[2]): _anchor_inventory_record("evidence", item)
+            for item in evidence_inventory
+        }
+        full_inventory.update({
+            ("decision_trace", item[2]): _anchor_inventory_record("decision_trace", item)
+            for item in trace_inventory
+        })
+        inventories[copy.copy_id] = full_inventory
+        inventory_orders[copy.copy_id] = {
+            "evidence": [item[2] for item in evidence_inventory],
+            "decision_trace": [item[2] for item in trace_inventory],
+        }
+
+        if copy.placement_claim == "primary":
+            primary_reports = reports
+            primary_index = {}
+            for kind, inventory in (
+                ("evidence", evidence_suffix),
+                ("decision_trace", trace_suffix),
+            ):
+                for item in inventory:
+                    if item[2] in primary_index:
+                        raise ValueError("primary archive segment IDs must be unique across journals")
+                    primary_index[item[2]] = (
+                        cast(Literal["evidence", "decision_trace"], kind),
+                        item[3],
+                        item[4],
+                        item[5],
+                    )
+            primary_prefix_ids = [
+                f"{kind}:{item[2]}"
+                for kind, inventory, start in (
+                    ("evidence", evidence_inventory, evidence_start),
+                    ("decision_trace", trace_inventory, trace_start),
+                )
+                for item in inventory[:start]
+            ]
+            segments_verified += len(evidence_suffix) + len(trace_suffix)
+            copy_records.append({
+                "copy_id": copy.copy_id,
+                "archive_root": str(copy.archive_root),
+                "failure_domain": copy.failure_domain,
+                "placement_claim": copy.placement_claim,
+                "verification_status": "retained_prefix_verified",
+                "full_history_verified": False,
+                "retained_prefix_verified": True,
+                "retained_prefix_segment_count": len(evidence_suffix) + len(trace_suffix),
+                "unanchored_prefix_segment_ids": primary_prefix_ids,
+                "verified_at_utc": verified_at,
+                "prior_verification_evidence_sha256": None,
+            })
+            continue
+
+        full_report = verify_paired_journal_archives(copy.archive_root, copy.archive_root)
+        if (
+            full_report.evidence_segments_checked != len(evidence_inventory)
+            or full_report.trace_segments_checked != len(trace_inventory)
+            or len(evidence_inventory) != len(trace_inventory)
+        ):
+            raise ValueError("surviving full-history inventory count mismatch")
+        for evidence_item, trace_item in zip(evidence_inventory, trace_inventory, strict=True):
+            if (
+                evidence_item[5].get("rotation_id") != trace_item[5].get("rotation_id")
+                or evidence_item[5].get("created_at_utc")
+                != trace_item[5].get("created_at_utc")
+            ):
+                raise ValueError("surviving Evidence/DecisionTrace rotation identities differ")
+        segments_verified += len(evidence_inventory) + len(trace_inventory)
+        is_independent_survivor = copy.placement_claim != "offsite_attested"
+        copy_records.append({
+            "copy_id": copy.copy_id,
+            "archive_root": str(copy.archive_root),
+            "failure_domain": copy.failure_domain,
+            "placement_claim": copy.placement_claim,
+            "verification_status": (
+                "full_history_and_retained_prefix_verified"
+                if is_independent_survivor
+                else "offsite_content_verified_not_independent"
+            ),
+            "full_history_verified": True,
+            "retained_prefix_verified": True,
+            "independent_survivor": is_independent_survivor,
+            "full_history_segment_count": len(evidence_inventory) + len(trace_inventory),
+            "retained_prefix_segment_count": len(evidence_suffix) + len(trace_suffix),
+            "verified_at_utc": verified_at,
+            "prior_verification_evidence_sha256": anchor_prior_evidence.get(copy.copy_id),
+        })
+
+    if primary_reports is None or primary_index is None:
+        raise ValueError("primary archive retained prefix was not verified")
+    if not survivors:
+        raise ValueError("no independently verified surviving copies are available")
+    reference_inventory = inventories[survivors[0].copy_id]
+    reference_order = inventory_orders[survivors[0].copy_id]
+    for survivor in survivors[1:]:
+        if (
+            inventories[survivor.copy_id] != reference_inventory
+            or inventory_orders[survivor.copy_id] != reference_order
+        ):
+            raise ValueError("surviving full-history inventories differ")
+    for offsite_copy in (
+        copy for copy in copies if copy.placement_claim == "offsite_attested"
+    ):
+        if (
+            inventories[offsite_copy.copy_id] != reference_inventory
+            or inventory_orders[offsite_copy.copy_id] != reference_order
+        ):
+            raise ValueError("offsite-attested full-history inventory differs from verified survivors")
+
+    legacy_prefix_ids: list[str] = []
+    unanchored_prefix_ids: list[str] = []
+    anchor_chain_segment_ids: dict[str, list[str]] = {
+        "evidence": [],
+        "decision_trace": [],
+    }
+    for kind in ("evidence", "decision_trace"):
+        full_ids = reference_order[kind]
+        positions = {segment_id: index for index, segment_id in enumerate(full_ids)}
+        chain_positions: list[int] = []
+        chain_segment_ids: list[str] = []
+        for generation_index, chain_anchor in enumerate(anchor_chain):
+            chain_document = _require_mapping(chain_anchor.document, "anchor history document")
+            chain_journals = _require_mapping(
+                chain_document.get("journals"),
+                "anchor history journals",
+            )
+            journal_anchor = _require_mapping(
+                chain_journals.get(kind),
+                f"{kind} anchor history",
+            )
+            segment_id = _require_text(
+                journal_anchor.get("first_retained_segment_id"),
+                f"{kind} anchor history segment ID",
+            )
+            pair_id = _require_text(
+                chain_document.get("pair_id"),
+                "anchor history pair ID",
+            )
+            position = positions.get(segment_id)
+            if position is None:
+                raise ValueError("anchor history segment is missing from surviving full history")
+            if chain_positions and position != chain_positions[-1] + 1:
+                raise ValueError(
+                    "anchor history must advance exactly one paired rotation per generation"
+                )
+            chain_positions.append(position)
+            chain_segment_ids.append(segment_id)
+            anchor_chain_segment_ids[kind].append(segment_id)
+            record = reference_inventory[(kind, segment_id)]
+            if (
+                record["rotation_id"] != pair_id
+                or record["first_sequence"] != journal_anchor.get("first_retained_first_sequence")
+                or record["last_sequence"] != journal_anchor.get("first_retained_last_sequence")
+                or record["first_previous_sha256"] != journal_anchor.get("first_previous_sha256")
+                or record["previous_manifest_sha256"] != journal_anchor.get("previous_manifest_sha256")
+            ):
+                raise ValueError(
+                    "anchor history boundary differs from the verified rotation manifest"
+                )
+            if generation_index > 0:
+                previous_segment_id = chain_segment_ids[-2]
+                previous_record = reference_inventory[(kind, previous_segment_id)]
+                if (
+                    journal_anchor.get("last_pruned_sequence") != previous_record["last_sequence"]
+                    or journal_anchor.get("last_pruned_entry_sha256")
+                    != previous_record["last_entry_sha256"]
+                    or journal_anchor.get("last_pruned_manifest_sha256")
+                    != previous_record["manifest_sha256"]
+                ):
+                    raise ValueError(
+                        "anchor pruned boundary differs from the preceding signed rotation pair"
+                    )
+            elif position > 0:
+                legacy_predecessor = reference_inventory[(kind, full_ids[position - 1])]
+                if (
+                    journal_anchor.get("last_pruned_sequence")
+                    != legacy_predecessor["last_sequence"]
+                    or journal_anchor.get("last_pruned_entry_sha256")
+                    != legacy_predecessor["last_entry_sha256"]
+                    or journal_anchor.get("last_pruned_manifest_sha256")
+                    != legacy_predecessor["manifest_sha256"]
+                ):
+                    raise ValueError(
+                        "genesis anchor boundary differs from the verified legacy prefix"
+                    )
+            elif (
+                journal_anchor.get("last_pruned_sequence") != 0
+                or journal_anchor.get("last_pruned_entry_sha256") != GENESIS
+                or journal_anchor.get("last_pruned_manifest_sha256") != GENESIS
+            ):
+                raise ValueError("genesis anchor boundary differs from the journal genesis")
+
+        if full_ids[chain_positions[0] : chain_positions[-1]] != chain_segment_ids[:-1]:
+            raise ValueError("anchor generations do not cover the complete pruned prefix")
+        legacy_ids = set(full_ids[: chain_positions[0]])
+        pruned_ids = set(chain_segment_ids[:-1])
+        for prefix_key in primary_prefix_ids:
+            prefix_kind, segment_id = prefix_key.split(":", 1)
+            if prefix_kind != kind:
+                continue
+            record = inventories[primary.copy_id][(kind, segment_id)]
+            if reference_inventory.get((kind, segment_id)) != record:
+                raise ValueError("primary pre-anchor segment differs from surviving full history")
+            if segment_id in legacy_ids:
+                legacy_prefix_ids.append(prefix_key)
+            elif segment_id in pruned_ids:
+                unanchored_prefix_ids.append(prefix_key)
+            else:
+                raise ValueError("primary pre-anchor segment is outside the signed anchor history")
+
+    for index in range(len(anchor_chain)):
+        evidence_record = reference_inventory[
+            ("evidence", anchor_chain_segment_ids["evidence"][index])
+        ]
+        trace_record = reference_inventory[
+            ("decision_trace", anchor_chain_segment_ids["decision_trace"][index])
+        ]
+        if evidence_record["created_at_utc"] != trace_record["created_at_utc"]:
+            raise ValueError("paired anchor history manifests have different rotation timestamps")
+
+    for record in copy_records:
+        if record.get("copy_id") == primary.copy_id:
+            record["legacy_prefix_segment_ids"] = legacy_prefix_ids
+            record["unanchored_prefix_segment_ids"] = unanchored_prefix_ids
+
+    verification_id = uuid4().hex
+    document = {
+        "schema_version": COPY_EVIDENCE_SCHEMA_VERSION,
+        "event": "anchor_aware_archive_copy_verification",
+        "verifier_version": COPY_VERIFIER_VERSION,
+        "verification_id": verification_id,
+        "verified_at_utc": verified_at,
+        "registry_sha256": registry_digest,
+        "anchor": {
+            "anchor_id": verified_anchor.anchor_id,
+            "generation": verified_anchor.generation,
+            "sha256": verified_anchor.sha256,
+        },
+        "anchor_history": [
+            {
+                "anchor_id": chain_anchor.anchor_id,
+                "generation": chain_anchor.generation,
+                "sha256": chain_anchor.sha256,
+                "previous_anchor_sha256": _require_mapping(
+                    chain_anchor.document,
+                    "anchor history document",
+                ).get("previous_anchor_sha256"),
+                "pair_id": _require_mapping(
+                    chain_anchor.document,
+                    "anchor history document",
+                ).get("pair_id"),
+                "first_retained_segment_ids": {
+                    kind: _require_mapping(
+                        _require_mapping(
+                            _require_mapping(
+                                chain_anchor.document,
+                                "anchor history document",
+                            ).get("journals"),
+                            "anchor history journals",
+                        ).get(kind),
+                        f"{kind} anchor history",
+                    ).get("first_retained_segment_id")
+                    for kind in ("evidence", "decision_trace")
+                },
+            }
+            for chain_anchor in anchor_chain
+        ],
+        "primary_copy_id": primary.copy_id,
+        "primary_legacy_prefix_segment_ids": legacy_prefix_ids,
+        "primary_unanchored_prefix_segment_ids": unanchored_prefix_ids,
+        "minimum_verified_copies": minimum,
+        "verified_surviving_copy_count": len(survivors),
+        "copies_verified": len(copies),
+        "segments_verified": segments_verified,
+        "copies": copy_records,
+    }
+    evidence_path = _publish_evidence(evidence_root, document, fault_injector=None)
+    return AnchorAwareArchiveCopyVerificationReport(
+        verification_id=verification_id,
+        evidence_path=str(evidence_path),
+        verified_at_utc=verified_at,
+        copies_verified=len(copies),
+        segments_verified=segments_verified,
+        primary_copy_id=primary.copy_id,
+        primary_unanchored_prefix_segment_ids=tuple(unanchored_prefix_ids),
+        primary_reports=primary_reports,
+        primary_index=primary_index,
     )

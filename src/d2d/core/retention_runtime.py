@@ -12,7 +12,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from d2d.core.archive_copy_verification import verify_archive_copies
+from d2d.core.archive_copy_verification import (
+    AnchorAwareArchiveCopyVerificationReport,
+    verify_anchor_aware_archive_copies,
+    verify_archive_copies,
+)
 from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
@@ -236,10 +240,23 @@ def build_retention_review_from_verified_metadata(
                 primary_root, (), evidence_path, evidence_digest,
             )
         anchor_copies[copy_id] = failure_domain
-    current_copies: dict[str, str] = {
-        str(item.get("copy_id")): str(item.get("failure_domain"))
-        for item in copies
-    }
+    current_copies: dict[str, str] = {}
+    for item in copies:
+        if item.get("placement_claim") in {"primary", "offsite_attested"}:
+            continue
+        copy_id = item.get("copy_id")
+        failure_domain = item.get("failure_domain")
+        if not isinstance(copy_id, str) or not isinstance(failure_domain, str):
+            return RetentionRuntimeReview(
+                None, None, ("copy_evidence_malformed",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        if copy_id in current_copies:
+            return RetentionRuntimeReview(
+                None, None, ("copy_evidence_malformed",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        current_copies[copy_id] = failure_domain
     if anchor_copies != current_copies:
         return RetentionRuntimeReview(
             None, None, ("anchor_surviving_copy_inventory_mismatch",), (), anchor_identity,
@@ -439,16 +456,18 @@ def review_oldest_retention_candidate(
     provider: Any,
     now_utc: datetime,
 ) -> RetentionRuntimeReview:
-    """Verify all copies and the signed retained prefix, then review its oldest pair.
+    """Verify the anchor-selected suffix and review its oldest complete pair.
 
-    This first-generation adapter uses the full-copy verifier only while the
-    current anchor still represents an unpruned genesis-to-head inventory.
-    Repeated pruning requires the mixed-inventory verifier tracked in #416.
+    Generation one uses the full-history verifier. Later generations verify the
+    primary retained suffix against full-history redundant copies. Previously
+    anchored/pruned pairs still present in the primary are surfaced for exact
+    intent recovery; the verified pre-generation-one legacy prefix is preserved.
     """
     now = _utc_now(now_utc)
     evidence_root = Path(copy_evidence_directory)
     if evidence_root.is_symlink() or not evidence_root.is_dir():
         raise ValueError("copy_evidence_directory must be an existing real directory")
+    evidence_root = evidence_root.resolve(strict=True)
 
     anchor_path = Path(current_anchor_path)
     if anchor_path.is_symlink() or not anchor_path.is_file():
@@ -456,6 +475,7 @@ def review_oldest_retention_candidate(
             None, None, ("current_anchor_unavailable",), (), None,
             None, (), None, None,
         )
+    anchor_path = anchor_path.resolve(strict=True)
     anchor_raw = anchor_path.read_bytes()
     try:
         anchor = verify_retention_anchor(
@@ -476,13 +496,9 @@ def review_oldest_retention_candidate(
         trace_anchor = _mapping(anchor_journals.get("decision_trace"), "decision-trace anchor")
         first_evidence_id = evidence_anchor.get("first_retained_segment_id")
         first_trace_id = trace_anchor.get("first_retained_segment_id")
-        if (
-            not isinstance(first_evidence_id, str)
-            or not isinstance(first_trace_id, str)
-            or anchor.generation > 1
-        ):
+        if not isinstance(first_evidence_id, str) or not isinstance(first_trace_id, str):
             return RetentionRuntimeReview(
-                None, None, ("anchor_aware_copy_verification_required",), (),
+                None, None, ("anchor_retained_segment_identity_invalid",), (),
                 anchor_identity, None, (), None, None,
             )
     except (OSError, ValueError, TypeError, KeyError):
@@ -491,20 +507,37 @@ def review_oldest_retention_candidate(
             None, (), None, None,
         )
 
+    mixed_verification: AnchorAwareArchiveCopyVerificationReport | None = None
     try:
-        verification = verify_archive_copies(
-            copy_registry_path,
-            evidence_root,
-            now=now,
-        )
-    except (OSError, ValueError, RuntimeError):
+        if anchor.generation == 1:
+            verification = verify_archive_copies(
+                copy_registry_path,
+                evidence_root,
+                now=now,
+            )
+        else:
+            mixed_verification = verify_anchor_aware_archive_copies(
+                copy_registry_path,
+                evidence_root,
+                anchor_raw,
+                trust_directory=anchor_path.parent,
+                trust_store=trust_store,
+                provider=provider,
+                now=now,
+            )
+            verification = mixed_verification
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         return RetentionRuntimeReview(
             None, None, ("copy_verification_failed",), (), anchor_identity,
             None, (), None, None,
         )
 
     evidence_path = Path(verification.evidence_path)
-    if evidence_path.is_symlink() or not evidence_path.is_file():
+    if (
+        evidence_path.is_symlink()
+        or not evidence_path.is_file()
+        or evidence_root not in evidence_path.resolve(strict=True).parents
+    ):
         return RetentionRuntimeReview(
             None, None, ("copy_evidence_unavailable",), (), anchor_identity,
             None, (), None, None,
@@ -513,15 +546,34 @@ def review_oldest_retention_candidate(
     evidence_digest = hashlib.sha256(raw_evidence).hexdigest()
     try:
         evidence_document = _mapping(json.loads(raw_evidence), "copy verification evidence")
+        expected_event = (
+            "archive_copy_verification"
+            if anchor.generation == 1
+            else "anchor_aware_archive_copy_verification"
+        )
         if (
             evidence_document.get("schema_version") != 1
-            or evidence_document.get("event") != "archive_copy_verification"
+            or evidence_document.get("event") != expected_event
             or evidence_document.get("verification_id") != verification.verification_id
             or evidence_document.get("registry_sha256") != hashlib.sha256(
                 Path(copy_registry_path).read_bytes()
             ).hexdigest()
         ):
             raise ValueError("copy verification evidence identity mismatch")
+        if anchor.generation > 1:
+            if mixed_verification is None:
+                raise ValueError("anchor-aware verification report is missing")
+            evidence_anchor = _mapping(evidence_document.get("anchor"), "copy evidence anchor")
+            if (
+                evidence_anchor.get("anchor_id") != anchor_identity.anchor_id
+                or evidence_anchor.get("generation") != anchor_identity.generation
+                or evidence_anchor.get("sha256") != anchor_identity.sha256
+                or evidence_document.get("primary_copy_id")
+                != mixed_verification.primary_copy_id
+                or evidence_document.get("primary_unanchored_prefix_segment_ids")
+                != list(mixed_verification.primary_unanchored_prefix_segment_ids)
+            ):
+                raise ValueError("anchor-aware copy evidence does not bind the current anchor and primary")
         copies_value = evidence_document.get("copies")
         if not isinstance(copies_value, list):
             raise ValueError("copy verification evidence copies must be an array")
@@ -554,59 +606,78 @@ def review_oldest_retention_candidate(
     primary_index: dict[
         str, tuple[Literal["evidence", "decision_trace"], Path, Path, JsonObject]
     ] | None = None
-    expected_fingerprint: tuple[tuple[object, ...], ...] | None = None
-    for copy in copies:
-        root_value = copy.get("archive_root")
-        if not isinstance(root_value, str):
+    if anchor.generation > 1:
+        if mixed_verification is None:
             return RetentionRuntimeReview(
-                None, None, ("copy_evidence_malformed",), (), anchor_identity,
+                None, None, ("anchor_aware_copy_verification_missing",), (), anchor_identity,
                 primary_root, (), evidence_path, evidence_digest,
             )
-        root = Path(root_value).resolve(strict=True)
-        try:
-            segments = {
-                "evidence": discover_archive_segments(
-                    root,
-                    journal_kind="evidence",
-                    schema_version=EVIDENCE_SCHEMA_VERSION,
-                    first_segment_id=first_evidence_id,
-                ),
-                "decision_trace": discover_archive_segments(
-                    root,
-                    journal_kind="decision_trace",
-                    schema_version=TRACE_SCHEMA_VERSION,
-                    first_segment_id=first_trace_id,
-                ),
-            }
-            reports = verify_retained_prefix_pair(
-                anchor_raw,
-                segments=segments,
-                schema_versions={
-                    "evidence": EVIDENCE_SCHEMA_VERSION,
-                    "decision_trace": TRACE_SCHEMA_VERSION,
-                },
-                verify_segments={
-                    "evidence": _verify_evidence,
-                    "decision_trace": _verify_trace,
-                },
-                trust_store=trust_store,
-                provider=provider,
-            )
-            if any(not reports[kind].valid for kind in ("evidence", "decision_trace")):
-                raise ValueError("retained prefix verification failed")
-            fingerprint = _copy_inventory_fingerprint(reports)
-            if expected_fingerprint is None:
-                expected_fingerprint = fingerprint
-            elif fingerprint != expected_fingerprint:
-                raise ValueError("verified copy segment inventories differ")
-            if root == primary_root:
-                primary_reports = reports
-                primary_index = _manifest_index(root, segments)
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        if mixed_verification.primary_copy_id != primary.get("copy_id"):
             return RetentionRuntimeReview(
-                None, None, ("retained_prefix_verification_failed",), (), anchor_identity,
+                None, None, ("primary_archive_copy_identity_mismatch",), (), anchor_identity,
                 primary_root, (), evidence_path, evidence_digest,
             )
+        if mixed_verification.primary_unanchored_prefix_segment_ids:
+            return RetentionRuntimeReview(
+                None, None, ("pre_anchor_segments_require_intent_recovery",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        primary_reports = mixed_verification.primary_reports
+        primary_index = mixed_verification.primary_index
+    else:
+        expected_fingerprint: tuple[tuple[object, ...], ...] | None = None
+        for copy in copies:
+            root_value = copy.get("archive_root")
+            if not isinstance(root_value, str):
+                return RetentionRuntimeReview(
+                    None, None, ("copy_evidence_malformed",), (), anchor_identity,
+                    primary_root, (), evidence_path, evidence_digest,
+                )
+            root = Path(root_value).resolve(strict=True)
+            try:
+                segments = {
+                    "evidence": discover_archive_segments(
+                        root,
+                        journal_kind="evidence",
+                        schema_version=EVIDENCE_SCHEMA_VERSION,
+                        first_segment_id=first_evidence_id,
+                    ),
+                    "decision_trace": discover_archive_segments(
+                        root,
+                        journal_kind="decision_trace",
+                        schema_version=TRACE_SCHEMA_VERSION,
+                        first_segment_id=first_trace_id,
+                    ),
+                }
+                reports = verify_retained_prefix_pair(
+                    anchor_raw,
+                    segments=segments,
+                    schema_versions={
+                        "evidence": EVIDENCE_SCHEMA_VERSION,
+                        "decision_trace": TRACE_SCHEMA_VERSION,
+                    },
+                    verify_segments={
+                        "evidence": _verify_evidence,
+                        "decision_trace": _verify_trace,
+                    },
+                    trust_store=trust_store,
+                    provider=provider,
+                )
+                if any(not reports[kind].valid for kind in ("evidence", "decision_trace")):
+                    raise ValueError("retained prefix verification failed")
+                fingerprint = _copy_inventory_fingerprint(reports)
+                if expected_fingerprint is None:
+                    expected_fingerprint = fingerprint
+                elif fingerprint != expected_fingerprint:
+                    raise ValueError("verified copy segment inventories differ")
+                if root == primary_root:
+                    primary_reports = reports
+                    primary_index = _manifest_index(root, segments)
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                return RetentionRuntimeReview(
+                    None, None, ("retained_prefix_verification_failed",), (), anchor_identity,
+                    primary_root, (), evidence_path, evidence_digest,
+                )
 
     if primary_reports is None or primary_index is None:
         return RetentionRuntimeReview(
