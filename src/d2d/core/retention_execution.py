@@ -2,25 +2,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 from d2d.core.archive_copy_verification import (
     COPY_VERIFIER_VERSION,
-    _discover_anchor_inventory,
-    _load_copies,
-    _read_registry,
+    discover_archive_inventory,
+    load_archive_copy_entries,
     verify_anchor_aware_archive_copies,
     verify_surviving_archive_copies,
 )
 from d2d.core.archive_signatures import ArchiveTrustStore, Ed25519KeyProvider
-from d2d.core.decision_trace_store import TRACE_SCHEMA_VERSION
-from d2d.core.evidence_store import EVIDENCE_SCHEMA_VERSION
+from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
+from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from d2d.core.retention_anchors import (
     RetentionAnchor,
     RetentionAnchorHead,
     RetentionAnchorHeadGuard,
-    _anchor_filename,
     load_current_retention_anchor,
+    retention_anchor_filename,
     publish_retention_anchor,
     sign_retention_anchor,
     verify_retention_anchor,
@@ -137,7 +136,7 @@ class LocalRetentionExecutionCoordinator:
                 "retention_anchor_head_mismatch",
                 "the loaded anchor does not match the independently protected head",
             )
-        current_anchor_path = self.trust_directory / _anchor_filename(head)
+        current_anchor_path = self.trust_directory / retention_anchor_filename(head)
         review = review_oldest_retention_candidate(
             self.policy,
             copy_registry_path=self.copy_registry_path,
@@ -260,7 +259,7 @@ class LocalRetentionExecutionCoordinator:
         prepare_retention_deletion_intent(
             self.policy,
             plan.review.candidate,
-            plan.review.segments,
+            segments=plan.review.segments,
             deletion_id=deletion_id,
             actor=actor,
             approval_reference=approval_reference,
@@ -314,10 +313,12 @@ class LocalRetentionExecutionCoordinator:
                 "the anchor was published but the exact approved plan no longer matches; no intent or deletion was created",
             )
 
-        intent = prepare_retention_deletion_intent(
-            self.policy,
-            plan.review.candidate,
-            plan.review.segments,
+        intent = cast(
+            RetentionDeletionIntent,
+            prepare_retention_deletion_intent(
+                self.policy,
+                plan.review.candidate,
+                segments=plan.review.segments,
             deletion_id=deletion_id,
             actor=actor,
             approval_reference=approval_reference,
@@ -326,7 +327,8 @@ class LocalRetentionExecutionCoordinator:
             requested_at_utc=requested_at_utc,
             current_anchor=plan.current_identity,
             next_anchor=plan.next_identity,
-            now=now_utc,
+                now=now_utc,
+            ),
         )
         if plan.review.primary_archive_root is None:
             raise RetentionExecutionBlocked(
@@ -450,8 +452,7 @@ class LocalRetentionExecutionCoordinator:
             )
 
     def _protected_paths(self) -> tuple[Path, ...]:
-        registry, _ = _read_registry(self.copy_registry_path)
-        copies, _, _, _ = _load_copies(registry)
+        copies = load_archive_copy_entries(self.copy_registry_path)
         return (
             *(copy.archive_root for copy in copies),
             self.copy_registry_path.resolve(strict=True),
@@ -524,8 +525,7 @@ class LocalRetentionExecutionCoordinator:
                 "pending_intent_survivor_verification_failed",
                 "full-history recovery copies did not independently verify the intent segments",
             )
-        registry, _ = _read_registry(self.copy_registry_path)
-        copies, _, _, _ = _load_copies(registry)
+        copies = load_archive_copy_entries(self.copy_registry_path)
         primary_copies = [copy for copy in copies if copy.placement_claim == "primary"]
         if len(primary_copies) != 1:
             raise RetentionExecutionBlocked(
@@ -544,11 +544,15 @@ class LocalRetentionExecutionCoordinator:
         canonical_layout: dict[tuple[str, str], tuple[Path, str]] | None = None
         for survivor in survivors:
             layout: dict[tuple[str, str], tuple[Path, str]] = {}
-            for kind, schema_version in (
+            journal_specs: tuple[
+                tuple[Literal["evidence"], int],
+                tuple[Literal["decision_trace"], int],
+            ] = (
                 ("evidence", EVIDENCE_SCHEMA_VERSION),
                 ("decision_trace", TRACE_SCHEMA_VERSION),
-            ):
-                inventory = _discover_anchor_inventory(
+            )
+            for kind, schema_version in journal_specs:
+                inventory = discover_archive_inventory(
                     survivor.archive_root,
                     journal_kind=kind,
                     schema_version=schema_version,
