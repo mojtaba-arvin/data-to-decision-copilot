@@ -1,7 +1,5 @@
 """Deterministic privacy assertions for local-catalog provenance sidecars."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
