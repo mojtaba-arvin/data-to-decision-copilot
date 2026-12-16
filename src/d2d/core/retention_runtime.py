@@ -459,14 +459,15 @@ def review_oldest_retention_candidate(
     """Verify the anchor-selected suffix and review its oldest complete pair.
 
     Generation one uses the full-history verifier. Later generations verify the
-    primary retained suffix against full-history redundant copies. Any primary
-    files before the current anchor are surfaced for exact intent recovery and
-    block a new candidate review.
+    primary retained suffix against full-history redundant copies. Previously
+    anchored/pruned pairs still present in the primary are surfaced for exact
+    intent recovery; the verified pre-generation-one legacy prefix is preserved.
     """
     now = _utc_now(now_utc)
     evidence_root = Path(copy_evidence_directory)
     if evidence_root.is_symlink() or not evidence_root.is_dir():
         raise ValueError("copy_evidence_directory must be an existing real directory")
+    evidence_root = evidence_root.resolve(strict=True)
 
     anchor_path = Path(current_anchor_path)
     if anchor_path.is_symlink() or not anchor_path.is_file():
@@ -474,6 +475,7 @@ def review_oldest_retention_candidate(
             None, None, ("current_anchor_unavailable",), (), None,
             None, (), None, None,
         )
+    anchor_path = anchor_path.resolve(strict=True)
     anchor_raw = anchor_path.read_bytes()
     try:
         anchor = verify_retention_anchor(
@@ -531,7 +533,11 @@ def review_oldest_retention_candidate(
         )
 
     evidence_path = Path(verification.evidence_path)
-    if evidence_path.is_symlink() or not evidence_path.is_file():
+    if (
+        evidence_path.is_symlink()
+        or not evidence_path.is_file()
+        or evidence_root not in evidence_path.resolve(strict=True).parents
+    ):
         return RetentionRuntimeReview(
             None, None, ("copy_evidence_unavailable",), (), anchor_identity,
             None, (), None, None,
@@ -554,6 +560,18 @@ def review_oldest_retention_candidate(
             ).hexdigest()
         ):
             raise ValueError("copy verification evidence identity mismatch")
+        if anchor.generation > 1:
+            evidence_anchor = _mapping(evidence_document.get("anchor"), "copy evidence anchor")
+            if (
+                evidence_anchor.get("anchor_id") != anchor_identity.anchor_id
+                or evidence_anchor.get("generation") != anchor_identity.generation
+                or evidence_anchor.get("sha256") != anchor_identity.sha256
+                or evidence_document.get("primary_copy_id")
+                != mixed_verification.primary_copy_id
+                or evidence_document.get("primary_unanchored_prefix_segment_ids")
+                != list(mixed_verification.primary_unanchored_prefix_segment_ids)
+            ):
+                raise ValueError("anchor-aware copy evidence does not bind the current anchor and primary")
         copies_value = evidence_document.get("copies")
         if not isinstance(copies_value, list):
             raise ValueError("copy verification evidence copies must be an array")
