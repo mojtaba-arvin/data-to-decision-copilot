@@ -113,10 +113,7 @@ class RetentionPolicy:
             RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED,
         }:
             raise ValueError("unsupported retention policy schema_version")
-        if not isinstance(self.approval_mode, str) or self.approval_mode not in {
-            "manual",
-            "policy_authorized",
-        }:
+        if self.approval_mode not in {"manual", "policy_authorized"}:
             raise ValueError("approval_mode must be manual or policy_authorized")
         if self.schema_version == RETENTION_POLICY_SCHEMA_VERSION and (
             self.approval_mode != "manual" or self.trusted_machine_actor_id is not None
@@ -144,7 +141,7 @@ class RetentionPolicy:
         version = value.get("schema_version")
         if isinstance(version, bool) or not isinstance(version, int):
             raise ValueError("retention policy schema_version is invalid")
-        expected_fields = (
+        expected_fields: frozenset[str] = (
             _POLICY_FIELDS_V1
             if version == RETENTION_POLICY_SCHEMA_VERSION
             else _POLICY_FIELDS_V2
