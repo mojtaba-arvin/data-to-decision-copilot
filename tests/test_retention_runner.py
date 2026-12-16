@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-import d2d.core.retention_runner as runner_module
 import d2d.core.retention_execution as execution_module
+import d2d.core.retention_runner as runner_module
 from d2d.core.retention_execution import (
     LocalRetentionExecutionCoordinator,
     RetentionExecutionBlocked,
@@ -124,7 +124,7 @@ def test_runner_executes_one_exact_plan_with_os_derived_actor_and_bound_referenc
         (
             f"policy-authorized\0local-retention\0{coordinator.policy.revision}\0"
             f"{coordinator.policy.sha256}\0{'a' * 64}"
-        ).encode("utf-8")
+        ).encode()
     ).hexdigest()
     assert kwargs["actor"] == "machine-test"
     assert kwargs["approval_reference"] == f"policy-auto-{binding}"
