@@ -598,52 +598,52 @@ def review_oldest_retention_candidate(
     else:
         expected_fingerprint: tuple[tuple[object, ...], ...] | None = None
         for copy in copies:
-        root_value = copy.get("archive_root")
-        if not isinstance(root_value, str):
-            return RetentionRuntimeReview(
-                None, None, ("copy_evidence_malformed",), (), anchor_identity,
-                primary_root, (), evidence_path, evidence_digest,
-            )
-        root = Path(root_value).resolve(strict=True)
-        try:
-            segments = {
-                "evidence": discover_archive_segments(
-                    root,
-                    journal_kind="evidence",
-                    schema_version=EVIDENCE_SCHEMA_VERSION,
-                    first_segment_id=first_evidence_id,
-                ),
-                "decision_trace": discover_archive_segments(
-                    root,
-                    journal_kind="decision_trace",
-                    schema_version=TRACE_SCHEMA_VERSION,
-                    first_segment_id=first_trace_id,
-                ),
-            }
-            reports = verify_retained_prefix_pair(
-                anchor_raw,
-                segments=segments,
-                schema_versions={
-                    "evidence": EVIDENCE_SCHEMA_VERSION,
-                    "decision_trace": TRACE_SCHEMA_VERSION,
-                },
-                verify_segments={
-                    "evidence": _verify_evidence,
-                    "decision_trace": _verify_trace,
-                },
-                trust_store=trust_store,
-                provider=provider,
-            )
-            if any(not reports[kind].valid for kind in ("evidence", "decision_trace")):
-                raise ValueError("retained prefix verification failed")
-            fingerprint = _copy_inventory_fingerprint(reports)
-            if expected_fingerprint is None:
-                expected_fingerprint = fingerprint
-            elif fingerprint != expected_fingerprint:
-                raise ValueError("verified copy segment inventories differ")
-            if root == primary_root:
-                primary_reports = reports
-                primary_index = _manifest_index(root, segments)
+            root_value = copy.get("archive_root")
+            if not isinstance(root_value, str):
+                return RetentionRuntimeReview(
+                    None, None, ("copy_evidence_malformed",), (), anchor_identity,
+                    primary_root, (), evidence_path, evidence_digest,
+                )
+            root = Path(root_value).resolve(strict=True)
+            try:
+                segments = {
+                    "evidence": discover_archive_segments(
+                        root,
+                        journal_kind="evidence",
+                        schema_version=EVIDENCE_SCHEMA_VERSION,
+                        first_segment_id=first_evidence_id,
+                    ),
+                    "decision_trace": discover_archive_segments(
+                        root,
+                        journal_kind="decision_trace",
+                        schema_version=TRACE_SCHEMA_VERSION,
+                        first_segment_id=first_trace_id,
+                    ),
+                }
+                reports = verify_retained_prefix_pair(
+                    anchor_raw,
+                    segments=segments,
+                    schema_versions={
+                        "evidence": EVIDENCE_SCHEMA_VERSION,
+                        "decision_trace": TRACE_SCHEMA_VERSION,
+                    },
+                    verify_segments={
+                        "evidence": _verify_evidence,
+                        "decision_trace": _verify_trace,
+                    },
+                    trust_store=trust_store,
+                    provider=provider,
+                )
+                if any(not reports[kind].valid for kind in ("evidence", "decision_trace")):
+                    raise ValueError("retained prefix verification failed")
+                fingerprint = _copy_inventory_fingerprint(reports)
+                if expected_fingerprint is None:
+                    expected_fingerprint = fingerprint
+                elif fingerprint != expected_fingerprint:
+                    raise ValueError("verified copy segment inventories differ")
+                if root == primary_root:
+                    primary_reports = reports
+                    primary_index = _manifest_index(root, segments)
             except (OSError, ValueError, TypeError, KeyError, RuntimeError):
                 return RetentionRuntimeReview(
                     None, None, ("retained_prefix_verification_failed",), (), anchor_identity,
