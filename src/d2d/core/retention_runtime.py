@@ -471,7 +471,7 @@ def build_retention_review_from_verified_metadata(
         )
         candidate_pair.append(
             RetentionAnchorSegmentMetadata(
-                kind=cast(Literal["evidence", "decision_trace"], kind),
+                kind=kind,
                 segment_id=metadata.segment_id,
                 rotation_id=cast(str, metadata.rotation_id),
                 created_at_utc=cast(str, metadata.created_at_utc),
@@ -571,8 +571,7 @@ def build_next_retention_anchor(
     if review.copy_evidence_sha256 is None:
         raise ValueError("retention review lacks verified copy evidence")
     if (
-        not isinstance(verifier_version, str)
-        or not verifier_version.strip()
+        not verifier_version.strip()
         or len(verifier_version) > 128
     ):
         raise ValueError("verifier_version is invalid")
