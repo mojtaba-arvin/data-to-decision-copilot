@@ -53,10 +53,7 @@ class LocalRetentionPolicyRunner:
 
         # Recovery is always first. Never start a second candidate while an
         # exact durable intent remains pending.
-        recovered = self.coordinator.resume_pending(
-            now_utc=now,
-            check_reconciliation=False,
-        )
+        recovered = self.coordinator.resume_pending(now_utc=now)
         if recovered:
             return RetentionPolicyRunResult("recovered", tuple(recovered))
 
