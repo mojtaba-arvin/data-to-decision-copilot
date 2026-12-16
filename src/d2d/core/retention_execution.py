@@ -268,7 +268,7 @@ class LocalRetentionExecutionCoordinator:
             requested_at_utc=requested_at_utc,
             current_anchor=plan.current_identity,
             next_anchor=plan.next_identity,
-            now=now_utc,
+            now_utc=now_utc,
         )
 
         protected_paths = self._protected_paths()
@@ -418,7 +418,7 @@ class LocalRetentionExecutionCoordinator:
             )
 
         anchor_report = self._anchor_report(intent, anchor_raw, now_utc)
-        candidate = self._candidate_from_intent(intent, anchor_report)
+        candidate = self.candidate_from_intent(intent, anchor_report)
         calculated = retention_candidate_plan_sha256(
             self.policy,
             candidate,
