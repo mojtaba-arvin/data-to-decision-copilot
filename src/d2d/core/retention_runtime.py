@@ -570,7 +570,11 @@ def build_next_retention_anchor(
         raise ValueError("retention review lacks current, candidate, or successor anchor metadata")
     if review.copy_evidence_sha256 is None:
         raise ValueError("retention review lacks verified copy evidence")
-    if not isinstance(verifier_version, str) or not verifier_version.strip() or len(verifier_version) > 128:
+    if (
+        not isinstance(verifier_version, str)
+        or not verifier_version.strip()
+        or len(verifier_version) > 128
+    ):
         raise ValueError("verifier_version is invalid")
 
     current_document = _mapping(current_anchor.document, "current retention anchor")
@@ -600,7 +604,9 @@ def build_next_retention_anchor(
     successor_ids = {item.rotation_id for item in successor_pair.values()}
     successor_times = {item.created_at_utc for item in successor_pair.values()}
     if len(successor_ids) != 1 or len(successor_times) != 1:
-        raise ValueError("successor Evidence and DecisionTrace metadata do not describe one rotation")
+        raise ValueError(
+            "successor Evidence and DecisionTrace metadata do not describe one rotation"
+        )
     successor_pair_id = next(iter(successor_ids))
     if successor_pair_id == candidate.pair_id:
         raise ValueError("successor pair must have a different rotation identity")
