@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 import d2d.core.retention_runner as retention_runner_module
-
 from d2d.core.archive_copy_verification import COPY_VERIFIER_VERSION, verify_archive_copies
 from d2d.core.archive_signatures import ArchiveTrustStore, TrustedArchiveKey
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
