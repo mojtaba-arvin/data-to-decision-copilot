@@ -328,6 +328,11 @@ class LocalRetentionExecutionCoordinator:
             next_anchor=plan.next_identity,
             now=now_utc,
         )
+        if plan.review.primary_archive_root is None:
+            raise RetentionExecutionBlocked(
+                "primary_archive_unavailable",
+                "the verified review has no resolved primary archive root",
+            )
         file_map = dict(plan.review.segment_files)
         return self._executor(
             intent=intent,
@@ -574,6 +579,8 @@ class LocalRetentionExecutionCoordinator:
                         not isinstance(database_file, str)
                         or not database_file
                         or Path(database_file).name != database_file
+                        or "/" in database_file
+                        or "\\" in database_file
                     ):
                         raise RetentionExecutionBlocked(
                             "pending_intent_database_path_invalid",
@@ -707,9 +714,15 @@ class LocalRetentionExecutionCoordinator:
             )
             for copy in intent.surviving_copies
         )
+        created_at = anchor_report.previous_anchor_pair_created_at_utc
+        if not isinstance(created_at, str) or not created_at:
+            raise RetentionExecutionBlocked(
+                "pending_intent_pair_timestamp_missing",
+                "the signed anchor chain has no verified candidate-pair timestamp",
+            )
         return RetentionCandidate(
             pair_id=intent.pair_id,
-            created_at_utc=anchor_report.previous_anchor_pair_created_at_utc,
+            created_at_utc=created_at,
             evidence_segment_ids=tuple(
                 segment.segment_id for segment in intent.segments if segment.kind == "evidence"
             ),
