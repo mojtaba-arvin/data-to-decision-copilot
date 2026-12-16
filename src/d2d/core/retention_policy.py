@@ -113,7 +113,10 @@ class RetentionPolicy:
             RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED,
         }:
             raise ValueError("unsupported retention policy schema_version")
-        if self.approval_mode not in {"manual", "policy_authorized"}:
+        if not isinstance(self.approval_mode, str) or self.approval_mode not in {
+            "manual",
+            "policy_authorized",
+        }:
             raise ValueError("approval_mode must be manual or policy_authorized")
         if self.schema_version == RETENTION_POLICY_SCHEMA_VERSION and (
             self.approval_mode != "manual" or self.trusted_machine_actor_id is not None
@@ -154,7 +157,10 @@ class RetentionPolicy:
         trusted_machine_actor_id: str | None = None
         if version == RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED:
             mode = value["approval_mode"]
-            if mode not in {"manual", "policy_authorized"}:
+            if not isinstance(mode, str) or mode not in {
+                "manual",
+                "policy_authorized",
+            }:
                 raise ValueError("approval_mode must be manual or policy_authorized")
             approval_mode = cast(Literal["manual", "policy_authorized"], mode)
             raw_actor = value["trusted_machine_actor_id"]
