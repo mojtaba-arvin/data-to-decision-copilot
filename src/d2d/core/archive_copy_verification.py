@@ -1096,8 +1096,16 @@ def verify_anchor_aware_archive_copies(
         if (
             full_report.evidence_segments_checked != len(evidence_inventory)
             or full_report.trace_segments_checked != len(trace_inventory)
+            or len(evidence_inventory) != len(trace_inventory)
         ):
             raise ValueError("surviving full-history inventory count mismatch")
+        for evidence_item, trace_item in zip(evidence_inventory, trace_inventory, strict=True):
+            if (
+                evidence_item[5].get("rotation_id") != trace_item[5].get("rotation_id")
+                or evidence_item[5].get("created_at_utc")
+                != trace_item[5].get("created_at_utc")
+            ):
+                raise ValueError("surviving Evidence/DecisionTrace rotation identities differ")
         segments_verified += len(evidence_inventory) + len(trace_inventory)
         copy_records.append({
             "copy_id": copy.copy_id,
