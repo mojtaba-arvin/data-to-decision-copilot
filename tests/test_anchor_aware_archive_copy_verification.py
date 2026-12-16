@@ -226,6 +226,7 @@ def _anchor_document(
     previous_anchor_sha256: str | None,
     last_pruned_evidence: tuple[int, str, str],
     last_pruned_trace: tuple[int, str, str],
+    verified_at_utc: str,
 ) -> dict[str, Any]:
     return {
         "format_version": 1,
@@ -233,7 +234,7 @@ def _anchor_document(
         "generation": generation,
         "previous_anchor_sha256": previous_anchor_sha256,
         "pair_id": pair_id,
-        "verified_at_utc": "2027-01-01T02:00:00Z",
+        "verified_at_utc": verified_at_utc,
         "verification_evidence_sha256": "c" * 64,
         "verifier_version": "data-to-decision-copilot/0.1.0",
         "surviving_copies": [
@@ -301,6 +302,7 @@ def _write_anchor_chain(
                     trace_first["first_previous_sha256"],
                     trace_first["previous_manifest_sha256"],
                 ),
+                verified_at_utc="2027-01-01T02:00:00Z",
             )
         ),
         key_id="anchor-key",
@@ -331,6 +333,7 @@ def _write_anchor_chain(
                     trace_first["last_entry_sha256"],
                     trace_first["manifest_sha256"],
                 ),
+                verified_at_utc="2027-01-01T02:01:00Z",
             )
         ),
         key_id="anchor-key",
