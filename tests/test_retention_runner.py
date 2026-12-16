@@ -53,13 +53,8 @@ class _Coordinator:
         self.calls: list[tuple[str, Any]] = []
         self.plan = SimpleNamespace(plan_sha256="a" * 64)
 
-    def resume_pending(
-        self,
-        *,
-        now_utc: datetime,
-        check_reconciliation: bool = True,
-    ) -> tuple[Any, ...]:
-        self.calls.append(("resume", (now_utc, check_reconciliation)))
+    def resume_pending(self, *, now_utc: datetime) -> tuple[Any, ...]:
+        self.calls.append(("resume", now_utc))
         return self.recovered
 
     def preview(self, *, plan_expires_at_utc: str, now_utc: datetime) -> Any:
