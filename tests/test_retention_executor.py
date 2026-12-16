@@ -257,6 +257,41 @@ def test_interrupted_pair_deletion_recovers_from_durable_intent(
         journal.close()
 
 
+def test_interrupted_manifest_first_unlink_recovers_without_broken_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
+    original_unlink = Path.unlink
+
+    def interrupt_before_database_unlink(path: Path, *, missing_ok: bool = False) -> None:
+        if path == paths["evidence-1"][0]:
+            # The manifest must already be absent before its database is removed.
+            assert not paths["evidence-1"][1].exists()
+            raise OSError("simulated crash after manifest unlink")
+        original_unlink(path, missing_ok=missing_ok)
+
+    try:
+        monkeypatch.setattr(Path, "unlink", interrupt_before_database_unlink)
+        with pytest.raises(OSError, match="after manifest unlink"):
+            executor.execute(policy, candidate, intent, now_utc=now)
+
+        assert journal.pending_deletion_ids() == (intent.deletion_id,)
+        assert paths["evidence-1"][0].exists()
+        assert not paths["evidence-1"][1].exists()
+        assert all(path.exists() for path in paths["trace-1"])
+
+        monkeypatch.setattr(Path, "unlink", original_unlink)
+        result = executor.execute(policy, candidate, intent, now_utc=now)
+
+        assert result.already_completed is False
+        assert journal.pending_deletion_ids() == ()
+        assert all(not path.exists() for files in paths.values() for path in files)
+        assert journal.has_event(intent.deletion_id, "completion") is True
+        assert journal.verify().valid is True
+    finally:
+        journal.close()
+
+
 def test_segment_path_escape_is_rejected_before_intent_or_deletion(tmp_path: Path) -> None:
     now, _root, policy, candidate, intent, journal, _executor, paths = _setup(tmp_path)
     outside = tmp_path / "outside.sqlite"

@@ -494,3 +494,8 @@ def load_current_retention_anchor(
     if anchor.generation != head.generation or anchor.sha256 != head.sha256:
         raise ValueError("retention anchor does not match independently protected head")
     return anchor
+
+
+def retention_anchor_filename(head: RetentionAnchorHead) -> str:
+    """Return the canonical immutable filename for a protected anchor head."""
+    return _anchor_filename(head)

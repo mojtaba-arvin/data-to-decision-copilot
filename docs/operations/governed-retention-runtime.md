@@ -1,6 +1,6 @@
 # Governed retention runtime integration
 
-Status: implementation contract for Issue #409. This document does not enable or authorize deletion.
+Status: operational contract for Issue #420. The local coordinator is implemented; automatic deletion remains disabled by default and requires an explicitly enabled versioned policy.
 
 ## Current verified inputs
 
@@ -16,7 +16,7 @@ The read-only adapter `review_oldest_retention_candidate` owns the pre-review ve
 
 The primary may retain a pre-generation-one legacy prefix. Those files are verified against the full-history copies but are not treated as active retained segments or pending deletion targets. If files from any previously anchored/pruned pair remain in the primary, the review emits `pre_anchor_segments_require_intent_recovery` and creates no new candidate. This covers the crash window after publishing the next anchor but before completing the exact prior prune. A candidate is derived only from the current verified suffix and requires a verified successor pair. Legacy v2 segments without v3 rotation metadata, mismatched pair IDs/timestamps, missing successors, invalid anchors, changed recovery copies, and incomplete copy evidence fail closed with stable reason codes.
 
-This remains review-only. It does not publish a next anchor, create a deletion intent, or unlink data. Issue #414 supplies the post-prune full-history survivor verification; Issue #416 adds mixed retained-prefix/full-history verification and signed anchor-history reconciliation. The executor and next-anchor publication still require the remaining #409 acceptance work, so no runtime deletion path is enabled.
+The read-only review is now composed by `LocalRetentionExecutionCoordinator.preview`. Issue #414 supplies post-prune full-history survivor verification and Issue #416 supplies mixed retained-prefix/full-history verification; Issue #420 connects those verified inputs to signed next-anchor publication, durable intent, deletion, and restart recovery. The implementation is available as a local Python integration; it does not add a public CLI or REST deletion endpoint and does not enable automatic deletion by default.
 
 ## Archive inventory gap
 
@@ -59,11 +59,71 @@ The append-only intent must be durable before the first unlink. Recovery may con
 
 After deletion, verify the retained Evidence and DecisionTrace prefixes and every required surviving copy again before recording completion. A completed retry must prove that the exact target files have not reappeared. Never infer completion from a missing file alone.
 
+## Local coordinator operation
+
+The supported local execution surface is
+`d2d.core.retention_execution.LocalRetentionExecutionCoordinator`. The
+embedding application supplies the versioned `RetentionPolicy`, copy registry
+and evidence directory, trust directory/store/provider, file-backed anchor-head
+guard, append-only deletion journal, and signing key ID. Keep the trust
+directory and deletion journal outside the archive roots and copy-evidence
+directory.
+
+On process startup, call `resume_pending(now_utc=...)` before starting a new
+preview:
+
+- An empty result means there is no pending deletion intent; normal read-only
+  review may continue.
+- One pending v3 intent is resumed only when its next anchor is exactly the
+  protected head and the policy digest, plan expiry, signed previous/next
+  anchor pair, segment identities, surviving-copy snapshot, and remaining
+  primary paths all reverify.
+- Multiple pending intents, a changed policy/head/copy inventory, expired
+  approval, or a mismatched segment/path fails closed. Do not start a second
+  deletion while an intent is pending.
+- If the anchor was published but the intent was not durably recorded,
+  `resume_pending` surfaces `reconciliation_required`. Retain all source
+  material; do not synthesize an intent from the anchor or reuse a previous
+  approval.
+
+The normal flow is:
+
+1. Call `preview(plan_expires_at_utc=..., now_utc=...)`. Preview is read-only
+   and returns the exact candidate, current/next anchor identities, segment
+   paths, and `plan_sha256`.
+2. Present that exact digest to the host's approval mechanism. The host must
+   authenticate the local actor and approval reference; this module records
+   those values but does not authenticate a human principal.
+3. Call `execute` with the returned plan, `approved_plan_sha256=plan.plan_sha256`,
+   a unique `deletion_id`, actor, approval reference, UTC request timestamp,
+   and current UTC time. Execution rechecks the policy and approval, publishes
+   and reads back the signed next anchor through local CAS, recomputes the plan
+   digest, and only then commits/fsyncs the durable intent before unlink.
+4. The executor removes manifest/sidecar files before their SQLite database
+   files. It verifies the anchor chain, retained prefix, and full-history
+   recovery copies before and after deletion, then records completion only
+   when every target path is absent.
+
+The plan expiry must be in the future and is bound into the approval digest.
+The policy must explicitly set `automatic_deletion_enabled=true`; its default
+is false. The caller must not treat a signed anchor, a missing manifest, or a
+missing database file by itself as authorization or proof of completion.
+
+The E2E acceptance test creates real paired rotations and two full-history
+recovery copies, publishes a signed initial anchor through the file-backed head
+guard, and uses the real deletion journal and executor. It injects a process
+failure after manifest unlink but before database unlink, then verifies that
+`resume_pending` finishes the exact prune and that the next pair can be
+reviewed. Exact-head CI #2234 and Docker local-install acceptance #873 passed
+this path.
+
+
 ## Rollout boundary
 
 - Automatic deletion remains disabled by default.
 - Local/self-hosted product tests must use temporary directories and deterministic fault injection; they must not require AWS, DynamoDB, external operators, or live customer data.
-- Local mode does not claim resistance to a privileged host administrator rolling back the entire local trust state.
 - Optional external anti-rollback qualification is deployment-specific and must not block the local product implementation.
 - No production archive is to be used as a destructive test fixture.
-- Issue #149 remains open until its full acceptance criteria pass; this integration document is not evidence of implementation completion.
+- Local mode does not claim resistance to a privileged host administrator rolling back the entire local trust state. Optional DynamoDB/cross-account qualification is deployment-specific hardening, not a local product dependency.
+- No public CLI or REST deletion endpoint is introduced by this increment; the embedding application owns authentication and invocation.
+- Issue #149 remains open until its full parent acceptance criteria pass; this integration document is not evidence that the entire product roadmap is complete.
