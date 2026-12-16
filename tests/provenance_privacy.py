@@ -1,7 +1,7 @@
 """Deterministic privacy assertions for local-catalog provenance sidecars."""
 
-import json
 from pathlib import Path
+import json
 
 
 _STABLE_METADATA_FIELDS = (
