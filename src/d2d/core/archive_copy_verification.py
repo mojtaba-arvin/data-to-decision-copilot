@@ -931,7 +931,8 @@ def verify_anchor_aware_archive_copies(
         anchor_survivors[copy_id] = failure_domain
         anchor_prior_evidence[copy_id] = prior_digest
 
-    copies, require_devices, require_domains, minimum = _load_copies(registry_path)
+    registry_document, registry_digest = _read_registry(registry_path)
+    copies, require_devices, require_domains, minimum = _load_copies(registry_document)
     _validate_independence(copies, require_devices=require_devices, require_domains=require_domains)
     primary_matches = [copy for copy in copies if copy.placement_claim == "primary"]
     if len(primary_matches) != 1:
@@ -964,8 +965,6 @@ def verify_anchor_aware_archive_copies(
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("verification timestamp must be timezone-aware")
     verified_at = timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
-    registry_digest = _sha256_file(Path(registry_path))
-
     inventories: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
     inventory_orders: dict[str, dict[str, list[str]]] = {}
     primary_reports: dict[str, Any] | None = None
