@@ -524,7 +524,7 @@ def review_oldest_retention_candidate(
                 now=now,
             )
             verification = mixed_verification
-    except (OSError, ValueError, RuntimeError):
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
         return RetentionRuntimeReview(
             None, None, ("copy_verification_failed",), (), anchor_identity,
             None, (), None, None,
