@@ -87,7 +87,11 @@ def test_runner_recovers_pending_intent_before_policy_or_new_work(monkeypatch: p
         lambda: datetime(2026, 12, 16, 10, 0, tzinfo=UTC),
     )
     coordinator = _Coordinator(
-        _policy(schema_version=1, automatic_deletion_enabled=False, trusted_machine_actor_id=None),
+        _policy(
+            schema_version=1,
+            automatic_deletion_enabled=False,
+            trusted_machine_actor_id=None,
+        ),
         recovered=("recovered-existing-intent",),
     )
 
@@ -162,7 +166,10 @@ def test_runner_rejects_legacy_manual_or_disabled_policy(
     monkeypatch.setattr(runner_module, "local_machine_actor_id", lambda: "machine-test")
     coordinator = _Coordinator(policy)
 
-    with pytest.raises(RetentionExecutionBlocked, match="policy_authorized_execution_not_configured"):
+    with pytest.raises(
+        RetentionExecutionBlocked,
+        match="policy_authorized_execution_not_configured",
+    ):
         LocalRetentionPolicyRunner(coordinator).run_once()  # type: ignore[arg-type]
 
     assert [name for name, _ in coordinator.calls] == ["resume"]
