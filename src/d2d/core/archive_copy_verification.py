@@ -952,7 +952,7 @@ def verify_anchor_aware_archive_copies(
     if len(survivors) < minimum:
         raise ValueError("verified surviving copies are below the configured minimum")
 
-    evidence_root = _secure_directory(evidence_directory)
+    evidence_root, _evidence_device = _secure_directory(evidence_directory, field="evidence_directory")
     for copy in copies:
         if (
             evidence_root == copy.archive_root
