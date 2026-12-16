@@ -53,8 +53,13 @@ class _Coordinator:
         self.calls: list[tuple[str, Any]] = []
         self.plan = SimpleNamespace(plan_sha256="a" * 64)
 
-    def resume_pending(self, *, now_utc: datetime) -> tuple[Any, ...]:
-        self.calls.append(("resume", now_utc))
+    def resume_pending(
+        self,
+        *,
+        now_utc: datetime,
+        check_reconciliation: bool = True,
+    ) -> tuple[Any, ...]:
+        self.calls.append(("resume", (now_utc, check_reconciliation)))
         return self.recovered
 
     def preview(self, *, plan_expires_at_utc: str, now_utc: datetime) -> Any:
@@ -130,7 +135,7 @@ def test_runner_executes_one_exact_plan_with_os_derived_actor_and_bound_referenc
     assert kwargs["approval_reference"] == f"policy-auto-{binding}"
     assert kwargs["deletion_id"] == f"auto-{binding[:32]}"
     assert kwargs["approved_plan_sha256"] == "a" * 64
-    assert kwargs["requested_at_utc"] == "2026-12-16T10:00:00+00:00"
+    assert kwargs["requested_at_utc"] == "2026-12-16T10:00:00Z"
 
 
 def test_runner_rejects_a_different_machine_identity_before_preview(
