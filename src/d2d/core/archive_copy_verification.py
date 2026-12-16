@@ -1276,7 +1276,9 @@ def verify_anchor_aware_archive_copies(
     primary_unanchored_prefix_segments: list[RetentionSegmentRef] = []
     for value in unanchored_prefix_ids:
         kind_value, segment_id = value.split(":", 1)
-        kind = kind_value
+        if kind_value not in {"evidence", "decision_trace"}:
+            raise ValueError("unanchored prefix segment kind is unsupported")
+        kind = cast(Literal["evidence", "decision_trace"], kind_value)
         record = inventories[primary.copy_id][(kind, segment_id)]
         primary_unanchored_prefix_segments.append(
             RetentionSegmentRef(
@@ -1298,7 +1300,7 @@ def verify_anchor_aware_archive_copies(
             previous_pair_records[kind] = record
             previous_anchor_pair_segments.append(
                 RetentionSegmentRef(
-                    kind=cast(Literal["evidence", "decision_trace"], kind),
+                    kind=kind,
                     segment_id=previous_segment_id,
                     sha256=cast(str, record["database_sha256"]),
                     sequence_start=cast(int, record["first_sequence"]),
