@@ -166,6 +166,100 @@ def test_legacy_intent_remains_auditable_but_cannot_be_completed(tmp_path: Path)
     finally:
         journal.close()
 
+def test_v2_pending_intent_remains_auditable_but_requires_reapproval(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-v2-retention.sqlite"
+    intent = _intent()
+    legacy_payload: dict[str, object] = {
+        "pair_id": intent.pair_id,
+        "policy_id": intent.policy_id,
+        "policy_revision": intent.policy_revision,
+        "policy_sha256": intent.policy_sha256,
+        "plan_sha256": intent.plan_sha256,
+        "payload_schema_version": 2,
+        "current_anchor": intent.current_anchor.to_document(),
+        "next_anchor": intent.next_anchor.to_document(),
+        "actor": intent.actor,
+        "approval_reference": intent.approval_reference,
+        "requested_at_utc": intent.requested_at_utc,
+        "plan_expires_at_utc": intent.plan_expires_at_utc,
+        "segments": [
+            {
+                "kind": item.kind,
+                "segment_id": item.segment_id,
+                "sha256": item.sha256,
+                "sequence_start": item.sequence_start,
+                "sequence_end": item.sequence_end,
+            }
+            for item in intent.segments
+        ],
+        "surviving_copies": [
+            {
+                "copy_id": item.copy_id,
+                "failure_domain": item.failure_domain,
+                "verification_sha256": item.verification_sha256,
+            }
+            for item in intent.surviving_copies
+        ],
+    }
+    journal = RetentionDeletionJournal(path)
+    journal.close()
+    payload_json = json.dumps(
+        legacy_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    previous_hash = "0" * 64
+    digest_payload = {
+        "sequence": 1,
+        "deletion_id": "legacy-v2-delete-001",
+        "event_type": "intent",
+        "payload": legacy_payload,
+        "previous_hash": previous_hash,
+    }
+    entry_hash = hashlib.sha256(
+        json.dumps(
+            digest_payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute(
+            "INSERT INTO retention_audit("
+            "sequence, deletion_id, event_type, payload_json, previous_hash, entry_hash"
+            ") VALUES (?, ?, ?, ?, ?, ?)",
+            (1, "legacy-v2-delete-001", "intent", payload_json, previous_hash, entry_hash),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    journal = RetentionDeletionJournal(path)
+    try:
+        report = journal.verify()
+        assert report.valid is True
+        assert report.pending_deletion_ids == ("legacy-v2-delete-001",)
+        with pytest.raises(ValueError, match="legacy pending intent cannot be rehydrated safely"):
+            journal.load_intent("legacy-v2-delete-001")
+        with pytest.raises(ValueError, match="legacy pending intent cannot be rehydrated safely"):
+            journal.pending_intents()
+        with pytest.raises(ValueError, match="restart-safe copy evidence timestamps"):
+            journal.record_completion(
+                RetentionDeletionCompletion(
+                    deletion_id="legacy-v2-delete-001",
+                    completed_at_utc="2026-12-03T10:01:00Z",
+                    deleted_segment_ids=("evidence-001", "trace-001"),
+                )
+            )
+    finally:
+        journal.close()
+
+
 def test_completion_must_match_durable_intent_and_is_idempotent(tmp_path: Path) -> None:
     journal = RetentionDeletionJournal(tmp_path / "retention.sqlite")
     completion = RetentionDeletionCompletion(
