@@ -1276,8 +1276,8 @@ def verify_anchor_aware_archive_copies(
     primary_unanchored_prefix_segments: list[RetentionSegmentRef] = []
     for value in unanchored_prefix_ids:
         kind_value, segment_id = value.split(":", 1)
-        kind = cast(Literal["evidence", "decision_trace"], kind_value)
-        record = inventories[primary.copy_id][(kind, segment_id)][5]
+        kind = kind_value
+        record = inventories[primary.copy_id][(kind, segment_id)]
         primary_unanchored_prefix_segments.append(
             RetentionSegmentRef(
                 kind=kind,
