@@ -9,12 +9,12 @@ import duckdb
 import pytest
 
 import d2d.ingest
-from tests.provenance_privacy import assert_provenance_privacy
 from d2d.cli import build_parser
 from d2d.connectors.files import FileSourceError
 from d2d.ingest import import_local_catalog
 from d2d.resource_usage import inspect_tenant_usage
 from d2d.storage_quota import StorageAdmissionController, StorageQuotaPolicy
+from tests.provenance_privacy import assert_provenance_privacy
 
 
 def make_sources(root: Path) -> None:
