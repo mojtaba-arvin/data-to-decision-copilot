@@ -781,6 +781,7 @@ def _anchor_inventory_record(
         "journal_kind": journal_kind,
         "first_sequence": first,
         "last_sequence": last,
+        "last_entry_sha256": document.get("last_entry_sha256"),
         "first_previous_sha256": document.get("first_previous_sha256"),
         "previous_manifest_sha256": document.get("previous_manifest_sha256"),
         "rotation_id": document.get("rotation_id"),
@@ -1135,7 +1136,7 @@ def verify_anchor_aware_archive_copies(
         positions = {segment_id: index for index, segment_id in enumerate(full_ids)}
         chain_positions: list[int] = []
         chain_segment_ids: list[str] = []
-        for chain_anchor in anchor_chain:
+        for generation_index, chain_anchor in enumerate(anchor_chain):
             chain_document = _require_mapping(chain_anchor.document, "anchor history document")
             chain_journals = _require_mapping(
                 chain_document.get("journals"),
@@ -1174,6 +1175,19 @@ def verify_anchor_aware_archive_copies(
                 raise ValueError(
                     "anchor history boundary differs from the verified rotation manifest"
                 )
+            if generation_index > 0:
+                previous_segment_id = chain_segment_ids[-2]
+                previous_record = reference_inventory[(kind, previous_segment_id)]
+                if (
+                    journal_anchor.get("last_pruned_sequence") != previous_record["last_sequence"]
+                    or journal_anchor.get("last_pruned_entry_sha256")
+                    != previous_record["last_entry_sha256"]
+                    or journal_anchor.get("last_pruned_manifest_sha256")
+                    != previous_record["manifest_sha256"]
+                ):
+                    raise ValueError(
+                        "anchor pruned boundary differs from the preceding signed rotation pair"
+                    )
 
         if full_ids[chain_positions[0] : chain_positions[-1]] != chain_segment_ids[:-1]:
             raise ValueError("anchor generations do not cover the complete pruned prefix")
