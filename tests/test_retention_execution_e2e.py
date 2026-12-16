@@ -31,7 +31,10 @@ from d2d.core.retention_anchors import (
     sign_retention_anchor,
 )
 from d2d.core.retention_audit import RetentionDeletionJournal
-from d2d.core.retention_execution import LocalRetentionExecutionCoordinator
+from d2d.core.retention_execution import (
+    LocalRetentionExecutionCoordinator,
+    RetentionExecutionBlocked,
+)
 from d2d.core.retention_head_guard import FileRetentionAnchorHeadGuard
 from d2d.core.retention_identity import local_machine_actor_id
 from d2d.core.retention_policy import (
@@ -415,8 +418,11 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
         real_unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "unlink", interrupt_after_manifest_unlink)
-    with pytest.raises(OSError, match="between manifest and database unlink"):
-        LocalRetentionPolicyRunner(coordinator).run_once()
+    try:
+        with pytest.raises(OSError, match="between manifest and database unlink"):
+            LocalRetentionPolicyRunner(coordinator).run_once()
+    except RetentionExecutionBlocked as exc:
+        pytest.fail(f"unattended runner review blockers: {exc.blockers}")
     assert len(captured_plans) == 1
     plan = captured_plans[0]
     assert plan.review.candidate is not None
