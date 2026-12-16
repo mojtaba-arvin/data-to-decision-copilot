@@ -114,7 +114,7 @@ def test_runner_executes_one_exact_plan_with_os_derived_actor_and_bound_referenc
     _name, (_plan, kwargs) = coordinator.calls[-1]
     binding = hashlib.sha256(
         (
-            f"policy-authorized\0local-retention\07\0"
+            f"policy-authorized\0local-retention\0{coordinator.policy.revision}\0"
             f"{coordinator.policy.sha256}\0{'a' * 64}"
         ).encode("utf-8")
     ).hexdigest()
