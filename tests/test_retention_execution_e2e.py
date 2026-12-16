@@ -24,7 +24,11 @@ from d2d.core.journal_rotation_coordinator import (
     load_verified_trusted_checkpoints,
     rotate_paired_journals,
 )
-from d2d.core.retention_anchors import RetentionAnchor, publish_retention_anchor, sign_retention_anchor
+from d2d.core.retention_anchors import (
+    RetentionAnchor,
+    publish_retention_anchor,
+    sign_retention_anchor,
+)
 from d2d.core.retention_audit import RetentionDeletionJournal
 from d2d.core.retention_execution import LocalRetentionExecutionCoordinator
 from d2d.core.retention_head_guard import FileRetentionAnchorHeadGuard
