@@ -1221,6 +1221,35 @@ def verify_anchor_aware_archive_copies(
             "generation": verified_anchor.generation,
             "sha256": verified_anchor.sha256,
         },
+        "anchor_history": [
+            {
+                "anchor_id": chain_anchor.anchor_id,
+                "generation": chain_anchor.generation,
+                "sha256": chain_anchor.sha256,
+                "previous_anchor_sha256": _require_mapping(
+                    chain_anchor.document,
+                    "anchor history document",
+                ).get("previous_anchor_sha256"),
+                "pair_id": _require_mapping(
+                    chain_anchor.document,
+                    "anchor history document",
+                ).get("pair_id"),
+                "first_retained_segment_ids": {
+                    kind: _require_mapping(
+                        _require_mapping(
+                            _require_mapping(
+                                chain_anchor.document,
+                                "anchor history document",
+                            ).get("journals"),
+                            "anchor history journals",
+                        ).get(kind),
+                        f"{kind} anchor history",
+                    ).get("first_retained_segment_id")
+                    for kind in ("evidence", "decision_trace")
+                },
+            }
+            for chain_anchor in anchor_chain
+        ],
         "primary_copy_id": primary.copy_id,
         "primary_legacy_prefix_segment_ids": legacy_prefix_ids,
         "primary_unanchored_prefix_segment_ids": unanchored_prefix_ids,
