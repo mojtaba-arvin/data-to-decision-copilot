@@ -19,7 +19,7 @@ from typing import Literal, cast
 from d2d.core.journal_lock import journal_write_lock
 
 RETENTION_AUDIT_SCHEMA_VERSION = 1
-RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION = 2
+RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION = 3
 _GENESIS = "0" * 64
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -77,11 +77,13 @@ class RetentionSurvivingCopy:
     copy_id: str
     failure_domain: str
     verification_sha256: str
+    verified_at_utc: str
 
     def __post_init__(self) -> None:
         _identifier(self.copy_id, "copy_id")
         _identifier(self.failure_domain, "failure_domain")
         _digest(self.verification_sha256, "verification_sha256")
+        _utc(self.verified_at_utc, "surviving copy verified_at_utc")
 
 
 @dataclass(frozen=True, slots=True)
@@ -370,8 +372,12 @@ class RetentionDeletionJournal:
                 for item in intent.segments
             ],
             "surviving_copies": [
-                {"copy_id": item.copy_id, "failure_domain": item.failure_domain,
-                 "verification_sha256": item.verification_sha256}
+                {
+                    "copy_id": item.copy_id,
+                    "failure_domain": item.failure_domain,
+                    "verification_sha256": item.verification_sha256,
+                    "verified_at_utc": item.verified_at_utc,
+                }
                 for item in intent.surviving_copies
             ],
         }
@@ -405,7 +411,7 @@ class RetentionDeletionJournal:
                     or not isinstance(payload_version, int)
                     or payload_version != RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION
                 ):
-                    raise ValueError("legacy retention intent lacks anchor identity binding")
+                    raise ValueError("legacy retention intent lacks restart-safe copy evidence timestamps")
                 requested_at = _utc(
                     str(intent_payload["requested_at_utc"]), "requested_at_utc"
                 )
@@ -493,7 +499,7 @@ class RetentionDeletionJournal:
                                 raise ValueError(
                                     "legacy retention intent has partial anchor identity binding"
                                 )
-                        elif payload_version == RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION:
+                        elif payload_version in {2, RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION}:
                             current_anchor = RetentionAnchorIdentity.from_document(
                                 payload.get("current_anchor")
                             )
@@ -501,6 +507,36 @@ class RetentionDeletionJournal:
                                 payload.get("next_anchor")
                             )
                             current_anchor.validate_successor(next_anchor)
+                            raw_copies = payload.get("surviving_copies")
+                            if not isinstance(raw_copies, list) or len(raw_copies) < 2:
+                                raise ValueError("retention intent surviving-copy list is invalid")
+                            seen_copy_ids: set[str] = set()
+                            seen_failure_domains: set[str] = set()
+                            for raw_copy in raw_copies:
+                                if not isinstance(raw_copy, dict):
+                                    raise ValueError("retention intent surviving-copy entry is invalid")
+                                copy_id = raw_copy.get("copy_id")
+                                failure_domain = raw_copy.get("failure_domain")
+                                verification_sha256 = raw_copy.get("verification_sha256")
+                                if not all(
+                                    isinstance(value, str)
+                                    for value in (copy_id, failure_domain, verification_sha256)
+                                ):
+                                    raise ValueError("retention intent surviving-copy identity is invalid")
+                                _identifier(copy_id, "copy_id")
+                                _identifier(failure_domain, "failure_domain")
+                                _digest(verification_sha256, "verification_sha256")
+                                if copy_id in seen_copy_ids or failure_domain in seen_failure_domains:
+                                    raise ValueError("retention intent surviving copies are not independent")
+                                seen_copy_ids.add(copy_id)
+                                seen_failure_domains.add(failure_domain)
+                                if payload_version == RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION:
+                                    verified_at = raw_copy.get("verified_at_utc")
+                                    if not isinstance(verified_at, str):
+                                        raise ValueError("retention intent copy verification timestamp is missing")
+                                    _utc(verified_at, "surviving copy verified_at_utc")
+                                elif "verified_at_utc" in raw_copy:
+                                    raise ValueError("legacy retention intent contains unexpected copy timestamp")
                         else:
                             raise ValueError("unsupported retention intent payload schema version")
                         intents[deletion_id] = payload
