@@ -158,7 +158,7 @@ def _two_rotation_archive(root: Path) -> tuple[Path, dict[str, list[dict[str, An
     backup_paired_journals(evidence, trace, archive)
 
     acknowledgement = root / "maintenance-ack.json"
-    base = datetime(2026, 12, 16, 1, 0, tzinfo=UTC)
+    base = datetime(2027, 1, 1, 1, 0, tzinfo=UTC)
     for ordinal in (1, 2):
         evidence_checkpoint, trace_checkpoint = load_verified_trusted_checkpoints(
             evidence,
@@ -233,7 +233,7 @@ def _anchor_document(
         "generation": generation,
         "previous_anchor_sha256": previous_anchor_sha256,
         "pair_id": pair_id,
-        "verified_at_utc": "2026-12-16T02:00:00Z",
+        "verified_at_utc": "2027-01-01T02:00:00Z",
         "verification_evidence_sha256": "c" * 64,
         "verifier_version": "data-to-decision-copilot/0.1.0",
         "surviving_copies": [
@@ -306,7 +306,7 @@ def _write_anchor_chain(
         key_id="anchor-key",
         trust_store=trust_store,
         provider=provider,
-        now=datetime(2026, 12, 16, 2, 0, tzinfo=UTC),
+        now=datetime(2027, 1, 1, 2, 0, tzinfo=UTC),
     )
     first_path = trust_directory / f"anchor-1-{first.sha256}.json"
     first_path.write_bytes(first.to_bytes())
@@ -336,7 +336,7 @@ def _write_anchor_chain(
         key_id="anchor-key",
         trust_store=trust_store,
         provider=provider,
-        now=datetime(2026, 12, 16, 2, 1, tzinfo=UTC),
+        now=datetime(2027, 1, 1, 2, 1, tzinfo=UTC),
     )
     second_path = trust_directory / f"anchor-2-{second.sha256}.json"
     second_path.write_bytes(second.to_bytes())
@@ -427,7 +427,7 @@ def test_anchor_aware_verification_accepts_pruned_primary_and_legacy_prefix(
         trust_directory=trust_directory,
         trust_store=_trust_store(),
         provider=_TestProvider(),
-        now=datetime(2026, 12, 16, 2, 5, tzinfo=UTC),
+        now=datetime(2027, 1, 1, 2, 5, tzinfo=UTC),
     )
 
     assert report.copies_verified == 3
@@ -457,7 +457,7 @@ def test_anchor_aware_verification_surfaces_published_anchor_with_undeleted_pair
         trust_directory=trust_directory,
         trust_store=_trust_store(),
         provider=_TestProvider(),
-        now=datetime(2026, 12, 16, 2, 6, tzinfo=UTC),
+        now=datetime(2027, 1, 1, 2, 6, tzinfo=UTC),
     )
 
     assert set(report.primary_unanchored_prefix_segment_ids) == {
