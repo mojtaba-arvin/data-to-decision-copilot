@@ -118,6 +118,39 @@ reviewed. Exact-head CI #2234 and Docker local-install acceptance #873 passed
 this path.
 
 
+## Policy-authorized local runner (Issue #430)
+
+Policy schema v1 remains unchanged and always uses manual approval semantics.
+Setting `automatic_deletion_enabled=true` in a v1 document does not authorize
+unattended execution. Schema v2 adds two explicit fields:
+
+- `approval_mode`: `manual` or `policy_authorized`;
+- `trusted_machine_actor_id`: required only for `policy_authorized`.
+
+Unattended mode is valid only when automatic deletion is explicitly enabled and
+the trusted machine actor is configured. The local runner derives its actor
+from the current operating-system UID and host name; it does not accept an
+actor string from the caller. A mismatch fails closed before preview or
+mutation. This identity is a local host trust boundary and does not resist a
+privileged host administrator.
+
+Invoke `d2d.core.retention_runner.LocalRetentionPolicyRunner.run_once()`
+from the embedding application's local maintenance lifecycle. Each invocation
+first calls `resume_pending`; if an intent is recovered, it returns without
+starting another candidate. Otherwise it previews one exact candidate and
+creates a deterministic audit approval reference bound to the policy ID,
+revision, digest, and exact plan digest. The generated plan expires after five
+minutes. The coordinator still revalidates the policy, evidence, anchors,
+candidate, and digest, persists the intent before unlink, and performs the
+existing post-delete verification and recovery contract.
+
+The runner is intentionally single-candidate-per-invocation. The embedding
+application owns when to invoke it; no network service, customer Gateway,
+external scheduler, or AWS dependency is introduced. Dry-run and manual
+approval remain available through the existing coordinator API. Policy v1
+documents do not gain unattended behavior through migration or defaulting.
+
+
 ## Rollout boundary
 
 - Automatic deletion remains disabled by default.

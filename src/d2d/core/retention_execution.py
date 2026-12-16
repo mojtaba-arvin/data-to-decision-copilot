@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +33,10 @@ from d2d.core.retention_audit import (
     RetentionSegmentRef,
 )
 from d2d.core.retention_executor import RetentionDeletionExecutor, RetentionDeletionResult
+from d2d.core.retention_identity import (
+    local_machine_actor_id,
+    policy_authorized_audit_identifiers,
+)
 from d2d.core.retention_policy import (
     RetentionCandidate,
     RetentionCopyEvidence,
@@ -226,6 +231,36 @@ class LocalRetentionExecutionCoordinator:
                 "automatic_deletion_disabled",
                 "automatic retention deletion is disabled by the active policy",
             )
+        if self.policy.approval_mode == "policy_authorized":
+            trusted_actor = self.policy.trusted_machine_actor_id
+            actual_actor = local_machine_actor_id()
+            if (
+                trusted_actor is None
+                or not hmac.compare_digest(actual_actor, trusted_actor)
+                or not hmac.compare_digest(actor, actual_actor)
+            ):
+                raise RetentionExecutionBlocked(
+                    "trusted_machine_actor_mismatch",
+                    "policy-authorized execution requires the configured local OS actor",
+                )
+            expected_deletion_id, expected_approval_reference = (
+                policy_authorized_audit_identifiers(
+                    self.policy.policy_id,
+                    self.policy.revision,
+                    self.policy.sha256,
+                    plan.plan_sha256,
+                )
+            )
+            if (
+                deletion_id != expected_deletion_id
+                or not hmac.compare_digest(
+                    approval_reference, expected_approval_reference
+                )
+            ):
+                raise RetentionExecutionBlocked(
+                    "policy_authorized_audit_binding_mismatch",
+                    "the unattended audit reference must bind the exact policy and plan",
+                )
         if approved_plan_sha256 != plan.plan_sha256:
             raise RetentionExecutionBlocked(
                 "approved_plan_digest_mismatch",
@@ -344,6 +379,16 @@ class LocalRetentionExecutionCoordinator:
         ).execute(self.policy, plan.review.candidate, intent, now_utc=now_utc)
 
     def resume_pending(self, *, now_utc: Any) -> tuple[RetentionDeletionResult, ...]:
+        if self.policy.approval_mode == "policy_authorized":
+            trusted_actor = self.policy.trusted_machine_actor_id
+            actual_actor = local_machine_actor_id()
+            if trusted_actor is None or not hmac.compare_digest(
+                actual_actor, trusted_actor
+            ):
+                raise RetentionExecutionBlocked(
+                    "trusted_machine_actor_mismatch",
+                    "pending unattended retention recovery requires the configured local OS actor",
+                )
         self._verify_journal()
         pending = self.journal.pending_intents()
         if not pending:

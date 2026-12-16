@@ -15,7 +15,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from d2d.core.retention_audit import (
     RetentionAnchorIdentity,
@@ -25,9 +25,10 @@ from d2d.core.retention_audit import (
 )
 
 RETENTION_POLICY_SCHEMA_VERSION = 1
+RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED = 2
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_POLICY_FIELDS = frozenset(
+_POLICY_FIELDS_V1 = frozenset(
     {
         "schema_version",
         "policy_id",
@@ -39,6 +40,9 @@ _POLICY_FIELDS = frozenset(
         "automatic_deletion_enabled",
         "legal_hold_pair_ids",
     }
+)
+_POLICY_FIELDS_V2 = _POLICY_FIELDS_V1 | frozenset(
+    {"approval_mode", "trusted_machine_actor_id"}
 )
 
 
@@ -99,8 +103,30 @@ class RetentionPolicy:
     require_distinct_failure_domains: bool
     automatic_deletion_enabled: bool
     legal_hold_pair_ids: frozenset[str]
+    schema_version: int = RETENTION_POLICY_SCHEMA_VERSION
+    approval_mode: Literal["manual", "policy_authorized"] = "manual"
+    trusted_machine_actor_id: str | None = None
 
     def __post_init__(self) -> None:
+        if isinstance(self.schema_version, bool) or self.schema_version not in {
+            RETENTION_POLICY_SCHEMA_VERSION,
+            RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED,
+        }:
+            raise ValueError("unsupported retention policy schema_version")
+        if self.approval_mode not in {"manual", "policy_authorized"}:
+            raise ValueError("approval_mode must be manual or policy_authorized")
+        if self.schema_version == RETENTION_POLICY_SCHEMA_VERSION and (
+            self.approval_mode != "manual" or self.trusted_machine_actor_id is not None
+        ):
+            raise ValueError("schema v1 policies cannot authorize unattended execution")
+        if self.approval_mode == "policy_authorized":
+            if self.schema_version != RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED:
+                raise ValueError("policy_authorized execution requires schema v2")
+            if not self.automatic_deletion_enabled:
+                raise ValueError("policy_authorized execution requires automatic deletion enabled")
+            _identifier(self.trusted_machine_actor_id, "trusted_machine_actor_id")
+        elif self.trusted_machine_actor_id is not None:
+            raise ValueError("trusted_machine_actor_id is only valid for policy_authorized mode")
         _identifier(self.policy_id, "policy_id")
         _positive_int(self.revision, "revision")
         _positive_int(self.minimum_age_seconds, "minimum_age_seconds", minimum=0)
@@ -112,13 +138,33 @@ class RetentionPolicy:
     @classmethod
     def from_document(cls, document: object) -> RetentionPolicy:
         value = _mapping(document, "retention policy")
-        if frozenset(value) != _POLICY_FIELDS:
-            raise ValueError("retention policy fields are incomplete or unexpected")
-        version = value["schema_version"]
+        version = value.get("schema_version")
         if isinstance(version, bool) or not isinstance(version, int):
             raise ValueError("retention policy schema_version is invalid")
-        if version != RETENTION_POLICY_SCHEMA_VERSION:
-            raise ValueError("unsupported retention policy schema_version")
+        expected_fields: frozenset[str] = (
+            _POLICY_FIELDS_V1
+            if version == RETENTION_POLICY_SCHEMA_VERSION
+            else _POLICY_FIELDS_V2
+            if version == RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED
+            else frozenset()
+        )
+        if not expected_fields or frozenset(value) != expected_fields:
+            raise ValueError("retention policy fields are incomplete or unexpected")
+        approval_mode: Literal["manual", "policy_authorized"] = "manual"
+        trusted_machine_actor_id: str | None = None
+        if version == RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED:
+            mode = value["approval_mode"]
+            if not isinstance(mode, str) or mode not in {
+                "manual",
+                "policy_authorized",
+            }:
+                raise ValueError("approval_mode must be manual or policy_authorized")
+            approval_mode = cast(Literal["manual", "policy_authorized"], mode)
+            raw_actor = value["trusted_machine_actor_id"]
+            if raw_actor is not None:
+                trusted_machine_actor_id = _identifier(
+                    raw_actor, "trusted_machine_actor_id"
+                )
         distinct = value["require_distinct_failure_domains"]
         deletion = value["automatic_deletion_enabled"]
         if not isinstance(distinct, bool) or not isinstance(deletion, bool):
@@ -147,6 +193,9 @@ class RetentionPolicy:
             require_distinct_failure_domains=distinct,
             automatic_deletion_enabled=deletion,
             legal_hold_pair_ids=frozenset(holds),
+            schema_version=version,
+            approval_mode=approval_mode,
+            trusted_machine_actor_id=trusted_machine_actor_id,
         )
 
     @classmethod
@@ -160,8 +209,8 @@ class RetentionPolicy:
         return cls.from_document(document)
 
     def to_document(self) -> dict[str, object]:
-        return {
-            "schema_version": RETENTION_POLICY_SCHEMA_VERSION,
+        document: dict[str, object] = {
+            "schema_version": self.schema_version,
             "policy_id": self.policy_id,
             "revision": self.revision,
             "minimum_age_seconds": self.minimum_age_seconds,
@@ -171,6 +220,10 @@ class RetentionPolicy:
             "automatic_deletion_enabled": self.automatic_deletion_enabled,
             "legal_hold_pair_ids": sorted(self.legal_hold_pair_ids),
         }
+        if self.schema_version == RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED:
+            document["approval_mode"] = self.approval_mode
+            document["trusted_machine_actor_id"] = self.trusted_machine_actor_id
+        return document
 
     @property
     def sha256(self) -> str:
