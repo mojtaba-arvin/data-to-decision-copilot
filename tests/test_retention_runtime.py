@@ -48,7 +48,7 @@ def _metadata(
         journal_kind=kind,
         first_sequence=first,
         last_sequence=last,
-        manifest_sha256=(segment_id[0].lower() if segment_id else "a") * 64,
+        manifest_sha256=("a" if kind == "evidence" else "b") * 64,
         rotation_id=rotation_id,
         created_at_utc=created_at,
     )
@@ -112,7 +112,7 @@ def _fixture(now: datetime) -> tuple[Any, Any, Any, Any, Any]:
                 "previous_manifest_sha256": (
                     "0" * 64
                     if item.first_sequence == 1
-                    else ("e" * 64 if item.journal_kind == "evidence" else "t" * 64)
+                    else ("e" * 64 if item.journal_kind == "evidence" else "b" * 64)
                 ),
                 "last_entry_sha256": "3" * 64,
             },
@@ -246,12 +246,12 @@ def test_next_anchor_uses_exact_verified_successor_pair_and_copy_evidence(
     assert next_anchor.document["journals"]["decision_trace"] == {
         "last_pruned_sequence": 5,
         "last_pruned_entry_sha256": "3" * 64,
-        "last_pruned_manifest_sha256": "t" * 64,
+        "last_pruned_manifest_sha256": "b" * 64,
         "first_retained_segment_id": "trace-next",
         "first_retained_first_sequence": 6,
         "first_retained_last_sequence": 10,
         "first_previous_sha256": "3" * 64,
-        "previous_manifest_sha256": "t" * 64,
+        "previous_manifest_sha256": "b" * 64,
     }
 
 
