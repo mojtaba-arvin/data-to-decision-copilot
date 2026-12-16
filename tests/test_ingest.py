@@ -9,6 +9,7 @@ import duckdb
 import pytest
 
 import d2d.ingest
+from tests.provenance_privacy import assert_provenance_privacy
 from d2d.cli import build_parser
 from d2d.connectors.files import FileSourceError
 from d2d.ingest import import_local_catalog
@@ -74,6 +75,42 @@ def test_import_publishes_private_catalog_and_safe_provenance(tmp_path: Path) ->
     finally:
         connection.close()
 
+
+
+def test_provenance_privacy_ignores_timestamp_substrings_but_rejects_metadata_values(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "input" / "orders.csv"
+    manifest = {
+        "created_at": "2026-12-16T03:04:12.584Z",
+        "tool_version": "0.1.0",
+        "authorization": {"operator_attested": True},
+        "resources": [
+            {
+                "resource_id": "resource-0001",
+                "media_type": "text/csv",
+                "size_bytes": 29,
+                "sha256": "a" * 64,
+                "table_name": "source_0001",
+            }
+        ],
+        "schema_fingerprint": "b" * 64,
+        "tables": [
+            {
+                "resource_id": "resource-0001",
+                "table_name": "source_0001",
+                "row_count": 2,
+                "columns": [{"name": "amount", "data_type": "DOUBLE"}],
+            }
+        ],
+        "catalog": {"resource_id": "catalog-0001", "size_bytes": 4096, "sha256": "c" * 64},
+    }
+    assert "12.5" in json.dumps(manifest)
+    assert_provenance_privacy(manifest, source, ("12.5", "20.0"))
+
+    manifest["tables"][0]["sample_value"] = "12.5"
+    with pytest.raises(AssertionError, match="source value"):
+        assert_provenance_privacy(manifest, source, ("12.5", "20.0"))
 
 def test_import_refuses_existing_catalog_without_mutating_it(tmp_path: Path) -> None:
     root = tmp_path / "input"
