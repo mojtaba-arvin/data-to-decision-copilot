@@ -397,6 +397,13 @@ def _copies_fixture(tmp_path: Path, *, leave_pruned_pair: bool) -> tuple[
             if json.loads(path.read_text(encoding="utf-8")).get("rotation_id") == first_rotation
             and json.loads(path.read_text(encoding="utf-8")).get("journal_kind") == "evidence"
         )
+        trace_manifest = next(
+            path
+            for path in primary.rglob("*.manifest.json")
+            if json.loads(path.read_text(encoding="utf-8")).get("rotation_id") == first_rotation
+            and json.loads(path.read_text(encoding="utf-8")).get("journal_kind") == "decision_trace"
+        )
+        assert trace_manifest.parent == first_manifest.parent
         shutil.rmtree(first_manifest.parent)
 
     trust_directory = tmp_path / "anchor-trust"
