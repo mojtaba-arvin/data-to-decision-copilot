@@ -353,7 +353,7 @@ def verify_retained_prefix_pair(
 
 @dataclass(frozen=True, slots=True)
 class RetentionAnchorHead:
-    """Monotonic head identity held by an independent rollback-resistant guard."""
+    """Monotonic identity for the persisted current retention-anchor head."""
 
     generation: int
     sha256: str
@@ -364,7 +364,11 @@ class RetentionAnchorHead:
 
 
 class RetentionAnchorHeadGuard(Protocol):
-    """External monotonic state (for example HSM/KMS-backed or separately administered)."""
+    """Storage contract for durable monotonic anchor-head compare-and-swap.
+
+    Implementations may be local or independently administered. Only the latter
+    can add rollback resistance against a privileged local host administrator.
+    """
 
     def read_head(self) -> RetentionAnchorHead | None:
         """Return the independently protected current head."""
@@ -393,11 +397,12 @@ def publish_retention_anchor(
     trust_store: ArchiveTrustStore,
     provider: Ed25519KeyProvider,
 ) -> RetentionAnchorHead:
-    """Durably publish/read back an immutable anchor before advancing external head state.
+    """Durably publish/read back an immutable anchor before advancing its head state.
 
     The trust directory must be independent of every archive/surviving-copy root.
-    Anti-rollback depends on the supplied head guard being independently protected;
-    a local file-only guard is not sufficient.
+    A local file-backed guard provides durable CAS and restart safety but does
+    not resist a privileged host administrator rolling back the whole directory.
+    Stronger anti-rollback depends on an independently administered guard.
     """
     anchor = verify_retention_anchor(raw, trust_store=trust_store, provider=provider)
     supplied_root = Path(trust_directory)
@@ -475,7 +480,7 @@ def load_current_retention_anchor(
     trust_store: ArchiveTrustStore,
     provider: Ed25519KeyProvider,
 ) -> RetentionAnchor | None:
-    """Load only the immutable anchor selected by the independent monotonic head."""
+    """Load only the immutable anchor selected by the configured monotonic head."""
     root = Path(trust_directory)
     if not root.is_absolute() or root.is_symlink() or not root.is_dir():
         raise ValueError("retention anchor trust directory must be an existing absolute real directory")
