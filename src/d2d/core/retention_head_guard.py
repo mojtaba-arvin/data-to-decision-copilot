@@ -154,6 +154,9 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
             raise TypeError("replacement must be a RetentionAnchorHead")
         if expected is not None and not isinstance(expected, RetentionAnchorHead):
             raise TypeError("expected must be a RetentionAnchorHead or None")
+        required_generation = 1 if expected is None else expected.generation + 1
+        if replacement.generation != required_generation:
+            raise ValueError("replacement anchor-head generation must advance exactly once")
         self._validate_directory()
         with journal_write_lock(self.path):
             current = self._read_unlocked()
