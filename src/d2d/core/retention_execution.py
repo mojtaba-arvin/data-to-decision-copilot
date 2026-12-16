@@ -327,7 +327,7 @@ class LocalRetentionExecutionCoordinator:
                 requested_at_utc=requested_at_utc,
                 current_anchor=plan.current_identity,
                 next_anchor=plan.next_identity,
-                now=now_utc,
+                now_utc=now_utc,
             ),
         )
         if plan.review.primary_archive_root is None:
