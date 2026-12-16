@@ -941,7 +941,11 @@ def verify_anchor_aware_archive_copies(
 
     registry_document, registry_digest = _read_registry(registry_path)
     copies, require_devices, require_domains, minimum = _load_copies(registry_document)
-    _validate_independence(copies, require_devices=require_devices, require_domains=require_domains)
+    _validate_independence(
+        copies,
+        require_distinct_devices=require_devices,
+        require_distinct_failure_domains=require_domains,
+    )
     primary_matches = [copy for copy in copies if copy.placement_claim == "primary"]
     if len(primary_matches) != 1:
         raise ValueError("copy registry must contain exactly one primary archive")
@@ -1316,7 +1320,7 @@ def verify_anchor_aware_archive_copies(
         "segments_verified": segments_verified,
         "copies": copy_records,
     }
-    evidence_path = _publish_evidence(evidence_root, document, verification_id)
+    evidence_path = _publish_evidence(evidence_root, document, fault_injector=None)
     return AnchorAwareArchiveCopyVerificationReport(
         verification_id=verification_id,
         evidence_path=str(evidence_path),
