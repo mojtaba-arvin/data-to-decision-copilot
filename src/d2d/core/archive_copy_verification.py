@@ -960,13 +960,27 @@ def verify_anchor_aware_archive_copies(
         raise ValueError("verified surviving copies are below the configured minimum")
 
     evidence_root, _evidence_device = _secure_directory(evidence_directory, field="evidence_directory")
+    trust_root, _trust_device = _secure_directory(
+        trust_directory,
+        field="anchor trust directory",
+    )
+    if (
+        trust_root == evidence_root
+        or trust_root in evidence_root.parents
+        or evidence_root in trust_root.parents
+    ):
+        raise ValueError("anchor trust and copy evidence directories must be independent")
     for copy in copies:
-        if (
-            evidence_root == copy.archive_root
-            or copy.archive_root in evidence_root.parents
-            or evidence_root in copy.archive_root.parents
+        for protected_root, label in (
+            (evidence_root, "copy evidence"),
+            (trust_root, "anchor trust"),
         ):
-            raise ValueError("copy evidence directory must be outside every archive copy")
+            if (
+                protected_root == copy.archive_root
+                or copy.archive_root in protected_root.parents
+                or protected_root in copy.archive_root.parents
+            ):
+                raise ValueError(f"{label} directory must be outside every archive copy")
 
     timestamp = datetime.now(UTC) if now is None else now
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
