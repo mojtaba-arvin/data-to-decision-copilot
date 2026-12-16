@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -374,6 +375,17 @@ class LocalRetentionExecutionCoordinator:
                 "more than one pending intent exists; reconcile the journal and anchor chain before resuming",
             )
         intent = pending[0]
+        if not self.policy.automatic_deletion_enabled:
+            raise RetentionExecutionBlocked(
+                "automatic_deletion_disabled",
+                "the active policy does not permit resuming automatic deletion",
+            )
+        expires_at = datetime.fromisoformat(intent.plan_expires_at_utc.replace("Z", "+00:00"))
+        if expires_at <= now_utc:
+            raise RetentionExecutionBlocked(
+                "pending_intent_expired",
+                "the approved plan expired before deletion completed; a new approval is required",
+            )
         if (
             intent.policy_id != self.policy.policy_id
             or intent.policy_revision != self.policy.revision
@@ -535,7 +547,10 @@ class LocalRetentionExecutionCoordinator:
         primary = primary_copies[0]
         expected_copy_ids = {copy.copy_id for copy in intent.surviving_copies}
         survivors = [copy for copy in copies if copy.copy_id in expected_copy_ids]
-        if {copy.copy_id for copy in survivors} != expected_copy_ids:
+        if (
+            {copy.copy_id for copy in survivors} != expected_copy_ids
+            or len(survivors) != len(expected_copy_ids)
+        ):
             raise RetentionExecutionBlocked(
                 "pending_intent_survivor_inventory_changed",
                 "the configured recovery-copy inventory differs from the durable intent",
@@ -605,6 +620,18 @@ class LocalRetentionExecutionCoordinator:
             )
 
         root = primary.archive_root.resolve(strict=True)
+        primary_inventories = {
+            "evidence": discover_archive_inventory(
+                root,
+                journal_kind="evidence",
+                schema_version=EVIDENCE_SCHEMA_VERSION,
+            ),
+            "decision_trace": discover_archive_inventory(
+                root,
+                journal_kind="decision_trace",
+                schema_version=TRACE_SCHEMA_VERSION,
+            ),
+        }
         file_map: dict[str, tuple[Path, ...]] = {}
         for segment in intent.segments:
             relative_manifest, database_file = canonical_layout[(segment.kind, segment.segment_id)]
@@ -617,6 +644,34 @@ class LocalRetentionExecutionCoordinator:
             database_path = manifest_path.parent / database_file
             _assert_safe_archive_target(root, manifest_path)
             _assert_safe_archive_target(root, database_path)
+            primary_matches = [
+                entry
+                for entry in primary_inventories[segment.kind]
+                if entry[2] == segment.segment_id
+            ]
+            if len(primary_matches) > 1 or (
+                primary_matches
+                and (
+                    primary_matches[0][3] != database_path
+                    or primary_matches[0][4] != manifest_path
+                )
+            ):
+                raise RetentionExecutionBlocked(
+                    "primary_archive_segment_path_mismatch",
+                    f"the primary archive has a duplicate or relocated manifest for {segment.segment_id}",
+                )
+            database_matches = [
+                path
+                for path in root.rglob(database_file)
+                if path.is_file() or path.is_symlink()
+            ]
+            if database_matches and (
+                len(database_matches) != 1 or database_matches[0] != database_path
+            ):
+                raise RetentionExecutionBlocked(
+                    "primary_archive_database_path_mismatch",
+                    f"the primary archive has an orphaned or relocated database for {segment.segment_id}",
+                )
             file_map[segment.segment_id] = (database_path, manifest_path)
         return root, file_map
 
