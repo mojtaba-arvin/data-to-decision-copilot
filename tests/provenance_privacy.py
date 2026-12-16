@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 
 _STABLE_METADATA_FIELDS = (
@@ -17,7 +16,7 @@ _STABLE_METADATA_FIELDS = (
 
 
 def assert_provenance_privacy(
-    manifest: dict[str, Any],
+    manifest: dict[str, object],
     source_path: Path,
     source_values: tuple[str, ...],
 ) -> None:
