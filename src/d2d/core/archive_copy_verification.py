@@ -998,20 +998,6 @@ def verify_anchor_aware_archive_copies(
     copy_records: list[dict[str, Any]] = []
 
     for copy in copies:
-        if copy.placement_claim == "offsite_attested":
-            copy_records.append({
-                "copy_id": copy.copy_id,
-                "archive_root": str(copy.archive_root),
-                "failure_domain": copy.failure_domain,
-                "placement_claim": copy.placement_claim,
-                "verification_status": "excluded_unverified_offsite",
-                "full_history_verified": False,
-                "retained_prefix_verified": False,
-                "verified_at_utc": verified_at,
-                "prior_verification_evidence_sha256": None,
-            })
-            continue
-
         evidence_inventory = _discover_anchor_inventory(
             copy.archive_root,
             journal_kind="evidence",
@@ -1121,18 +1107,24 @@ def verify_anchor_aware_archive_copies(
             ):
                 raise ValueError("surviving Evidence/DecisionTrace rotation identities differ")
         segments_verified += len(evidence_inventory) + len(trace_inventory)
+        is_independent_survivor = copy.placement_claim != "offsite_attested"
         copy_records.append({
             "copy_id": copy.copy_id,
             "archive_root": str(copy.archive_root),
             "failure_domain": copy.failure_domain,
             "placement_claim": copy.placement_claim,
-            "verification_status": "full_history_and_retained_prefix_verified",
+            "verification_status": (
+                "full_history_and_retained_prefix_verified"
+                if is_independent_survivor
+                else "offsite_content_verified_not_independent"
+            ),
             "full_history_verified": True,
             "retained_prefix_verified": True,
+            "independent_survivor": is_independent_survivor,
             "full_history_segment_count": len(evidence_inventory) + len(trace_inventory),
             "retained_prefix_segment_count": len(evidence_suffix) + len(trace_suffix),
             "verified_at_utc": verified_at,
-            "prior_verification_evidence_sha256": anchor_prior_evidence[copy.copy_id],
+            "prior_verification_evidence_sha256": anchor_prior_evidence.get(copy.copy_id),
         })
 
     if primary_reports is None or primary_index is None:
@@ -1147,6 +1139,14 @@ def verify_anchor_aware_archive_copies(
             or inventory_orders[survivor.copy_id] != reference_order
         ):
             raise ValueError("surviving full-history inventories differ")
+    for offsite_copy in (
+        copy for copy in copies if copy.placement_claim == "offsite_attested"
+    ):
+        if (
+            inventories[offsite_copy.copy_id] != reference_inventory
+            or inventory_orders[offsite_copy.copy_id] != reference_order
+        ):
+            raise ValueError("offsite-attested full-history inventory differs from verified survivors")
 
     legacy_prefix_ids: list[str] = []
     unanchored_prefix_ids: list[str] = []
