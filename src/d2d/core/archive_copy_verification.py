@@ -16,8 +16,8 @@ from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.journal_restore import verify_paired_journal_archives
 from d2d.core.journal_quiescence import canonical_json
+from d2d.core.journal_restore import verify_paired_journal_archives
 from d2d.core.retention_anchors import verify_retained_prefix_pair, verify_retention_anchor
 
 COPY_REGISTRY_SCHEMA_VERSION = 1
