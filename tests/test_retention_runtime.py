@@ -69,7 +69,6 @@ def _fixture(now: datetime) -> tuple[Any, Any, Any, Any, Any]:
         document={
             "pair_id": old_id,
             "surviving_copies": [
-                {"copy_id": "primary", "failure_domain": "host-a", "verification_evidence_sha256": "d" * 64},
                 {"copy_id": "copy-b", "failure_domain": "host-b", "verification_evidence_sha256": "d" * 64},
                 {"copy_id": "copy-c", "failure_domain": "host-c", "verification_evidence_sha256": "d" * 64},
             ],
