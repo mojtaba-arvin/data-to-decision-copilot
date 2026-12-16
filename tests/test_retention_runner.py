@@ -183,8 +183,18 @@ def test_runner_rejects_legacy_manual_or_disabled_policy(
 @pytest.mark.parametrize(
     ("actor", "approval_reference", "deletion_id", "expected_code"),
     [
-        ("caller-chosen-actor", "caller-chosen-reference", "caller-chosen-id", "trusted_machine_actor_mismatch"),
-        ("machine-test", "caller-chosen-reference", "caller-chosen-id", "policy_authorized_audit_binding_mismatch"),
+        (
+            "caller-chosen-actor",
+            "caller-chosen-reference",
+            "caller-chosen-id",
+            "trusted_machine_actor_mismatch",
+        ),
+        (
+            "machine-test",
+            "caller-chosen-reference",
+            "caller-chosen-id",
+            "policy_authorized_audit_binding_mismatch",
+        ),
     ],
 )
 def test_coordinator_rejects_caller_supplied_identity_or_approval_as_authority(
