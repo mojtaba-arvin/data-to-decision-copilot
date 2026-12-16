@@ -71,7 +71,7 @@ def _maintenance_ack(
         "external_sqlite_writers_stopped": True,
         "automatic_restart_disabled": True,
     }
-    path.write_bytes(canonical_json(document) + b"\\n")
+    path.write_bytes(canonical_json(document) + b"\n")
     if os.name != "nt":
         path.chmod(0o600)
 
