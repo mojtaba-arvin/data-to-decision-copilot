@@ -593,9 +593,8 @@ jobs:
           manifest = json.loads(raw)
           assert manifest["authorization"]["operator_attested"] is True
           assert manifest["resources"][0]["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
-          assert "orders.csv" not in raw
-          assert str(source.parent.resolve()) not in raw
-          assert "12.5" not in raw and "20.0" not in raw
+          from tests.provenance_privacy import assert_provenance_privacy
+          assert_provenance_privacy(manifest, source, ("12.5", "20.0"))
           PY
           query_response="$(docker run --rm --network none --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
