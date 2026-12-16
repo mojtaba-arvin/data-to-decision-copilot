@@ -1166,8 +1166,8 @@ def verify_anchor_aware_archive_copies(
             record = reference_inventory[(kind, segment_id)]
             if (
                 record["rotation_id"] != pair_id
-                or record["first_sequence"] != journal_anchor.get("first_retained_sequence")
-                or record["last_sequence"] != journal_anchor.get("last_retained_sequence")
+                or record["first_sequence"] != journal_anchor.get("first_retained_first_sequence")
+                or record["last_sequence"] != journal_anchor.get("first_retained_last_sequence")
                 or record["first_previous_sha256"] != journal_anchor.get("first_previous_sha256")
                 or record["previous_manifest_sha256"] != journal_anchor.get("previous_manifest_sha256")
             ):
