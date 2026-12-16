@@ -148,7 +148,7 @@ def _append_trace(
     ).append(trace)
 
 
-def _two_rotation_archive(root: Path) -> tuple[Path, dict[str, dict[str, Any]]]:
+def _two_rotation_archive(root: Path) -> tuple[Path, dict[str, list[dict[str, Any]]]]:
     root.mkdir(parents=True)
     evidence = root / "evidence.sqlite"
     trace = root / "trace.sqlite"
@@ -379,7 +379,7 @@ def _registry(path: Path, primary: Path, secondary: Path, tertiary: Path) -> Pat
 
 
 def _copies_fixture(tmp_path: Path, *, leave_pruned_pair: bool) -> tuple[
-    Path, Path, Path, Path, Path, bytes, dict[str, dict[str, Any]]
+    Path, Path, Path, Path, Path, bytes, dict[str, list[dict[str, Any]]]
 ]:
     archive, paired = _two_rotation_archive(tmp_path / "source")
     primary = tmp_path / "primary"
