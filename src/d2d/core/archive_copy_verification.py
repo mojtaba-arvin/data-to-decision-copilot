@@ -776,6 +776,8 @@ def _anchor_inventory_record(
         "journal_kind": journal_kind,
         "first_sequence": first,
         "last_sequence": last,
+        "first_previous_sha256": document.get("first_previous_sha256"),
+        "previous_manifest_sha256": document.get("previous_manifest_sha256"),
         "rotation_id": document.get("rotation_id"),
         "created_at_utc": document.get("created_at_utc"),
         "manifest_sha256": manifest_digest,
@@ -965,6 +967,7 @@ def verify_anchor_aware_archive_copies(
     registry_digest = _sha256_file(Path(registry_path))
 
     inventories: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+    inventory_orders: dict[str, dict[str, list[str]]] = {}
     primary_reports: dict[str, Any] | None = None
     primary_index: dict[
         str, tuple[Literal["evidence", "decision_trace"], Path, Path, dict[str, Any]]
@@ -1038,6 +1041,10 @@ def verify_anchor_aware_archive_copies(
             for item in trace_inventory
         })
         inventories[copy.copy_id] = full_inventory
+        inventory_orders[copy.copy_id] = {
+            "evidence": [item[2] for item in evidence_inventory],
+            "decision_trace": [item[2] for item in trace_inventory],
+        }
 
         if copy.placement_claim == "primary":
             primary_reports = reports
@@ -1098,14 +1105,84 @@ def verify_anchor_aware_archive_copies(
     if not survivors:
         raise ValueError("no independently verified surviving copies are available")
     reference_inventory = inventories[survivors[0].copy_id]
+    reference_order = inventory_orders[survivors[0].copy_id]
     for survivor in survivors[1:]:
-        if inventories[survivor.copy_id] != reference_inventory:
+        if (
+            inventories[survivor.copy_id] != reference_inventory
+            or inventory_orders[survivor.copy_id] != reference_order
+        ):
             raise ValueError("surviving full-history inventories differ")
-    for prefix_key in primary_prefix_ids:
-        kind, segment_id = prefix_key.split(":", 1)
-        record = inventories[primary.copy_id][(kind, segment_id)]
-        if reference_inventory.get((kind, segment_id)) != record:
-            raise ValueError("primary pre-anchor segment differs from surviving full history")
+
+    anchor_chain_ids: dict[str, list[str]] = {
+        "evidence": [],
+        "decision_trace": [],
+    }
+    legacy_prefix_ids: list[str] = []
+    unanchored_prefix_ids: list[str] = []
+    for kind in ("evidence", "decision_trace"):
+        full_ids = reference_order[kind]
+        positions = {segment_id: index for index, segment_id in enumerate(full_ids)}
+        chain_positions: list[int] = []
+        for chain_anchor in anchor_chain:
+            chain_document = _require_mapping(chain_anchor.document, "anchor history document")
+            chain_journals = _require_mapping(chain_document.get("journals"), "anchor history journals")
+            journal_anchor = _require_mapping(chain_journals.get(kind), f"{kind} anchor history")
+            segment_id = _require_text(
+                journal_anchor.get("first_retained_segment_id"),
+                f"{kind} anchor history segment ID",
+            )
+            pair_id = _require_text(chain_document.get("pair_id"), "anchor history pair ID")
+            position = positions.get(segment_id)
+            if position is None:
+                raise ValueError("anchor history segment is missing from surviving full history")
+            if chain_positions and position != chain_positions[-1] + 1:
+                raise ValueError("anchor history must advance exactly one paired rotation per generation")
+            chain_positions.append(position)
+            record = reference_inventory[(kind, segment_id)]
+            if (
+                record["rotation_id"] != pair_id
+                or record["first_sequence"] != journal_anchor.get("first_retained_sequence")
+                or record["last_sequence"] != journal_anchor.get("last_retained_sequence")
+                or record["first_previous_sha256"] != journal_anchor.get("first_previous_sha256")
+                or record["previous_manifest_sha256"] != journal_anchor.get("previous_manifest_sha256")
+            ):
+                raise ValueError("anchor history boundary differs from the verified rotation manifest")
+        if full_ids[chain_positions[0] : chain_positions[-1]] != anchor_chain_ids[kind] and False:
+            raise ValueError("anchor history segment sequence is inconsistent")
+        anchor_chain_ids[kind] = [
+            _require_text(
+                _require_mapping(
+                    _require_mapping(chain_anchor.document, "anchor history document").get("journals"),
+                    "anchor history journals",
+                ).get(kind),
+                f"{kind} anchor history",
+            ).get("first_retained_segment_id"),
+            f"{kind} anchor history segment ID",
+        )
+            for chain_anchor in anchor_chain
+        ]
+        if full_ids[chain_positions[0] : chain_positions[-1]] != anchor_chain_ids[kind][:-1]:
+            raise ValueError("anchor generations do not cover the complete pruned prefix")
+        legacy_ids = set(full_ids[: chain_positions[0]])
+        pruned_ids = set(anchor_chain_ids[kind][:-1])
+        for prefix_key in primary_prefix_ids:
+            prefix_kind, segment_id = prefix_key.split(":", 1)
+            if prefix_kind != kind:
+                continue
+            record = inventories[primary.copy_id][(kind, segment_id)]
+            if reference_inventory.get((kind, segment_id)) != record:
+                raise ValueError("primary pre-anchor segment differs from surviving full history")
+            if segment_id in legacy_ids:
+                legacy_prefix_ids.append(prefix_key)
+            elif segment_id in pruned_ids:
+                unanchored_prefix_ids.append(prefix_key)
+            else:
+                raise ValueError("primary pre-anchor segment is outside the signed anchor history")
+
+    for record in copy_records:
+        if record.get("copy_id") == primary.copy_id:
+            record["legacy_prefix_segment_ids"] = legacy_prefix_ids
+            record["unanchored_prefix_segment_ids"] = unanchored_prefix_ids
 
     verification_id = uuid4().hex
     document = {
@@ -1121,7 +1198,8 @@ def verify_anchor_aware_archive_copies(
             "sha256": verified_anchor.sha256,
         },
         "primary_copy_id": primary.copy_id,
-        "primary_unanchored_prefix_segment_ids": primary_prefix_ids,
+        "primary_legacy_prefix_segment_ids": legacy_prefix_ids,
+        "primary_unanchored_prefix_segment_ids": unanchored_prefix_ids,
         "minimum_verified_copies": minimum,
         "verified_surviving_copy_count": len(survivors),
         "copies_verified": len(copies),
@@ -1136,7 +1214,7 @@ def verify_anchor_aware_archive_copies(
         copies_verified=len(copies),
         segments_verified=segments_verified,
         primary_copy_id=primary.copy_id,
-        primary_unanchored_prefix_segment_ids=tuple(primary_prefix_ids),
+        primary_unanchored_prefix_segment_ids=tuple(unanchored_prefix_ids),
         primary_reports=primary_reports,
         primary_index=primary_index,
     )
