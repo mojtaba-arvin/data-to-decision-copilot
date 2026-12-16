@@ -7,10 +7,6 @@ exact policy and reviewed plan. It does not provide a scheduler or remote API.
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
-import os
-import socket
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -21,6 +17,10 @@ from d2d.core.retention_execution import (
     RetentionExecutionBlocked,
 )
 from d2d.core.retention_executor import RetentionDeletionResult
+from d2d.core.retention_identity import (
+    local_machine_actor_id,
+    policy_authorized_audit_identifiers,
+)
 
 _PLAN_TTL = timedelta(minutes=5)
 
@@ -31,22 +31,6 @@ class RetentionPolicyRunResult:
 
     status: Literal["recovered", "executed"]
     results: tuple[RetentionDeletionResult, ...]
-
-
-def local_machine_actor_id() -> str:
-    """Derive a stable local actor from the current OS user and host identity.
-
-    This is a local trust boundary, not protection against a privileged host
-    administrator. Callers cannot authorize a run by passing an actor string.
-    """
-    uid = (
-        str(os.getuid())
-        if hasattr(os, "getuid")
-        else os.environ.get("USERNAME", "unknown")
-    )
-    host = socket.gethostname()
-    digest = hashlib.sha256(f"{uid}\0{host}".encode("utf-8")).hexdigest()
-    return f"machine-{digest}"
 
 
 def _now_utc() -> datetime:
@@ -86,7 +70,7 @@ class LocalRetentionPolicyRunner:
             )
 
         actor = local_machine_actor_id()
-        if not hmac.compare_digest(actor, policy.trusted_machine_actor_id):
+        if actor != policy.trusted_machine_actor_id:
             raise RetentionExecutionBlocked(
                 "trusted_machine_actor_mismatch",
                 "the current operating-system identity is not authorized by the retention policy",
@@ -97,17 +81,17 @@ class LocalRetentionPolicyRunner:
             plan_expires_at_utc=expires_at,
             now_utc=now,
         )
-        binding = hashlib.sha256(
-            (
-                f"policy-authorized\0{policy.policy_id}\0{policy.revision}\0"
-                f"{policy.sha256}\0{plan.plan_sha256}"
-            ).encode("utf-8")
-        ).hexdigest()
+        deletion_id, approval_reference = policy_authorized_audit_identifiers(
+            policy.policy_id,
+            policy.revision,
+            policy.sha256,
+            plan.plan_sha256,
+        )
         result = self.coordinator.execute(
             plan,
-            deletion_id=f"auto-{binding[:32]}",
+            deletion_id=deletion_id,
             actor=actor,
-            approval_reference=f"policy-auto-{binding}",
+            approval_reference=approval_reference,
             approved_plan_sha256=plan.plan_sha256,
             requested_at_utc=now.isoformat().replace("+00:00", "Z"),
             now_utc=now,
