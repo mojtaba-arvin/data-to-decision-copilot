@@ -310,7 +310,8 @@ def _write_anchor_chain(
         provider=provider,
         now=datetime(2027, 1, 1, 2, 0, tzinfo=UTC),
     )
-    first_path = trust_directory / f"anchor-1-{first.sha256}.json"
+    first_sha256 = hashlib.sha256(first.to_bytes()).hexdigest()
+    first_path = trust_directory / f"anchor-1-{first_sha256}.json"
     first_path.write_bytes(first.to_bytes())
     if os.name != "nt":
         first_path.chmod(0o600)
@@ -322,7 +323,7 @@ def _write_anchor_chain(
                 pair_id=evidence_second["rotation_id"],
                 evidence=evidence_second,
                 trace=trace_second,
-                previous_anchor_sha256=first.sha256,
+                previous_anchor_sha256=first_sha256,
                 last_pruned_evidence=(
                     evidence_first["last_sequence"],
                     evidence_first["last_entry_sha256"],
@@ -341,7 +342,8 @@ def _write_anchor_chain(
         provider=provider,
         now=datetime(2027, 1, 1, 2, 1, tzinfo=UTC),
     )
-    second_path = trust_directory / f"anchor-2-{second.sha256}.json"
+    second_sha256 = hashlib.sha256(second.to_bytes()).hexdigest()
+    second_path = trust_directory / f"anchor-2-{second_sha256}.json"
     second_path.write_bytes(second.to_bytes())
     if os.name != "nt":
         second_path.chmod(0o600)
