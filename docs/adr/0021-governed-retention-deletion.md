@@ -175,23 +175,16 @@ Issue #149 must add deterministic unit and fault-injection tests for:
 6. Reverification of the retained prefix and every required surviving copy
    before completion is reported.
 
-## Rollout boundary
+## Initial rollout proposal (historical)
 
-The first implementation may ship strict policy parsing, read-only candidate
-assessment, blocked eligibility reports, and fault-injection coverage while
-deletion remains unavailable. The policy assessor is metadata-only: callers
-must provide anchor and copy facts only after the #199/#194 verifiers have
-validated their source artifacts. It does not independently verify archives,
-anchors, or copy evidence. Its `deletion_permitted` result remains false until
-the repository-owned local head transition, executor, policy-defined approval
-protocol, and #149 crash-recovery acceptance are implemented and verified.
-An external anti-rollback guard is optional deployment-specific hardening,
-not a product prerequisite. No CI fixture or repository automation may
-fabricate operator approval or production qualification evidence.
-
-
-
-
+The original proposal limited the first increment to strict policy parsing,
+read-only candidate assessment, blocked eligibility reports, and fault-injection
+coverage. That rollout boundary was superseded by the accepted local execution
+protocol and its implementation, documented in
+[Local execution and restart recovery](#local-execution-and-restart-recovery-2026-12-16).
+Automatic deletion nevertheless remains disabled by default and is available
+only when an operator explicitly enables the versioned local policy and the
+embedding host supplies a valid approval for the exact unexpired plan.
 ## Superseding product boundary (2026-12-15)
 
 The original 2026-12-02 proposal treated an independently administered
