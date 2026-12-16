@@ -1188,6 +1188,19 @@ def verify_anchor_aware_archive_copies(
                     raise ValueError(
                         "anchor pruned boundary differs from the preceding signed rotation pair"
                     )
+            elif position > 0:
+                legacy_predecessor = reference_inventory[(kind, full_ids[position - 1])]
+                if (
+                    journal_anchor.get("last_pruned_sequence")
+                    != legacy_predecessor["last_sequence"]
+                    or journal_anchor.get("last_pruned_entry_sha256")
+                    != legacy_predecessor["last_entry_sha256"]
+                    or journal_anchor.get("last_pruned_manifest_sha256")
+                    != legacy_predecessor["manifest_sha256"]
+                ):
+                    raise ValueError(
+                        "genesis anchor boundary differs from the verified legacy prefix"
+                    )
 
         if full_ids[chain_positions[0] : chain_positions[-1]] != chain_segment_ids[:-1]:
             raise ValueError("anchor generations do not cover the complete pruned prefix")
