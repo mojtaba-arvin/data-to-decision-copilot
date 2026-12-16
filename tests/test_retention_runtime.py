@@ -104,6 +104,9 @@ def _fixture(now: datetime) -> tuple[Any, Any, Any, Any, Any]:
                 "manifest_sha256": item.manifest_sha256,
                 "first_sequence": item.first_sequence,
                 "last_sequence": item.last_sequence,
+                "first_previous_sha256": "1" * 64,
+                "previous_manifest_sha256": "2" * 64,
+                "last_entry_sha256": "3" * 64,
             },
         )
     copies = [
