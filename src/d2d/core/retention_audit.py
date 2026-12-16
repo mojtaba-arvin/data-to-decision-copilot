@@ -460,6 +460,165 @@ class RetentionDeletionJournal:
             ).fetchall()
         return tuple(str(row["deletion_id"]) for row in rows)
 
+    def _intent_from_payload(
+        self,
+        deletion_id: str,
+        payload: object,
+    ) -> RetentionDeletionIntent:
+        if not isinstance(payload, dict):
+            raise ValueError("retention intent payload must be an object")
+        document = cast(dict[str, object], payload)
+        expected_fields = {
+            "pair_id",
+            "policy_id",
+            "policy_revision",
+            "policy_sha256",
+            "plan_sha256",
+            "payload_schema_version",
+            "current_anchor",
+            "next_anchor",
+            "actor",
+            "approval_reference",
+            "requested_at_utc",
+            "plan_expires_at_utc",
+            "segments",
+            "surviving_copies",
+        }
+        if set(document) != expected_fields:
+            raise ValueError("retention intent payload fields are incomplete or unexpected")
+        payload_version = document["payload_schema_version"]
+        if (
+            isinstance(payload_version, bool)
+            or not isinstance(payload_version, int)
+            or payload_version != RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION
+        ):
+            raise ValueError(
+                "legacy pending intent cannot be rehydrated safely; re-approval is required"
+            )
+
+        def required_text(value: object, field: str) -> str:
+            if not isinstance(value, str):
+                raise ValueError(f"retention intent {field} must be a string")
+            return value
+
+        revision = document["policy_revision"]
+        if isinstance(revision, bool) or not isinstance(revision, int):
+            raise ValueError("retention intent policy_revision must be an integer")
+
+        raw_segments = document["segments"]
+        if not isinstance(raw_segments, list):
+            raise ValueError("retention intent segment list is invalid")
+        segments: list[RetentionSegmentRef] = []
+        for raw_segment in raw_segments:
+            if not isinstance(raw_segment, dict):
+                raise ValueError("retention intent segment entry is invalid")
+            item = cast(dict[str, object], raw_segment)
+            kind = required_text(item.get("kind"), "segment kind")
+            if kind not in {"evidence", "decision_trace"}:
+                raise ValueError("retention intent segment kind is unsupported")
+            sequence_start = item.get("sequence_start")
+            sequence_end = item.get("sequence_end")
+            if (
+                isinstance(sequence_start, bool)
+                or not isinstance(sequence_start, int)
+                or isinstance(sequence_end, bool)
+                or not isinstance(sequence_end, int)
+            ):
+                raise ValueError("retention intent segment sequence range is invalid")
+            segments.append(
+                RetentionSegmentRef(
+                    kind=cast(Literal["evidence", "decision_trace"], kind),
+                    segment_id=required_text(item.get("segment_id"), "segment_id"),
+                    sha256=required_text(item.get("sha256"), "segment sha256"),
+                    sequence_start=sequence_start,
+                    sequence_end=sequence_end,
+                )
+            )
+
+        raw_copies = document["surviving_copies"]
+        if not isinstance(raw_copies, list):
+            raise ValueError("retention intent surviving-copy list is invalid")
+        copies: list[RetentionSurvivingCopy] = []
+        for raw_copy in raw_copies:
+            if not isinstance(raw_copy, dict):
+                raise ValueError("retention intent surviving-copy entry is invalid")
+            item = cast(dict[str, object], raw_copy)
+            copies.append(
+                RetentionSurvivingCopy(
+                    copy_id=required_text(item.get("copy_id"), "copy_id"),
+                    failure_domain=required_text(item.get("failure_domain"), "failure_domain"),
+                    verification_sha256=required_text(
+                        item.get("verification_sha256"),
+                        "verification_sha256",
+                    ),
+                    verified_at_utc=required_text(
+                        item.get("verified_at_utc"),
+                        "verified_at_utc",
+                    ),
+                )
+            )
+
+        return RetentionDeletionIntent(
+            deletion_id=deletion_id,
+            pair_id=required_text(document["pair_id"], "pair_id"),
+            policy_id=required_text(document["policy_id"], "policy_id"),
+            policy_revision=revision,
+            policy_sha256=required_text(document["policy_sha256"], "policy_sha256"),
+            plan_sha256=required_text(document["plan_sha256"], "plan_sha256"),
+            current_anchor=RetentionAnchorIdentity.from_document(document["current_anchor"]),
+            next_anchor=RetentionAnchorIdentity.from_document(document["next_anchor"]),
+            actor=required_text(document["actor"], "actor"),
+            approval_reference=required_text(document["approval_reference"], "approval_reference"),
+            requested_at_utc=required_text(document["requested_at_utc"], "requested_at_utc"),
+            plan_expires_at_utc=required_text(
+                document["plan_expires_at_utc"],
+                "plan_expires_at_utc",
+            ),
+            segments=tuple(segments),
+            surviving_copies=tuple(copies),
+        )
+
+    def load_intent(self, deletion_id: str) -> RetentionDeletionIntent:
+        """Load one exact, restart-recoverable v3 intent after verifying the journal."""
+        _identifier(deletion_id, "deletion_id")
+        report = self.verify()
+        if not report.valid:
+            raise ValueError(report.error or "retention audit journal verification failed")
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT payload_json FROM retention_audit "
+                "WHERE deletion_id = ? AND event_type = 'intent'",
+                (deletion_id,),
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"retention deletion intent not found: {deletion_id}")
+        try:
+            payload = json.loads(str(row["payload_json"]))
+        except json.JSONDecodeError as exc:
+            raise ValueError("retention intent payload is not valid JSON") from exc
+        return self._intent_from_payload(deletion_id, payload)
+
+    def pending_intents(self) -> tuple[RetentionDeletionIntent, ...]:
+        """Load all pending v3 intents; legacy pending payloads fail closed."""
+        report = self.verify()
+        if not report.valid:
+            raise ValueError(report.error or "retention audit journal verification failed")
+        if not report.pending_deletion_ids:
+            return ()
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT deletion_id, payload_json FROM retention_audit "
+                "WHERE event_type = 'intent' ORDER BY sequence"
+            ).fetchall()
+        payloads = {
+            str(row["deletion_id"]): json.loads(str(row["payload_json"]))
+            for row in rows
+        }
+        return tuple(
+            self._intent_from_payload(deletion_id, payloads[deletion_id])
+            for deletion_id in report.pending_deletion_ids
+        )
+
     def verify(self) -> RetentionAuditReport:
         """Verify SQLite integrity, schema version, event pairing, and hash chain."""
         with self._lock:
