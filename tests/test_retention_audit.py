@@ -59,11 +59,13 @@ def _intent() -> RetentionDeletionIntent:
                 copy_id="copy-a",
                 failure_domain="host-a",
                 verification_sha256="d" * 64,
+                verified_at_utc="2026-12-03T09:55:00Z",
             ),
             RetentionSurvivingCopy(
                 copy_id="copy-b",
                 failure_domain="host-b",
                 verification_sha256="e" * 64,
+                verified_at_utc="2026-12-03T09:50:00Z",
             ),
         ),
     )
@@ -91,6 +93,8 @@ def test_intent_is_durable_idempotent_and_recoverable_as_pending(tmp_path: Path)
         assert report.valid is True
         assert report.records_checked == 1
         assert report.pending_deletion_ids == ("delete-pair-001",)
+        assert journal.load_intent("delete-pair-001") == _intent()
+        assert journal.pending_intents() == (_intent(),)
     finally:
         journal.close()
 
@@ -150,7 +154,7 @@ def test_legacy_intent_remains_auditable_but_cannot_be_completed(tmp_path: Path)
         report = journal.verify()
         assert report.valid
         assert report.pending_deletion_ids == ("legacy-delete-001",)
-        with pytest.raises(ValueError, match="anchor identity binding"):
+        with pytest.raises(ValueError, match="restart-safe copy evidence timestamps"):
             journal.record_completion(
                 RetentionDeletionCompletion(
                     deletion_id="legacy-delete-001",
