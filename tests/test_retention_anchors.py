@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 
 from d2d.core.archive_signatures import ArchiveTrustStore, TrustedArchiveKey
-from d2d.core.retention_head_guard import FileRetentionAnchorHeadGuard
 from d2d.core.retention_anchors import (
     RetentionAnchor,
     RetentionAnchorEnvelope,
@@ -21,6 +20,7 @@ from d2d.core.retention_anchors import (
     verify_retained_prefix_pair,
     verify_retention_anchor,
 )
+from d2d.core.retention_head_guard import FileRetentionAnchorHeadGuard
 
 
 class _TestProvider:
