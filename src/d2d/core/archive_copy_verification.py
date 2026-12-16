@@ -714,7 +714,12 @@ def _discover_anchor_inventory(
             raise ValueError("archive manifest has an unsupported journal kind")
         if kind != journal_kind:
             continue
-        if document.get("schema_version") != schema_version:
+        document_schema = document.get("schema_version")
+        if (
+            isinstance(document_schema, bool)
+            or not isinstance(document_schema, int)
+            or document_schema != schema_version
+        ):
             raise ValueError("archive segment schema version mismatch")
         first = document.get("first_sequence")
         last = document.get("last_sequence")
@@ -834,10 +839,10 @@ def _load_anchor_chain(
     trust_store: Any,
     provider: Any,
 ) -> list[Any]:
-    supplied_root = Path(trust_directory)
-    if supplied_root.is_symlink() or not supplied_root.is_dir():
-        raise ValueError("anchor trust directory must be an existing real directory")
-    root = supplied_root.resolve(strict=True)
+    root, _trust_device = _secure_directory(
+        trust_directory,
+        field="anchor trust directory",
+    )
     current = verify_retention_anchor(
         current_anchor_raw,
         trust_store=trust_store,
