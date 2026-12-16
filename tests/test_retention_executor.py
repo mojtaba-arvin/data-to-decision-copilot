@@ -146,6 +146,32 @@ def test_policy_enabled_executor_deletes_exact_complete_pair_and_audits(tmp_path
         journal.close()
 
 
+def test_completed_deletion_retry_remains_idempotent_after_expiry_and_policy_change(
+    tmp_path: Path,
+) -> None:
+    now, _root, policy, candidate, intent, journal, executor, _paths = _setup(tmp_path)
+    try:
+        first = executor.execute(policy, candidate, intent, now_utc=now)
+        assert first.already_completed is False
+
+        disabled = RetentionPolicy.from_document({
+            **policy.to_document(),
+            "automatic_deletion_enabled": False,
+        })
+        retry = executor.execute(
+            disabled,
+            candidate,
+            intent,
+            now_utc=now + timedelta(minutes=20),
+        )
+        assert retry.already_completed is True
+        assert retry.deleted_segment_ids == first.deleted_segment_ids
+        assert journal.pending_deletion_ids() == ()
+        assert journal.verify().valid is True
+    finally:
+        journal.close()
+
+
 def test_disabled_policy_never_deletes_files(tmp_path: Path) -> None:
     now, _root, policy, candidate, intent, journal, executor, paths = _setup(tmp_path)
     disabled = RetentionPolicy.from_document({
