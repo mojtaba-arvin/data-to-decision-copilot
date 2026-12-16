@@ -370,6 +370,8 @@ def test_pending_intent_survives_close_and_reopen(tmp_path: Path) -> None:
         assert report.valid is True
         assert report.records_checked == 1
         assert report.pending_deletion_ids == ("delete-pair-001",)
+        assert recovered.load_intent("delete-pair-001") == _intent()
+        assert recovered.pending_intents() == (_intent(),)
     finally:
         recovered.close()
 
