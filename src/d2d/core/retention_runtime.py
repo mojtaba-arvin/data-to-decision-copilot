@@ -516,6 +516,7 @@ def review_oldest_retention_candidate(
                 copy_registry_path,
                 evidence_root,
                 anchor_raw,
+                trust_directory=anchor_path.parent,
                 trust_store=trust_store,
                 provider=provider,
                 now=now,
