@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import stat
 import tempfile
+from pathlib import Path
 from typing import Any, cast
 
 from d2d.core.journal_lock import journal_write_lock
