@@ -16,6 +16,7 @@ from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.journal_chain import GENESIS
 from d2d.core.journal_quiescence import canonical_json
 from d2d.core.journal_restore import verify_paired_journal_archives
 from d2d.core.retention_anchors import verify_retained_prefix_pair, verify_retention_anchor
@@ -1201,6 +1202,12 @@ def verify_anchor_aware_archive_copies(
                     raise ValueError(
                         "genesis anchor boundary differs from the verified legacy prefix"
                     )
+            elif (
+                journal_anchor.get("last_pruned_sequence") != 0
+                or journal_anchor.get("last_pruned_entry_sha256") != GENESIS
+                or journal_anchor.get("last_pruned_manifest_sha256") != GENESIS
+            ):
+                raise ValueError("genesis anchor boundary differs from the journal genesis")
 
         if full_ids[chain_positions[0] : chain_positions[-1]] != chain_segment_ids[:-1]:
             raise ValueError("anchor generations do not cover the complete pruned prefix")
