@@ -200,7 +200,9 @@ the closed/not-planned status of #207:
 
 This superseding decision changes the implementation boundary, not the safety predicates. The local coordinator and crash/restart integration are now implemented by Issue #420 / PR #428, but #149 remains open until every parent product, governance, operational, and release acceptance criterion is independently verified.
 
-## Implemented read-only approval binding increment (2026-12-04)
+The following subsections record earlier implementation increments. Statements that no executor or deletion path existed describe those historical checkpoints and are superseded by the current local execution section at the end of this ADR.
+
+## Historical checkpoint: read-only approval binding (2026-12-04)
 
 The current policy/intent preparation path computes a canonical plan digest over
 the policy digest, paired candidate identity and review flags, exact Evidence
@@ -233,7 +235,7 @@ identities and an executor/reconciliation state machine. Destructive deletion
 remains unavailable and disabled.
 
 
-## Read-only current/next anchor identity binding increment (2026-12-06)
+## Historical checkpoint: current/next anchor identity binding (2026-12-06)
 
 New retention intents now bind both the independently verified current anchor
 identity and the planned next retained-prefix anchor identity (anchor ID,
@@ -252,7 +254,7 @@ invalid for a new v2 intent and must be reissued against the anchor-bound digest
 no automatic approval migration or fallback is permitted.
 
 
-## Mixed retained-prefix and full-history copy verification (2026-12-16)
+## Historical checkpoint: mixed retained-prefix and full-history copy verification (2026-12-16)
 
 The read-only review path distinguishes the working primary archive from redundant recovery copies:
 
