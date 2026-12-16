@@ -3,13 +3,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 import d2d.core.retention_execution as retention_execution
 from d2d.core.retention_anchors import RetentionAnchorHead
-from d2d.core.retention_audit import RetentionAnchorIdentity, RetentionSegmentRef
+from d2d.core.retention_audit import RetentionAnchorIdentity, RetentionDeletionIntent, RetentionSegmentRef
 from d2d.core.retention_policy import (
     RETENTION_POLICY_SCHEMA_VERSION,
     RetentionCandidate,
@@ -118,16 +118,33 @@ class _HeadGuard:
     def read_head(self) -> RetentionAnchorHead:
         return self.head
 
+    def compare_and_swap(
+        self,
+        expected: RetentionAnchorHead,
+        replacement: RetentionAnchorHead,
+    ) -> bool:
+        if self.head != expected:
+            return False
+        self.head = replacement
+        return True
+
 
 class _Journal:
     def verify(self) -> SimpleNamespace:
         return SimpleNamespace(valid=True)
 
-    def pending_intents(self) -> tuple[()]:
+    def pending_intents(self) -> tuple[RetentionDeletionIntent, ...]:
         return ()
 
     def has_event(self, _deletion_id: str, _event_type: str) -> bool:
         return False
+
+
+def _fixed(value: Any) -> Any:
+    def replacement(*_args: Any, **_kwargs: Any) -> Any:
+        return value
+
+    return replacement
 
 
 def _coordinator(
@@ -148,10 +165,10 @@ def _coordinator(
         copy_registry_path=registry_path,
         copy_evidence_directory=evidence_directory,
         trust_directory=trust_directory,
-        trust_store=object(),
-        provider=object(),
-        head_guard=head_guard or _HeadGuard(RetentionAnchorHead(1, "a" * 64)),
-        journal=journal or _Journal(),
+        trust_store=cast(Any, object()),
+        provider=cast(Any, object()),
+        head_guard=cast(Any, head_guard or _HeadGuard(RetentionAnchorHead(1, "a" * 64))),
+        journal=cast(Any, journal or _Journal()),
         signing_key_id="test-key",
     )
 
@@ -194,24 +211,16 @@ def test_preview_binds_candidate_to_current_and_next_anchor(
         ),
     )
     monkeypatch.setattr(
-        retention_execution,
-        "load_current_retention_anchor",
-        lambda **_kwargs: current_anchor,
+        retention_execution, "load_current_retention_anchor", _fixed(current_anchor)
     )
     monkeypatch.setattr(
-        retention_execution,
-        "review_oldest_retention_candidate",
-        lambda *_args, **_kwargs: review,
+        retention_execution, "review_oldest_retention_candidate", _fixed(review)
     )
     monkeypatch.setattr(
-        retention_execution,
-        "build_next_retention_anchor",
-        lambda *_args, **_kwargs: next_anchor,
+        retention_execution, "build_next_retention_anchor", _fixed(next_anchor)
     )
     monkeypatch.setattr(
-        retention_execution,
-        "retention_candidate_plan_sha256",
-        lambda *_args, **_kwargs: "f" * 64,
+        retention_execution, "retention_candidate_plan_sha256", _fixed("f" * 64)
     )
     coordinator = _coordinator(
         policy,
@@ -244,16 +253,12 @@ def test_preview_surfaces_pre_anchor_reconciliation_blocker(
         evidence_sha256="b" * 64,
     )
     monkeypatch.setattr(
-        retention_execution,
-        "load_current_retention_anchor",
-        lambda **_kwargs: current_anchor,
+        retention_execution, "load_current_retention_anchor", _fixed(current_anchor)
     )
     monkeypatch.setattr(
         retention_execution,
         "review_oldest_retention_candidate",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            blockers=("pre_anchor_segments_require_intent_recovery",)
-        ),
+        _fixed(SimpleNamespace(blockers=("pre_anchor_segments_require_intent_recovery",))),
     )
     coordinator = _coordinator(
         policy,
@@ -308,9 +313,9 @@ def test_execute_publishes_and_reads_back_anchor_before_executor(
     current_identity = _identity(current_anchor)
     next_identity = _identity(next_anchor)
     plan = retention_execution.RetentionExecutionPlan(
-        review=review,
-        current_anchor=current_anchor,
-        next_anchor=next_anchor,
+        review=cast(Any, review),
+        current_anchor=cast(Any, current_anchor),
+        next_anchor=cast(Any, next_anchor),
         current_identity=current_identity,
         next_identity=next_identity,
         plan_expires_at_utc=(now + timedelta(hours=1)).isoformat(),
@@ -351,28 +356,26 @@ def test_execute_publishes_and_reads_back_anchor_before_executor(
             return result
 
     monkeypatch.setattr(
-        retention_execution,
-        "retention_candidate_plan_sha256",
-        lambda *_args, **_kwargs: "f" * 64,
+        retention_execution, "retention_candidate_plan_sha256", _fixed("f" * 64)
     )
     monkeypatch.setattr(retention_execution, "prepare_retention_deletion_intent", fake_prepare)
     monkeypatch.setattr(
         retention_execution,
         "load_archive_copy_entries",
-        lambda _path: (SimpleNamespace(archive_root=archive_root),),
+        _fixed((SimpleNamespace(archive_root=archive_root),)),
     )
     monkeypatch.setattr(
         retention_execution,
         "sign_retention_anchor",
-        lambda *_args, **_kwargs: SimpleNamespace(to_bytes=lambda: b"signed-anchor"),
+        _fixed(SimpleNamespace(to_bytes=lambda: b"signed-anchor")),
     )
     monkeypatch.setattr(retention_execution, "publish_retention_anchor", fake_publish)
     monkeypatch.setattr(
-        retention_execution,
-        "load_current_retention_anchor",
-        lambda **_kwargs: next_anchor,
+        retention_execution, "load_current_retention_anchor", _fixed(next_anchor)
     )
-    monkeypatch.setattr(retention_execution, "RetentionDeletionExecutor", FakeExecutor)
+    monkeypatch.setattr(
+        retention_execution, "RetentionDeletionExecutor", cast(Any, FakeExecutor)
+    )
 
     actual = coordinator.execute(
         plan,
@@ -404,16 +407,12 @@ def test_resume_without_intent_surfaces_anchor_reconciliation(
         evidence_sha256="d" * 64,
     )
     monkeypatch.setattr(
-        retention_execution,
-        "load_current_retention_anchor",
-        lambda **_kwargs: current_anchor,
+        retention_execution, "load_current_retention_anchor", _fixed(current_anchor)
     )
     monkeypatch.setattr(
         retention_execution,
         "review_oldest_retention_candidate",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            blockers=("pre_anchor_segments_require_intent_recovery",)
-        ),
+        _fixed(SimpleNamespace(blockers=("pre_anchor_segments_require_intent_recovery",))),
     )
     coordinator = _coordinator(
         policy,
@@ -455,8 +454,10 @@ def test_pending_candidate_rehydrates_from_signed_pair_snapshot(tmp_path: Path) 
         current_anchor=current_identity,
         next_anchor=next_identity,
     )
-    intent = prepare_retention_deletion_intent(
-        policy,
+    intent = cast(
+        RetentionDeletionIntent,
+        prepare_retention_deletion_intent(
+            policy,
         candidate,
         segments=segments,
         deletion_id="delete-001",
@@ -466,14 +467,15 @@ def test_pending_candidate_rehydrates_from_signed_pair_snapshot(tmp_path: Path) 
         plan_expires_at_utc=expires,
         requested_at_utc=now.isoformat(),
         current_anchor=current_identity,
-        next_anchor=next_identity,
-        now=now,
+            next_anchor=next_identity,
+            now_utc=now,
+        ),
     )
     coordinator = _coordinator(policy, tmp_path)
     anchor_report = SimpleNamespace(
         previous_anchor_pair_created_at_utc=candidate.created_at_utc,
     )
 
-    recovered = coordinator._candidate_from_intent(intent, anchor_report)
+    recovered = coordinator.candidate_from_intent(intent, anchor_report)
 
     assert recovered == candidate
