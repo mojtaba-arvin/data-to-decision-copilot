@@ -38,6 +38,23 @@ JsonObject = dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
+class RetentionAnchorSegmentMetadata:
+    """Manifest identity needed to construct the next signed paired anchor."""
+
+    kind: Literal["evidence", "decision_trace"]
+    segment_id: str
+    rotation_id: str
+    created_at_utc: str
+    first_sequence: int
+    last_sequence: int
+    first_previous_sha256: str
+    previous_manifest_sha256: str
+    last_entry_sha256: str
+    manifest_sha256: str
+    database_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
 class RetentionRuntimeReview:
     """Verified review result for the oldest deletable paired archive generation."""
 
@@ -50,6 +67,10 @@ class RetentionRuntimeReview:
     segment_files: tuple[tuple[str, tuple[Path, ...]], ...]
     copy_evidence_path: Path | None
     copy_evidence_sha256: str | None
+    next_pair: tuple[
+        RetentionAnchorSegmentMetadata,
+        RetentionAnchorSegmentMetadata,
+    ] | None = None
 
 
 def _utc_now(value: datetime) -> datetime:
@@ -432,6 +453,54 @@ def build_retention_review_from_verified_metadata(
         )
         files.append((metadata.segment_id, (database, manifest)))
 
+    next_evidence_item = indexed.get(next_evidence.segment_id)
+    next_trace_item = indexed.get(next_trace.segment_id)
+    if next_evidence_item is None or next_trace_item is None:
+        return RetentionRuntimeReview(
+            None, None, ("successor_segment_artifact_missing",), (), anchor_identity,
+            primary_root, (), evidence_path, evidence_digest,
+        )
+    next_pair: list[RetentionAnchorSegmentMetadata] = []
+    for kind, metadata, item in (
+        ("evidence", next_evidence, next_evidence_item),
+        ("decision_trace", next_trace, next_trace_item),
+    ):
+        document = item[3]
+        required_text_fields = (
+            "first_previous_sha256",
+            "previous_manifest_sha256",
+            "last_entry_sha256",
+            "database_sha256",
+        )
+        values = [document.get(field) for field in required_text_fields]
+        if (
+            metadata.rotation_id is None
+            or metadata.created_at_utc is None
+            or any(not isinstance(value, str) for value in values)
+            or document.get("manifest_sha256") != metadata.manifest_sha256
+            or document.get("first_sequence") != metadata.first_sequence
+            or document.get("last_sequence") != metadata.last_sequence
+        ):
+            return RetentionRuntimeReview(
+                None, None, ("successor_segment_manifest_identity_mismatch",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        next_pair.append(
+            RetentionAnchorSegmentMetadata(
+                kind=cast(Literal["evidence", "decision_trace"], kind),
+                segment_id=metadata.segment_id,
+                rotation_id=metadata.rotation_id,
+                created_at_utc=metadata.created_at_utc,
+                first_sequence=metadata.first_sequence,
+                last_sequence=metadata.last_sequence,
+                first_previous_sha256=cast(str, values[0]),
+                previous_manifest_sha256=cast(str, values[1]),
+                last_entry_sha256=cast(str, values[2]),
+                manifest_sha256=metadata.manifest_sha256,
+                database_sha256=cast(str, values[3]),
+            )
+        )
+
     blockers = tuple(dict.fromkeys((*assessment.blockers, *assessment.execution_blockers)))
     return RetentionRuntimeReview(
         candidate=candidate,
@@ -443,6 +512,7 @@ def build_retention_review_from_verified_metadata(
         segment_files=tuple(files),
         copy_evidence_path=evidence_path,
         copy_evidence_sha256=evidence_digest,
+        next_pair=(next_pair[0], next_pair[1]),
     )
 
 
