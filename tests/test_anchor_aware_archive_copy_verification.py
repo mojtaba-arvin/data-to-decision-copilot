@@ -10,8 +10,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 from d2d.core.archive_copy_verification import verify_anchor_aware_archive_copies
 from d2d.core.archive_signatures import ArchiveTrustStore, TrustedArchiveKey
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
@@ -160,7 +158,6 @@ def _two_rotation_archive(root: Path) -> tuple[Path, dict[str, dict[str, Any]]]:
     backup_paired_journals(evidence, trace, archive)
 
     acknowledgement = root / "maintenance-ack.json"
-    rotations: list[datetime] = []
     base = datetime(2026, 12, 16, 1, 0, tzinfo=UTC)
     for ordinal in (1, 2):
         evidence_checkpoint, trace_checkpoint = load_verified_trusted_checkpoints(
@@ -195,7 +192,6 @@ def _two_rotation_archive(root: Path) -> tuple[Path, dict[str, dict[str, Any]]]:
             now=rotation_time,
             process_provider=lambda: [],
         )
-        rotations.append(rotation_time)
 
     manifests: dict[str, list[dict[str, Any]]] = {
         "evidence": [],
@@ -414,7 +410,7 @@ def _copies_fixture(tmp_path: Path, *, leave_pruned_pair: bool) -> tuple[
 def test_anchor_aware_verification_accepts_pruned_primary_and_legacy_prefix(
     tmp_path: Path,
 ) -> None:
-    registry, evidence_directory, trust_directory, primary, _secondary, anchor_raw, paired = (
+    registry, evidence_directory, trust_directory, _primary, _secondary, anchor_raw, paired = (
         _copies_fixture(tmp_path, leave_pruned_pair=False)
     )
     report = verify_anchor_aware_archive_copies(
