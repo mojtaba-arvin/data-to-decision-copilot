@@ -18,7 +18,7 @@ def local_machine_actor_id() -> str:
         else os.environ.get("USERNAME", "unknown")
     )
     host = socket.gethostname()
-    digest = hashlib.sha256(f"{uid}\0{host}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{uid}\0{host}".encode()).hexdigest()
     return f"machine-{digest}"
 
 
@@ -33,6 +33,6 @@ def policy_authorized_audit_identifiers(
         (
             f"policy-authorized\0{policy_id}\0{policy_revision}\0"
             f"{policy_sha256}\0{plan_sha256}"
-        ).encode("utf-8")
+        ).encode()
     ).hexdigest()
     return f"auto-{binding[:32]}", f"policy-auto-{binding}"
