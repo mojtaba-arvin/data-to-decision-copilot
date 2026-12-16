@@ -15,7 +15,6 @@ from typing import Any, cast
 from d2d.core.journal_lock import journal_write_lock
 from d2d.core.retention_anchors import RetentionAnchorHead, RetentionAnchorHeadGuard
 
-
 _SCHEMA_VERSION = 1
 
 
