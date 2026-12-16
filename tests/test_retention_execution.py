@@ -9,7 +9,11 @@ import pytest
 
 import d2d.core.retention_execution as retention_execution
 from d2d.core.retention_anchors import RetentionAnchorHead
-from d2d.core.retention_audit import RetentionAnchorIdentity, RetentionDeletionIntent, RetentionSegmentRef
+from d2d.core.retention_audit import (
+    RetentionAnchorIdentity,
+    RetentionDeletionIntent,
+    RetentionSegmentRef,
+)
 from d2d.core.retention_policy import (
     RETENTION_POLICY_SCHEMA_VERSION,
     RetentionCandidate,
