@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+import d2d.core.retention_runner as retention_runner_module
+
 from d2d.core.archive_copy_verification import COPY_VERIFIER_VERSION, verify_archive_copies
 from d2d.core.archive_signatures import ArchiveTrustStore, TrustedArchiveKey
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
@@ -32,7 +34,6 @@ from d2d.core.retention_anchors import (
 from d2d.core.retention_audit import RetentionDeletionJournal
 from d2d.core.retention_execution import LocalRetentionExecutionCoordinator
 from d2d.core.retention_head_guard import FileRetentionAnchorHeadGuard
-import d2d.core.retention_runner as retention_runner_module
 from d2d.core.retention_identity import local_machine_actor_id
 from d2d.core.retention_policy import (
     RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED,
