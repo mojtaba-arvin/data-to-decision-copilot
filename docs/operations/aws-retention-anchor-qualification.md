@@ -1,9 +1,11 @@
 # AWS DynamoDB retention-anchor qualification runbook
 
-This is an operator procedure for the real-AWS portion of Issue #207. It is
-not an assertion that any AWS account has been provisioned or qualified.
-Run it only with an archive/guard account controlled independently from the
-D2D workload account. LocalStack remains a compatibility test, not AWS proof.
+This is an optional operator procedure for deployments that explicitly require
+an independently administered AWS anti-rollback boundary. Historical Issue #207
+is closed as `not_planned`; AWS qualification is not required for local/self-hosted
+implementation or use of #149. Run this procedure only when the deployment
+selects that stronger threat model. LocalStack remains a compatibility test,
+not AWS proof.
 
 ## 1. Required separation and evidence
 
@@ -113,7 +115,7 @@ one-shot test does not qualify provider outage recovery, credential rotation,
 backup/restore, account recovery, or crash boundaries in the full archive
 publication coordinator.
 
-## 6. Mandatory independent qualification matrix
+## 6. Optional independent qualification matrix
 
 | Scenario | Required evidence | Result |
 |---|---|---|
@@ -132,9 +134,12 @@ timestamps, table ARN, role ARNs, region, adapter commit, and reviewer identity.
 
 ## 7. Safety boundary
 
-This runbook and the disposable script do not establish that the real AWS
-environment has passed. Issue #207 stays open until independent account/IAM
-administration, provider outage/recovery, credential rotation, rollback and
-crash-boundary evidence are reviewed. Keep retention deletion disabled until
-#207 and the separate governed deletion gates in #149 pass. Never use the
-qualification table for production anchors or customer archives.
+This runbook and the disposable script do not establish that any real AWS
+environment is qualified. Issue #207 is closed as `not_planned`; this optional
+procedure does not gate local/self-hosted retention implementation or use.
+Deployments that select an independently administered AWS guard must complete
+their own account/IAM, provider outage/recovery, credential rotation, rollback,
+and crash-boundary review before claiming that stronger threat model. Keep
+retention deletion disabled until the separate governed deletion gates in #149
+pass. Never use the qualification table for production anchors or customer
+archives.

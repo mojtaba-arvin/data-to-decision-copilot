@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-02
-- Related: Issues #149, #194, #199, #207; ADR 0015, ADR 0019
+- Related: Issues #149, #194, #199; optional deployment-specific AWS guard history: #207 (closed as `not_planned`); ADR 0015, ADR 0019
 
 ## Context
 
@@ -13,18 +13,22 @@ anchor, but these capabilities do not by themselves authorize deletion.
 
 Deletion is safety-critical: an incomplete or misordered operation can destroy
 the only verifiable copy of evidence, break a retained chain, or leave the
-external monotonic head and local archive in inconsistent states. Issue #207
-also remains open for production qualification of the independently
-administered retention-anchor head guard. The in-memory test guard and LocalStack
-integration are not production anti-rollback evidence.
+local anchor head and archive in inconsistent states. The product-owned
+local/self-hosted path must be implementable and testable without AWS, a
+customer-operated service, or an externally provisioned monotonic guard. Issue
+#207 was closed as `not_planned`; its DynamoDB/cross-account qualification
+materials are optional deployment-specific hardening, not a product dependency.
+The in-memory test guard and LocalStack integration do not prove external
+anti-rollback protection.
 
 ## Decision proposal
 
 ### Default-deny policy
 
 - Retention policy is versioned, explicit, and operator-managed.
-- Automatic deletion is disabled by default and remains disabled until #207's
-  independent guard qualification and every #149 acceptance gate pass.
+- Automatic deletion is disabled by default. Local execution may be enabled
+  only when the explicit versioned policy and every #149 evidence, governance,
+  executor, and recovery gate pass; #207 qualification is not required.
 - A policy may specify minimum age, minimum independently verified surviving
   copies, required failure-domain diversity, legal hold, and approval rules.
 - Missing, malformed, contradictory, or unsupported policy fields fail closed.
@@ -48,35 +52,43 @@ integration are not production anti-rollback evidence.
 - Any legal hold, unresolved dependency, ambiguous chain, missing copy,
   expired verification, or mismatch blocks the entire paired deletion unit.
 
-### Independent monotonic guard
+### Local anchor-head control and optional external guard
 
-- Before deletion intent is committed, read the independently administered
-  guard and verify the exact expected anchor generation and digest.
-- The deletion plan must identify the next retained-prefix anchor and exact
-  post-deletion chain head. The guard must support a monotonic compare-and-swap
-  transition; local files and in-memory state are not substitutes.
-- If the guard is unavailable, stale, ambiguous, or returns an unexpected
-  generation/digest, retain every source segment and stop.
-- Production deletion remains disabled until #207 proves the concrete guard's
-  independent administration, credential boundaries, concurrency, outage,
-  recovery, and crash behavior.
+- Before deletion intent is committed, read the repository-owned local anchor
+  head and verify the exact expected generation and digest against the signed
+  current anchor.
+- The plan must identify the next retained-prefix anchor and exact
+  post-deletion chain head. Local head advancement must use a monotonic
+  compare-and-swap transition with durable, restart-safe state.
+- A stale, forked, unavailable, or ambiguous local head always retains every
+  source segment and stops execution.
+- Deployments that explicitly require an independently administered
+  anti-rollback boundary may additionally configure an external guard such as
+  the optional DynamoDB adapter. That stronger threat model requires its own
+  deployment qualification; it is not a prerequisite for the local product
+  path. #207 is closed as `not_planned` and must not be treated as an active
+  implementation or release blocker.
 
 ### Approval and durable audit protocol
 
 - A plan is immutable and includes the candidate pair, policy version/digest,
   current and next anchor identities, surviving-copy verification references,
   legal-hold result, dependency analysis, and expiration.
-- Execution requires a separate explicit operator approval bound to the exact
-  plan digest and actor identity. Approval of a policy or a prior plan does not
-  approve a changed candidate set.
+- The versioned policy defines the approval mode. An explicitly enabled
+  automatic-retention policy may authorize execution without a manual
+  per-segment action. Where policy requires a separate operator approval, it
+  must be bound to the exact plan digest and actor identity; approval of a
+  policy or prior plan never approves a changed candidate set.
 - Persist a durable deletion-intent record before any destructive filesystem
   operation. It records actor, UTC time, policy revision, pair/segment IDs,
   sequence ranges, manifest/content digests, surviving-copy evidence, and
-  expected guard generation/digest.
+  expected local anchor-head generation/digest and, when configured, the
+  optional external guard generation/digest.
 - After the intent is durably published and fsynced, atomically advance the
-  independent guard from the exact expected generation/digest to the planned
-  next anchor before unlinking any source segment. Only a confirmed successful
-  compare-and-swap permits deletion to begin; an ambiguous response stops the
+  local anchor head from the exact expected generation/digest to the planned
+  next anchor before unlinking any source segment. If an optional external
+  guard is configured, its compare-and-swap must also succeed. Only confirmed
+  required transitions permit deletion to begin; an ambiguous result stops the
   workflow and requires reconciliation without deleting source data.
 - This ordering is intentionally conservative: a crash after guard advancement
   but before deletion leaves extra old segments, which can be retained safely;
@@ -94,10 +106,10 @@ integration are not production anti-rollback evidence.
 ### Crash recovery
 
 - Model explicit states such as planned, approved, intent_committed,
-  guard_advanced, deletion_in_progress, verified, and completed. Transitions
-  must be monotonic and validate exact prior state.
-- On restart, reconcile the local durable intent with the independently
-  protected guard and surviving archive state.
+  anchor_head_advanced, deletion_in_progress, verified, and completed.
+  Transitions must be monotonic and validate exact prior state.
+- On restart, reconcile the local durable intent with the persisted local
+  anchor head, any configured external guard, and the surviving archive state.
 - If the observed state cannot prove whether a destructive operation completed,
   do not retry deletion automatically. Retain all remaining material and
   require operator reconciliation.
@@ -129,7 +141,8 @@ Issue #149 must add deterministic unit and fault-injection tests for:
 4. Process crash at every state transition, including guard advancement and
    each filesystem deletion boundary.
 5. Restart reconciliation with stale, advanced, unavailable, or ambiguous
-   external guard state; ambiguous outcomes must retain data.
+   local anchor-head state; when an external guard is configured, test its
+   state as an additional gate. Ambiguous outcomes must retain data.
 6. Reverification of the retained prefix and every required surviving copy
    before completion is reported.
 
@@ -140,19 +153,22 @@ assessment, blocked eligibility reports, and fault-injection coverage while
 deletion remains unavailable. The policy assessor is metadata-only: callers
 must provide anchor and copy facts only after the #199/#194 verifiers have
 validated their source artifacts. It does not independently verify archives,
-anchors, or copy evidence. Its `deletion_permitted` result is permanently false
-until a separately reviewed executor, approval protocol, and qualified external
-guard are implemented. The destructive execution path must remain feature-disabled until
-#207 is independently qualified and all #149 gates pass. No CI fixture, LocalStack
-test, or repository automation may fabricate customer approval or production
-guard evidence.
+anchors, or copy evidence. Its `deletion_permitted` result remains false until
+the repository-owned local head transition, executor, policy-defined approval
+protocol, and #149 crash-recovery acceptance are implemented and verified.
+An external anti-rollback guard is optional deployment-specific hardening,
+not a product prerequisite. No CI fixture or repository automation may
+fabricate operator approval or production qualification evidence.
 
 No deletion is authorized by this proposed ADR.
 
 
 ## Superseding product boundary (2026-12-15)
 
-The original rollout text below treated an independently administered external monotonic guard as a universal prerequisite. That was too restrictive for the local/self-hosted product and is superseded by this boundary:
+The original 2026-12-02 proposal treated an independently administered
+external monotonic guard as a universal prerequisite. The following boundary
+supersedes those earlier guard requirements and is consistent with #149 and
+the closed/not-planned status of #207:
 
 - The governed deletion engine is a product capability. Its implementation and deterministic crash-recovery tests must run locally and must not require an AWS account, cloud credentials, a customer-operated service, or an external operator.
 - The configured local retention policy, verified paired anchors, independently verified surviving copies, exact approval/plan binding, append-only intent/completion journal, and restart-safe executor form the product deletion gate.
