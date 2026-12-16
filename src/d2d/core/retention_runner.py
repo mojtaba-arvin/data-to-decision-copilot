@@ -39,7 +39,11 @@ def local_machine_actor_id() -> str:
     This is a local trust boundary, not protection against a privileged host
     administrator. Callers cannot authorize a run by passing an actor string.
     """
-    uid = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "unknown")
+    uid = (
+        str(os.getuid())
+        if hasattr(os, "getuid")
+        else os.environ.get("USERNAME", "unknown")
+    )
     host = socket.gethostname()
     digest = hashlib.sha256(f"{uid}\0{host}".encode("utf-8")).hexdigest()
     return f"machine-{digest}"
