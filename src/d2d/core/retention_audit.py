@@ -508,7 +508,7 @@ class RetentionDeletionJournal:
         if not isinstance(raw_segments, list):
             raise ValueError("retention intent segment list is invalid")
         segments: list[RetentionSegmentRef] = []
-        for raw_segment in raw_segments:
+        for raw_segment in cast(list[object], raw_segments):
             if not isinstance(raw_segment, dict):
                 raise ValueError("retention intent segment entry is invalid")
             item = cast(dict[str, object], raw_segment)
@@ -538,7 +538,7 @@ class RetentionDeletionJournal:
         if not isinstance(raw_copies, list):
             raise ValueError("retention intent surviving-copy list is invalid")
         copies: list[RetentionSurvivingCopy] = []
-        for raw_copy in raw_copies:
+        for raw_copy in cast(list[object], raw_copies):
             if not isinstance(raw_copy, dict):
                 raise ValueError("retention intent surviving-copy entry is invalid")
             item = cast(dict[str, object], raw_copy)
@@ -670,9 +670,10 @@ class RetentionDeletionJournal:
                                 raise ValueError("retention intent surviving-copy list is invalid")
                             seen_copy_ids: set[str] = set()
                             seen_failure_domains: set[str] = set()
-                            for raw_copy in raw_copies:
-                                if not isinstance(raw_copy, dict):
+                            for raw_copy_value in cast(list[object], raw_copies):
+                                if not isinstance(raw_copy_value, dict):
                                     raise ValueError("retention intent surviving-copy entry is invalid")
+                                raw_copy = cast(dict[str, object], raw_copy_value)
                                 copy_id = raw_copy.get("copy_id")
                                 failure_domain = raw_copy.get("failure_domain")
                                 verification_sha256 = raw_copy.get("verification_sha256")
