@@ -462,12 +462,10 @@ def test_pending_candidate_rehydrates_from_signed_pair_snapshot(tmp_path: Path) 
         current_anchor=current_identity,
         next_anchor=next_identity,
     )
-    intent = cast(
-        RetentionDeletionIntent,
-        prepare_retention_deletion_intent(
-            policy,
-            candidate,
-            segments=segments,
+    intent = prepare_retention_deletion_intent(
+        policy,
+        candidate,
+        segments=segments,
         deletion_id="delete-001",
         actor="maintainer",
         approval_reference="approval-001",
@@ -475,9 +473,8 @@ def test_pending_candidate_rehydrates_from_signed_pair_snapshot(tmp_path: Path) 
         plan_expires_at_utc=expires,
         requested_at_utc=now.isoformat(),
         current_anchor=current_identity,
-            next_anchor=next_identity,
-            now_utc=now,
-        ),
+        next_anchor=next_identity,
+        now_utc=now,
     )
     coordinator = _coordinator(policy, tmp_path)
     anchor_report = SimpleNamespace(
