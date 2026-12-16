@@ -898,8 +898,9 @@ def verify_anchor_aware_archive_copies(
     """Verify a retained primary suffix against full-history redundant copies.
 
     The primary may have a pruned prefix, while every independently verified
-    recovery copy must still verify from genesis. Any remaining primary files
-    before the signed anchor are reported for intent recovery, never treated as
+    recovery copy must still verify from genesis. A pre-generation-one legacy
+    prefix is verified against those copies and preserved; files from previously
+    anchored/pruned pairs are reported for intent recovery, never treated as
     part of the current retained chain.
     """
     anchor_chain = _load_anchor_chain(
