@@ -677,9 +677,10 @@ class RetentionDeletionJournal:
                                 copy_id = raw_copy.get("copy_id")
                                 failure_domain = raw_copy.get("failure_domain")
                                 verification_sha256 = raw_copy.get("verification_sha256")
-                                if not all(
-                                    isinstance(value, str)
-                                    for value in (copy_id, failure_domain, verification_sha256)
+                                if (
+                                    not isinstance(copy_id, str)
+                                    or not isinstance(failure_domain, str)
+                                    or not isinstance(verification_sha256, str)
                                 ):
                                     raise ValueError("retention intent surviving-copy identity is invalid")
                                 _identifier(copy_id, "copy_id")
