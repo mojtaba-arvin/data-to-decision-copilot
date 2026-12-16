@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 import d2d.core.retention_runner as retention_runner_module
+import d2d.core.retention_runtime as retention_runtime_module
 from d2d.core.archive_copy_verification import COPY_VERIFIER_VERSION, verify_archive_copies
 from d2d.core.archive_signatures import ArchiveTrustStore, TrustedArchiveKey
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
@@ -400,6 +401,19 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
 
     monkeypatch.setattr(coordinator, "preview", capture_preview)
     monkeypatch.setattr(retention_runner_module, "_now_utc", lambda: now)
+    original_verify_copies = retention_runtime_module.verify_archive_copies
+
+    def capture_copy_verification_failure(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return original_verify_copies(*args, **kwargs)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            pytest.fail(f"copy verification root cause: {type(exc).__name__}: {exc}")
+
+    monkeypatch.setattr(
+        retention_runtime_module,
+        "verify_archive_copies",
+        capture_copy_verification_failure,
+    )
     real_unlink = Path.unlink
     interrupted = False
 
