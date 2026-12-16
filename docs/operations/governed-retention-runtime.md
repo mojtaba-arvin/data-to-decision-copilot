@@ -1,6 +1,6 @@
 # Governed retention runtime integration
 
-Status: operational contract for Issue #420. The local coordinator is implemented; automatic deletion remains disabled by default and requires an explicitly enabled versioned policy.
+Status: operational contract for Issues #420 and #430. The local coordinator and policy-authorized runner are implemented; automatic deletion remains disabled by default and requires an explicit schema-v2 policy.
 
 ## Current verified inputs
 
@@ -16,7 +16,7 @@ The read-only adapter `review_oldest_retention_candidate` owns the pre-review ve
 
 The primary may retain a pre-generation-one legacy prefix. Those files are verified against the full-history copies but are not treated as active retained segments or pending deletion targets. If files from any previously anchored/pruned pair remain in the primary, the review emits `pre_anchor_segments_require_intent_recovery` and creates no new candidate. This covers the crash window after publishing the next anchor but before completing the exact prior prune. A candidate is derived only from the current verified suffix and requires a verified successor pair. Legacy v2 segments without v3 rotation metadata, mismatched pair IDs/timestamps, missing successors, invalid anchors, changed recovery copies, and incomplete copy evidence fail closed with stable reason codes.
 
-The read-only review is now composed by `LocalRetentionExecutionCoordinator.preview`. Issue #414 supplies post-prune full-history survivor verification and Issue #416 supplies mixed retained-prefix/full-history verification; Issue #420 connects those verified inputs to signed next-anchor publication, durable intent, deletion, and restart recovery. The implementation is available as a local Python integration; it does not add a public CLI or REST deletion endpoint and does not enable automatic deletion by default.
+The read-only review is composed by `LocalRetentionExecutionCoordinator.preview`. Issue #414 supplies post-prune full-history survivor verification and Issue #416 supplies mixed retained-prefix/full-history verification; Issue #420 connects those inputs to signed next-anchor publication, durable intent, deletion, and restart recovery. Issue #430 / PR #433 adds the schema-v2 policy-authorized local runner, which validates the OS-derived trusted machine actor and exact audit binding. The implementation is available as a local Python integration; it does not add a public CLI or REST deletion endpoint and does not enable automatic deletion by default.
 
 ## Archive inventory gap
 
@@ -148,7 +148,11 @@ The runner is intentionally single-candidate-per-invocation. The embedding
 application owns when to invoke it; no network service, customer Gateway,
 external scheduler, or AWS dependency is introduced. Dry-run and manual
 approval remain available through the existing coordinator API. Policy v1
-documents do not gain unattended behavior through migration or defaulting.
+documents do not gain unattended behavior through migration or defaulting. The
+trusted actor value for schema v2 is obtained from
+`d2d.core.retention_identity.local_machine_actor_id()` on the intended local
+execution host; the coordinator independently checks it at the execution and
+recovery boundary.
 
 
 ## Rollout boundary
@@ -159,4 +163,4 @@ documents do not gain unattended behavior through migration or defaulting.
 - No production archive is to be used as a destructive test fixture.
 - Local mode does not claim resistance to a privileged host administrator rolling back the entire local trust state. Optional DynamoDB/cross-account qualification is deployment-specific hardening, not a local product dependency.
 - No public CLI or REST deletion endpoint is introduced by this increment; the embedding application owns authentication and invocation.
-- Issue #149 remains open until its full parent acceptance criteria pass; this integration document is not evidence that the entire product roadmap is complete.
+- Issue #149 is complete after the schema-v2 policy-authorized runner and all parent acceptance criteria were verified. This does not imply that unrelated roadmap work is complete.
