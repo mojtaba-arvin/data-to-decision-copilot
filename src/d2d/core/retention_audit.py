@@ -468,6 +468,15 @@ class RetentionDeletionJournal:
         if not isinstance(payload, dict):
             raise ValueError("retention intent payload must be an object")
         document = cast(dict[str, object], payload)
+        payload_version = document.get("payload_schema_version", 1)
+        if (
+            isinstance(payload_version, bool)
+            or not isinstance(payload_version, int)
+            or payload_version != RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION
+        ):
+            raise ValueError(
+                "legacy pending intent cannot be rehydrated safely; re-approval is required"
+            )
         expected_fields = {
             "pair_id",
             "policy_id",
@@ -486,16 +495,6 @@ class RetentionDeletionJournal:
         }
         if set(document) != expected_fields:
             raise ValueError("retention intent payload fields are incomplete or unexpected")
-        payload_version = document["payload_schema_version"]
-        if (
-            isinstance(payload_version, bool)
-            or not isinstance(payload_version, int)
-            or payload_version != RETENTION_INTENT_PAYLOAD_SCHEMA_VERSION
-        ):
-            raise ValueError(
-                "legacy pending intent cannot be rehydrated safely; re-approval is required"
-            )
-
         def required_text(value: object, field: str) -> str:
             if not isinstance(value, str):
                 raise ValueError(f"retention intent {field} must be a string")
