@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 
-
 _STABLE_METADATA_FIELDS = (
     "authorization",
     "resources",
