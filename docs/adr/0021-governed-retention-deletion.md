@@ -1,6 +1,6 @@
 # ADR 0021: governed retention and immutable-segment deletion
 
-- Status: Proposed
+- Status: Accepted — local/self-hosted execution contract; automatic deletion remains disabled by default
 - Date: 2026-12-02
 - Related: Issues #149, #194, #199; optional deployment-specific AWS guard history: #207 (closed as `not_planned`); ADR 0015, ADR 0019
 
@@ -21,7 +21,7 @@ materials are optional deployment-specific hardening, not a product dependency.
 The in-memory test guard and LocalStack integration do not prove external
 anti-rollback protection.
 
-## Decision proposal
+## Decision
 
 ### Default-deny policy
 
@@ -79,43 +79,72 @@ anti-rollback protection.
   per-segment action. Where policy requires a separate operator approval, it
   must be bound to the exact plan digest and actor identity; approval of a
   policy or prior plan never approves a changed candidate set.
-- Persist a durable deletion-intent record before any destructive filesystem
-  operation. It records actor, UTC time, policy revision, pair/segment IDs,
-  sequence ranges, manifest/content digests, surviving-copy evidence, and
-  expected local anchor-head generation/digest and, when configured, the
-  optional external guard generation/digest.
-- After the intent is durably published and fsynced, atomically advance the
-  local anchor head from the exact expected generation/digest to the planned
-  next anchor before unlinking any source segment. If an optional external
-  guard is configured, its compare-and-swap must also succeed. Only confirmed
-  required transitions permit deletion to begin; an ambiguous result stops the
-  workflow and requires reconciliation without deleting source data.
-- This ordering is intentionally conservative: a crash after guard advancement
-  but before deletion leaves extra old segments, which can be retained safely;
-  deleting first and advancing the guard later could leave the trusted head
-  pointing at data that no longer exists.
-- After every destructive step, fsync the relevant directory and record
-  progress in a crash-recoverable state machine. Publish a completion record
-  only after the resulting retained chain and surviving copies are reverified.
-- Audit records are append-only and tamper-evident. If audit publication fails,
-  deletion must not start; if completion publication fails, preserve enough
-  durable intent/progress to recover without repeating or guessing.
+- Publish and read back the immutable signed next retained-prefix anchor
+  through the repository-owned file-backed compare-and-swap head guard before
+  creating a deletion intent. The publication must advance exactly one
+  generation from the verified current head.
+- Recompute the canonical plan digest after anchor read-back and immediately
+  before intent creation. The exact approved digest, policy ID/revision/digest,
+  candidate and segment identities, current/next anchor identities, surviving
+  copy evidence, and plan expiry must still match.
+- Persist and fsync the durable deletion-intent record before the first
+  destructive filesystem operation. It records actor and approval reference,
+  UTC request time, policy revision/digest, pair/segment IDs, sequence ranges,
+  content/manifest digests, exact surviving-copy verification timestamps and
+  evidence digests, plan digest/expiry, and expected current/next anchor
+  identities. The embedding host remains responsible for authenticating the
+  actor and approval reference; the coordinator records and binds the supplied
+  values but does not claim to authenticate a human principal.
+- A signed next anchor without its matching durable intent never authorizes
+  deletion. If a process stops after anchor publication but before intent
+  publication, retain every source segment and surface
+  `reconciliation_required`. Do not synthesize an intent or infer approval
+  from the anchor; explicit reconciliation/reapproval is required.
+- This anchor-before-intent order is deliberately conservative. A crash after
+  head advancement but before intent leaves extra old segments and a
+  reconciliation blocker; it never permits an unrecorded unlink. A crash after
+  intent publication leaves an exact, restartable authorization snapshot.
+- Delete manifest/sidecar files before their corresponding SQLite database
+  files, fsyncing each affected directory. This prevents a surviving manifest
+  from referring to a database already removed. A crash between sidecar and
+  database unlink is resumed only from the exact pending intent and independently
+  verified full-history recovery copies.
+- Before and after unlink, independently verify the signed anchor chain, the
+  primary's next retained Evidence and DecisionTrace prefixes, and every
+  required full-history recovery copy. Publish a completion record only after
+  every target path is absent and all post-delete verifiers pass.
+- Audit records are append-only and tamper-evident. If intent publication
+  fails, deletion must not start. If completion publication fails, preserve
+  the pending intent so recovery can verify the exact remaining paths without
+  repeating or guessing.
 - A repeated execution request with the same plan is idempotent. A different
   plan cannot reuse an old approval or intent.
 
 ### Crash recovery
 
-- Model explicit states such as planned, approved, intent_committed,
-  anchor_head_advanced, deletion_in_progress, verified, and completed.
-  Transitions must be monotonic and validate exact prior state.
-- On restart, reconcile the local durable intent with the persisted local
-  anchor head, any configured external guard, and the surviving archive state.
-- If the observed state cannot prove whether a destructive operation completed,
-  do not retry deletion automatically. Retain all remaining material and
-  require operator reconciliation.
+- Model explicit states such as planned, approved, anchor_published,
+  intent_committed, deletion_in_progress, verified, and completed. Transitions
+  must be monotonic and validate the exact prior state.
+- On restart, process a pending intent before previewing or starting another
+  deletion. Resume only one pending intent whose next anchor is exactly the
+  protected head. Reconstruct the candidate from the signed previous-anchor
+  pair and persisted v3 copy-verification snapshot, then reverify policy,
+  expiry, plan digest, segment identities, recovery-copy inventory, and
+  remaining target paths.
+- If the next anchor was published but no matching durable intent exists,
+  return `reconciliation_required`, retain all source data, and require explicit
+  reconciliation/reapproval. Never manufacture a missing intent.
+- If more than one pending intent exists, the protected head differs from the
+  intent's next anchor, the policy changed, approval expired, or any copy,
+  segment, or path differs, fail closed and retain remaining data.
+- Manifest-first unlink makes a crash after sidecar removal but before database
+  removal recoverable: the durable intent and verified recovery copies identify
+  the exact database path. A missing file alone is never treated as proof that
+  the complete deletion succeeded.
 - Never roll back an anchor generation, rewrite a journal, or remove a segment
-  needed to verify the retained prefix.
-
+  needed to verify the retained prefix. Local file-backed CAS protects against
+  concurrent/stale local writers but not a privileged host administrator
+  restoring or rewriting the entire local trust state.
 ### Operational behavior
 
 - Provide dry-run planning and a human-readable explanation for every blocked
@@ -146,99 +175,34 @@ Issue #149 must add deterministic unit and fault-injection tests for:
 6. Reverification of the retained prefix and every required surviving copy
    before completion is reported.
 
-## Rollout boundary
+## Implementation and rollout boundary
 
-The first implementation may ship strict policy parsing, read-only candidate
-assessment, blocked eligibility reports, and fault-injection coverage while
-deletion remains unavailable. The policy assessor is metadata-only: callers
-must provide anchor and copy facts only after the #199/#194 verifiers have
-validated their source artifacts. It does not independently verify archives,
-anchors, or copy evidence. Its `deletion_permitted` result remains false until
-the repository-owned local head transition, executor, policy-defined approval
-protocol, and #149 crash-recovery acceptance are implemented and verified.
-An external anti-rollback guard is optional deployment-specific hardening,
-not a product prerequisite. No CI fixture or repository automation may
-fabricate operator approval or production qualification evidence.
+The local/self-hosted coordinator is implemented in
+`d2d.core.retention_execution.LocalRetentionExecutionCoordinator`:
 
-No deletion is authorized by this proposed ADR.
+- `preview` performs read-only candidate review and returns the exact
+  current/next anchor identities, expiry-bound plan digest, and resolved
+  primary targets.
+- `execute` checks the explicit policy and approved digest, publishes and
+  reads back the signed next anchor using local CAS, recomputes the digest,
+  commits the durable intent, and invokes the deletion executor.
+- `resume_pending` resumes one exact pending v3 intent after restart. If an
+  anchor advanced without an intent, it returns a reconciliation blocker
+  rather than inferring authorization.
+- The full temporary-directory E2E uses real paired rotations, signed anchors,
+  two independent full-history recovery copies, a file-backed head guard, and
+  the durable journal. It injects a crash after manifest unlink and verifies
+  that resume completes the exact prune and permits review of the next pair.
 
+Automatic deletion remains disabled by default. A deployment must explicitly
+enable it in its versioned local policy and supply an unexpired approval bound
+to the exact plan digest. The coordinator is a library-level integration in
+this increment; no public CLI or REST deletion endpoint is introduced. The
+embedding host authenticates the actor/approval reference and controls who may
+invoke execution.
 
-## Superseding product boundary (2026-12-15)
-
-The original 2026-12-02 proposal treated an independently administered
-external monotonic guard as a universal prerequisite. The following boundary
-supersedes those earlier guard requirements and is consistent with #149 and
-the closed/not-planned status of #207:
-
-- The governed deletion engine is a product capability. Its implementation and deterministic crash-recovery tests must run locally and must not require an AWS account, cloud credentials, a customer-operated service, or an external operator.
-- The configured local retention policy, verified paired anchors, independently verified surviving copies, exact approval/plan binding, append-only intent/completion journal, and restart-safe executor form the product deletion gate.
-- Automatic deletion is available when the deployment explicitly enables it in its versioned policy and every evidence/governance predicate passes. A policy that does not enable automatic deletion remains non-destructive.
-- The DynamoDB adapter and cross-account AWS qualification are optional deployment-specific hardening for operators who require an independently administered anti-rollback boundary. They are not a prerequisite for implementing or testing the local/self-hosted deletion engine.
-- Local mode does not claim resistance to a privileged host administrator restoring or rewriting the entire local trust state. This threat-model limitation must be explicit; ambiguous state, invalid evidence, unavailable audit storage, and failed retained-prefix verification always retain data.
-
-This superseding decision changes the implementation boundary, not the safety predicates. It does not declare deletion implemented or enabled: #149 remains open until the executor, integration, recovery tests, and policy-driven automatic path are merged and verified.
-
-## Implemented read-only approval binding increment (2026-12-04)
-
-The current policy/intent preparation path computes a canonical plan digest over
-the policy digest, paired candidate identity and review flags, exact Evidence
-and DecisionTrace segment IDs/content digests/sequence ranges, and the supplied
-surviving-copy identities, failure domains, verification digests, and
-verification timestamps. The external approval record must carry that exact
-digest; intent preparation rejects a stale policy or changed segment plan.
-The digest is persisted in the append-only intent record.
-
-This is deliberately a partial plan binding, not the complete production plan
-described above. The current metadata contract does not yet include independently
-verified current/next anchor identities, a plan expiry, or a separately
-authenticated approval principal. The policy assessor still trusts its caller
-to have verified the upstream #194/#199 evidence. No destructive executor or
-external guard transition is implemented, and deletion remains disabled.
-
-
-## Expiring approval binding increment (2026-12-04)
-
-Retention intent preparation now requires an explicit UTC plan expiry. The
-expiry is included in the canonical approval digest and persisted in the
-append-only intent. Preparation rejects an already-expired plan, and changing
-the expiry invalidates the approval digest. The audit intent also rejects an
-expiry that is not later than its request timestamp.
-
-This closes the stale-approval lifetime slice only. The caller still supplies
-the external approval reference and actor; identity/authenticity are not
-verified here. The plan still lacks independently verified current/next anchor
-identities and an executor/reconciliation state machine. Destructive deletion
-remains unavailable and disabled.
-
-
-## Read-only current/next anchor identity binding increment (2026-12-06)
-
-New retention intents now bind both the independently verified current anchor
-identity and the planned next retained-prefix anchor identity (anchor ID,
-generation, digest, previous digest, and verification-evidence digest) into the
-canonical approval plan digest and append-only intent payload. The next anchor
-must advance exactly one generation and extend the current anchor digest.
-
-This remains a metadata-only binding: the caller must supply these identities
-from the upstream verification evidence; the policy/audit modules do not
-authenticate the source evidence, read the independent guard, or perform a
-compare-and-swap. New intents use payload schema version 2. Existing version-1
-intents remain verifiable as historical audit records, but they cannot receive
-a new completion record because they lack the required anchor binding. No
-executor or deletion path is introduced; `deletion_permitted` remains false. Any previously issued plan-digest v1 approval is
-invalid for a new v2 intent and must be reissued against the anchor-bound digest;
-no automatic approval migration or fallback is permitted.
-
-
-## Mixed retained-prefix and full-history copy verification (2026-12-16)
-
-The read-only review path distinguishes the working primary archive from redundant recovery copies:
-
-- The primary is verified from the current signed retained-prefix anchor; it is not included in the anchor's `surviving_copies` set.
-- Every independently verified local recovery copy listed by the anchor must still verify from genesis. The anchor's survivor inventory must match those local copies exactly; the primary and unverified `offsite_attested` copies are excluded from that set.
-- Offsite-attested copies may be content-verified, but they do not count as independently verified survivors.
-- The verifier walks the immutable signed anchor chain from generation one to the current generation. Each generation must advance exactly one paired Evidence/DecisionTrace rotation, and its signed sequence/hash boundary must match the corresponding full-history manifests.
-- A legacy prefix that predates generation one is verified against the full-history recovery copies and may remain on the primary. It is outside the active retained suffix and is not a pending deletion target.
-- Files from rotations already crossed by later signed anchors are different: if any remain on the primary, the verifier records their exact IDs and the review returns `pre_anchor_segments_require_intent_recovery`. It must not reinterpret those files as a fresh retention candidate.
-
-This verification is read-only. It does not publish an anchor, create or repair a deletion intent, or unlink data. A pending/partial prune must be reconciled by the durable intent/executor path before another candidate is reviewed. No deletion path is enabled by this increment.
+Local mode does not claim privileged-host rollback resistance. Optional
+DynamoDB/cross-account qualification remains deployment-specific hardening,
+not a product dependency. Issue #149 remains open until every parent product,
+governance, operational, and release acceptance criterion is independently
+verified; passing the local execution E2E does not close #149.
