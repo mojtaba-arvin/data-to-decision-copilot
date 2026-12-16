@@ -13,6 +13,10 @@ from typing import Any, Literal, cast
 from uuid import uuid4
 
 from d2d.core.journal_quiescence import canonical_json
+from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
+from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_restore import verify_paired_journal_archives
 from d2d.core.retention_anchors import verify_retained_prefix_pair, verify_retention_anchor
 
@@ -793,6 +797,16 @@ def _anchor_suffix_index(
     return index
 
 
+def _verify_evidence_segment(path: Path, start: int, previous: str):
+    store = SQLiteEvidenceStore(path, trusted_checkpoint=(start - 1, previous))
+    return store.verify_segment(start_sequence=start, previous_sha256=previous)
+
+
+def _verify_trace_segment(path: Path, start: int, previous: str):
+    store = SQLiteDecisionTraceStore(path, trusted_checkpoint=(start - 1, previous))
+    return store.verify_segment(start_sequence=start, previous_sha256=previous)
+
+
 def _anchor_retained_fingerprint(reports: dict[str, Any]) -> tuple[tuple[object, ...], ...]:
     return tuple(
         sorted(
@@ -947,8 +961,8 @@ def verify_anchor_aware_archive_copies(
                 "decision_trace": TRACE_SCHEMA_VERSION,
             },
             verify_segments={
-                "evidence": lambda path: _sha256_file(path),
-                "decision_trace": lambda path: _sha256_file(path),
+                "evidence": _verify_evidence_segment,
+                "decision_trace": _verify_trace_segment,
             },
             trust_store=trust_store,
             provider=provider,
