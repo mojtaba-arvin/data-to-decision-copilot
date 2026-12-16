@@ -236,10 +236,23 @@ def build_retention_review_from_verified_metadata(
                 primary_root, (), evidence_path, evidence_digest,
             )
         anchor_copies[copy_id] = failure_domain
-    current_copies: dict[str, str] = {
-        str(item.get("copy_id")): str(item.get("failure_domain"))
-        for item in copies
-    }
+    current_copies: dict[str, str] = {}
+    for item in copies:
+        if item.get("placement_claim") in {"primary", "offsite_attested"}:
+            continue
+        copy_id = item.get("copy_id")
+        failure_domain = item.get("failure_domain")
+        if not isinstance(copy_id, str) or not isinstance(failure_domain, str):
+            return RetentionRuntimeReview(
+                None, None, ("copy_evidence_malformed",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        if copy_id in current_copies:
+            return RetentionRuntimeReview(
+                None, None, ("copy_evidence_malformed",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        current_copies[copy_id] = failure_domain
     if anchor_copies != current_copies:
         return RetentionRuntimeReview(
             None, None, ("anchor_surviving_copy_inventory_mismatch",), (), anchor_identity,
