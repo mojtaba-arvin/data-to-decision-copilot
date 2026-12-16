@@ -956,8 +956,8 @@ def verify_anchor_aware_archive_copies(
     }
     if anchor_survivors != survivor_inventory:
         raise ValueError("anchor surviving-copy inventory differs from verified local survivors")
-    if len(survivors) < minimum:
-        raise ValueError("verified surviving copies are below the configured minimum")
+    if len(copies) < minimum:
+        raise ValueError("fewer than the required number of archive copies are registered")
 
     evidence_root, _evidence_device = _secure_directory(evidence_directory, field="evidence_directory")
     trust_root, _trust_device = _secure_directory(
