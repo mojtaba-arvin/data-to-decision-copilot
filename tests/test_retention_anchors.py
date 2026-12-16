@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from d2d.core.archive_signatures import ArchiveTrustStore, TrustedArchiveKey
+from d2d.core.retention_head_guard import FileRetentionAnchorHeadGuard
 from d2d.core.retention_anchors import (
     RetentionAnchor,
     RetentionAnchorEnvelope,
@@ -498,3 +499,53 @@ def test_anchor_publication_recovers_when_directory_fsync_is_interrupted(
         trust_store=_trust_store(),
         provider=provider,
     ) is not None
+
+
+def test_file_head_guard_integrates_with_anchor_publish_and_read_back(
+    tmp_path: Path,
+) -> None:
+    provider = _TestProvider()
+    envelope = sign_retention_anchor(
+        RetentionAnchor(_anchor_document()),
+        key_id="anchor-key",
+        trust_store=_trust_store(),
+        provider=provider,
+        now=datetime(2026, 12, 1, 10, 5, tzinfo=UTC),
+    )
+    trust_directory = tmp_path / "independent-trust"
+    archive_directory = tmp_path / "archive-copy"
+    trust_directory.mkdir()
+    archive_directory.mkdir()
+    guard = FileRetentionAnchorHeadGuard(trust_directory)
+
+    published = publish_retention_anchor(
+        envelope.to_bytes(),
+        trust_directory=trust_directory,
+        protected_paths=[archive_directory],
+        expected_head=None,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert guard.read_head() == published
+
+    loaded = load_current_retention_anchor(
+        trust_directory=trust_directory,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert loaded is not None
+    assert loaded.sha256 == published.sha256
+
+    retried = publish_retention_anchor(
+        envelope.to_bytes(),
+        trust_directory=trust_directory,
+        protected_paths=[archive_directory],
+        expected_head=None,
+        head_guard=guard,
+        trust_store=_trust_store(),
+        provider=provider,
+    )
+    assert retried == published
+    assert guard.read_head() == published
