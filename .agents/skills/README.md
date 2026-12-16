@@ -56,7 +56,7 @@ Repository guidance contains the minimum always-on GitHub routing invariants. Th
 
 | Skill | Trigger | Non-trigger |
 |---|---|---|
-| [ci Optimization](ci-optimization/SKILL.md) | Diagnose, redesign, measure, or continuously improve ci triggers, path/job selection, duplicated runs, validation cost, or feedback latency. | Fixing an isolated test failure without a ci design/efficiency question, or bypassing required checks. |
+| [CI Optimization](ci-optimization/SKILL.md) | Diagnose and improve GitHub Actions routing, workflow scheduling, runner use, test sharding, cache correctness, or language-specific build performance. | Fixing an isolated test failure without a CI design/efficiency question, or bypassing required checks. |
 
 ## Code review
 

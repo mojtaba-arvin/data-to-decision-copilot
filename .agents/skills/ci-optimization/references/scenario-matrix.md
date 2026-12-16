@@ -105,3 +105,35 @@ Classify artifact-producing workflows by the inputs that affect the artifact, no
 For every artifact, document: (1) baked inputs and transitive helper dependencies, (2) runtime-fetched inputs, (3) producer trigger, (4) publication boundary, (5) immutable output identity, and (6) downstream acceptance trigger. Validate producer and consumer paths independently. A green PR test suite does not prove a published image is correct, and a successful image build does not prove the launcher/preflight works against that image.
 
 When a workflow publishes an artifact and another workflow consumes it, prefer a successful-publish event or explicit workflow output carrying the immutable artifact identity. Avoid a second checkout of a moving default branch or a mutable registry tag as the source of truth.
+
+
+## Build and performance scenarios
+
+| Scenario | Expected action | Safety and measurement |
+|---|---|---|
+| Toolchain/compiler/runtime change | Invalidate affected compiler/build/test caches; run compatibility and relevant full suites | Include version, target, flags, and native toolchain inputs in cache keys. |
+| Shared library/package change | Run the changed component and all known dependent consumers | Use the actual dependency graph; unknown edges select broader validation. |
+| Generated code/build helper change | Run generator, validate generated diff deterministically, and rebuild affected outputs | Include generator version/config/input closure; do not trust stale generated artifacts. |
+| Cache cold/miss/outage | Execute canonical install/build/test without cache | Correctness must be identical; record restore/save overhead and fallback behavior. |
+| Cache warm hit | Reuse only compatible outputs | Verify integrity and record actual hit, restore duration, and work avoided. |
+| Fork/untrusted PR | Read-only or isolated untrusted cache namespace | Never allow untrusted writes to seed trusted release/default-branch cache. |
+| Test sharding | Deterministic duration-aware partition with isolated shards | Every test accounted for; preserve failed shard, retry, flaky, and merged coverage evidence. |
+| Runner class change | Compare same workload on equivalent cache states | Record queue, critical path, runner-minutes, cost, CPU/memory/disk pressure, and platform coverage. |
+| Artifact producer/consumer | Build once; consume immutable artifact identity | Verify digest handoff and acceptance on exact published bytes. |
+
+## Performance analysis and acceptance
+
+Classify the dominant cost before changing the workflow: queue-bound, critical-path-bound, setup-bound, compute-bound, or coordination-bound. Measure at least one baseline and optimized run for each representative scenario; prefer multiple comparable samples and report median/range.
+
+Required metrics:
+- **Queue time:** run creation to first job start.
+- **Critical-path wall time:** validation start to required aggregate gate completion.
+- **Total runner-minutes:** sum of job durations; do not use it as a proxy for wall time.
+- **Job count and step duration:** actual started jobs and expensive setup/build/test steps.
+- **Cache behavior:** hit/miss, restore/save time, key correctness, and fallback.
+- **Duplicate work:** same-SHA duplicate runs, repeated installs/builds, unnecessary retries.
+- **Coverage integrity:** selected tests/platforms, missing shards, flaky tests, and aggregate-gate result.
+
+Compare equivalent events, change scope, runner architecture/size, and cache state. Do not compare a cold baseline with a warm optimized run as if all improvement came from workflow changes. If a comparable baseline is unavailable, state that performance impact is unmeasured.
+
+A change is successful only when it improves a relevant measured objective without weakening required checks, test coverage, security, supported platform coverage, or artifact integrity. No universal percentage threshold is imposed: record the measured delta, sample count, variability, and trade-off.

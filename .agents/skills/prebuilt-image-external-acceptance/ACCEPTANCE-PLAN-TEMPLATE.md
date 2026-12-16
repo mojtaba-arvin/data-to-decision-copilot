@@ -27,6 +27,10 @@
 - Network endpoints: [registry, GitHub API, other]
 - Required privileges/devices: [none or exact list]
 - Host-side project packages/build tools required: **none** / [explicit exception]
+- Source repository clone/checkout/worktree on host: **forbidden**
+- Host delivery form: [commit-pinned self-contained launcher / checksum-verified bundle / digest-pinned OCI image]
+- Exact immutable launcher/artifact URL and SHA-256: [URL and digest]
+- All required helper payload included without repository checkout: [yes/no; evidence]
 - Docker socket mount: **not required** / [justification]
 
 ## 4. Image build contract
@@ -63,6 +67,8 @@
 - Login uses stdin: [yes/no]
 - Logout/cleanup behavior: [description]
 - Parent shell/SSH session preserved on failure: [test/evidence]
+- No `git clone`, `git checkout`, `git pull`, or worktree creation: [mocked-Git test/evidence]
+- Temporary launcher/artifact staging removed on success and failure: [test/evidence]
 
 ## 7. Runtime behavior
 
@@ -113,6 +119,8 @@
 Mark external acceptance complete only when:
 - [ ] The final image is source-pinned and published by digest.
 - [ ] All runtime dependencies are baked in; no runtime installation/build/checkout/secondary pull occurs.
+- [ ] The dedicated host has no source repository clone, checkout, Git worktree, or retained source tree; execution inputs came only from immutable pinned launcher/artifact/image inputs.
+- [ ] Mocked-Git tests prove the host command does not invoke Git, and temporary launcher/artifact staging is cleaned on success and failure.
 - [ ] CI executed the exact final image successfully.
 - [ ] The external host pulled and ran the exact published digest.
 - [ ] The defined experiment completed with an explicit `PASS` result and every required assertion/acceptance criterion passed; `completed`, a matching exit code, or uploaded failure evidence alone is not a pass.
