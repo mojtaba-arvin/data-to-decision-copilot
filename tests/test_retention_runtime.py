@@ -9,9 +9,11 @@ from typing import Any, Literal
 import pytest
 
 from d2d.core.journal_chain import ArchiveSegmentMetadata
+from d2d.core.retention_anchors import RetentionAnchor
 from d2d.core.retention_audit import RetentionAnchorIdentity
 from d2d.core.retention_policy import RETENTION_POLICY_SCHEMA_VERSION, RetentionPolicy
 from d2d.core.retention_runtime import (
+    build_next_retention_anchor,
     build_retention_review_from_verified_metadata,
     discover_archive_segments,
 )
@@ -46,7 +48,7 @@ def _metadata(
         journal_kind=kind,
         first_sequence=first,
         last_sequence=last,
-        manifest_sha256=(segment_id[0].lower() if segment_id else "a") * 64,
+        manifest_sha256=("e" if kind == "evidence" else "b") * 64,
         rotation_id=rotation_id,
         created_at_utc=created_at,
     )
@@ -104,8 +106,14 @@ def _fixture(now: datetime) -> tuple[Any, Any, Any, Any, Any]:
                 "manifest_sha256": item.manifest_sha256,
                 "first_sequence": item.first_sequence,
                 "last_sequence": item.last_sequence,
-                "first_previous_sha256": "1" * 64,
-                "previous_manifest_sha256": "2" * 64,
+                "first_previous_sha256": (
+                    "0" * 64 if item.first_sequence == 1 else "3" * 64
+                ),
+                "previous_manifest_sha256": (
+                    "0" * 64
+                    if item.first_sequence == 1
+                    else ("e" * 64 if item.journal_kind == "evidence" else "b" * 64)
+                ),
                 "last_entry_sha256": "3" * 64,
             },
         )
@@ -148,6 +156,103 @@ def test_review_builds_only_oldest_complete_pair_and_keeps_deletion_disabled(tmp
     assert review.assessment.deletion_permitted is False
     assert review.blockers == ("automatic_deletion_disabled",)
     assert {item.segment_id for item in review.segments} == {"evidence-old", "trace-old"}
+
+
+def test_next_anchor_uses_exact_verified_successor_pair_and_copy_evidence(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
+    source_anchor, _old_identity, reports, indexed, copies = _fixture(now)
+    journals = {}
+    for kind, journal in source_anchor.document["journals"].items():
+        journals[kind] = {
+            "last_pruned_sequence": 0,
+            "last_pruned_entry_sha256": "0" * 64,
+            "last_pruned_manifest_sha256": "0" * 64,
+            "first_retained_segment_id": journal["first_retained_segment_id"],
+            "first_retained_first_sequence": journal["first_retained_first_sequence"],
+            "first_retained_last_sequence": journal["first_retained_last_sequence"],
+            "first_previous_sha256": "0" * 64,
+            "previous_manifest_sha256": "0" * 64,
+        }
+    current_anchor = RetentionAnchor(
+        {
+            "format_version": 1,
+            "anchor_id": "anchor-current",
+            "generation": 1,
+            "previous_anchor_sha256": None,
+            "pair_id": "a" * 32,
+            "verified_at_utc": now.isoformat().replace("+00:00", "Z"),
+            "verification_evidence_sha256": "d" * 64,
+            "verifier_version": "test",
+            "surviving_copies": [
+                {
+                    "copy_id": "copy-b",
+                    "failure_domain": "host-b",
+                    "verification_evidence_sha256": "d" * 64,
+                },
+                {
+                    "copy_id": "copy-c",
+                    "failure_domain": "host-c",
+                    "verification_evidence_sha256": "d" * 64,
+                },
+            ],
+            "journals": journals,
+        }
+    )
+    identity = RetentionAnchorIdentity(
+        anchor_id=current_anchor.anchor_id,
+        generation=current_anchor.generation,
+        sha256=current_anchor.sha256,
+        previous_anchor_sha256=None,
+        verification_evidence_sha256="d" * 64,
+    )
+    review = build_retention_review_from_verified_metadata(
+        policy=_policy(),
+        now=now,
+        anchor=current_anchor,
+        anchor_identity=identity,
+        reports=reports,
+        indexed=indexed,
+        copies=copies,
+        evidence_path=tmp_path / "copy-evidence.json",
+        evidence_digest="f" * 64,
+        primary_root=tmp_path,
+    )
+
+    next_anchor = build_next_retention_anchor(
+        review,
+        current_anchor,
+        verified_at_utc=now.isoformat().replace("+00:00", "Z"),
+        verifier_version="test-retention-runtime-v1",
+    )
+
+    assert next_anchor.generation == 2
+    assert next_anchor.document["previous_anchor_sha256"] == current_anchor.sha256
+    assert next_anchor.document["pair_id"] == "b" * 32
+    assert {
+        item["copy_id"] for item in next_anchor.document["surviving_copies"]
+    } == {"copy-b", "copy-c"}
+    assert next_anchor.document["journals"]["evidence"] == {
+        "last_pruned_sequence": 10,
+        "last_pruned_entry_sha256": "3" * 64,
+        "last_pruned_manifest_sha256": "e" * 64,
+        "first_retained_segment_id": "evidence-next",
+        "first_retained_first_sequence": 11,
+        "first_retained_last_sequence": 20,
+        "first_previous_sha256": "3" * 64,
+        "previous_manifest_sha256": "e" * 64,
+    }
+    assert next_anchor.document["journals"]["decision_trace"] == {
+        "last_pruned_sequence": 5,
+        "last_pruned_entry_sha256": "3" * 64,
+        "last_pruned_manifest_sha256": "b" * 64,
+        "first_retained_segment_id": "trace-next",
+        "first_retained_first_sequence": 6,
+        "first_retained_last_sequence": 10,
+        "first_previous_sha256": "3" * 64,
+        "previous_manifest_sha256": "b" * 64,
+    }
 
 
 def test_review_blocks_legacy_v2_first_pair_without_inventing_metadata(tmp_path: Path) -> None:

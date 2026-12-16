@@ -22,6 +22,8 @@ from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.retention_anchors import (
+    RetentionAnchor,
+    validate_retention_anchor,
     verify_retained_prefix_pair,
     verify_retention_anchor,
 )
@@ -68,6 +70,10 @@ class RetentionRuntimeReview:
     copy_evidence_path: Path | None
     copy_evidence_sha256: str | None
     next_pair: tuple[
+        RetentionAnchorSegmentMetadata,
+        RetentionAnchorSegmentMetadata,
+    ] | None = None
+    candidate_pair: tuple[
         RetentionAnchorSegmentMetadata,
         RetentionAnchorSegmentMetadata,
     ] | None = None
@@ -423,7 +429,11 @@ def build_retention_review_from_verified_metadata(
 
     refs: list[RetentionSegmentRef] = []
     files: list[tuple[str, tuple[Path, ...]]] = []
-    for metadata in (first_evidence, first_trace):
+    candidate_pair: list[RetentionAnchorSegmentMetadata] = []
+    for expected_kind, metadata in (
+        ("evidence", first_evidence),
+        ("decision_trace", first_trace),
+    ):
         item = indexed.get(metadata.segment_id)
         if item is None:
             return RetentionRuntimeReview(
@@ -432,8 +442,16 @@ def build_retention_review_from_verified_metadata(
             )
         kind, database, manifest, document = item
         digest = document.get("database_sha256")
+        required_text_fields = (
+            "first_previous_sha256",
+            "previous_manifest_sha256",
+            "last_entry_sha256",
+        )
+        values = [document.get(field) for field in required_text_fields]
         if (
-            not isinstance(digest, str)
+            kind != expected_kind
+            or not isinstance(digest, str)
+            or any(not isinstance(value, str) for value in values)
             or document.get("manifest_sha256") != metadata.manifest_sha256
             or document.get("first_sequence") != metadata.first_sequence
             or document.get("last_sequence") != metadata.last_sequence
@@ -449,6 +467,21 @@ def build_retention_review_from_verified_metadata(
                 sha256=digest,
                 sequence_start=metadata.first_sequence,
                 sequence_end=metadata.last_sequence,
+            )
+        )
+        candidate_pair.append(
+            RetentionAnchorSegmentMetadata(
+                kind=kind,
+                segment_id=metadata.segment_id,
+                rotation_id=cast(str, metadata.rotation_id),
+                created_at_utc=cast(str, metadata.created_at_utc),
+                first_sequence=metadata.first_sequence,
+                last_sequence=metadata.last_sequence,
+                first_previous_sha256=cast(str, values[0]),
+                previous_manifest_sha256=cast(str, values[1]),
+                last_entry_sha256=cast(str, values[2]),
+                manifest_sha256=metadata.manifest_sha256,
+                database_sha256=digest,
             )
         )
         files.append((metadata.segment_id, (database, manifest)))
@@ -513,7 +546,153 @@ def build_retention_review_from_verified_metadata(
         copy_evidence_path=evidence_path,
         copy_evidence_sha256=evidence_digest,
         next_pair=(next_pair[0], next_pair[1]),
+        candidate_pair=(candidate_pair[0], candidate_pair[1]),
     )
+
+
+def build_next_retention_anchor(
+    review: RetentionRuntimeReview,
+    current_anchor: RetentionAnchor,
+    *,
+    verified_at_utc: str,
+    verifier_version: str,
+) -> RetentionAnchor:
+    """Build the exact next paired anchor from one independently verified review.
+
+    This is a pure planning step: it does not sign, publish, advance the anchor
+    head, create a deletion intent, or remove archive data.
+    """
+    if review.candidate is None or review.assessment is None:
+        raise ValueError("retention review has no verified candidate")
+    if not review.assessment.eligible_for_review:
+        raise ValueError("retention candidate is not eligible for anchor advancement")
+    if review.current_anchor is None or review.candidate_pair is None or review.next_pair is None:
+        raise ValueError("retention review lacks current, candidate, or successor anchor metadata")
+    if review.copy_evidence_sha256 is None:
+        raise ValueError("retention review lacks verified copy evidence")
+    if (
+        not verifier_version.strip()
+        or len(verifier_version) > 128
+    ):
+        raise ValueError("verifier_version is invalid")
+
+    current_document = _mapping(current_anchor.document, "current retention anchor")
+    current_identity = RetentionAnchorIdentity(
+        anchor_id=current_anchor.anchor_id,
+        generation=current_anchor.generation,
+        sha256=current_anchor.sha256,
+        previous_anchor_sha256=cast(str | None, current_document.get("previous_anchor_sha256")),
+        verification_evidence_sha256=cast(
+            str, current_document.get("verification_evidence_sha256")
+        ),
+    )
+    if current_identity != review.current_anchor:
+        raise ValueError("current retention anchor differs from the verified review identity")
+
+    candidate = review.candidate
+    candidate_pair = {item.kind: item for item in review.candidate_pair}
+    successor_pair = {item.kind: item for item in review.next_pair}
+    expected_kinds = {"evidence", "decision_trace"}
+    if set(candidate_pair) != expected_kinds or set(successor_pair) != expected_kinds:
+        raise ValueError("retention review must contain both complete journal pairs")
+    if (
+        candidate_pair["evidence"].rotation_id != candidate.pair_id
+        or candidate_pair["decision_trace"].rotation_id != candidate.pair_id
+    ):
+        raise ValueError("candidate pair metadata does not match the reviewed pair identity")
+    if (
+        candidate.evidence_segment_ids != (candidate_pair["evidence"].segment_id,)
+        or candidate.decision_trace_segment_ids
+        != (candidate_pair["decision_trace"].segment_id,)
+    ):
+        raise ValueError("candidate segment identities differ from the verified pair metadata")
+    segment_refs = {item.segment_id: item for item in review.segments}
+    if set(segment_refs) != {item.segment_id for item in candidate_pair.values()}:
+        raise ValueError("review segment references differ from the verified candidate pair")
+    for kind, metadata in candidate_pair.items():
+        reference = segment_refs[metadata.segment_id]
+        if (
+            reference.kind != kind
+            or reference.sha256 != metadata.database_sha256
+            or reference.sequence_start != metadata.first_sequence
+            or reference.sequence_end != metadata.last_sequence
+        ):
+            raise ValueError("review segment reference does not match its verified manifest metadata")
+    if any(
+        item.verification_evidence_sha256 != review.copy_evidence_sha256
+        for item in candidate.surviving_copies
+    ):
+        raise ValueError("surviving-copy evidence differs from the verified review artifact")
+    successor_ids = {item.rotation_id for item in successor_pair.values()}
+    successor_times = {item.created_at_utc for item in successor_pair.values()}
+    if len(successor_ids) != 1 or len(successor_times) != 1:
+        raise ValueError(
+            "successor Evidence and DecisionTrace metadata do not describe one rotation"
+        )
+    successor_pair_id = next(iter(successor_ids))
+    if successor_pair_id == candidate.pair_id:
+        raise ValueError("successor pair must have a different rotation identity")
+
+    journals: dict[str, dict[str, object]] = {}
+    for kind in ("evidence", "decision_trace"):
+        pruned = candidate_pair[kind]
+        retained = successor_pair[kind]
+        if retained.first_sequence != pruned.last_sequence + 1:
+            raise ValueError(f"{kind} successor does not immediately follow the reviewed pair")
+        if retained.first_previous_sha256 != pruned.last_entry_sha256:
+            raise ValueError(f"{kind} successor entry checkpoint does not match the pruned pair")
+        if retained.previous_manifest_sha256 != pruned.manifest_sha256:
+            raise ValueError(f"{kind} successor manifest checkpoint does not match the pruned pair")
+        journals[kind] = {
+            "last_pruned_sequence": pruned.last_sequence,
+            "last_pruned_entry_sha256": pruned.last_entry_sha256,
+            "last_pruned_manifest_sha256": pruned.manifest_sha256,
+            "first_retained_segment_id": retained.segment_id,
+            "first_retained_first_sequence": retained.first_sequence,
+            "first_retained_last_sequence": retained.last_sequence,
+            "first_previous_sha256": retained.first_previous_sha256,
+            "previous_manifest_sha256": retained.previous_manifest_sha256,
+        }
+
+    copy_timestamps = {item.verified_at_utc for item in candidate.surviving_copies}
+    if not copy_timestamps or copy_timestamps != {verified_at_utc}:
+        raise ValueError("anchor verification time must match the verified surviving-copy evidence")
+    if len(candidate.surviving_copies) < 2:
+        raise ValueError("next retention anchor requires at least two verified surviving copies")
+
+    generation = current_anchor.generation + 1
+    anchor_seed = json.dumps(
+        {
+            "generation": generation,
+            "previous_anchor_sha256": current_anchor.sha256,
+            "pair_id": successor_pair_id,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    anchor_id = "retention-" + hashlib.sha256(anchor_seed).hexdigest()[:32]
+    document: JsonObject = {
+        "format_version": 1,
+        "anchor_id": anchor_id,
+        "generation": generation,
+        "previous_anchor_sha256": current_anchor.sha256,
+        "pair_id": successor_pair_id,
+        "verified_at_utc": verified_at_utc,
+        "verification_evidence_sha256": review.copy_evidence_sha256,
+        "verifier_version": verifier_version,
+        "surviving_copies": [
+            {
+                "copy_id": item.copy_id,
+                "failure_domain": item.failure_domain,
+                "verification_evidence_sha256": item.verification_evidence_sha256,
+            }
+            for item in sorted(candidate.surviving_copies, key=lambda value: value.copy_id)
+        ],
+        "journals": journals,
+    }
+    validate_retention_anchor(document)
+    return RetentionAnchor(document)
 
 
 def review_oldest_retention_candidate(
