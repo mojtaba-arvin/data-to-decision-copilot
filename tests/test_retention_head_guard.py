@@ -94,3 +94,17 @@ def test_file_head_guard_rejects_symlinked_head_file(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="must not be a symlink"):
         FileRetentionAnchorHeadGuard(tmp_path)
+
+
+
+def test_file_head_guard_rejects_generation_skips_and_rewinds(tmp_path: Path) -> None:
+    guard = FileRetentionAnchorHeadGuard(tmp_path)
+    first = RetentionAnchorHead(1, "a" * 64)
+
+    with pytest.raises(ValueError, match="advance exactly once"):
+        guard.compare_and_swap(None, RetentionAnchorHead(2, "b" * 64))
+    assert guard.compare_and_swap(None, first)
+
+    with pytest.raises(ValueError, match="advance exactly once"):
+        guard.compare_and_swap(first, RetentionAnchorHead(3, "c" * 64))
+    assert guard.read_head() == first
