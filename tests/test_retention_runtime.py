@@ -277,3 +277,31 @@ def test_discovery_rejects_missing_anchor_segment(tmp_path: Path) -> None:
             schema_version=1,
             first_segment_id="not-present",
         )
+
+
+def test_review_rejects_primary_as_an_anchor_surviving_copy(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
+    anchor, identity, reports, indexed, copies = _fixture(now)
+    anchor.document["surviving_copies"].append(
+        {
+            "copy_id": "primary",
+            "failure_domain": "host-a",
+            "verification_evidence_sha256": "d" * 64,
+        }
+    )
+
+    review = build_retention_review_from_verified_metadata(
+        policy=_policy(),
+        now=now,
+        anchor=anchor,
+        anchor_identity=identity,
+        reports=reports,
+        indexed=indexed,
+        copies=copies,
+        evidence_path=tmp_path / "copy-evidence.json",
+        evidence_digest="f" * 64,
+        primary_root=tmp_path,
+    )
+
+    assert review.candidate is None
+    assert review.blockers == ("anchor_surviving_copy_inventory_mismatch",)
