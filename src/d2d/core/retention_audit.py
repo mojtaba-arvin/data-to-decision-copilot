@@ -666,7 +666,7 @@ class RetentionDeletionJournal:
                             )
                             current_anchor.validate_successor(next_anchor)
                             raw_copies = payload.get("surviving_copies")
-                            if not isinstance(raw_copies, list) or len(raw_copies) < 2:
+                            if not isinstance(raw_copies, list) or len(cast(list[object], raw_copies)) < 2:
                                 raise ValueError("retention intent surviving-copy list is invalid")
                             seen_copy_ids: set[str] = set()
                             seen_failure_domains: set[str] = set()
