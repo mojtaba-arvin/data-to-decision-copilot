@@ -383,20 +383,20 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
         signing_key_id="anchor-key",
     )
     captured_plans: list[Any] = []
+    captured_targets: dict[str, Path] = {}
     original_preview = coordinator.preview
 
     def capture_preview(**kwargs: Any) -> Any:
         plan = original_preview(**kwargs)
         captured_plans.append(plan)
+        target_segment = plan.review.segments[0]
+        database, manifest = dict(plan.review.segment_files)[target_segment.segment_id]
+        captured_targets["database"] = database
+        captured_targets["manifest"] = manifest
         return plan
 
     monkeypatch.setattr(coordinator, "preview", capture_preview)
     monkeypatch.setattr(retention_runner_module, "_now_utc", lambda: now)
-    plan: Any = None
-    target_segment: Any = None
-    target_database, target_manifest = dict(plan.review.segment_files)[
-        target_segment.segment_id
-    ]
     real_unlink = Path.unlink
     interrupted = False
 
@@ -406,6 +406,8 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
         **kwargs: Any,
     ) -> None:
         nonlocal interrupted
+        target_database = captured_targets["database"]
+        target_manifest = captured_targets["manifest"]
         if path == target_database and not interrupted:
             assert not target_manifest.exists()
             interrupted = True
