@@ -1113,31 +1113,40 @@ def verify_anchor_aware_archive_copies(
         ):
             raise ValueError("surviving full-history inventories differ")
 
-    anchor_chain_ids: dict[str, list[str]] = {
-        "evidence": [],
-        "decision_trace": [],
-    }
     legacy_prefix_ids: list[str] = []
     unanchored_prefix_ids: list[str] = []
     for kind in ("evidence", "decision_trace"):
         full_ids = reference_order[kind]
         positions = {segment_id: index for index, segment_id in enumerate(full_ids)}
         chain_positions: list[int] = []
+        chain_segment_ids: list[str] = []
         for chain_anchor in anchor_chain:
             chain_document = _require_mapping(chain_anchor.document, "anchor history document")
-            chain_journals = _require_mapping(chain_document.get("journals"), "anchor history journals")
-            journal_anchor = _require_mapping(chain_journals.get(kind), f"{kind} anchor history")
+            chain_journals = _require_mapping(
+                chain_document.get("journals"),
+                "anchor history journals",
+            )
+            journal_anchor = _require_mapping(
+                chain_journals.get(kind),
+                f"{kind} anchor history",
+            )
             segment_id = _require_text(
                 journal_anchor.get("first_retained_segment_id"),
                 f"{kind} anchor history segment ID",
             )
-            pair_id = _require_text(chain_document.get("pair_id"), "anchor history pair ID")
+            pair_id = _require_text(
+                chain_document.get("pair_id"),
+                "anchor history pair ID",
+            )
             position = positions.get(segment_id)
             if position is None:
                 raise ValueError("anchor history segment is missing from surviving full history")
             if chain_positions and position != chain_positions[-1] + 1:
-                raise ValueError("anchor history must advance exactly one paired rotation per generation")
+                raise ValueError(
+                    "anchor history must advance exactly one paired rotation per generation"
+                )
             chain_positions.append(position)
+            chain_segment_ids.append(segment_id)
             record = reference_inventory[(kind, segment_id)]
             if (
                 record["rotation_id"] != pair_id
@@ -1146,25 +1155,14 @@ def verify_anchor_aware_archive_copies(
                 or record["first_previous_sha256"] != journal_anchor.get("first_previous_sha256")
                 or record["previous_manifest_sha256"] != journal_anchor.get("previous_manifest_sha256")
             ):
-                raise ValueError("anchor history boundary differs from the verified rotation manifest")
-        if full_ids[chain_positions[0] : chain_positions[-1]] != anchor_chain_ids[kind] and False:
-            raise ValueError("anchor history segment sequence is inconsistent")
-        anchor_chain_ids[kind] = [
-            _require_text(
-                _require_mapping(
-                    _require_mapping(chain_anchor.document, "anchor history document").get("journals"),
-                    "anchor history journals",
-                ).get(kind),
-                f"{kind} anchor history",
-            ).get("first_retained_segment_id"),
-            f"{kind} anchor history segment ID",
-        )
-            for chain_anchor in anchor_chain
-        ]
-        if full_ids[chain_positions[0] : chain_positions[-1]] != anchor_chain_ids[kind][:-1]:
+                raise ValueError(
+                    "anchor history boundary differs from the verified rotation manifest"
+                )
+
+        if full_ids[chain_positions[0] : chain_positions[-1]] != chain_segment_ids[:-1]:
             raise ValueError("anchor generations do not cover the complete pruned prefix")
         legacy_ids = set(full_ids[: chain_positions[0]])
-        pruned_ids = set(anchor_chain_ids[kind][:-1])
+        pruned_ids = set(chain_segment_ids[:-1])
         for prefix_key in primary_prefix_ids:
             prefix_kind, segment_id = prefix_key.split(":", 1)
             if prefix_kind != kind:
