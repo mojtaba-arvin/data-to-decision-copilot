@@ -62,7 +62,7 @@ def _maintenance_ack(
         "format_version": 1,
         "host_id": socket.gethostname(),
         "operator": "retention-test@example.invalid",
-        "maintenance_ticket": "CHG-RETENTION-TEST",
+        "maintenance_ticket": "CHG-ROTATION-001",
         "issued_at_utc": (now - timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
         "expires_at_utc": (now + timedelta(hours=2)).isoformat().replace("+00:00", "Z"),
         "evidence_database": str(evidence.resolve()),
