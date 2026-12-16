@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from d2d.core.archive_copy_verification import (
     COPY_VERIFIER_VERSION,
@@ -411,7 +411,7 @@ class LocalRetentionExecutionCoordinator:
             )
 
         anchor_report = self._anchor_report(intent, anchor_raw, now_utc)
-        candidate = _candidate_from_intent(intent, self.policy, anchor_report)
+        candidate = self._candidate_from_intent(intent, anchor_report)
         calculated = retention_candidate_plan_sha256(
             self.policy,
             candidate,
