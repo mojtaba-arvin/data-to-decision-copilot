@@ -1054,7 +1054,14 @@ def verify_anchor_aware_archive_copies(
                 ("decision_trace", trace_suffix),
             ):
                 for item in inventory:
-                    primary_index[item[2]] = (cast(Literal["evidence", "decision_trace"], kind), item[3], item[4], item[5])
+                    if item[2] in primary_index:
+                        raise ValueError("primary archive segment IDs must be unique across journals")
+                    primary_index[item[2]] = (
+                        cast(Literal["evidence", "decision_trace"], kind),
+                        item[3],
+                        item[4],
+                        item[5],
+                    )
             primary_prefix_ids = [
                 f"{kind}:{item[2]}"
                 for kind, inventory, start in (
@@ -1115,6 +1122,10 @@ def verify_anchor_aware_archive_copies(
 
     legacy_prefix_ids: list[str] = []
     unanchored_prefix_ids: list[str] = []
+    anchor_chain_segment_ids: dict[str, list[str]] = {
+        "evidence": [],
+        "decision_trace": [],
+    }
     for kind in ("evidence", "decision_trace"):
         full_ids = reference_order[kind]
         positions = {segment_id: index for index, segment_id in enumerate(full_ids)}
@@ -1147,6 +1158,7 @@ def verify_anchor_aware_archive_copies(
                 )
             chain_positions.append(position)
             chain_segment_ids.append(segment_id)
+            anchor_chain_segment_ids[kind].append(segment_id)
             record = reference_inventory[(kind, segment_id)]
             if (
                 record["rotation_id"] != pair_id
@@ -1176,6 +1188,16 @@ def verify_anchor_aware_archive_copies(
                 unanchored_prefix_ids.append(prefix_key)
             else:
                 raise ValueError("primary pre-anchor segment is outside the signed anchor history")
+
+    for index in range(len(anchor_chain)):
+        evidence_record = reference_inventory[
+            ("evidence", anchor_chain_segment_ids["evidence"][index])
+        ]
+        trace_record = reference_inventory[
+            ("decision_trace", anchor_chain_segment_ids["decision_trace"][index])
+        ]
+        if evidence_record["created_at_utc"] != trace_record["created_at_utc"]:
+            raise ValueError("paired anchor history manifests have different rotation timestamps")
 
     for record in copy_records:
         if record.get("copy_id") == primary.copy_id:
