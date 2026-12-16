@@ -164,35 +164,6 @@ class RetentionDeletionExecutor:
         must still match the approved digest before they are unlinked.
         """
         now = _utc_now(now_utc)
-        if not policy.automatic_deletion_enabled:
-            raise ValueError("automatic retention deletion is disabled by policy")
-        if candidate.pair_id != intent.pair_id:
-            raise ValueError("retention candidate does not match the deletion intent")
-        if policy.policy_id != intent.policy_id or policy.revision != intent.policy_revision:
-            raise ValueError("retention policy identity does not match the deletion intent")
-        if policy.sha256 != intent.policy_sha256:
-            raise ValueError("retention policy digest does not match the deletion intent")
-        expires = datetime.fromisoformat(intent.plan_expires_at_utc.replace("Z", "+00:00"))
-        if expires.tzinfo is None or expires.utcoffset() != timedelta(0):
-            raise ValueError("retention plan expiry must use UTC")
-        if now >= expires:
-            raise ValueError("retention approval plan has expired")
-        assessment = assess_retention_candidate(policy, candidate, now_utc=now)
-        if not assessment.deletion_permitted:
-            raise ValueError(
-                "retention candidate is not eligible: "
-                + ",".join(assessment.blockers or assessment.execution_blockers)
-            )
-        expected_plan = retention_candidate_plan_sha256(
-            policy,
-            candidate,
-            intent.segments,
-            intent.plan_expires_at_utc,
-            current_anchor=intent.current_anchor,
-            next_anchor=intent.next_anchor,
-        )
-        if expected_plan != intent.plan_sha256:
-            raise ValueError("deletion intent plan digest does not match current evidence")
         if not self.journal.verify().valid:
             raise RuntimeError("retention audit journal is invalid")
 
@@ -203,8 +174,10 @@ class RetentionDeletionExecutor:
             completion_exists = self.journal.has_event(intent.deletion_id, "completion")
             targets = self._resolve_targets(intent.segments)
             if completion_exists:
-                # Re-submit the exact intent so the journal rejects a reused
-                # deletion ID whose payload differs from the completed record.
+                # A completed deletion is an immutable fact. Verify the exact
+                # recorded intent and ensure no files reappeared, but do not
+                # require an expired approval or today's policy to authorize
+                # an operation that has already happened.
                 self.journal.record_intent(intent)
                 if any(path.exists() for _segment, paths in targets for path in paths):
                     raise RuntimeError("completed retention segment files unexpectedly reappeared")
@@ -214,6 +187,36 @@ class RetentionDeletionExecutor:
                     completed_at_utc=now.isoformat().replace("+00:00", "Z"),
                     already_completed=True,
                 )
+
+            if not policy.automatic_deletion_enabled:
+                raise ValueError("automatic retention deletion is disabled by policy")
+            if candidate.pair_id != intent.pair_id:
+                raise ValueError("retention candidate does not match the deletion intent")
+            if policy.policy_id != intent.policy_id or policy.revision != intent.policy_revision:
+                raise ValueError("retention policy identity does not match the deletion intent")
+            if policy.sha256 != intent.policy_sha256:
+                raise ValueError("retention policy digest does not match the deletion intent")
+            expires = datetime.fromisoformat(intent.plan_expires_at_utc.replace("Z", "+00:00"))
+            if expires.tzinfo is None or expires.utcoffset() != timedelta(0):
+                raise ValueError("retention plan expiry must use UTC")
+            if now >= expires:
+                raise ValueError("retention approval plan has expired")
+            assessment = assess_retention_candidate(policy, candidate, now_utc=now)
+            if not assessment.deletion_permitted:
+                raise ValueError(
+                    "retention candidate is not eligible: "
+                    + ",".join(assessment.blockers or assessment.execution_blockers)
+                )
+            expected_plan = retention_candidate_plan_sha256(
+                policy,
+                candidate,
+                intent.segments,
+                intent.plan_expires_at_utc,
+                current_anchor=intent.current_anchor,
+                next_anchor=intent.next_anchor,
+            )
+            if expected_plan != intent.plan_sha256:
+                raise ValueError("deletion intent plan digest does not match current evidence")
             self._validate_existing_files(targets, allow_missing=intent_exists)
 
             if not self.verify_deletion_evidence(intent):
