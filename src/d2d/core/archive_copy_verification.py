@@ -825,11 +825,63 @@ def _anchor_retained_fingerprint(reports: dict[str, Any]) -> tuple[tuple[object,
     )
 
 
+def _load_anchor_chain(
+    trust_directory: str | Path,
+    current_anchor_raw: bytes,
+    *,
+    trust_store: Any,
+    provider: Any,
+) -> list[Any]:
+    supplied_root = Path(trust_directory)
+    if supplied_root.is_symlink() or not supplied_root.is_dir():
+        raise ValueError("anchor trust directory must be an existing real directory")
+    root = supplied_root.resolve(strict=True)
+    current = verify_retention_anchor(
+        current_anchor_raw,
+        trust_store=trust_store,
+        provider=provider,
+    )
+    current_path = root / f"anchor-{current.generation}-{current.sha256}.json"
+    if current_path.is_symlink() or not current_path.is_file():
+        raise ValueError("current signed anchor file is missing or unsafe")
+    if current_path.read_bytes() != current_anchor_raw:
+        raise ValueError("current signed anchor bytes differ from the trust-directory file")
+
+    chain = [current]
+    while current.generation > 1:
+        document = _require_mapping(current.document, "current anchor document")
+        previous_sha = document.get("previous_anchor_sha256")
+        if not isinstance(previous_sha, str) or not _DIGEST.fullmatch(previous_sha):
+            raise ValueError("previous anchor digest is missing or invalid")
+        previous_path = root / f"anchor-{current.generation - 1}-{previous_sha}.json"
+        if previous_path.is_symlink() or not previous_path.is_file():
+            raise ValueError("previous signed anchor file is missing or unsafe")
+        previous = verify_retention_anchor(
+            previous_path.read_bytes(),
+            trust_store=trust_store,
+            provider=provider,
+        )
+        if (
+            previous.generation != current.generation - 1
+            or previous.sha256 != previous_sha
+        ):
+            raise ValueError("signed anchor history is not a contiguous generation chain")
+        chain.append(previous)
+        current = previous
+
+    genesis_document = _require_mapping(chain[-1].document, "genesis anchor document")
+    if genesis_document.get("previous_anchor_sha256") is not None:
+        raise ValueError("genesis anchor must not reference a previous anchor")
+    chain.reverse()
+    return chain
+
+
 def verify_anchor_aware_archive_copies(
     registry_path: str | Path,
     evidence_directory: str | Path,
     anchor_raw: bytes,
     *,
+    trust_directory: str | Path,
     trust_store: Any,
     provider: Any,
     now: datetime | None = None,
@@ -841,11 +893,13 @@ def verify_anchor_aware_archive_copies(
     before the signed anchor are reported for intent recovery, never treated as
     part of the current retained chain.
     """
-    verified_anchor = verify_retention_anchor(
+    anchor_chain = _load_anchor_chain(
+        trust_directory,
         anchor_raw,
         trust_store=trust_store,
         provider=provider,
     )
+    verified_anchor = anchor_chain[-1]
     anchor_document = _require_mapping(verified_anchor.document, "verified retention anchor")
     journals = _require_mapping(anchor_document.get("journals"), "anchor journals")
     evidence_anchor = _require_mapping(journals.get("evidence"), "evidence anchor")
