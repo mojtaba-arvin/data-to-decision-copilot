@@ -136,7 +136,7 @@ class LocalRetentionExecutionCoordinator:
                 "retention_anchor_head_mismatch",
                 "the loaded anchor does not match the independently protected head",
             )
-        current_anchor_path = self.trust_directory / retentionretention_anchor_filename(head)
+        current_anchor_path = self.trust_directory / retention_anchor_filename(head)
         review = review_oldest_retention_candidate(
             self.policy,
             copy_registry_path=self.copy_registry_path,
