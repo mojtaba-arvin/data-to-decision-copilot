@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from d2d.core.archive_copy_verification import (
+    AnchorAwareArchiveCopyVerificationReport,
     verify_anchor_aware_archive_copies,
     verify_archive_copies,
 )
@@ -504,6 +505,7 @@ def review_oldest_retention_candidate(
             None, (), None, None,
         )
 
+    mixed_verification: AnchorAwareArchiveCopyVerificationReport | None = None
     try:
         if anchor.generation == 1:
             verification = verify_archive_copies(
@@ -512,7 +514,7 @@ def review_oldest_retention_candidate(
                 now=now,
             )
         else:
-            verification = verify_anchor_aware_archive_copies(
+            mixed_verification = verify_anchor_aware_archive_copies(
                 copy_registry_path,
                 evidence_root,
                 anchor_raw,
@@ -521,6 +523,7 @@ def review_oldest_retention_candidate(
                 provider=provider,
                 now=now,
             )
+            verification = mixed_verification
     except (OSError, ValueError, RuntimeError):
         return RetentionRuntimeReview(
             None, None, ("copy_verification_failed",), (), anchor_identity,
@@ -584,18 +587,23 @@ def review_oldest_retention_candidate(
         str, tuple[Literal["evidence", "decision_trace"], Path, Path, JsonObject]
     ] | None = None
     if anchor.generation > 1:
-        if verification.primary_copy_id != primary.get("copy_id"):
+        if mixed_verification is None:
+            return RetentionRuntimeReview(
+                None, None, ("anchor_aware_copy_verification_missing",), (), anchor_identity,
+                primary_root, (), evidence_path, evidence_digest,
+            )
+        if mixed_verification.primary_copy_id != primary.get("copy_id"):
             return RetentionRuntimeReview(
                 None, None, ("primary_archive_copy_identity_mismatch",), (), anchor_identity,
                 primary_root, (), evidence_path, evidence_digest,
             )
-        if verification.primary_unanchored_prefix_segment_ids:
+        if mixed_verification.primary_unanchored_prefix_segment_ids:
             return RetentionRuntimeReview(
                 None, None, ("pre_anchor_segments_require_intent_recovery",), (), anchor_identity,
                 primary_root, (), evidence_path, evidence_digest,
             )
-        primary_reports = verification.primary_reports
-        primary_index = verification.primary_index
+        primary_reports = mixed_verification.primary_reports
+        primary_index = mixed_verification.primary_index
     else:
         expected_fingerprint: tuple[tuple[object, ...], ...] | None = None
         for copy in copies:
