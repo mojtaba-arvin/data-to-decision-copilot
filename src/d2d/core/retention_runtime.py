@@ -561,6 +561,8 @@ def review_oldest_retention_candidate(
         ):
             raise ValueError("copy verification evidence identity mismatch")
         if anchor.generation > 1:
+            if mixed_verification is None:
+                raise ValueError("anchor-aware verification report is missing")
             evidence_anchor = _mapping(evidence_document.get("anchor"), "copy evidence anchor")
             if (
                 evidence_anchor.get("anchor_id") != anchor_identity.anchor_id
