@@ -152,7 +152,7 @@ def _manifest_index(
     root: Path,
     segments: dict[str, list[tuple[Path, Path]]],
 ) -> dict[str, tuple[Literal["evidence", "decision_trace"], Path, Path, JsonObject]]:
-    indexed: dict[str, tuple[str, Path, Path, JsonObject]] = {}
+    indexed: dict[str, tuple[Literal["evidence", "decision_trace"], Path, Path, JsonObject]] = {}
     for kind, entries in segments.items():
         for database, manifest in entries:
             if manifest.is_symlink() or database.is_symlink():
