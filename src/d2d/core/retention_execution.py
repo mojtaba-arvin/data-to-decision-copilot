@@ -659,7 +659,7 @@ class LocalRetentionExecutionCoordinator:
                 )
             database_matches = [
                 path
-                for path in root.rglob(database_file)
+                for path in manifest_path.parent.rglob(database_file)
                 if path.is_file() or path.is_symlink()
             ]
             if database_matches and (
