@@ -108,7 +108,7 @@ class RetentionPolicy:
     trusted_machine_actor_id: str | None = None
 
     def __post_init__(self) -> None:
-        if self.schema_version not in {
+        if isinstance(self.schema_version, bool) or self.schema_version not in {
             RETENTION_POLICY_SCHEMA_VERSION,
             RETENTION_POLICY_SCHEMA_VERSION_POLICY_AUTHORIZED,
         }:
