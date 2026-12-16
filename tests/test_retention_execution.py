@@ -358,7 +358,11 @@ def test_execute_publishes_and_reads_back_anchor_before_executor(
     monkeypatch.setattr(
         retention_execution, "retention_candidate_plan_sha256", _fixed("f" * 64)
     )
-    monkeypatch.setattr(retention_execution, "prepare_retention_deletion_intent", fake_prepare)
+    monkeypatch.setattr(
+        retention_execution,
+        "prepare_retention_deletion_intent",
+        cast(Any, fake_prepare),
+    )
     monkeypatch.setattr(
         retention_execution,
         "load_archive_copy_entries",
@@ -458,8 +462,8 @@ def test_pending_candidate_rehydrates_from_signed_pair_snapshot(tmp_path: Path) 
         RetentionDeletionIntent,
         prepare_retention_deletion_intent(
             policy,
-        candidate,
-        segments=segments,
+            candidate,
+            segments=segments,
         deletion_id="delete-001",
         actor="maintainer",
         approval_reference="approval-001",
