@@ -239,7 +239,7 @@ def test_local_coordinator_recovers_real_rotation_after_manifest_first_crash(
     archive_root = tmp_path / "primary-archive"
     archive_root.mkdir()
 
-    rotations = []
+    rotations: list[Any] = []
     for index, days_ago in enumerate((3, 2, 1), start=1):
         rotation_time = now - timedelta(days=days_ago)
         _append_paired_records(
