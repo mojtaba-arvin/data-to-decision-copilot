@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Literal, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
