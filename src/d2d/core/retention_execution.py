@@ -314,22 +314,19 @@ class LocalRetentionExecutionCoordinator:
                 "the anchor was published but the exact approved plan no longer matches; no intent or deletion was created",
             )
 
-        intent = cast(
-            RetentionDeletionIntent,
-            prepare_retention_deletion_intent(
-                self.policy,
-                plan.review.candidate,
-                segments=plan.review.segments,
-                deletion_id=deletion_id,
-                actor=actor,
-                approval_reference=approval_reference,
-                approved_plan_sha256=approved_plan_sha256,
-                plan_expires_at_utc=plan.plan_expires_at_utc,
-                requested_at_utc=requested_at_utc,
-                current_anchor=plan.current_identity,
-                next_anchor=plan.next_identity,
-                now_utc=now_utc,
-            ),
+        intent = prepare_retention_deletion_intent(
+            self.policy,
+            plan.review.candidate,
+            segments=plan.review.segments,
+            deletion_id=deletion_id,
+            actor=actor,
+            approval_reference=approval_reference,
+            approved_plan_sha256=approved_plan_sha256,
+            plan_expires_at_utc=plan.plan_expires_at_utc,
+            requested_at_utc=requested_at_utc,
+            current_anchor=plan.current_identity,
+            next_anchor=plan.next_identity,
+            now_utc=now_utc,
         )
         if plan.review.primary_archive_root is None:
             raise RetentionExecutionBlocked(
@@ -759,7 +756,7 @@ class LocalRetentionExecutionCoordinator:
             verify_retained_prefix=verify_retained_prefix,
         )
 
-    def _candidate_from_intent(
+    def candidate_from_intent(
         self,
         intent: RetentionDeletionIntent,
         anchor_report: Any,
