@@ -182,9 +182,13 @@ read-only candidate assessment, blocked eligibility reports, and fault-injection
 coverage. That rollout boundary was superseded by the accepted local execution
 protocol and its implementation, documented in
 [Local execution and restart recovery](#local-execution-and-restart-recovery-2026-12-16).
-Automatic deletion nevertheless remains disabled by default and is available
-only when an operator explicitly enables the versioned local policy and the
-embedding host supplies a valid approval for the exact unexpired plan.
+Automatic deletion remains disabled by default. Policy schema v1 always retains
+manual-approval semantics. Unattended execution is available only when an
+operator selects schema-v2 `policy_authorized` mode, enables automatic deletion,
+and configures the trusted local machine actor. The runner derives the actor
+from the operating-system UID and host identity; the coordinator independently
+validates that actor and a deterministic audit reference bound to the exact
+policy revision/digest and unexpired plan digest.
 ## Superseding product boundary (2026-12-15)
 
 The original 2026-12-02 proposal treated an independently administered
@@ -198,7 +202,7 @@ the closed/not-planned status of #207:
 - The DynamoDB adapter and cross-account AWS qualification are optional deployment-specific hardening for operators who require an independently administered anti-rollback boundary. They are not a prerequisite for implementing or testing the local/self-hosted deletion engine.
 - Local mode does not claim resistance to a privileged host administrator restoring or rewriting the entire local trust state. This threat-model limitation must be explicit; ambiguous state, invalid evidence, unavailable audit storage, and failed retained-prefix verification always retain data.
 
-This superseding decision changes the implementation boundary, not the safety predicates. The local coordinator and crash/restart integration are now implemented by Issue #420 / PR #428, but #149 remains open until every parent product, governance, operational, and release acceptance criterion is independently verified.
+This superseding decision changes the implementation boundary, not the safety predicates. The local coordinator and crash/restart integration are implemented by Issue #420 / PR #428, and the explicit schema-v2 policy-authorized local runner is implemented by Issue #430 / PR #433. All parent product, governance, operational, and release acceptance criteria in #149 have now been verified and the issue is complete.
 
 The following subsections record earlier implementation increments. Statements that no executor or deletion path existed describe those historical checkpoints and are superseded by the current local execution section at the end of this ADR.
 
@@ -287,16 +291,21 @@ The local/self-hosted execution path is implemented in
   the durable journal. It injects a crash after manifest unlink and verifies
   that resume completes the exact prune and permits review of the next pair.
 
-Automatic deletion remains disabled by default. A deployment must explicitly
-enable it in its versioned local policy and supply an unexpired approval bound
-to the exact plan digest. The coordinator is a library-level integration in
-this increment; no public CLI or REST deletion endpoint is introduced. The
-embedding host authenticates the actor/approval reference and controls who may
-invoke execution.
+Automatic deletion remains disabled by default. Policy schema v1 remains manual.
+For unattended execution, a deployment must explicitly select schema-v2
+`policy_authorized` mode, set `automatic_deletion_enabled=true`, and configure
+`trusted_machine_actor_id` to the local actor returned by
+`d2d.core.retention_identity.local_machine_actor_id()`. The runner creates a
+deterministic audit reference bound to the exact policy ID, revision, digest,
+and plan digest; the coordinator independently validates the OS-derived actor
+and reference before mutation. The runner is a library-level integration; no
+public CLI or REST deletion endpoint is introduced.
 
 Local mode does not claim privileged-host rollback resistance. Optional
 DynamoDB/cross-account qualification remains deployment-specific hardening,
 not a product dependency. Exact-head CI #2234 and Docker local-install
 acceptance #873 passed for the implementation and crash/restart E2E. Issue
-#149 remains open until all parent acceptance criteria pass; this execution
-increment does not close it.
+Issue #149 was completed after #430 / PR #433 added and validated the
+policy-authorized local runner. Automatic deletion remains opt-in and disabled
+by default; completion of the product acceptance gates does not enable it in
+any deployment automatically.
