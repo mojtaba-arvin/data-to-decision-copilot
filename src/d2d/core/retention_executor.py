@@ -69,9 +69,10 @@ class RetentionDeletionExecutor:
 
     `resolve_segment_files` returns the segment data file first, followed by
     its manifest/sidecar files. The first file must match the segment SHA-256.
-    The verifier callbacks must independently re-read and validate the target
-    anchor/chain and surviving copies; returning false fails closed. The retained
-    prefix is checked before the durable intent and again after deletion.
+    Sidecars are unlinked before the data file so a crash cannot leave a published
+    manifest pointing to a missing database. The verifier callbacks independently
+    re-read and validate the target anchor/chain and surviving copies; returning
+    false fails closed. The retained prefix is checked before intent and after deletion.
     """
 
     def __init__(
@@ -236,7 +237,11 @@ class RetentionDeletionExecutor:
             # the next retained prefix, and surviving copies have been verified.
             self.journal.record_intent(intent)
             for _segment, paths in targets:
-                for path in paths:
+                # Remove manifests/sidecars first. If the process crashes between
+                # unlink operations, discovery sees an absent segment rather than
+                # a published manifest whose database has disappeared.
+                ordered_paths = (*reversed(paths[1:]), paths[0])
+                for path in ordered_paths:
                     if path.exists():
                         path.unlink()
                         _fsync_directory(path.parent)
