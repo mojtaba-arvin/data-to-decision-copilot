@@ -19,8 +19,8 @@ from d2d.core.retention_anchors import (
     RetentionAnchorHead,
     RetentionAnchorHeadGuard,
     load_current_retention_anchor,
-    retention_anchor_filename,
     publish_retention_anchor,
+    retention_anchor_filename,
     sign_retention_anchor,
     verify_retention_anchor,
 )
@@ -136,7 +136,7 @@ class LocalRetentionExecutionCoordinator:
                 "retention_anchor_head_mismatch",
                 "the loaded anchor does not match the independently protected head",
             )
-        current_anchor_path = self.trust_directory / retention_anchor_filename(head)
+        current_anchor_path = self.trust_directory / retentionretention_anchor_filename(head)
         review = review_oldest_retention_candidate(
             self.policy,
             copy_registry_path=self.copy_registry_path,
@@ -319,14 +319,14 @@ class LocalRetentionExecutionCoordinator:
                 self.policy,
                 plan.review.candidate,
                 segments=plan.review.segments,
-            deletion_id=deletion_id,
-            actor=actor,
-            approval_reference=approval_reference,
-            approved_plan_sha256=approved_plan_sha256,
-            plan_expires_at_utc=plan.plan_expires_at_utc,
-            requested_at_utc=requested_at_utc,
-            current_anchor=plan.current_identity,
-            next_anchor=plan.next_identity,
+                deletion_id=deletion_id,
+                actor=actor,
+                approval_reference=approval_reference,
+                approved_plan_sha256=approved_plan_sha256,
+                plan_expires_at_utc=plan.plan_expires_at_utc,
+                requested_at_utc=requested_at_utc,
+                current_anchor=plan.current_identity,
+                next_anchor=plan.next_identity,
                 now=now_utc,
             ),
         )
@@ -351,7 +351,7 @@ class LocalRetentionExecutionCoordinator:
         if not pending:
             head = self.head_guard.read_head()
             if head is not None:
-                current_path = self.trust_directory / _anchor_filename(head)
+                current_path = self.trust_directory / retention_anchor_filename(head)
                 review = review_oldest_retention_candidate(
                     self.policy,
                     copy_registry_path=self.copy_registry_path,
@@ -404,7 +404,7 @@ class LocalRetentionExecutionCoordinator:
                 "pending_intent_anchor_mismatch",
                 "the head-selected anchor does not match the durable intent",
             )
-        next_anchor_path = self.trust_directory / _anchor_filename(expected_next_head)
+        next_anchor_path = self.trust_directory / retention_anchor_filename(expected_next_head)
         anchor_raw = next_anchor_path.read_bytes()
         previous_anchor = self._load_anchor_identity(intent.current_anchor)
         if (
@@ -461,7 +461,7 @@ class LocalRetentionExecutionCoordinator:
 
     def _load_anchor_identity(self, identity: RetentionAnchorIdentity) -> RetentionAnchor:
         head = RetentionAnchorHead(identity.generation, identity.sha256)
-        path = self.trust_directory / _anchor_filename(head)
+        path = self.trust_directory / retention_anchor_filename(head)
         if path.is_symlink() or not path.is_file():
             raise RetentionExecutionBlocked(
                 "pending_intent_previous_anchor_missing",
