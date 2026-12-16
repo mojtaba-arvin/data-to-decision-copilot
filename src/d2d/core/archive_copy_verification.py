@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, Literal, cast
 from uuid import uuid4
 
 from d2d.core.decision_trace_store import SCHEMA_VERSION as TRACE_SCHEMA_VERSION
@@ -1399,4 +1399,27 @@ def verify_anchor_aware_archive_copies(
         primary_unanchored_prefix_segments=tuple(primary_unanchored_prefix_segments),
         previous_anchor_pair_segments=tuple(previous_anchor_pair_segments),
         previous_anchor_pair_created_at_utc=previous_anchor_pair_created_at_utc,
+    )
+
+
+def load_archive_copy_entries(registry_path: str | Path) -> tuple[Any, ...]:
+    """Load validated primary and recovery-copy entries from the configured registry."""
+    registry, _registry_sha256 = _read_registry(registry_path)
+    copies, _registry_id, _schema_version, _created_at_utc = _load_copies(registry)
+    return tuple(copies)
+
+
+def discover_archive_inventory(
+    archive_root: str | Path,
+    *,
+    journal_kind: Literal["evidence", "decision_trace"],
+    schema_version: int,
+) -> tuple[tuple[int, int, str, Path, Path, dict[str, Any]], ...]:
+    """Return the validated manifest/database inventory for one archive journal."""
+    return tuple(
+        _discover_anchor_inventory(
+            Path(archive_root),
+            journal_kind=journal_kind,
+            schema_version=schema_version,
+        )
     )
