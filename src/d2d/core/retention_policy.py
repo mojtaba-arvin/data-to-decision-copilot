@@ -437,6 +437,7 @@ def prepare_retention_deletion_intent(
             copy_id=item.copy_id,
             failure_domain=item.failure_domain,
             verification_sha256=item.verification_evidence_sha256,
+            verified_at_utc=item.verified_at_utc,
         )
         for item in candidate.surviving_copies
     )
