@@ -310,7 +310,7 @@ def _write_anchor_chain(
         provider=provider,
         now=datetime(2027, 1, 1, 2, 0, tzinfo=UTC),
     )
-    first_sha256 = hashlib.sha256(first.to_bytes()).hexdigest()
+    first_sha256 = first.anchor.sha256
     first_path = trust_directory / f"anchor-1-{first_sha256}.json"
     first_path.write_bytes(first.to_bytes())
     if os.name != "nt":
@@ -342,7 +342,7 @@ def _write_anchor_chain(
         provider=provider,
         now=datetime(2027, 1, 1, 2, 1, tzinfo=UTC),
     )
-    second_sha256 = hashlib.sha256(second.to_bytes()).hexdigest()
+    second_sha256 = second.anchor.sha256
     second_path = trust_directory / f"anchor-2-{second_sha256}.json"
     second_path.write_bytes(second.to_bytes())
     if os.name != "nt":
