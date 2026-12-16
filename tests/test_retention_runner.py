@@ -8,7 +8,11 @@ from typing import Any
 import pytest
 
 import d2d.core.retention_runner as runner_module
-from d2d.core.retention_execution import RetentionExecutionBlocked
+import d2d.core.retention_execution as execution_module
+from d2d.core.retention_execution import (
+    LocalRetentionExecutionCoordinator,
+    RetentionExecutionBlocked,
+)
 from d2d.core.retention_policy import RetentionPolicy
 from d2d.core.retention_runner import LocalRetentionPolicyRunner
 
@@ -173,3 +177,49 @@ def test_runner_rejects_legacy_manual_or_disabled_policy(
         LocalRetentionPolicyRunner(coordinator).run_once()  # type: ignore[arg-type]
 
     assert [name for name, _ in coordinator.calls] == ["resume"]
+
+
+
+@pytest.mark.parametrize(
+    ("actor", "approval_reference", "deletion_id", "expected_code"),
+    [
+        ("caller-chosen-actor", "caller-chosen-reference", "caller-chosen-id", "trusted_machine_actor_mismatch"),
+        ("machine-test", "caller-chosen-reference", "caller-chosen-id", "policy_authorized_audit_binding_mismatch"),
+    ],
+)
+def test_coordinator_rejects_caller_supplied_identity_or_approval_as_authority(
+    monkeypatch: pytest.MonkeyPatch,
+    actor: str,
+    approval_reference: str,
+    deletion_id: str,
+    expected_code: str,
+) -> None:
+    monkeypatch.setattr(
+        execution_module,
+        "local_machine_actor_id",
+        lambda: "machine-test",
+    )
+    coordinator = object.__new__(LocalRetentionExecutionCoordinator)
+    coordinator.policy = _policy()
+    coordinator.journal = SimpleNamespace(
+        verify=lambda: SimpleNamespace(valid=True),
+        pending_intents=lambda: (),
+    )
+    plan = SimpleNamespace(
+        review=SimpleNamespace(
+            candidate=object(),
+            assessment=SimpleNamespace(deletion_permitted=True),
+        ),
+        plan_sha256="a" * 64,
+    )
+
+    with pytest.raises(RetentionExecutionBlocked, match=expected_code):
+        coordinator.execute(
+            plan,  # type: ignore[arg-type]
+            deletion_id=deletion_id,
+            actor=actor,
+            approval_reference=approval_reference,
+            approved_plan_sha256="a" * 64,
+            requested_at_utc="2026-12-16T10:00:00Z",
+            now_utc=datetime(2026, 12, 16, 10, 0, tzinfo=UTC),
+        )
