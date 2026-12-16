@@ -378,7 +378,12 @@ class LocalRetentionExecutionCoordinator:
             now_utc=now_utc,
         ).execute(self.policy, plan.review.candidate, intent, now_utc=now_utc)
 
-    def resume_pending(self, *, now_utc: Any) -> tuple[RetentionDeletionResult, ...]:
+    def resume_pending(
+        self,
+        *,
+        now_utc: Any,
+        check_reconciliation: bool = True,
+    ) -> tuple[RetentionDeletionResult, ...]:
         if self.policy.approval_mode == "policy_authorized":
             trusted_actor = self.policy.trusted_machine_actor_id
             actual_actor = local_machine_actor_id()
@@ -392,24 +397,25 @@ class LocalRetentionExecutionCoordinator:
         self._verify_journal()
         pending = self.journal.pending_intents()
         if not pending:
-            head = self.head_guard.read_head()
-            if head is not None:
-                current_path = self.trust_directory / retention_anchor_filename(head)
-                review = review_oldest_retention_candidate(
-                    self.policy,
-                    copy_registry_path=self.copy_registry_path,
-                    copy_evidence_directory=self.copy_evidence_directory,
-                    current_anchor_path=current_path,
-                    trust_store=self.trust_store,
-                    provider=self.provider,
-                    now_utc=now_utc,
-                )
-                if "pre_anchor_segments_require_intent_recovery" in review.blockers:
-                    raise RetentionExecutionBlocked(
-                        "reconciliation_required",
-                        "the anchor advanced but no matching durable deletion intent exists",
-                        blockers=review.blockers,
+            if check_reconciliation:
+                head = self.head_guard.read_head()
+                if head is not None:
+                    current_path = self.trust_directory / retention_anchor_filename(head)
+                    review = review_oldest_retention_candidate(
+                        self.policy,
+                        copy_registry_path=self.copy_registry_path,
+                        copy_evidence_directory=self.copy_evidence_directory,
+                        current_anchor_path=current_path,
+                        trust_store=self.trust_store,
+                        provider=self.provider,
+                        now_utc=now_utc,
                     )
+                    if "pre_anchor_segments_require_intent_recovery" in review.blockers:
+                        raise RetentionExecutionBlocked(
+                            "reconciliation_required",
+                            "the anchor advanced but no matching durable deletion intent exists",
+                            blockers=review.blockers,
+                        )
             return ()
         if len(pending) != 1:
             raise RetentionExecutionBlocked(
