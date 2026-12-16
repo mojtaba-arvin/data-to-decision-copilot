@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -211,9 +211,12 @@ def test_coordinator_rejects_caller_supplied_identity_or_approval_as_authority(
     )
     coordinator = object.__new__(LocalRetentionExecutionCoordinator)
     coordinator.policy = _policy()
-    coordinator.journal = SimpleNamespace(
-        verify=lambda: SimpleNamespace(valid=True),
-        pending_intents=lambda: (),
+    coordinator.journal = cast(
+        Any,
+        SimpleNamespace(
+            verify=lambda: SimpleNamespace(valid=True),
+            pending_intents=lambda: (),
+        ),
     )
     plan = SimpleNamespace(
         review=SimpleNamespace(
