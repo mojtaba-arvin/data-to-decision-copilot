@@ -336,6 +336,7 @@ def test_intent_requires_both_segment_kinds_and_distinct_surviving_domains() -> 
                     copy_id="copy-c",
                     failure_domain="host-a",
                     verification_sha256="f" * 64,
+                    verified_at_utc="2026-12-03T10:00:00Z",
                 ),
             ),
         )
