@@ -100,9 +100,11 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
             document = json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError("retention anchor head is invalid JSON") from exc
-        if not isinstance(document, dict) or raw != _canonical(document):
-            raise ValueError("retention anchor head must be canonical JSON")
+        if not isinstance(document, dict):
+            raise ValueError("retention anchor head must be a JSON object")
         value = cast(dict[str, Any], document)
+        if raw != _canonical(value):
+            raise ValueError("retention anchor head must be canonical JSON")
         if set(value) != {"schema_version", "generation", "sha256"}:
             raise ValueError("retention anchor head fields are incomplete or unexpected")
         if type(value["schema_version"]) is not int or value["schema_version"] != _SCHEMA_VERSION:
@@ -149,10 +151,6 @@ class FileRetentionAnchorHeadGuard(RetentionAnchorHeadGuard):
         expected: RetentionAnchorHead | None,
         replacement: RetentionAnchorHead,
     ) -> bool:
-        if not isinstance(replacement, RetentionAnchorHead):
-            raise TypeError("replacement must be a RetentionAnchorHead")
-        if expected is not None and not isinstance(expected, RetentionAnchorHead):
-            raise TypeError("expected must be a RetentionAnchorHead or None")
         required_generation = 1 if expected is None else expected.generation + 1
         if replacement.generation != required_generation:
             raise ValueError("replacement anchor-head generation must advance exactly once")
