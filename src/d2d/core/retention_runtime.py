@@ -601,6 +601,29 @@ def build_next_retention_anchor(
         or candidate_pair["decision_trace"].rotation_id != candidate.pair_id
     ):
         raise ValueError("candidate pair metadata does not match the reviewed pair identity")
+    if (
+        candidate.evidence_segment_ids != (candidate_pair["evidence"].segment_id,)
+        or candidate.decision_trace_segment_ids
+        != (candidate_pair["decision_trace"].segment_id,)
+    ):
+        raise ValueError("candidate segment identities differ from the verified pair metadata")
+    segment_refs = {item.segment_id: item for item in review.segments}
+    if set(segment_refs) != {item.segment_id for item in candidate_pair.values()}:
+        raise ValueError("review segment references differ from the verified candidate pair")
+    for kind, metadata in candidate_pair.items():
+        reference = segment_refs[metadata.segment_id]
+        if (
+            reference.kind != kind
+            or reference.sha256 != metadata.database_sha256
+            or reference.sequence_start != metadata.first_sequence
+            or reference.sequence_end != metadata.last_sequence
+        ):
+            raise ValueError("review segment reference does not match its verified manifest metadata")
+    if any(
+        item.verification_evidence_sha256 != review.copy_evidence_sha256
+        for item in candidate.surviving_copies
+    ):
+        raise ValueError("surviving-copy evidence differs from the verified review artifact")
     successor_ids = {item.rotation_id for item in successor_pair.values()}
     successor_times = {item.created_at_utc for item in successor_pair.values()}
     if len(successor_ids) != 1 or len(successor_times) != 1:
