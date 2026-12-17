@@ -119,15 +119,16 @@ def verify_postgres_runtime_sources(
             "PostgreSQL startup found SQLite source files without a verified migration "
             "manifest; run migrate_sqlite_journals_to_postgres before switching"
         )
-    source_document = manifest.get("source")
+    raw_source_document = manifest.get("source")
     if (
         manifest.get("format_version") != 1
         or manifest.get("destination_schema_version") != 2
         or manifest.get("tenant_id_sha256")
         != hashlib.sha256(token.tenant_id.encode("utf-8")).hexdigest()
-        or not isinstance(source_document, dict)
+        or not isinstance(raw_source_document, dict)
     ):
         raise RuntimeError("PostgreSQL SQLite migration manifest is incompatible or untrusted")
+    source_document = cast(dict[str, Any], raw_source_document)
     source_sha256 = manifest.get("source_sha256")
     if source_sha256 != canonical_payload(source_document)[1]:
         raise RuntimeError("PostgreSQL SQLite migration manifest digest is invalid")
