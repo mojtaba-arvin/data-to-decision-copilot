@@ -61,6 +61,7 @@ storage = create_postgres_storage_adapters(
     postgres_dsn,
     tenant_id=trusted_tenant_id,
     max_history_records=500,
+    lease_seconds=3600,
 )
 service = build_service_with_adapters(
     source=source,
