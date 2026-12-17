@@ -421,8 +421,27 @@ class TenantServicePool:
         ollama_timeout_seconds: float = 30.0,
         isolated_worker: bool = False,
         sandbox_image: str | None = None,
+        storage_backend: str = "sqlite",
+        postgres_dsn: str | None = None,
+        postgres_lease_seconds: int = 30,
     ) -> None:
+        if storage_backend not in {"sqlite", "postgres"}:
+            raise ValueError("storage_backend must be 'sqlite' or 'postgres'")
+        if storage_backend == "postgres":
+            if not isinstance(postgres_dsn, str) or not postgres_dsn.strip():
+                raise ValueError("PostgreSQL tenant pool requires a non-empty server-side DSN")
+            if (
+                isinstance(postgres_lease_seconds, bool)
+                or not isinstance(postgres_lease_seconds, int)
+                or not 1 <= postgres_lease_seconds <= 3600
+            ):
+                raise ValueError("PostgreSQL lease seconds must be an integer between 1 and 3600")
+        elif postgres_dsn is not None:
+            raise ValueError("PostgreSQL DSN requires storage_backend='postgres'")
         self._registry = registry
+        self._storage_backend = storage_backend
+        self._postgres_dsn = postgres_dsn
+        self._postgres_lease_seconds = postgres_lease_seconds
         self._provider = provider
         self._model = model
         self._history_max_records = history_max_records
@@ -442,17 +461,23 @@ class TenantServicePool:
     @property
     def capabilities(self) -> AdapterCapabilities:
         """Declare the process-local tenant boundary provided by this pool."""
+        limitations = [
+            "Tenant routing is enforced by authenticated Engine contexts within one process.",
+            "The pool's local process-owner lock remains mandatory; multi-replica/active-active is not supported (see #276).",
+        ]
+        if self._storage_backend == "postgres":
+            limitations.append(
+                "PostgreSQL fences Evidence, DecisionTrace, and Query History only; the DuckDB catalog and artifact publication are not covered."
+            )
+        else:
+            limitations.append("Underlying DuckDB and SQLite adapters are not independently tenant-scoped.")
         return AdapterCapabilities(
             adapter_id="d2d.tenant-service-pool",
             version="1",
             tenant_scoping=True,
             bounded_execution=True,
             isolation_scope="process",
-            limitations=(
-                "Tenant routing is enforced by authenticated Engine contexts within one process.",
-                "Cross-process and cross-host fencing is not provided; see issue #276.",
-                "Underlying DuckDB and SQLite adapters are not independently tenant-scoped.",
-            ),
+            limitations=tuple(limitations),
         )
 
     def resolve(self, tenant_id: str) -> CopilotService:
@@ -472,6 +497,10 @@ class TenantServicePool:
                 trace_path=str(paths.decision_trace),
                 history_path=str(paths.query_history),
                 journal_archive_dir=paths.journal_archive_root,
+                storage_backend=self._storage_backend,
+                postgres_dsn=self._postgres_dsn,
+                postgres_tenant_id=key if self._storage_backend == "postgres" else None,
+                postgres_lease_seconds=self._postgres_lease_seconds,
                 provider=self._provider,
                 model=self._model,
                 history_max_records=self._history_max_records,
@@ -484,6 +513,13 @@ class TenantServicePool:
 
     def storage_usage_summary(self, tenant_id: str) -> dict[str, object]:
         """Return path-redacted logical storage measurements for one tenant."""
+        if self._storage_backend == "postgres":
+            return {
+                "status": "unavailable",
+                "measurement": "postgresql_logical_bytes",
+                "storage_backend": "postgres",
+                "reason": "postgresql_database_size_reporting_not_supported",
+            }
         with self._lock:
             if self._closed:
                 raise RuntimeError("tenant service pool is closed")
