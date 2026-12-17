@@ -30,25 +30,44 @@ class PostgresMigrationReport:
     manifest: dict[str, Any]
 
 
-def _snapshot_digest(path_value: str | Path) -> tuple[Path, str, int, tuple[int, int, int]]:
+def _snapshot_digest(
+    path_value: str | Path,
+) -> tuple[Path, str, int, tuple[tuple[int, int, int], ...]]:
     supplied = Path(path_value)
     if supplied.is_symlink() or not supplied.is_file():
         raise ValueError("migration source must be an existing regular, non-symlink SQLite snapshot")
     path = supplied.resolve(strict=True)
-    for suffix in ("-wal", "-shm"):
-        if Path(f"{path}{suffix}").exists():
-            raise ValueError("SQLite migration snapshots must not have WAL/SHM sidecars")
-    before = path.stat()
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    after = path.stat()
-    before_identity = (before.st_size, before.st_mtime_ns, before.st_ino)
-    after_identity = (after.st_size, after.st_mtime_ns, after.st_ino)
-    if before_identity != after_identity:
-        raise RuntimeError("SQLite migration snapshot changed while it was being read")
-    return path, digest.hexdigest(), int(after.st_size), after_identity
+    file_paths = [path] + [
+        Path(f"{path}{suffix}")
+        for suffix in ("-wal", "-shm")
+        if Path(f"{path}{suffix}").exists()
+    ]
+    components: list[tuple[str, str, int]] = []
+    identities: list[tuple[int, int, int]] = []
+    total_bytes = 0
+    for component in file_paths:
+        if component.is_symlink() or not component.is_file():
+            raise ValueError("SQLite snapshot and sidecars must be regular files")
+        before = component.stat()
+        digest = hashlib.sha256()
+        with component.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        after = component.stat()
+        before_identity = (before.st_size, before.st_mtime_ns, before.st_ino)
+        after_identity = (after.st_size, after.st_mtime_ns, after.st_ino)
+        if before_identity != after_identity:
+            raise RuntimeError("SQLite migration snapshot changed while it was being read")
+        suffix = component.name[len(path.name):]
+        components.append((suffix, digest.hexdigest(), int(after.st_size)))
+        identities.append(after_identity)
+        total_bytes += int(after.st_size)
+    composite = json.dumps(
+        components,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return path, hashlib.sha256(composite.encode("utf-8")).hexdigest(), total_bytes, tuple(identities)
 
 
 def _read_journal(
