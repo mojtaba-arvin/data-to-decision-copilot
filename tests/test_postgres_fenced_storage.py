@@ -763,6 +763,33 @@ def test_postgres_outbox_reports_missing_and_corrupt_artifacts_without_advancing
     assert head.pending_event_id is None
 
 
+def test_postgres_outbox_reconciliation_detects_corrupt_published_artifacts(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    artifact_store = FilesystemArtifactStore(tmp_path / "artifact-root")
+    source = tmp_path / "published.bin"
+    source.write_bytes(b"published bytes")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: token, artifact_store, tenant_id=token.tenant_id
+    )
+    publisher.publish_artifact(
+        source,
+        artifact_store.root / token.tenant_id / "published.bin",
+        event_id="archive-event-corrupt-after-publish",
+        expected_prior_head=GENESIS,
+    )
+    published = artifact_store.published_path(token.tenant_id, "published.bin")
+    published.chmod(0o600)
+    published.write_bytes(b"corrupted after acknowledgement")
+
+    report = publisher.reconcile_pending()
+    assert "archive-event-corrupt-after-publish" in report.corrupt_published_event_ids
+    assert published.read_bytes() == b"corrupted after acknowledgement"
+    assert store.get_archive_head(token).head_sha256 == digest
+
+
 def test_postgres_outbox_missing_artifact_becomes_durable_failure(
     store_and_token: StoreFixture, tmp_path: Path
 ) -> None:
