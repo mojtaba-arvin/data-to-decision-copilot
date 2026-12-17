@@ -120,6 +120,13 @@ CREATE INDEX IF NOT EXISTS d2d_artifact_outbox_pending_idx
 CREATE INDEX IF NOT EXISTS d2d_artifact_outbox_artifact_key_idx
     ON d2d_artifact_outbox (tenant_id, artifact_key);
 
+-- v2 outbox rows have no artifact key and cannot be safely published by the v3 worker.
+UPDATE d2d_artifact_outbox
+SET status = 'failed',
+    last_error_code = 'artifact_key_missing',
+    updated_at = clock_timestamp()
+WHERE status = 'pending' AND artifact_key = '';
+
 CREATE TABLE IF NOT EXISTS d2d_archive_heads (
     tenant_id TEXT PRIMARY KEY REFERENCES d2d_tenant_fence(tenant_id),
     head_sha256 TEXT NOT NULL DEFAULT
