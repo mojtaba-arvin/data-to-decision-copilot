@@ -353,6 +353,28 @@ def test_verified_sqlite_journals_import_atomically_and_idempotently(
     )
     assert source_hashes_after == source_hashes_before
 
+    changed_history = SQLiteQueryHistoryStore(history_path, max_records=3)
+    changed_history.append(
+        QueryHistoryItem(
+            question="externally changed source",
+            evidence_id=evidence.evidence_id,
+            evidence_sequence=1,
+            schema_fingerprint="d" * 64,
+            planner_reference="planner@1",
+            created_at="2026-12-17T00:00:04+00:00",
+        )
+    )
+    changed_history.close()
+    with pytest.raises(ValueError, match="empty PostgreSQL tenant"):
+        migrate_sqlite_journals_to_postgres(
+            evidence_path,
+            trace_path,
+            history_path,
+            store=store,
+            token=token,
+            max_history_records=3,
+        )
+
 
 
 
