@@ -6,10 +6,10 @@
 
 ## Installation
 
-The PostgreSQL driver is optional and is not installed by the default package:
+The PostgreSQL driver is optional and is not installed by the default package. Install it separately when selecting the PostgreSQL profile:
 
 ```sh
-pip install 'data-to-decision-copilot[postgres]'
+pip install 'psycopg[binary]>=3.2,<4'
 ```
 
 The embedded/local profile does not import or require psycopg.
