@@ -29,6 +29,11 @@ _JOURNAL_STREAMS = {
 GENESIS = "0" * 64
 
 
+def canonical_payload(payload: Mapping[str, Any]) -> tuple[str, str]:
+    """Return deterministic JSON and its SHA-256 digest for persisted payloads."""
+    return _canonical_payload(payload)
+
+
 def _entry_digest(
     stream: str,
     sequence: int,
