@@ -97,6 +97,14 @@ class PostgresFencedStore:
             with connection.transaction():
                 with connection.cursor() as cursor:
                     cursor.execute(schema)
+                    cursor.execute(
+                        "SELECT version FROM d2d_schema_migrations ORDER BY version"
+                    )
+                    versions = [int(row[0]) for row in cursor.fetchall()]
+                    if versions != [1]:
+                        raise RuntimeError(
+                            f"unsupported PostgreSQL storage schema versions: {versions}"
+                        )
         finally:
             connection.close()
 
@@ -110,6 +118,8 @@ class PostgresFencedStore:
     ) -> FencingToken:
         """Create a tenant's initial authority exactly once; never reset an existing fence."""
         _validate_lease(lease_seconds)
+        if not tenant_id.strip():
+            raise ValueError("tenant_id must not be empty")
         connection = self._connect()
         try:
             with connection.transaction():
