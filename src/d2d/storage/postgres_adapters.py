@@ -431,10 +431,14 @@ class PostgresQueryHistoryStore:
 class PostgresStorageAdapters:
     """One tenant's protocol adapters and the lease keeper that owns their token."""
 
+    store: PostgresFencedStore
     evidence_store: PostgresEvidenceStore
     trace_store: PostgresDecisionTraceStore
     history_store: PostgresQueryHistoryStore
     lease_keeper: PostgresLeaseKeeper
+
+    def current_token(self) -> FencingToken:
+        return self.lease_keeper.current_token()
 
     def close(self) -> None:
         self.history_store.close()
@@ -465,6 +469,7 @@ def create_postgres_storage_adapters(
     )
     token_provider = lease_keeper.current_token
     return PostgresStorageAdapters(
+        store=store,
         evidence_store=PostgresEvidenceStore(store, token_provider),
         trace_store=PostgresDecisionTraceStore(store, token_provider),
         history_store=PostgresQueryHistoryStore(
