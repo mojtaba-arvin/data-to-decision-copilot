@@ -360,3 +360,106 @@ def test_query_history_append_failure_emits_redacted_subsystem_event(
     assert events[0]["component"] == "query_history_store"
     assert events[0]["severity"] == "warning"
     assert "/srv/customer" not in raw
+
+
+def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import d2d.storage
+
+    catalog = tmp_path / "analytics.duckdb"
+    connection = duckdb.connect(str(catalog))
+    connection.execute("CREATE TABLE orders (id INTEGER)")
+    connection.close()
+
+    class FakeHistoryStore:
+        max_records: int | None = None
+
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    class FakeStorage:
+        def __init__(self) -> None:
+            self.evidence_store = object()
+            self.trace_store = object()
+            self.history_store = FakeHistoryStore()
+
+        def close(self) -> None:
+            self.history_store.close()
+
+    storage = FakeStorage()
+    captured: dict[str, object] = {}
+
+    def fake_create(
+        dsn: str,
+        *,
+        tenant_id: str,
+        max_history_records: int | None = None,
+        lease_seconds: int = 30,
+        **kwargs: object,
+    ) -> FakeStorage:
+        captured.update(
+            {
+                "dsn": dsn,
+                "tenant_id": tenant_id,
+                "max_history_records": max_history_records,
+                "lease_seconds": lease_seconds,
+            }
+        )
+        return storage
+
+    monkeypatch.setattr(d2d.storage, "create_postgres_storage_adapters", fake_create)
+    evidence_path = tmp_path / "evidence.sqlite"
+    history_path = tmp_path / "history.sqlite"
+    trace_path = tmp_path / "traces.sqlite"
+
+    service = application.build_service(
+        catalog_path=str(catalog),
+        evidence_path=str(evidence_path),
+        history_path=str(history_path),
+        trace_path=str(trace_path),
+        storage_backend="postgres",
+        postgres_dsn="postgresql://test.invalid/d2d",
+        postgres_tenant_id="tenant-a",
+        postgres_lease_seconds=45,
+        history_max_records=20,
+    )
+
+    assert captured == {
+        "dsn": "postgresql://test.invalid/d2d",
+        "tenant_id": "tenant-a",
+        "max_history_records": 20,
+        "lease_seconds": 45,
+    }
+    assert not evidence_path.exists()
+    assert not history_path.exists()
+    assert not trace_path.exists()
+
+    service.close()
+    assert storage.history_store.closed
+
+
+def test_build_service_postgres_profile_requires_trusted_configuration(
+    tmp_path: Path,
+) -> None:
+    catalog = tmp_path / "analytics.duckdb"
+    connection = duckdb.connect(str(catalog))
+    connection.execute("CREATE TABLE orders (id INTEGER)")
+    connection.close()
+
+    with pytest.raises(ValueError, match="server-side DSN"):
+        application.build_service(
+            catalog_path=str(catalog),
+            storage_backend="postgres",
+            postgres_tenant_id="tenant-a",
+        )
+
+    with pytest.raises(ValueError, match="trusted tenant ID"):
+        application.build_service(
+            catalog_path=str(catalog),
+            storage_backend="postgres",
+            postgres_dsn="postgresql://test.invalid/d2d",
+        )
