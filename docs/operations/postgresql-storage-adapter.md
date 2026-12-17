@@ -66,7 +66,7 @@ d2d query --catalog ./analytics.duckdb --storage-backend postgres \
   --postgres-tenant-id tenant-a --question "count rows in orders"
 ```
 
-The default DSN variable is `D2D_POSTGRES_DSN`; change only its *name* with `--postgres-dsn-env`. Never place credentials in command-line arguments. The default lease duration is 30 seconds and can be changed with `--postgres-lease-seconds` (1-3600). A single-tenant query/schema command requires an explicit tenant ID; a single configured identity-registry tenant may supply it for REST serving.
+The default DSN variable is `D2D_POSTGRES_DSN`; change only its *name* with `--postgres-dsn-env`. Never place credentials in command-line arguments. The default lease duration is 30 seconds and can be changed with `--postgres-lease-seconds` (1-3600). A single-tenant query/schema command requires an explicit tenant ID. REST serving derives tenant IDs from the protected tenant resource map after verifying that it matches the identity registry.
 
 For REST serving, use the protected identity registry and tenant resource map together:
 
