@@ -27,6 +27,7 @@ from d2d.storage.postgres import FencingToken, PostgresFencedStore, StaleOwnerEr
 from d2d.storage.postgres_adapters import (
     PostgresDecisionTraceStore,
     PostgresEvidenceStore,
+    PostgresLeaseKeeper,
     PostgresQueryHistoryStore,
 )
 
@@ -259,6 +260,25 @@ def test_postgres_adapters_implement_runtime_protocols_and_preserve_contracts(
     history = history_store.list(limit=2)
     assert [item.question for item in history] == ["count rows 3", "count rows 2"]
     history_store.close()
+
+
+
+def test_postgres_lease_keeper_fails_closed_after_renewal_loss(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    keeper = PostgresLeaseKeeper(store, token, lease_seconds=1)
+    try:
+        with _connect() as connection:
+            connection.execute(
+                "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+                (token.tenant_id,),
+            )
+        time.sleep(0.5)
+        with pytest.raises(StaleOwnerError, match="renewal failed"):
+            keeper.current_token()
+    finally:
+        keeper.close()
 
 
 def test_postgres_adapters_isolate_records_by_tenant(
