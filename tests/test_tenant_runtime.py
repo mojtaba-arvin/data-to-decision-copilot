@@ -655,3 +655,57 @@ def test_registry_reserves_catalog_provenance_sidecar_path(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match="provenance path collides"):
         registry.resolve("tenant-a")
+
+
+def test_tenant_service_pool_postgres_profile_uses_registry_tenant_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from d2d import application
+
+    root = _root(tmp_path)
+    registry = TenantResourceRegistry.from_document(_document(root))
+    created: list[dict[str, object]] = []
+    services: list[object] = []
+
+    class FakeService:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    def fake_build_service(**kwargs: object) -> FakeService:
+        created.append(dict(kwargs))
+        service = FakeService()
+        services.append(service)
+        return service
+
+    monkeypatch.setattr(application, "build_service", fake_build_service)
+    pool = TenantServicePool(
+        registry,
+        storage_backend="postgres",
+        postgres_dsn="postgresql://test.invalid/d2d",
+        postgres_lease_seconds=45,
+    )
+    pool.validate_all()
+
+    assert {item["postgres_tenant_id"] for item in created} == {"tenant-a", "tenant-b"}
+    assert all(item["storage_backend"] == "postgres" for item in created)
+    assert all(item["postgres_dsn"] == "postgresql://test.invalid/d2d" for item in created)
+    assert all(item["postgres_lease_seconds"] == 45 for item in created)
+    assert pool.storage_usage_summary("tenant-a") == {
+        "status": "unavailable",
+        "measurement": "postgresql_logical_bytes",
+        "storage_backend": "postgres",
+        "reason": "postgresql_database_size_reporting_not_supported",
+    }
+
+    pool.close()
+    assert all(cast(FakeService, service).closed for service in services)
+
+
+def test_tenant_service_pool_postgres_profile_requires_dsn(tmp_path: Path) -> None:
+    registry = TenantResourceRegistry.from_document(_document(_root(tmp_path)))
+
+    with pytest.raises(ValueError, match="server-side DSN"):
+        TenantServicePool(registry, storage_backend="postgres")
