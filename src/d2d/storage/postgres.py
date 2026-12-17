@@ -716,6 +716,7 @@ class PostgresFencedStore:
             if existing is not None:
                 same_identity = (
                     str(existing[0]) == token.tenant_id
+                    and existing[1] == token.authority_epoch
                     and str(existing[4]) == expected_prior_head
                     and str(existing[5]) == artifact_sha256
                     and str(existing[6]) == artifact_key
@@ -903,7 +904,7 @@ class PostgresFencedStore:
         with self.fenced_transaction(token) as cursor:
             cursor.execute(
                 """
-                SELECT expected_prior_head, artifact_sha256, status
+                SELECT authority_epoch, expected_prior_head, artifact_sha256, status
                 FROM d2d_artifact_outbox
                 WHERE tenant_id = %s AND event_id = %s
                 FOR UPDATE
@@ -913,10 +914,11 @@ class PostgresFencedStore:
             event = cursor.fetchone()
             if event is None:
                 raise KeyError("artifact outbox event does not exist")
+            event_epoch = event[0]
             expected_prior_head, artifact_sha256, status = (
-                str(event[0]),
                 str(event[1]),
                 str(event[2]),
+                str(event[3]),
             )
             cursor.execute(
                 """
@@ -936,6 +938,29 @@ class PostgresFencedStore:
                     return False
                 raise RuntimeError("published artifact outbox event disagrees with archive head")
             if status != "pending":
+                return False
+            if event_epoch != token.authority_epoch:
+                cursor.execute(
+                    """
+                    UPDATE d2d_artifact_outbox
+                    SET status = 'superseded', attempt_count = attempt_count + 1,
+                        last_error_code = 'head_conflict',
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s AND event_id = %s AND status = 'pending'
+                    """,
+                    (token.tenant_id, event_id),
+                )
+                if head[2] == event_id:
+                    cursor.execute(
+                        """
+                        UPDATE d2d_archive_heads
+                        SET pending_event_id = NULL,
+                            pending_artifact_sha256 = NULL,
+                            updated_at = clock_timestamp()
+                        WHERE tenant_id = %s AND pending_event_id = %s
+                        """,
+                        (token.tenant_id, event_id),
+                    )
                 return False
             if (
                 str(head[0]) != expected_prior_head
