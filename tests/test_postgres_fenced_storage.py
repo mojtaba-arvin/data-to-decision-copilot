@@ -192,9 +192,13 @@ def test_query_history_retention_is_applied_in_the_same_transaction(
 ) -> None:
     store, token, _ = store_and_token
     for index in range(1, 4):
+        evidence = make_evidence(index)
+        store.append_evidence(
+            token, evidence.evidence_id, evidence.model_dump(mode="json")
+        )
         store.append_query_history(
             token,
-            f"evidence-{index}",
+            evidence.evidence_id,
             {
                 "question": f"query-{index}",
                 "evidence_sequence": index,
