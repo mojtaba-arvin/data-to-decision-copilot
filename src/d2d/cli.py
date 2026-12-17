@@ -1268,6 +1268,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError(
                     f"PostgreSQL storage requires the {args.postgres_dsn_env} environment variable"
                 )
+            if args.command == "mcp":
+                raise ValueError(
+                    "PostgreSQL storage is not supported by the standalone MCP host; use the authenticated REST tenant pool"
+                )
+            if args.command == "serve" and tenant_resource_registry is None:
+                raise ValueError(
+                    "PostgreSQL REST serving requires --tenant-resources and --identity-file so the local tenant process lock is enforced"
+                )
             if tenant_resource_registry is not None:
                 if args.postgres_tenant_id is not None:
                     raise ValueError(
@@ -1279,9 +1287,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     configured_tenants = identity_registry.tenant_ids
                     if len(configured_tenants) == 1:
                         postgres_tenant_id = configured_tenants[0]
-                if not postgres_tenant_id or not postgres_tenant_id.strip():
+                if not postgres_tenant_id or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", postgres_tenant_id
+                ):
                     raise ValueError(
-                        "PostgreSQL single-tenant mode requires --postgres-tenant-id or exactly one trusted identity-registry tenant"
+                        "PostgreSQL single-tenant mode requires a valid --postgres-tenant-id or exactly one trusted identity-registry tenant"
                     )
                 if (
                     identity_registry is not None
