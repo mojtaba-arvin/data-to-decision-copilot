@@ -197,7 +197,8 @@ def test_postgres_adapters_implement_runtime_protocols_and_preserve_contracts(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
-    token_provider = lambda: token
+    def token_provider() -> FencingToken:
+        return token
     evidence_store = PostgresEvidenceStore(store, token_provider)
     trace_store = PostgresDecisionTraceStore(store, token_provider)
     history_store = PostgresQueryHistoryStore(
