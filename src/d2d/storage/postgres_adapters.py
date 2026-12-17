@@ -401,6 +401,8 @@ def create_postgres_storage_adapters(
     authority_epoch: UUID | None = None,
 ) -> PostgresStorageAdapters:
     """Initialize/acquire one tenant and return protocol adapters with lease renewal."""
+    if max_history_records is not None and max_history_records < 1:
+        raise ValueError("max_history_records must be positive when configured")
     store = PostgresFencedStore(dsn)
     store.apply_schema()
     token = store.initialize_or_acquire_fence(
