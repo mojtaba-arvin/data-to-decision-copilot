@@ -87,7 +87,7 @@ class PostgresFencedStore:
             raise RuntimeError(
                 "PostgreSQL storage requires psycopg; install 'psycopg[binary]>=3.2,<4'"
             ) from exc
-        connect = cast(Callable[..., Any], getattr(driver, "connect"))
+        connect = cast(Callable[..., Any], driver.connect)
         return connect(self._dsn, connect_timeout=5)
 
     def apply_schema(self) -> None:
@@ -217,7 +217,7 @@ class PostgresFencedStore:
         return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
 
     @contextmanager
-    def fenced_transaction(self, token: FencingToken) -> Generator[Any, None, None]:
+    def fenced_transaction(self, token: FencingToken) -> Generator[Any]:
         """Yield a cursor while the exact tenant fence row remains locked through commit."""
         connection = self._connect()
         try:
