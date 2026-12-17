@@ -623,6 +623,39 @@ def test_postgres_outbox_publishes_archive_manifest_and_is_idempotent(
     assert events[0].artifact_sha256 == artifact_digest
 
 
+def test_postgres_outbox_reconciles_committed_intent_after_process_restart(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    artifact_store = FilesystemArtifactStore(tmp_path / "artifact-root")
+    source = tmp_path / "restart-artifact.bin"
+    source.write_bytes(b"durable staged payload")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    key = "snapshots/restart.bin"
+    artifact_store.stage(
+        token.tenant_id, "archive-event-restart", key, source,
+        expected_sha256=digest,
+    )
+    store.stage_artifact_intent(
+        token,
+        event_id="archive-event-restart",
+        expected_prior_head=GENESIS,
+        artifact_sha256=digest,
+        artifact_key=key,
+    )
+    assert not artifact_store.published_path(token.tenant_id, key).exists()
+
+    restarted_publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: token, artifact_store, tenant_id=token.tenant_id
+    )
+    report = restarted_publisher.reconcile_pending()
+    head = store.get_archive_head(token)
+    assert "archive-event-restart" in report.published_event_ids
+    assert head.head_sha256 == digest
+    assert head.head_event_id == "archive-event-restart"
+    assert artifact_store.verify_published(token.tenant_id, key, digest)
+
+
 def test_postgres_outbox_reconciles_after_publish_before_ack_and_rejects_stale_owner(
     store_and_token: StoreFixture, tmp_path: Path
 ) -> None:
