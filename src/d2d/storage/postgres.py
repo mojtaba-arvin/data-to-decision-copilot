@@ -580,14 +580,16 @@ class PostgresFencedStore:
         if len(rows) != 1:
             raise RuntimeError("PostgreSQL tenant has multiple SQLite migration manifests")
         source_sha256, raw_manifest = rows[0]
-        manifest = (
-            raw_manifest
-            if isinstance(raw_manifest, dict)
-            else json.loads(cast(str, raw_manifest))
-        )
-        if not isinstance(manifest, dict) or manifest.get("source_sha256") != source_sha256:
+        if isinstance(raw_manifest, dict):
+            manifest = cast(dict[str, Any], raw_manifest)
+        else:
+            decoded_manifest = json.loads(cast(str, raw_manifest))
+            if not isinstance(decoded_manifest, dict):
+                raise RuntimeError("PostgreSQL SQLite migration manifest is not an object")
+            manifest = cast(dict[str, Any], decoded_manifest)
+        if manifest.get("source_sha256") != source_sha256:
             raise RuntimeError("PostgreSQL SQLite migration manifest identity is invalid")
-        return cast(dict[str, Any], manifest)
+        return manifest
 
     def import_journal_bundle(
         self,
