@@ -137,6 +137,7 @@ def migrate_sqlite_journals_to_postgres(
     *,
     store: PostgresFencedStore,
     token: FencingToken,
+    max_history_records: int | None = None,
 ) -> PostgresMigrationReport:
     """Verify immutable SQLite snapshots and atomically import one complete tenant set.
 
@@ -145,6 +146,8 @@ def migrate_sqlite_journals_to_postgres(
     restore workflow before supplying their reconstructed full snapshots here.
     The input files are never modified or deleted.
     """
+    if max_history_records is not None and max_history_records < 1:
+        raise ValueError("max_history_records must be positive when configured")
     evidence_path, evidence_sha, evidence_bytes, evidence_identity = _snapshot_digest(
         evidence_database
     )
@@ -182,6 +185,10 @@ def migrate_sqlite_journals_to_postgres(
     evidence_checkpoint, evidence_records = _read_journal(evidence_path, kind="evidence")
     trace_checkpoint, trace_records = _read_journal(trace_path, kind="decision_trace")
     history_records = _read_query_history(history_path)
+    if max_history_records is not None and len(history_records) > max_history_records:
+        raise ValueError(
+            "source Query History exceeds the configured PostgreSQL retention bound"
+        )
 
     after_sources = (
         _snapshot_digest(evidence_path),
@@ -218,6 +225,7 @@ def migrate_sqlite_journals_to_postgres(
         "evidence_records": len(evidence_records),
         "trace_records": len(trace_records),
         "query_history_records": len(history_records),
+        "query_history_max_records": max_history_records,
     }
     source_sha256 = _canonical_payload(source_document)[1]
     manifest = {
