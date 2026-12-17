@@ -233,7 +233,7 @@ def migrate_sqlite_journals_to_postgres(
         "query_history_next_sequence": history_next_sequence,
         "query_history_max_records": max_history_records,
     }
-    source_sha256 = _canonical_payload(source_document)[1]
+    source_sha256 = canonical_payload(source_document)[1]
     manifest: dict[str, Any] = {
         "format_version": 1,
         "source_sha256": source_sha256,
@@ -294,7 +294,7 @@ def migrate_sqlite_journals_to_postgres(
         # A repeated import is a no-op even after the live tenant has advanced or
         # bounded Query History has pruned records from the original snapshot.
         for _, evidence_id, payload, record_hash in store.list_records(token, "query_history"):
-            if _canonical_payload(payload)[1] != record_hash:
+            if canonical_payload(payload)[1] != record_hash:
                 raise RuntimeError(
                     f"PostgreSQL Query History record digest mismatch for {evidence_id}"
                 )
