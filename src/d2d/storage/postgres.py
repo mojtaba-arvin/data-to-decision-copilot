@@ -74,6 +74,72 @@ class StaleOwnerError(RuntimeError):
     """Raised when a token no longer owns the tenant at the database commit boundary."""
 
 
+class ArtifactHeadConflictError(RuntimeError):
+    """Raised when an artifact intent cannot reserve the expected authoritative head."""
+
+
+@dataclass(frozen=True, slots=True)
+class PostgresArtifactOutboxIntent:
+    event_id: str
+    tenant_id: str
+    authority_epoch: UUID
+    generation: int
+    owner_id: UUID
+    expected_prior_head: str
+    artifact_sha256: str
+    artifact_key: str
+    status: str
+    attempt_count: int
+    last_error_code: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PostgresArchiveHead:
+    tenant_id: str
+    head_sha256: str
+    head_event_id: str | None
+    pending_event_id: str | None
+    pending_artifact_sha256: str | None
+
+
+_ARTIFACT_FAILURE_CODES = frozenset(
+    {
+        "artifact_missing",
+        "artifact_digest_mismatch",
+        "artifact_path_conflict",
+        "artifact_io_error",
+        "head_conflict",
+    }
+)
+
+
+def _validate_artifact_identity(
+    event_id: str, expected_prior_head: str, artifact_sha256: str, artifact_key: str
+) -> None:
+    if not event_id or len(event_id) > 128 or any(
+        character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
+        for character in event_id
+    ):
+        raise ValueError("artifact event_id is invalid")
+    if len(expected_prior_head) != 64 or any(
+        character not in "0123456789abcdef" for character in expected_prior_head
+    ):
+        raise ValueError("expected_prior_head must be a lowercase SHA-256 digest")
+    if len(artifact_sha256) != 64 or any(
+        character not in "0123456789abcdef" for character in artifact_sha256
+    ):
+        raise ValueError("artifact_sha256 must be a lowercase SHA-256 digest")
+    if (
+        not artifact_key
+        or len(artifact_key) > 512
+        or artifact_key.startswith("/")
+        or "\\" in artifact_key
+        or "\x00" in artifact_key
+        or any(part in {"", ".", ".."} for part in artifact_key.split("/"))
+    ):
+        raise ValueError("artifact_key must be a safe relative POSIX path")
+
+
 def _canonical_payload(payload: Mapping[str, Any]) -> tuple[str, str]:
     encoded = json.dumps(
         payload,
