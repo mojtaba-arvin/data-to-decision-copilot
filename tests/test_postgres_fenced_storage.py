@@ -480,7 +480,11 @@ def test_sqlite_import_rolls_back_all_streams_on_invalid_trace_hash(
         store.import_journal_bundle(
             token,
             source_sha256="a" * 64,
-            manifest={"format_version": 1},
+            manifest={
+                "format_version": 1,
+                "source_sha256": "a" * 64,
+                "tenant_id_sha256": hashlib.sha256(token.tenant_id.encode("utf-8")).hexdigest(),
+            },
             evidence_checkpoint=(0, GENESIS),
             evidence_records=[
                 (
