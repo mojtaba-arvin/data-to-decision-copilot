@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+TENANT_ID = "tenant-a"
+EPOCH_1 = "00000000-0000-0000-0000-000000000001"
+EPOCH_2 = "00000000-0000-0000-0000-000000000002"
+OWNER_1 = "10000000-0000-0000-0000-000000000001"
+OWNER_2 = "20000000-0000-0000-0000-000000000002"
+
+
+def _psql(
+    sql: str, *, app_name: str = "d2d-fencing-prototype", check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    executable = shutil.which("psql")
+    if executable is None:
+        raise RuntimeError("psql is required; install the PostgreSQL client")
+    environment = os.environ.copy()
+    environment["PGAPPNAME"] = app_name
+    result = subprocess.run(
+        [executable, "-X", "-v", "ON_ERROR_STOP=1", "-Atq"],
+        input=sql,
+        text=True,
+        capture_output=True,
+        env=environment,
+        timeout=30,
+        check=False,
+    )
+    if check and result.returncode != 0:
+        raise RuntimeError(f"psql failed ({result.returncode}): {result.stderr.strip()}")
+    return result
+
+
+def _wait_until(
+    predicate: Callable[[], bool], *, timeout: float = 10.0, message: str
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.025)
+    raise AssertionError(message)
+
+
+def _initialize() -> None:
+    _psql(
+        """
+        DROP FUNCTION IF EXISTS apply_fenced_mutation(TEXT, UUID, BIGINT, UUID, TEXT);
+        DROP TABLE IF EXISTS durable_mutation;
+        DROP TABLE IF EXISTS tenant_fence;
+        CREATE TABLE tenant_fence (
+            tenant_id TEXT PRIMARY KEY,
+            authority_epoch UUID NOT NULL,
+            generation BIGINT NOT NULL CHECK (generation > 0),
+            owner_id UUID NOT NULL,
+            lease_expires_at TIMESTAMPTZ NOT NULL
+        );
+        CREATE TABLE durable_mutation (
+            sequence BIGSERIAL PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            authority_epoch UUID NOT NULL,
+            generation BIGINT NOT NULL,
+            owner_id UUID NOT NULL,
+            value TEXT NOT NULL
+        );
+        CREATE OR REPLACE FUNCTION apply_fenced_mutation(
+            p_tenant_id TEXT,
+            p_authority_epoch UUID,
+            p_generation BIGINT,
+            p_owner_id UUID,
+            p_value TEXT
+        ) RETURNS VOID
+        LANGUAGE plpgsql
+        AS $function$
+        DECLARE
+            current_fence tenant_fence%ROWTYPE;
+        BEGIN
+            SELECT * INTO current_fence
+            FROM tenant_fence
+            WHERE tenant_id = p_tenant_id
+            FOR UPDATE;
+
+            IF NOT FOUND
+               OR current_fence.authority_epoch <> p_authority_epoch
+               OR current_fence.generation <> p_generation
+               OR current_fence.owner_id <> p_owner_id
+               OR current_fence.lease_expires_at <= clock_timestamp()
+            THEN
+                RAISE EXCEPTION 'stale owner rejected';
+            END IF;
+
+            INSERT INTO durable_mutation (
+                tenant_id, authority_epoch, generation, owner_id, value
+            ) VALUES (
+                p_tenant_id, p_authority_epoch, p_generation, p_owner_id, p_value
+            );
+        END;
+        $function$;
+        """
+    )
+    _reset_fence()
+
+
+def _reset_fence() -> None:
+    _psql(
+        f"""
+        TRUNCATE durable_mutation RESTART IDENTITY;
+        INSERT INTO tenant_fence (
+            tenant_id, authority_epoch, generation, owner_id, lease_expires_at
+        ) VALUES (
+            '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}',
+            clock_timestamp() + INTERVAL '5 minutes'
+        )
+        ON CONFLICT (tenant_id) DO UPDATE SET
+            authority_epoch = EXCLUDED.authority_epoch,
+            generation = EXCLUDED.generation,
+            owner_id = EXCLUDED.owner_id,
+            lease_expires_at = EXCLUDED.lease_expires_at;
+        """
+    )
+
+
+def _stale_writer(ready_path: Path, resume_path: Path) -> int:
+    ready_path.touch()
+    _wait_until(
+        lambda: resume_path.exists(),
+        timeout=15,
+        message="timed out waiting for stale owner to resume",
+    )
+    result = _psql(
+        f"""
+        BEGIN;
+        SELECT apply_fenced_mutation(
+            '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 'stale-after-handoff'
+        );
+        COMMIT;
+        """,
+        app_name="stale-owner-resumed",
+        check=False,
+    )
+    if result.returncode == 0 or "stale owner rejected" not in result.stderr:
+        print(result.stdout)
+        print(result.stderr, file=sys.stderr)
+        return 1
+    print("stale-owner-rejected")
+    return 0
+
+
+def _test_stale_owner_after_handoff() -> None:
+    _reset_fence()
+    with tempfile.TemporaryDirectory(prefix="d2d-pg-fence-") as directory:
+        ready = Path(directory) / "ready"
+        resume = Path(directory) / "resume"
+        stale = subprocess.Popen(
+            [sys.executable, __file__, "--stale-writer", str(ready), str(resume)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=os.environ.copy(),
+        )
+        try:
+            _wait_until(
+                lambda: ready.exists(),
+                timeout=5,
+                message="stale owner did not reach its pre-transaction pause",
+            )
+            _psql(
+                f"""
+                BEGIN;
+                SELECT generation FROM tenant_fence
+                WHERE tenant_id = '{TENANT_ID}' FOR UPDATE;
+                UPDATE tenant_fence
+                SET generation = 2,
+                    owner_id = '{OWNER_2}',
+                    lease_expires_at = clock_timestamp() + INTERVAL '5 minutes'
+                WHERE tenant_id = '{TENANT_ID}' AND generation = 1;
+                SELECT apply_fenced_mutation(
+                    '{TENANT_ID}', '{EPOCH_1}', 2, '{OWNER_2}', 'new-owner-after-handoff'
+                );
+                COMMIT;
+                """,
+                app_name="new-owner-handoff",
+            )
+            resume.touch()
+            output, _ = stale.communicate(timeout=10)
+            output = output or ""
+            if stale.returncode != 0 or "stale-owner-rejected" not in output:
+                raise AssertionError(f"stale process did not reject its old token: {output}")
+        finally:
+            if stale.poll() is None:
+                stale.kill()
+                stale.wait(timeout=5)
+
+    rows = _psql(
+        "SELECT owner_id::text || ':' || generation::text || ':' || value "
+        "FROM durable_mutation ORDER BY sequence"
+    ).stdout.splitlines()
+    if rows != [f"{OWNER_2}:2:new-owner-after-handoff"]:
+        raise AssertionError(f"unexpected durable rows after handoff: {rows}")
+
+
+def _activity_count(
+    application_name: str, *, wait_for_lock: bool = False, wait_for_sleep: bool = False
+) -> bool:
+    if wait_for_lock:
+        condition = "wait_event_type = 'Lock'"
+    elif wait_for_sleep:
+        condition = "wait_event = 'PgSleep'"
+    else:
+        condition = "state = 'active'"
+    result = _psql(
+        "SELECT count(*) FROM pg_stat_activity "
+        f"WHERE application_name = '{application_name}' AND state = 'active' AND {condition}",
+        app_name="d2d-fencing-observer",
+    )
+    return result.stdout.strip() == "1"
+
+
+def _test_lock_serializes_generation_handoff() -> None:
+    _reset_fence()
+    executable = shutil.which("psql")
+    if executable is None:
+        raise RuntimeError("psql is required; install the PostgreSQL client")
+    stale_sql = f"""
+    BEGIN;
+    SELECT generation FROM tenant_fence WHERE tenant_id = '{TENANT_ID}' FOR UPDATE;
+    SELECT pg_sleep(2.0);
+    SELECT apply_fenced_mutation(
+        '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 'old-owner-held-lock'
+    );
+    COMMIT;
+    """
+    stale_environment = os.environ.copy()
+    stale_environment["PGAPPNAME"] = "stale-owner-holds-lock"
+    stale = subprocess.Popen(
+        [executable, "-X", "-v", "ON_ERROR_STOP=1", "-Atq", "-c", stale_sql],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=stale_environment,
+    )
+    new_owner: subprocess.Popen[str] | None = None
+    try:
+        _wait_until(
+            lambda: _activity_count("stale-owner-holds-lock", wait_for_sleep=True),
+            timeout=5,
+            message="stale owner did not acquire the PostgreSQL row lock",
+        )
+
+        new_sql = f"""
+        BEGIN;
+        SELECT generation FROM tenant_fence WHERE tenant_id = '{TENANT_ID}' FOR UPDATE;
+        UPDATE tenant_fence
+        SET generation = 2,
+            owner_id = '{OWNER_2}',
+            lease_expires_at = clock_timestamp() + INTERVAL '5 minutes'
+        WHERE tenant_id = '{TENANT_ID}' AND generation = 1;
+        SELECT apply_fenced_mutation(
+            '{TENANT_ID}', '{EPOCH_1}', 2, '{OWNER_2}', 'new-owner-after-lock'
+        );
+        COMMIT;
+        """
+        new_environment = os.environ.copy()
+        new_environment["PGAPPNAME"] = "new-owner-waits"
+        new_owner = subprocess.Popen(
+            [executable, "-X", "-v", "ON_ERROR_STOP=1", "-Atq", "-c", new_sql],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=new_environment,
+        )
+        _wait_until(
+            lambda: _activity_count("new-owner-waits", wait_for_lock=True),
+            timeout=5,
+            message="new owner did not wait on the stale owner's row lock",
+        )
+
+        stale_output, stale_error = stale.communicate(timeout=10)
+        if stale.returncode != 0:
+            raise AssertionError(f"stale transaction failed: {stale_output} {stale_error}")
+        new_output, new_error = new_owner.communicate(timeout=10)
+        if new_owner.returncode != 0:
+            raise AssertionError(f"new owner transaction failed: {new_output} {new_error}")
+    finally:
+        if stale.poll() is None:
+            stale.kill()
+            stale.wait(timeout=5)
+        if new_owner is not None and new_owner.poll() is None:
+            new_owner.kill()
+            new_owner.wait(timeout=5)
+
+    rows = _psql(
+        "SELECT owner_id::text || ':' || generation::text || ':' || value "
+        "FROM durable_mutation ORDER BY sequence"
+    ).stdout.splitlines()
+    expected = [
+        f"{OWNER_1}:1:old-owner-held-lock",
+        f"{OWNER_2}:2:new-owner-after-lock",
+    ]
+    if rows != expected:
+        raise AssertionError(f"row-lock serialization order mismatch: {rows}")
+
+
+def _test_authority_epoch_and_database_time() -> None:
+    _reset_fence()
+    _psql(
+        f"""
+        UPDATE tenant_fence
+        SET authority_epoch = '{EPOCH_2}'
+        WHERE tenant_id = '{TENANT_ID}';
+        """
+    )
+    epoch_result = _psql(
+        f"""
+        SELECT apply_fenced_mutation(
+            '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 'old-epoch'
+        );
+        """,
+        check=False,
+    )
+    if epoch_result.returncode == 0 or "stale owner rejected" not in epoch_result.stderr:
+        raise AssertionError("a token from the prior authority epoch was accepted")
+
+    _reset_fence()
+    _psql(
+        f"""
+        UPDATE tenant_fence
+        SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+        WHERE tenant_id = '{TENANT_ID}';
+        """
+    )
+    expired_result = _psql(
+        f"""
+        SELECT apply_fenced_mutation(
+            '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 'expired-lease'
+        );
+        """,
+        check=False,
+    )
+    if expired_result.returncode == 0 or "stale owner rejected" not in expired_result.stderr:
+        raise AssertionError("an expired lease was accepted")
+    rows = _psql("SELECT count(*) FROM durable_mutation").stdout.strip()
+    if rows != "0":
+        raise AssertionError(f"rejected epoch/lease attempts wrote {rows} durable rows")
+
+
+def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[1] == "--stale-writer":
+        return _stale_writer(Path(sys.argv[2]), Path(sys.argv[3]))
+    _initialize()
+    _test_stale_owner_after_handoff()
+    _test_lock_serializes_generation_handoff()
+    _test_authority_epoch_and_database_time()
+    print("PostgreSQL fencing prototype: PASS")
+    print(
+        "Verified: stale-owner rejection, row-lock serialization, "
+        "authority-epoch rejection, database-time lease expiry."
+    )
+    print(
+        "Boundary: test-only transaction prototype; "
+        "no production adapter or multi-replica support is enabled."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
