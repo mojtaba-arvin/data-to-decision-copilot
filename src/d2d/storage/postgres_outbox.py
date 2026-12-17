@@ -29,7 +29,7 @@ class OutboxReconciliationReport:
     superseded_event_ids: tuple[str, ...]
     pending_event_ids: tuple[str, ...]
     corrupt_published_event_ids: tuple[str, ...]
-    orphan_staged_keys: tuple[str, ...>
+    orphan_staged_keys: tuple[str, ...]
     orphan_published_keys: tuple[str, ...]
 
 
