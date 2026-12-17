@@ -384,9 +384,13 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
 
     class FakeStorage:
         def __init__(self) -> None:
+            self.store = object()
             self.evidence_store = object()
             self.trace_store = object()
             self.history_store = FakeHistoryStore()
+
+        def current_token(self) -> object:
+            return object()
 
         def close(self) -> None:
             self.history_store.close()
