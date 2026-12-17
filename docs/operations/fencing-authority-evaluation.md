@@ -1,6 +1,6 @@
 # Distributed fencing authority evaluation (Issue #276)
 
-Status: **the PostgreSQL relational slice is implemented as an opt-in single-process profile; multi-replica capability remains unqualified**. Evidence, DecisionTrace, and Query History have fenced PostgreSQL adapters and a runtime selection path. ADR 0026's complete distributed mode remains incomplete.
+Status: **no provider selected for full multi-replica authority**. The PostgreSQL relational slice is implemented as an opt-in single-process profile; multi-replica capability remains unqualified. Evidence, DecisionTrace, and Query History have fenced PostgreSQL adapters and a runtime selection path. ADR 0026's complete distributed mode remains incomplete.
 
 This record narrows the next implementation decision. It does not change the supported deployment topology: one active application process per tenant storage root. A provider is not acceptable merely because it can issue a lease or increment a counter. The authority must be enforceable at every durable mutation boundary, including after a former owner pauses, loses its lease, and later resumes.
 
