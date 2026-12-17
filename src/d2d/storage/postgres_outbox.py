@@ -414,6 +414,12 @@ class PostgresArtifactOutboxPublisher:
         for event in events:
             if event.status != "pending":
                 continue
+            if not event.artifact_key:
+                self.store.fail_artifact_intent(
+                    token, event_id=event.event_id, error_code="artifact_key_missing"
+                )
+                failed.append(event.event_id)
+                continue
             try:
                 final_path = self.artifact_store.published_path(
                     self.tenant_id, event.artifact_key
