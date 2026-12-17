@@ -7,7 +7,7 @@ This record narrows the next implementation decision. It does not change the sup
 ## Decision criteria
 
 1. **Monotonicity:** issue a strictly increasing per-tenant generation that survives authority restart, restore, failover, and backup without reuse.
-2. **Atomic enforcement:** the durable resource being mutated must atomically reject a generation older than the current accepted generation. A separate application-side check_lease() followed by a write is a time-of-check/time-of-use race and is not fencing.
+2. **Atomic enforcement:** the fence check and durable mutation must execute in the same transaction at the storage boundary, so the resource atomically rejects a generation older than the current accepted generation. A separate application-side check_lease() followed by a write is a time-of-check/time-of-use race and is not fencing.
 3. **Owner binding:** bind tenant, generation, owner identity, authority epoch, and lease expiry. A token supplied by an HTTP client is never proof of ownership.
 4. **Fail-closed renewal:** authority timeout, lease loss, ambiguous ownership, partition, and failed renewal stop new mutations. A cached still-valid decision cannot authorize a later write.
 5. **Crash and recovery:** prove stale-owner rejection after pause/resume, process kill, authority restart, and network partition; recovery cannot reset or reuse generations.
