@@ -423,12 +423,31 @@ def build_service(
     ollama_timeout_seconds: float = 30.0,
     isolated_worker: bool = False,
     sandbox_image: str | None = None,
+    storage_backend: str = "sqlite",
+    postgres_dsn: str | None = None,
+    postgres_tenant_id: str | None = None,
+    postgres_lease_seconds: int = 30,
     clock: Clock | None = None,
     event_sink: EventSink | None = None,
 ) -> CopilotService:
-    """Build the same read-only query pipeline for every product interface."""
+    """Build the read-only query pipeline with an explicit, fail-closed storage profile."""
     if history_max_records is not None and history_max_records < 1:
         raise ValueError("history_max_records must be positive when configured")
+    if storage_backend not in {"sqlite", "postgres"}:
+        raise ValueError("storage_backend must be 'sqlite' or 'postgres'")
+    if storage_backend == "postgres":
+        if not isinstance(postgres_dsn, str) or not postgres_dsn.strip():
+            raise ValueError("PostgreSQL storage requires a non-empty server-side DSN")
+        if not isinstance(postgres_tenant_id, str) or not postgres_tenant_id.strip():
+            raise ValueError("PostgreSQL storage requires a trusted tenant ID")
+        if (
+            isinstance(postgres_lease_seconds, bool)
+            or not isinstance(postgres_lease_seconds, int)
+            or not 1 <= postgres_lease_seconds <= 3600
+        ):
+            raise ValueError("PostgreSQL lease seconds must be an integer between 1 and 3600")
+    elif postgres_dsn is not None or postgres_tenant_id is not None:
+        raise ValueError("PostgreSQL DSN and tenant ID require storage_backend='postgres'")
     if isolated_worker and os.name != "posix":
         raise ValueError("isolated query workers require a POSIX platform")
     if isolated_worker and catalog_path == ":memory:":
@@ -467,8 +486,37 @@ def build_service(
         raise ValueError("provider must be 'rules' or 'ollama'")
     source = DuckDBConnector(catalog_path)
     source.open()
+    executor = (
+        IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
+        if isolated_worker
+        else DuckDBQueryExecutor(catalog_path)
+    )
     history_store: SQLiteQueryHistoryStore | None = None
+    postgres_storage = None
     try:
+        if storage_backend == "postgres":
+            from d2d.storage import create_postgres_storage_adapters
+
+            postgres_storage = create_postgres_storage_adapters(
+                postgres_dsn or "",
+                tenant_id=postgres_tenant_id or "",
+                max_history_records=history_max_records,
+                lease_seconds=postgres_lease_seconds,
+            )
+            return build_service_with_adapters(
+                source=source,
+                executor=executor,
+                evidence_store=postgres_storage.evidence_store,
+                planner=planner,
+                source_id="analytics-catalog",
+                history_store=postgres_storage.history_store,
+                trace_store=postgres_storage.trace_store,
+                clock=clock,
+                event_sink=event_sink,
+                close_source=True,
+                close_history_store=True,
+            )
+
         evidence_exists = Path(evidence_path).is_file()
         trace_exists = Path(trace_path).is_file()
         if evidence_exists != trace_exists:
@@ -494,11 +542,7 @@ def build_service(
         )
         return build_service_with_adapters(
             source=source,
-            executor=(
-                IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
-                if isolated_worker
-                else DuckDBQueryExecutor(catalog_path)
-            ),
+            executor=executor,
             evidence_store=evidence_store,
             planner=planner,
             source_id="analytics-catalog",
@@ -510,6 +554,8 @@ def build_service(
             close_history_store=True,
         )
     except BaseException:
+        if postgres_storage is not None:
+            postgres_storage.close()
         if history_store is not None:
             history_store.close()
         source.close()
