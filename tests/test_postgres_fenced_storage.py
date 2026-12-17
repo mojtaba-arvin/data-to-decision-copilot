@@ -1,20 +1,25 @@
 """Opt-in integration tests for PostgreSQL-authoritative tenant persistence."""
 from __future__ import annotations
 
+import hashlib
 import importlib
 import os
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
 from d2d.core.decision_trace import create_decision_trace
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
+from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.sql_executor import QueryResult
 from d2d.protocols import (
     EvidenceStore,
@@ -22,8 +27,16 @@ from d2d.protocols import (
     TraceStore,
     require_adapter_capabilities,
 )
-from d2d.query_history import QueryHistoryItem
-from d2d.storage.postgres import FencingToken, PostgresFencedStore, StaleOwnerError
+from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
+from d2d.storage.postgres import (
+    FencingToken,
+    GENESIS,
+    PostgresFencedStore,
+    StaleOwnerError,
+    _canonical_payload,
+    _entry_digest,
+)
+from d2d.storage.postgres_migration import migrate_sqlite_journals_to_postgres
 from d2d.storage.postgres_adapters import (
     PostgresDecisionTraceStore,
     PostgresEvidenceStore,
@@ -262,6 +275,130 @@ def test_postgres_adapters_implement_runtime_protocols_and_preserve_contracts(
     assert [item.question for item in history] == ["count rows 3", "count rows 2"]
     history_store.close()
 
+
+
+
+def test_verified_sqlite_journals_import_atomically_and_idempotently(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    evidence_path = tmp_path / "evidence.sqlite"
+    trace_path = tmp_path / "trace.sqlite"
+    history_path = tmp_path / "history.sqlite"
+    sqlite_evidence = SQLiteEvidenceStore(evidence_path)
+    sqlite_trace = SQLiteDecisionTraceStore(trace_path)
+    sqlite_history = SQLiteQueryHistoryStore(history_path, max_records=2)
+
+    evidence = make_evidence(101)
+    sqlite_evidence.append(evidence)
+    trace = make_trace(sqlite_evidence, value=102)
+    sqlite_trace.append(trace)
+    for index in range(1, 4):
+        sqlite_history.append(
+            QueryHistoryItem(
+                question=f"import query {index}",
+                evidence_id=evidence.evidence_id,
+                evidence_sequence=1,
+                schema_fingerprint="d" * 64,
+                planner_reference="planner@1",
+                created_at=f"2026-12-17T00:00:0{index}+00:00",
+            )
+        )
+    sqlite_history.close()
+    source_hashes_before = tuple(
+        hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in (evidence_path, trace_path, history_path)
+    )
+
+    report = migrate_sqlite_journals_to_postgres(
+        evidence_path,
+        trace_path,
+        history_path,
+        store=store,
+        token=token,
+    )
+    assert report.imported
+    assert (report.evidence_records, report.trace_records, report.query_history_records) == (
+        2, 1, 2
+    )
+
+    evidence_adapter = PostgresEvidenceStore(store, lambda: token)
+    trace_adapter = PostgresDecisionTraceStore(store, lambda: token)
+    history_adapter = PostgresQueryHistoryStore(store, lambda: token, max_records=2)
+    assert evidence_adapter.verify().valid
+    assert evidence_adapter.count() == 2
+    assert evidence_adapter.get(evidence.evidence_id) == evidence
+    trace_report = trace_adapter.verify(evidence_store=evidence_adapter)
+    assert trace_report.valid
+    assert trace_report.records_checked == 1
+    assert trace_adapter.replay(trace.trace_id, evidence_store=evidence_adapter) == trace
+    assert [item.question for item in history_adapter.list(limit=2)] == [
+        "import query 3",
+        "import query 2",
+    ]
+
+    repeated = migrate_sqlite_journals_to_postgres(
+        evidence_path,
+        trace_path,
+        history_path,
+        store=store,
+        token=token,
+    )
+    assert not repeated.imported
+    source_hashes_after = tuple(
+        hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in (evidence_path, trace_path, history_path)
+    )
+    assert source_hashes_after == source_hashes_before
+
+
+def test_sqlite_import_rolls_back_all_streams_on_invalid_trace_hash(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    evidence_payload = {"value": "valid record"}
+    evidence_hash = _canonical_payload(evidence_payload)[1]
+    evidence_entry = _entry_digest(
+        "evidence", 1, "evidence-import", evidence_hash, GENESIS
+    )
+    trace_payload = {"value": "invalid trace"}
+    trace_hash = _canonical_payload(trace_payload)[1]
+
+    with pytest.raises(ValueError, match="entry-hash mismatch"):
+        store.import_journal_bundle(
+            token,
+            source_sha256="a" * 64,
+            manifest={"format_version": 1},
+            evidence_checkpoint=(0, GENESIS),
+            evidence_records=[
+                (
+                    1,
+                    "evidence-import",
+                    evidence_payload,
+                    evidence_hash,
+                    GENESIS,
+                    evidence_entry,
+                )
+            ],
+            trace_checkpoint=(0, GENESIS),
+            trace_records=[
+                (
+                    1,
+                    "trace-import",
+                    trace_payload,
+                    trace_hash,
+                    GENESIS,
+                    "f" * 64,
+                )
+            ],
+            query_history_records=[],
+        )
+
+    assert store.count_records(token, "evidence") == 0
+    assert store.count_records(token, "decision_trace") == 0
+    assert store.count_records(token, "query_history") == 0
+    assert store.read_journal_checkpoint(token, "evidence") == (0, GENESIS)
+    assert store.read_journal_checkpoint(token, "decision_trace") == (0, GENESIS)
 
 
 def test_postgres_lease_keeper_fails_closed_after_renewal_loss(
