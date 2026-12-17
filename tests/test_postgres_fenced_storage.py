@@ -134,15 +134,19 @@ def test_fenced_append_persists_all_relational_streams(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
-    assert store.append_evidence(token, "evidence-1", {"query_sha256": "a" * 64}) == 1
-    assert store.append_decision_trace(token, "trace-1", {"evidence_id": "evidence-1"}) == 1
+    evidence_adapter = PostgresEvidenceStore(store, lambda: token)
+    trace_adapter = PostgresDecisionTraceStore(store, lambda: token)
+    evidence_record = make_evidence(1)
+    assert evidence_adapter.append(evidence_record) == 1
+    trace = make_trace(evidence_adapter, value=2)
+    assert trace_adapter.append(trace) == 1
     assert store.append_query_history(
         token,
-        "evidence-1",
+        evidence_record.evidence_id,
         {
             "question": "count rows",
             "evidence_sequence": 1,
-            "schema_fingerprint": "a" * 64,
+            "schema_fingerprint": "d" * 64,
             "planner_reference": "planner@1",
             "created_at": "2026-12-17T00:00:00+00:00",
         },
@@ -150,7 +154,7 @@ def test_fenced_append_persists_all_relational_streams(
 
     with _connect() as connection:
         evidence = connection.execute(
-            "SELECT payload->>'query_sha256' FROM d2d_evidence_records WHERE tenant_id = %s",
+            "SELECT payload->>'query_sha256' FROM d2d_evidence_records WHERE tenant_id = %s ORDER BY sequence LIMIT 1",
             (token.tenant_id,),
         ).fetchone()
         trace_count = connection.execute(
@@ -170,10 +174,17 @@ def test_duplicate_append_rolls_back_sequence_allocation(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, unique_violation = store_and_token
-    assert store.append_evidence(token, "same-id", {"value": 1}) == 1
+    first = make_evidence(1)
+    first_payload = first.model_dump(mode="json")
+    assert store.append_evidence(token, first.evidence_id, first_payload) == 1
+    duplicate = make_evidence(2).model_dump(mode="json")
+    duplicate["evidence_id"] = first.evidence_id
     with pytest.raises(unique_violation):
-        store.append_evidence(token, "same-id", {"value": 2})
-    assert store.append_evidence(token, "next-id", {"value": 3}) == 2
+        store.append_evidence(token, first.evidence_id, duplicate)
+    next_record = make_evidence(3)
+    assert store.append_evidence(
+        token, next_record.evidence_id, next_record.model_dump(mode="json")
+    ) == 2
 
 
 def test_query_history_retention_is_applied_in_the_same_transaction(
@@ -600,7 +611,10 @@ def test_new_generation_rejects_stale_owner_at_mutation_boundary(
     )
     with pytest.raises(StaleOwnerError):
         store.append_evidence(token, "stale-record", {"value": "must not commit"})
-    assert store.append_evidence(successor, "current-record", {"value": "accepted"}) == 1
+    current_record = make_evidence(4)
+    assert store.append_evidence(
+        successor, current_record.evidence_id, current_record.model_dump(mode="json")
+    ) == 1
 
 
 def test_fence_row_lock_serializes_owner_transfer_through_commit(
