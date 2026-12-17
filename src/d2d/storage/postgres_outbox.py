@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,10 +75,14 @@ def _ensure_directory(path: Path) -> None:
     if path.exists():
         if path.is_symlink() or not path.is_dir():
             raise ValueError("artifact storage directory is unsafe")
+        if stat.S_IMODE(path.stat().st_mode) & 0o077:
+            raise ValueError("artifact storage directory must be owner-private")
         return
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.is_symlink() or not path.is_dir():
         raise ValueError("artifact storage directory is unsafe")
+    if stat.S_IMODE(path.stat().st_mode) & 0o077:
+        raise ValueError("artifact storage directory must be owner-private")
 
 
 def _reject_symlink_components(base: Path, target: Path) -> None:
@@ -144,6 +149,8 @@ class FilesystemArtifactStore:
         supplied_target = Path(target_path)
         if supplied_target.is_symlink():
             raise ValueError("artifact destination must not be a symlink")
+        absolute_target = supplied_target.absolute()
+        _reject_symlink_components(tenant_root, absolute_target)
         resolved_target = supplied_target.resolve(strict=False)
         try:
             artifact_key = resolved_target.relative_to(tenant_root.resolve()).as_posix()
@@ -470,6 +477,11 @@ class PostgresArtifactOutboxPublisher:
             except ArtifactFileConflictError:
                 self.store.fail_artifact_intent(
                     token, event_id=event.event_id, error_code="artifact_path_conflict"
+                )
+                failed.append(event.event_id)
+            except ValueError:
+                self.store.fail_artifact_intent(
+                    token, event_id=event.event_id, error_code="artifact_digest_mismatch"
                 )
                 failed.append(event.event_id)
             except OSError:
