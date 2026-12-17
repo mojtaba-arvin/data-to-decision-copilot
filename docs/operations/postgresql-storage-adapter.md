@@ -50,7 +50,7 @@ No dual writes are introduced. The existing embedded profile remains unchanged a
 
 ## PostgreSQL artifact outbox (#449)
 
-Schema v3 adds `d2d_archive_heads` and extends `d2d_artifact_outbox` with an immutable artifact key, retry count, error code, and terminal states. The outbox identity fields are database-protected against mutation or deletion. A tenant has at most one pending archive-head transition.
+Schema v3 adds `d2d_archive_heads` and extends `d2d_artifact_outbox` with an immutable artifact key, retry count, error code, and terminal states. The outbox identity fields are database-protected against mutation or deletion. A tenant has at most one pending archive-head transition. Legacy v2 pending rows without an artifact key are retained as failed with `artifact_key_missing`; the migration never guesses a filesystem path.
 
 The production filesystem publisher is exposed as `d2d.storage.postgres_outbox.PostgresArtifactOutboxPublisher` and is integrated with the existing `create_archive_manifest()` publication boundary through its optional `outbox_publisher`, `event_id`, and `expected_prior_head` arguments.
 
