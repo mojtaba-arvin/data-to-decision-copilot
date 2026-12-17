@@ -33,8 +33,7 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     StaleOwnerError,
-    _canonical_payload,
-    _entry_digest,
+    canonical_payload,
 )
 from d2d.storage.postgres_adapters import (
     PostgresDecisionTraceStore,
@@ -484,12 +483,18 @@ def test_sqlite_import_rolls_back_all_streams_on_invalid_trace_hash(
 ) -> None:
     store, token, _ = store_and_token
     evidence_payload = {"value": "valid record"}
-    evidence_hash = _canonical_payload(evidence_payload)[1]
-    evidence_entry = _entry_digest(
-        "evidence", 1, "evidence-import", evidence_hash, GENESIS
-    )
+    evidence_hash = canonical_payload(evidence_payload)[1]
+    evidence_entry = canonical_payload(
+        {
+            "schema_version": 1,
+            "sequence": 1,
+            "evidence_id": "evidence-import",
+            "record_sha256": evidence_hash,
+            "previous_sha256": GENESIS,
+        }
+    )[1]
     trace_payload = {"value": "invalid trace"}
-    trace_hash = _canonical_payload(trace_payload)[1]
+    trace_hash = canonical_payload(trace_payload)[1]
 
     with pytest.raises(ValueError, match="entry-hash mismatch"):
         store.import_journal_bundle(
