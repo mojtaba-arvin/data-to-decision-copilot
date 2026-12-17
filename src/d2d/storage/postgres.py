@@ -560,6 +560,35 @@ class PostgresFencedStore:
             token, "query_history", evidence_id, payload, max_records=max_records
         )
 
+    def get_migration_manifest(
+        self, token: FencingToken
+    ) -> dict[str, Any] | None:
+        """Return the sole verified SQLite import manifest for this fenced tenant."""
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT source_sha256, manifest
+                FROM d2d_migration_manifests
+                WHERE tenant_id = %s
+                ORDER BY source_sha256
+                """,
+                (token.tenant_id,),
+            )
+            rows = cursor.fetchall()
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise RuntimeError("PostgreSQL tenant has multiple SQLite migration manifests")
+        source_sha256, raw_manifest = rows[0]
+        manifest = (
+            raw_manifest
+            if isinstance(raw_manifest, dict)
+            else json.loads(cast(str, raw_manifest))
+        )
+        if not isinstance(manifest, dict) or manifest.get("source_sha256") != source_sha256:
+            raise RuntimeError("PostgreSQL SQLite migration manifest identity is invalid")
+        return cast(dict[str, Any], manifest)
+
     def import_journal_bundle(
         self,
         token: FencingToken,
