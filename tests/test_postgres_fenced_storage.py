@@ -20,6 +20,8 @@ from d2d.core.decision_trace import create_decision_trace
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.journal_chain import create_archive_segment_manifest
+from d2d.core.journal_restore import restore_paired_journals
 from d2d.core.sql_executor import QueryResult
 from d2d.protocols import (
     EvidenceStore,
@@ -401,6 +403,113 @@ def test_verified_sqlite_journals_import_atomically_and_idempotently(
         )
 
 
+
+
+
+def test_sqlite_import_accepts_verified_paired_archive_restore(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    evidence_path = tmp_path / "source-evidence.sqlite"
+    trace_path = tmp_path / "source-traces.sqlite"
+    history_path = tmp_path / "source-history.sqlite"
+    evidence_store = SQLiteEvidenceStore(evidence_path)
+    trace_store = SQLiteDecisionTraceStore(trace_path)
+    history_store = SQLiteQueryHistoryStore(history_path)
+
+    first_evidence = make_evidence(601)
+    evidence_store.append(first_evidence)
+    trace = make_trace(evidence_store, value=602)
+    trace_store.append(trace)
+    history_store.append(
+        QueryHistoryItem(
+            question="archive restored query",
+            evidence_id=first_evidence.evidence_id,
+            evidence_sequence=1,
+            schema_fingerprint="e" * 64,
+            planner_reference="planner@1",
+            created_at="2026-12-17T00:00:00+00:00",
+        )
+    )
+    history_store.close()
+
+    evidence_archive = tmp_path / "evidence-archive"
+    trace_archive = tmp_path / "trace-archive"
+    evidence_archive.mkdir()
+    trace_archive.mkdir()
+    evidence_segment = evidence_archive / "segment-00000001.sqlite"
+    trace_segment = trace_archive / "segment-00000001.sqlite"
+    with sqlite3.connect(evidence_path) as source, sqlite3.connect(evidence_segment) as target:
+        source.backup(target)
+    with sqlite3.connect(trace_path) as source, sqlite3.connect(trace_segment) as target:
+        source.backup(target)
+
+    rotation_id = uuid4().hex
+    created_at = "2026-12-17T00:00:00Z"
+
+    def verify_evidence_segment(
+        path: Path, first_sequence: int, previous_sha256: str
+    ) -> Any:
+        segment_store = SQLiteEvidenceStore(
+            path,
+            trusted_checkpoint=(first_sequence - 1, previous_sha256),
+        )
+        return segment_store.verify_segment(
+            start_sequence=first_sequence,
+            previous_sha256=previous_sha256,
+        )
+
+    def verify_trace_segment(
+        path: Path, first_sequence: int, previous_sha256: str
+    ) -> Any:
+        segment_store = SQLiteDecisionTraceStore(
+            path,
+            trusted_checkpoint=(first_sequence - 1, previous_sha256),
+        )
+        return segment_store.verify_segment(
+            start_sequence=first_sequence,
+            previous_sha256=previous_sha256,
+        )
+
+    create_archive_segment_manifest(
+        evidence_segment,
+        evidence_archive / "segment-00000001.manifest.json",
+        journal_kind="evidence",
+        schema_version=1,
+        first_sequence=1,
+        previous_sha256=GENESIS,
+        previous_manifest_sha256=GENESIS,
+        verify_segment=verify_evidence_segment,
+        rotation_id=rotation_id,
+        created_at_utc=created_at,
+    )
+    create_archive_segment_manifest(
+        trace_segment,
+        trace_archive / "segment-00000001.manifest.json",
+        journal_kind="decision_trace",
+        schema_version=1,
+        first_sequence=1,
+        previous_sha256=GENESIS,
+        previous_manifest_sha256=GENESIS,
+        verify_segment=verify_trace_segment,
+        rotation_id=rotation_id,
+        created_at_utc=created_at,
+    )
+
+    restored = tmp_path / "restored-paired-journals"
+    restore_paired_journals(evidence_archive, trace_archive, restored)
+    report = migrate_sqlite_journals_to_postgres(
+        restored / "evidence.sqlite",
+        restored / "decision-traces.sqlite",
+        history_path,
+        store=store,
+        token=token,
+        max_history_records=500,
+    )
+    assert report.imported
+    assert report.evidence_records == 2
+    assert report.trace_records == 1
+    assert report.query_history_records == 1
 
 
 def test_sqlite_import_rejects_untrusted_non_genesis_checkpoint(
