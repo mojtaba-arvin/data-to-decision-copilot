@@ -98,7 +98,7 @@ def _read_journal(
 
 def _read_query_history(
     path: Path,
-) -> list[tuple[int, str, dict[str, Any], str]]:
+) -> tuple[list[tuple[int, str, dict[str, Any], str]], int]:
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
         rows = connection.execute(
@@ -108,6 +108,17 @@ def _read_query_history(
             FROM query_history ORDER BY sequence
             """
         ).fetchall()
+        try:
+            sequence_row = connection.execute(
+                "SELECT seq FROM sqlite_sequence WHERE name = 'query_history'"
+            ).fetchone()
+        except sqlite3.OperationalError:
+            sequence_row = None
+        next_sequence = (
+            int(sequence_row["seq"])
+            if sequence_row is not None
+            else max((int(row["sequence"]) for row in rows), default=0)
+        )
     records: list[tuple[int, str, dict[str, Any], str]] = []
     for row in rows:
         evidence_id = str(row["evidence_id"])
@@ -127,7 +138,7 @@ def _read_query_history(
                 _canonical_payload(payload)[1],
             )
         )
-    return records
+    return records, next_sequence
 
 
 def migrate_sqlite_journals_to_postgres(
@@ -184,7 +195,7 @@ def migrate_sqlite_journals_to_postgres(
 
     evidence_checkpoint, evidence_records = _read_journal(evidence_path, kind="evidence")
     trace_checkpoint, trace_records = _read_journal(trace_path, kind="decision_trace")
-    history_records = _read_query_history(history_path)
+    history_records, history_next_sequence = _read_query_history(history_path)
     if max_history_records is not None and len(history_records) > max_history_records:
         raise ValueError(
             "source Query History exceeds the configured PostgreSQL retention bound"
@@ -225,6 +236,7 @@ def migrate_sqlite_journals_to_postgres(
         "evidence_records": len(evidence_records),
         "trace_records": len(trace_records),
         "query_history_records": len(history_records),
+        "query_history_next_sequence": history_next_sequence,
         "query_history_max_records": max_history_records,
     }
     source_sha256 = _canonical_payload(source_document)[1]
@@ -244,6 +256,7 @@ def migrate_sqlite_journals_to_postgres(
         trace_checkpoint=trace_checkpoint,
         trace_records=trace_records,
         query_history_records=history_records,
+        query_history_next_sequence=history_next_sequence,
     )
 
     from d2d.storage.postgres_adapters import (
