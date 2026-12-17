@@ -72,6 +72,78 @@ def _snapshot_digest(
     return path, hashlib.sha256(composite.encode("utf-8")).hexdigest(), total_bytes, tuple(identities)
 
 
+
+def verify_postgres_runtime_sources(
+    evidence_database: str | Path,
+    trace_database: str | Path,
+    query_history_database: str | Path,
+    *,
+    store: PostgresFencedStore,
+    token: FencingToken,
+) -> None:
+    """Fail closed if local SQLite sources are not the exact snapshots imported to PostgreSQL.
+
+    New tenants with no SQLite source files need no import. If any source database
+    exists, all three must exist and their current snapshot digests must match the
+    sole fenced PostgreSQL migration manifest. This prevents silently ignoring
+    local writes made after an import.
+    """
+    sources = {
+        "evidence": Path(evidence_database),
+        "trace": Path(trace_database),
+        "query_history": Path(query_history_database),
+    }
+
+    def source_present(path: Path) -> bool:
+        return any(
+            candidate.exists() or candidate.is_symlink()
+            for candidate in (
+                path,
+                Path(f"{path}-wal"),
+                Path(f"{path}-shm"),
+            )
+        )
+
+    present = {name: source_present(path) for name, path in sources.items()}
+    if not any(present.values()):
+        return
+    if not all(present.values()):
+        raise RuntimeError(
+            "PostgreSQL startup found an incomplete SQLite source set; restore all "
+            "three snapshots and complete the verified migration before switching"
+        )
+
+    manifest = store.get_migration_manifest(token)
+    if manifest is None:
+        raise RuntimeError(
+            "PostgreSQL startup found SQLite source files without a verified migration "
+            "manifest; run migrate_sqlite_journals_to_postgres before switching"
+        )
+    source_document = manifest.get("source")
+    if (
+        manifest.get("format_version") != 1
+        or manifest.get("destination_schema_version") != 2
+        or manifest.get("tenant_id_sha256")
+        != hashlib.sha256(token.tenant_id.encode("utf-8")).hexdigest()
+        or not isinstance(source_document, dict)
+    ):
+        raise RuntimeError("PostgreSQL SQLite migration manifest is incompatible or untrusted")
+    source_sha256 = manifest.get("source_sha256")
+    if source_sha256 != canonical_payload(source_document)[1]:
+        raise RuntimeError("PostgreSQL SQLite migration manifest digest is invalid")
+
+    for name, path in sources.items():
+        _, observed_sha256, observed_bytes, _ = _snapshot_digest(path)
+        if (
+            observed_sha256 != source_document.get(f"{name}_sha256")
+            or observed_bytes != source_document.get(f"{name}_bytes")
+        ):
+            raise RuntimeError(
+                f"{name} SQLite source changed after verified PostgreSQL import; "
+                "refusing to ignore newer local data"
+            )
+
+
 def _copy_snapshot(path: Path, destination: Path) -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(path, destination)
