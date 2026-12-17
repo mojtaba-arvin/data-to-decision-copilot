@@ -192,7 +192,7 @@ class FilesystemArtifactStore:
         temporary = Path(temporary_name)
         digest = hashlib.sha256()
         try:
-            with source.open("rb") as reader, os.fdopen(descriptor, "wb") as writer:
+            with os.fdopen(descriptor, "wb") as writer, source.open("rb") as reader:
                 while chunk := reader.read(1024 * 1024):
                     digest.update(chunk)
                     writer.write(chunk)
@@ -413,6 +413,10 @@ class PostgresArtifactOutboxPublisher:
 
         for event in events:
             if event.status != "pending":
+                continue
+            if event.authority_epoch != token.authority_epoch:
+                self.store.publish_artifact_head(token, event_id=event.event_id)
+                superseded.append(event.event_id)
                 continue
             if not event.artifact_key:
                 self.store.fail_artifact_intent(
