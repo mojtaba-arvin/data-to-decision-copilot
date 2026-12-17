@@ -60,9 +60,13 @@ def test_filesystem_artifact_store_never_overwrites_conflicting_bytes(
         expected_sha256=first_digest,
     )
 
+    store.stage(
+        "tenant-a", "event-2", "manifests/current.json", second,
+        expected_sha256=second_digest,
+    )
     with pytest.raises(ArtifactFileConflictError):
-        store.stage(
-            "tenant-a", "event-2", "manifests/current.json", second,
+        store.publish(
+            "tenant-a", "event-2", "manifests/current.json",
             expected_sha256=second_digest,
         )
 
