@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import hashlib
+import json
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from typing import Any
@@ -10,21 +12,28 @@ from uuid import UUID, uuid4
 from d2d.core.contracts import DecisionTrace, Evidence
 from d2d.core.decision_trace import verify_decision_trace
 from d2d.core.decision_trace_store import TraceStoreVerificationReport
-from d2d.core.evidence_store import VerificationReport, _validate_evidence
+from d2d.core.evidence_store import VerificationReport, validate_evidence
 from d2d.protocols import AdapterCapabilities, EvidenceReader
 from d2d.query_history import QueryHistoryItem
 from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     StaleOwnerError,
-    _canonical_payload,
 )
 
 TokenProvider = Callable[[], FencingToken]
 
 
 def _digest(payload: dict[str, Any]) -> str:
-    return _canonical_payload(payload)[1]
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+        allow_nan=False,
+    )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
@@ -123,7 +132,7 @@ class PostgresEvidenceStore:
         )
 
     def append(self, evidence: Evidence) -> int:
-        _validate_evidence(evidence)
+        validate_evidence(evidence)
         return self._store.append_evidence(
             self._token_provider(),
             evidence.evidence_id,
