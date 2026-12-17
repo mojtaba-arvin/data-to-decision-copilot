@@ -621,6 +621,9 @@ def test_postgres_outbox_publishes_archive_manifest_and_is_idempotent(
     assert len(events) == 1
     assert events[0].status == "published"
     assert events[0].artifact_sha256 == artifact_digest
+    assert not artifact_store.staged_path(
+        token.tenant_id, "archive-event-1", "snapshots/evidence.manifest.json"
+    ).exists()
 
 
 def test_postgres_outbox_reconciles_committed_intent_after_process_restart(
@@ -654,6 +657,9 @@ def test_postgres_outbox_reconciles_committed_intent_after_process_restart(
     assert head.head_sha256 == digest
     assert head.head_event_id == "archive-event-restart"
     assert artifact_store.verify_published(token.tenant_id, key, digest)
+    assert not artifact_store.staged_path(
+        token.tenant_id, "archive-event-restart", key
+    ).exists()
 
 
 def test_postgres_outbox_reconciles_after_publish_before_ack_and_rejects_stale_owner(
@@ -741,6 +747,7 @@ def test_postgres_outbox_reports_missing_and_corrupt_artifacts_without_advancing
     staged = artifact_store.staged_path(
         token.tenant_id, "archive-event-3", "segments/segment-3.bin"
     )
+    staged.chmod(0o600)
     staged.write_bytes(b"tampered payload")
 
     report = publisher.reconcile_pending()
