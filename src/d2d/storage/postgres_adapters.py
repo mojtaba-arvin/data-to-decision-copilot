@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
@@ -26,9 +25,7 @@ TokenProvider = Callable[[], FencingToken]
 
 
 def _digest(payload: dict[str, Any]) -> str:
-    encoded, digest = _canonical_payload(payload)
-    del encoded
-    return digest
+    return _canonical_payload(payload)[1]
 
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
