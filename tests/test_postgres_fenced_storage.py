@@ -9,8 +9,8 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -29,20 +29,20 @@ from d2d.protocols import (
 )
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.storage.postgres import (
-    FencingToken,
     GENESIS,
+    FencingToken,
     PostgresFencedStore,
     StaleOwnerError,
     _canonical_payload,
     _entry_digest,
 )
-from d2d.storage.postgres_migration import migrate_sqlite_journals_to_postgres
 from d2d.storage.postgres_adapters import (
     PostgresDecisionTraceStore,
     PostgresEvidenceStore,
     PostgresLeaseKeeper,
     PostgresQueryHistoryStore,
 )
+from d2d.storage.postgres_migration import migrate_sqlite_journals_to_postgres
 
 DSN = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="D2D_TEST_POSTGRES_DSN is not configured")
