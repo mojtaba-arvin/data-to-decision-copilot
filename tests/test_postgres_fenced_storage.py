@@ -1,6 +1,7 @@
 """Opt-in integration tests for PostgreSQL-authoritative tenant persistence."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib
 import os
@@ -13,9 +14,19 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import duckdb
 import pytest
 
-from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
+from d2d.application import build_service
+from d2d.core.contracts import (
+    Alternative,
+    ClaimKind,
+    Confidence,
+    Decision,
+    DecisionClaim,
+    DecisionTrace,
+    Evidence,
+)
 from d2d.core.decision_trace import create_decision_trace
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
@@ -772,3 +783,85 @@ def test_fence_row_lock_serializes_owner_transfer_through_commit(
 
     assert successor.generation == token.generation + 1
     assert elapsed >= 0.25
+
+
+def test_build_service_postgres_profile_persists_query_evidence_trace_and_history(
+    tmp_path: Path,
+) -> None:
+    if DSN is None:
+        pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
+
+    catalog = tmp_path / "catalog.duckdb"
+    connection = duckdb.connect(str(catalog))
+    connection.execute("CREATE TABLE sales (id INTEGER)")
+    connection.execute("INSERT INTO sales VALUES (1), (2)")
+    connection.close()
+
+    tenant_id = f"runtime-{uuid4()}"
+    service = build_service(
+        catalog_path=str(catalog),
+        evidence_path=str(tmp_path / "evidence.sqlite"),
+        history_path=str(tmp_path / "history.sqlite"),
+        trace_path=str(tmp_path / "traces.sqlite"),
+        journal_archive_dir=tmp_path / "archives",
+        storage_backend="postgres",
+        postgres_dsn=DSN,
+        postgres_tenant_id=tenant_id,
+        postgres_lease_seconds=60,
+    )
+    try:
+        response = asyncio.run(service.query("count rows in sales"))
+        assert response["rows"] == [[2]]
+        evidence_id = str(response["evidence_id"])
+        assert service.get_evidence(evidence_id) is not None
+        assert service.verify_evidence().valid
+        assert service.history(limit=1)[0]["question"] == "count rows in sales"
+
+        proposal = Decision(
+            action="Review current sales",
+            rationale="The query returned two sales rows.",
+            evidence_ids=(evidence_id,),
+            confidence=Confidence.MEDIUM,
+            alternatives=(
+                Alternative(
+                    action="Keep the current approach",
+                    trade_off="Could miss a change in the next observation.",
+                ),
+            ),
+            reversal_conditions=("Reconsider after the next verified sales query.",),
+        )
+        claim = DecisionClaim(
+            claim_id="sales-count",
+            statement="The sales query returned a count of 2.",
+            evidence_ids=(evidence_id,),
+            kind=ClaimKind.FACT,
+        )
+        decision_result = service.decide(
+            question="count rows in sales",
+            evidence_id=evidence_id,
+            decision=proposal.model_dump(mode="json"),
+            claims=[claim.model_dump(mode="json")],
+        )
+        trace_payload = decision_result["trace"]
+        trace_id = str(trace_payload["trace_id"])
+        assert service.get_trace(trace_id) is not None
+        assert service.verify_traces().valid
+    finally:
+        service.close()
+
+    with _connect() as connection:
+        evidence_count = connection.execute(
+            "SELECT COUNT(*) FROM d2d_evidence_records WHERE tenant_id = %s",
+            (tenant_id,),
+        ).fetchone()[0]
+        trace_count = connection.execute(
+            "SELECT COUNT(*) FROM d2d_decision_trace_records WHERE tenant_id = %s",
+            (tenant_id,),
+        ).fetchone()[0]
+        history_count = connection.execute(
+            "SELECT COUNT(*) FROM d2d_query_history_records WHERE tenant_id = %s",
+            (tenant_id,),
+        ).fetchone()[0]
+    assert evidence_count == 1
+    assert trace_count == 1
+    assert history_count == 1
