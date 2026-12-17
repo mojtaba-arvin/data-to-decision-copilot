@@ -22,20 +22,18 @@ class _FailingService:
         self.failure = failure
         self.closed = False
 
+    async def query(self, question: str) -> dict[str, object]:
+        raise self.failure
+
+    def close(self) -> None:
+        self.closed = True
+
 
 class _PostgresOperationalError(Exception):
     pass
 
 
 _PostgresOperationalError.__module__ = "psycopg"
-
-
-
-    async def query(self, question: str) -> dict[str, object]:
-        raise self.failure
-
-    def close(self) -> None:
-        self.closed = True
 
 
 @pytest.mark.parametrize(
