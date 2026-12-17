@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import os
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -352,6 +353,41 @@ def test_verified_sqlite_journals_import_atomically_and_idempotently(
     )
     assert source_hashes_after == source_hashes_before
 
+
+
+
+def test_sqlite_import_rejects_untrusted_non_genesis_checkpoint(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    evidence_path = tmp_path / "evidence-non-genesis.sqlite"
+    trace_path = tmp_path / "trace-genesis.sqlite"
+    history_path = tmp_path / "history-empty.sqlite"
+    SQLiteEvidenceStore(evidence_path)
+    SQLiteDecisionTraceStore(trace_path)
+    history = SQLiteQueryHistoryStore(history_path)
+    history.close()
+    with sqlite3.connect(evidence_path) as connection:
+        connection.execute(
+            "UPDATE journal_meta SET value = ? WHERE key = 'checkpoint_sequence'",
+            ("9",),
+        )
+        connection.execute(
+            "UPDATE journal_meta SET value = ? WHERE key = 'checkpoint_sha256'",
+            ("a" * 64,),
+        )
+
+    with pytest.raises(RuntimeError, match="non-genesis"):
+        migrate_sqlite_journals_to_postgres(
+            evidence_path,
+            trace_path,
+            history_path,
+            store=store,
+            token=token,
+        )
+    assert store.count_records(token, "evidence") == 0
+    assert store.count_records(token, "decision_trace") == 0
+    assert store.count_records(token, "query_history") == 0
 
 
 def test_schema_v1_data_upgrades_to_checkpoint_linked_hash_chains(
