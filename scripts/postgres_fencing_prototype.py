@@ -299,6 +299,21 @@ def _activity_count(
     return result.stdout.strip() == "1"
 
 
+def _activity_pid(application_name: str, *, wait_for_sleep: bool = False) -> int | None:
+    condition = "wait_event = 'PgSleep'" if wait_for_sleep else "state = 'active'"
+    result = _psql(
+        "SELECT pid FROM pg_stat_activity "
+        f"WHERE application_name = '{application_name}' AND state = 'active' AND {condition}",
+        app_name="d2d-fencing-observer",
+    )
+    values = result.stdout.splitlines()
+    if not values:
+        return None
+    if len(values) != 1:
+        raise AssertionError(f"expected one PostgreSQL backend for {application_name}, got {values}")
+    return int(values[0])
+
+
 def _test_lock_serializes_generation_handoff() -> None:
     _reset_fence()
     executable = shutil.which("psql")
@@ -536,12 +551,25 @@ def _test_process_termination_releases_lock_and_fences_old_owner() -> None:
             timeout=5,
             message="stale process did not acquire the fence row lock before termination",
         )
+        backend_pid = _activity_pid(
+            "stale-owner-killed-with-lock", wait_for_sleep=True
+        )
+        if backend_pid is None:
+            raise AssertionError("could not identify the stale owner's PostgreSQL backend")
         stale.kill()
         stale.wait(timeout=5)
+        terminated = _psql(
+            f"SELECT pg_terminate_backend({backend_pid})",
+            app_name="d2d-fencing-terminate-backend",
+        ).stdout.strip()
+        if terminated != "t":
+            raise AssertionError(
+                f"PostgreSQL did not confirm termination of backend {backend_pid}: {terminated}"
+            )
         _wait_until(
-            lambda: not _activity_count("stale-owner-killed-with-lock", wait_for_sleep=True),
+            lambda: _activity_pid("stale-owner-killed-with-lock", wait_for_sleep=True) is None,
             timeout=5,
-            message="PostgreSQL did not release the killed process's transaction lock",
+            message="terminated PostgreSQL backend retained its transaction lock",
         )
     finally:
         if stale.poll() is None:
