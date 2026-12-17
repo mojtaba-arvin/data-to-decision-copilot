@@ -337,6 +337,17 @@ def test_verified_sqlite_journals_import_atomically_and_idempotently(
         "import query 3",
         "import query 2",
     ]
+    history_adapter.append(
+        QueryHistoryItem(
+            question="post-import sequence",
+            evidence_id=evidence.evidence_id,
+            evidence_sequence=1,
+            schema_fingerprint="d" * 64,
+            planner_reference="planner@1",
+            created_at="2026-12-17T00:00:05+00:00",
+        )
+    )
+    assert [row[0] for row in store.list_records(token, "query_history")] == [3, 4]
 
     repeated = migrate_sqlite_journals_to_postgres(
         evidence_path,
@@ -493,6 +504,7 @@ def test_sqlite_import_rolls_back_all_streams_on_invalid_trace_hash(
                 )
             ],
             query_history_records=[],
+            query_history_next_sequence=0,
         )
 
     assert store.count_records(token, "evidence") == 0
