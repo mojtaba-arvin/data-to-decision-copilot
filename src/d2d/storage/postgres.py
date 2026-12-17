@@ -279,6 +279,30 @@ class PostgresFencedStore:
                 (history_max, tenant_id),
             )
 
+    def _initialize_tenant_stream_metadata(
+        self, cursor: Any, tenant_id: str
+    ) -> None:
+        for stream in _STREAM_TABLES:
+            cursor.execute(
+                """
+                INSERT INTO d2d_tenant_storage_counters (
+                    tenant_id, stream_name, next_sequence
+                ) VALUES (%s, %s, 0)
+                ON CONFLICT (tenant_id, stream_name) DO NOTHING
+                """,
+                (tenant_id, stream),
+            )
+        for stream in _JOURNAL_STREAMS:
+            cursor.execute(
+                """
+                INSERT INTO d2d_journal_checkpoints (
+                    tenant_id, stream_name, checkpoint_sequence, checkpoint_sha256
+                ) VALUES (%s, %s, 0, %s)
+                ON CONFLICT (tenant_id, stream_name) DO NOTHING
+                """,
+                (tenant_id, stream, GENESIS),
+            )
+
     def initialize_tenant(
         self,
         *,
@@ -309,6 +333,7 @@ class PostgresFencedStore:
                 row = cursor.fetchone()
                 if row is None:
                     raise RuntimeError("tenant authority initialization returned no row")
+                self._initialize_tenant_stream_metadata(cursor, tenant_id)
             return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
         finally:
             connection.close()
@@ -342,6 +367,8 @@ class PostgresFencedStore:
                     (tenant_id, authority_epoch, owner_id, lease_seconds),
                 )
                 row = cursor.fetchone()
+                if row is not None:
+                    self._initialize_tenant_stream_metadata(cursor, tenant_id)
             if row is not None:
                 return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
         finally:
