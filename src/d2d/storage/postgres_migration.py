@@ -19,7 +19,7 @@ from d2d.core.evidence_store import (
 )
 from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
 from d2d.query_history import QUERY_HISTORY_SCHEMA_VERSION, verify_history_database
-from d2d.storage.postgres import FencingToken, GENESIS, PostgresFencedStore, _canonical_payload
+from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore, _canonical_payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,8 +177,8 @@ def migrate_sqlite_journals_to_postgres(
             "migration requires full genesis-based SQLite journals; restore the paired archive chain first"
         )
 
-    from d2d.core.evidence_store import SQLiteEvidenceStore
     from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+    from d2d.core.evidence_store import SQLiteEvidenceStore
 
     evidence_store = SQLiteEvidenceStore(evidence_path, trusted_checkpoint=evidence_checkpoint)
     trace_store = SQLiteDecisionTraceStore(trace_path, trusted_checkpoint=trace_checkpoint)
