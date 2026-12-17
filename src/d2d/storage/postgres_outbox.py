@@ -80,6 +80,18 @@ def _ensure_directory(path: Path) -> None:
         raise ValueError("artifact storage directory is unsafe")
 
 
+def _reject_symlink_components(base: Path, target: Path) -> None:
+    try:
+        relative = target.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("artifact path escapes its configured root") from exc
+    current = base
+    for component in relative.parts:
+        current = current / component
+        if current.is_symlink():
+            raise ValueError("artifact path contains a symlink component")
+
+
 class FilesystemArtifactStore:
     """Owner-private staging and no-overwrite publication for immutable artifacts."""
 
@@ -103,6 +115,7 @@ class FilesystemArtifactStore:
     def _staged_path(self, tenant_id: str, event_id: str, artifact_key: str) -> Path:
         _validate_component(event_id, label="event_id")
         _validate_artifact_key(artifact_key)
+        _validate_component(tenant_id, label="tenant_id")
         tenant_staging = self.staging_root / tenant_id
         _ensure_directory(tenant_staging)
         event_staging = tenant_staging / event_id
@@ -111,6 +124,7 @@ class FilesystemArtifactStore:
         resolved = path.resolve(strict=False)
         if not resolved.is_relative_to(event_staging.resolve()):
             raise ValueError("staged artifact path escapes its event directory")
+        _reject_symlink_components(event_staging, path)
         _ensure_directory(path.parent)
         return path
 
@@ -121,6 +135,7 @@ class FilesystemArtifactStore:
         resolved = path.resolve(strict=False)
         if not resolved.is_relative_to(tenant_root.resolve()):
             raise ValueError("published artifact path escapes its tenant directory")
+        _reject_symlink_components(tenant_root, path)
         _ensure_directory(path.parent)
         return path
 
