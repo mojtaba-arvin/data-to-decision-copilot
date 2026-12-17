@@ -36,6 +36,23 @@ def _digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _journal_entry_digest(
+    stream: str,
+    sequence: int,
+    record_id: str,
+    record_sha256: str,
+    previous_sha256: str,
+) -> str:
+    payload = {
+        "schema_version": 1,
+        "sequence": sequence,
+        "evidence_id" if stream == "evidence" else "trace_id": record_id,
+        "record_sha256": record_sha256,
+        "previous_sha256": previous_sha256,
+    }
+    return _digest(payload)
+
+
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
     return trace.model_dump(mode="json")
 
@@ -126,7 +143,7 @@ class PostgresEvidenceStore:
             durable_append=True,
             isolation_scope="tenant",
             limitations=(
-                "Evidence verification checks record digests and contiguous sequence; archive anchoring is not yet implemented.",
+                "Evidence verification checks checkpoint-linked hash chains; archive segment anchoring is not yet implemented.",
                 "PostgreSQL storage is opt-in and does not replace the embedded SQLite default.",
             ),
         )
@@ -152,31 +169,38 @@ class PostgresEvidenceStore:
         return self._store.count_records(self._token_provider(), "evidence")
 
     def verify(self) -> VerificationReport:
-        records = self._store.list_records(
-            self._token_provider(), "evidence"
+        token = self._token_provider()
+        checkpoint_sequence, previous_hash = self._store.read_journal_checkpoint(
+            token, "evidence"
         )
-        for expected_sequence, (sequence, evidence_id, payload, record_sha256) in enumerate(
-            records, start=1
+        records = self._store.list_journal_records(token, "evidence")
+        for expected_sequence, record in enumerate(
+            records, start=checkpoint_sequence + 1
         ):
+            (
+                sequence, evidence_id, payload, record_sha256,
+                stored_previous, stored_entry,
+            ) = record
+            checked = expected_sequence - checkpoint_sequence - 1
             if sequence != expected_sequence:
-                return VerificationReport(
-                    False, expected_sequence - 1, "non-contiguous evidence sequence"
-                )
+                return VerificationReport(False, checked, "non-contiguous evidence sequence")
+            if stored_previous != previous_hash:
+                return VerificationReport(False, checked, "evidence previous-hash mismatch")
             try:
                 evidence = Evidence.model_validate(payload)
                 validate_evidence(evidence)
             except (TypeError, ValueError) as exc:
-                return VerificationReport(
-                    False, expected_sequence - 1, f"invalid evidence: {exc}"
-                )
+                return VerificationReport(False, checked, f"invalid evidence: {exc}")
             if evidence.evidence_id != evidence_id:
-                return VerificationReport(
-                    False, expected_sequence - 1, "evidence ID mismatch"
-                )
+                return VerificationReport(False, checked, "evidence ID mismatch")
             if _digest(payload) != record_sha256:
-                return VerificationReport(
-                    False, expected_sequence - 1, "record digest mismatch"
-                )
+                return VerificationReport(False, checked, "record digest mismatch")
+            expected_entry = _journal_entry_digest(
+                "evidence", sequence, evidence_id, record_sha256, previous_hash
+            )
+            if stored_entry != expected_entry:
+                return VerificationReport(False, checked, "evidence entry-hash mismatch")
+            previous_hash = stored_entry
         return VerificationReport(True, len(records))
 
 
@@ -199,7 +223,7 @@ class PostgresDecisionTraceStore:
             durable_append=True,
             isolation_scope="tenant",
             limitations=(
-                "Trace verification checks record digests and contiguous sequence; archive anchoring is not yet implemented.",
+                "Trace verification checks checkpoint-linked hash chains; archive segment anchoring is not yet implemented.",
                 "PostgreSQL storage is opt-in and does not replace the embedded SQLite default.",
             ),
         )
@@ -229,40 +253,56 @@ class PostgresDecisionTraceStore:
         evidence_store: EvidenceReader | None = None,
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> TraceStoreVerificationReport:
-        records = self._store.list_records(
-            self._token_provider(), "decision_trace"
+        token = self._token_provider()
+        checkpoint_sequence, previous_hash = self._store.read_journal_checkpoint(
+            token, "decision_trace"
         )
+        records = self._store.list_journal_records(token, "decision_trace")
         evidence_checked = 0
-        for expected_sequence, (sequence, trace_id, payload, record_sha256) in enumerate(
-            records, start=1
+        for expected_sequence, record in enumerate(
+            records, start=checkpoint_sequence + 1
         ):
+            (
+                sequence, trace_id, payload, record_sha256,
+                stored_previous, stored_entry,
+            ) = record
+            checked = expected_sequence - checkpoint_sequence - 1
             if sequence != expected_sequence:
                 return TraceStoreVerificationReport(
-                    False,
-                    expected_sequence - 1,
-                    evidence_checked,
+                    False, checked, evidence_checked,
                     "non-contiguous decision trace sequence",
+                )
+            if stored_previous != previous_hash:
+                return TraceStoreVerificationReport(
+                    False, checked, evidence_checked,
+                    "decision trace previous-hash mismatch",
                 )
             try:
                 trace = DecisionTrace.model_validate(payload)
             except (TypeError, ValueError) as exc:
                 return TraceStoreVerificationReport(
-                    False, expected_sequence - 1, evidence_checked, f"invalid trace: {exc}"
+                    False, checked, evidence_checked, f"invalid trace: {exc}"
                 )
             if trace.trace_id != trace_id:
                 return TraceStoreVerificationReport(
-                    False, expected_sequence - 1, evidence_checked, "trace ID mismatch"
+                    False, checked, evidence_checked, "trace ID mismatch"
                 )
             if _trace_digest(trace) != trace.trace_sha256:
                 return TraceStoreVerificationReport(
-                    False,
-                    expected_sequence - 1,
-                    evidence_checked,
+                    False, checked, evidence_checked,
                     "decision trace digest mismatch",
                 )
             if _digest(payload) != record_sha256:
                 return TraceStoreVerificationReport(
-                    False, expected_sequence - 1, evidence_checked, "record digest mismatch"
+                    False, checked, evidence_checked, "record digest mismatch"
+                )
+            expected_entry = _journal_entry_digest(
+                "decision_trace", sequence, trace_id, record_sha256, previous_hash
+            )
+            if stored_entry != expected_entry:
+                return TraceStoreVerificationReport(
+                    False, checked, evidence_checked,
+                    "decision trace entry-hash mismatch",
                 )
             if evidence_store is not None:
                 report = verify_decision_trace(
@@ -273,11 +313,12 @@ class PostgresDecisionTraceStore:
                 if not report.valid:
                     return TraceStoreVerificationReport(
                         False,
-                        expected_sequence,
+                        expected_sequence - checkpoint_sequence,
                         evidence_checked + report.evidence_checked,
                         f"trace {trace.trace_id}: {report.error}",
                     )
                 evidence_checked += report.evidence_checked
+            previous_hash = stored_entry
         return TraceStoreVerificationReport(True, len(records), evidence_checked)
 
     def list(
@@ -390,10 +431,14 @@ class PostgresQueryHistoryStore:
 class PostgresStorageAdapters:
     """One tenant's protocol adapters and the lease keeper that owns their token."""
 
+    store: PostgresFencedStore
     evidence_store: PostgresEvidenceStore
     trace_store: PostgresDecisionTraceStore
     history_store: PostgresQueryHistoryStore
     lease_keeper: PostgresLeaseKeeper
+
+    def current_token(self) -> FencingToken:
+        return self.lease_keeper.current_token()
 
     def close(self) -> None:
         self.history_store.close()
@@ -424,6 +469,7 @@ def create_postgres_storage_adapters(
     )
     token_provider = lease_keeper.current_token
     return PostgresStorageAdapters(
+        store=store,
         evidence_store=PostgresEvidenceStore(store, token_provider),
         trace_store=PostgresDecisionTraceStore(store, token_provider),
         history_store=PostgresQueryHistoryStore(

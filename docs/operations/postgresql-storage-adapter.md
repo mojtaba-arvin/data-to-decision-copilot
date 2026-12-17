@@ -30,6 +30,7 @@ The embedded/local profile does not import or require psycopg.
 - Append-only database triggers for Evidence and DecisionTrace records.
 - Runtime protocol adapters for EvidenceStore, TraceStore, and QueryHistoryStore.
 - A lease keeper that renews the owner lease and fails adapter calls closed after renewal failure.
+- An offline migration API for verified, full genesis-based SQLite Evidence, DecisionTrace, and Query History snapshots. It preserves sequence numbers and SHA-256 chain links, imports all three streams in one fenced transaction, records a path-redacted source manifest, and rejects duplicate or changed imports.
 
 A caller must obtain the token from the trusted server-side authority path. Never accept tenant IDs, owner IDs, authority epochs, or generations from an untrusted client as proof of ownership. The Python token object is an internal capability, not a credential or signed token.
 
@@ -37,7 +38,7 @@ A caller must obtain the token from the trusted server-side authority path. Neve
 
 These adapters can be injected through the existing `build_service_with_adapters` factory, but the default `build_service`, CLI, and `TenantServicePool` remain SQLite-backed. This is intentionally opt-in.
 
-Evidence and trace verification currently checks contiguous sequence, canonical record digests, model integrity, and trace-to-evidence links. It does not yet provide the SQLite journals' complete checkpoint/hash-chain/archive anchoring behavior.
+Evidence and trace verification checks checkpoint-linked SHA-256 chains, canonical record digests, model integrity, and trace-to-evidence links. Migration accepts full genesis-based SQLite snapshots. If the source pair has been rotated, first reconstruct the full pair with the verified paired-archive restore workflow; a non-genesis active segment without its verified archive is rejected. Query History imports metadata only and checks that its source row count fits the requested PostgreSQL retention bound.
 
 Do not enable multiple application replicas, switch a tenant's authority, or claim PostgreSQL production readiness from these adapters alone. In particular, they do not yet provide:
 
@@ -60,6 +61,7 @@ storage = create_postgres_storage_adapters(
     postgres_dsn,
     tenant_id=trusted_tenant_id,
     max_history_records=500,
+    lease_seconds=3600,
 )
 service = build_service_with_adapters(
     source=source,
@@ -74,6 +76,25 @@ service = build_service_with_adapters(
 ```
 
 The tenant ID and owner/authority identity must come from trusted server-side identity and configuration, never request-body fields. The lease keeper is owned by `history_store.close()` and stops renewing on service shutdown.
+
+## Offline SQLite migration
+
+Create quiesced, full SQLite snapshots of the Evidence journal, DecisionTrace journal, and Query History database. For rotated journals, first restore the complete paired archive chain to new full databases using the existing verified restore workflow. Do not pass an active non-genesis tail without its archive chain. The migration fingerprints each database and any committed WAL file, copies them to a private temporary directory, and performs all verification and reads against those private copies. It rejects symlink/non-regular inputs and detects source changes during copying; shared-memory files are not treated as durable database content. The original snapshots are never opened for writing, modified, or deleted.
+
+```python
+from d2d.storage import migrate_sqlite_journals_to_postgres
+
+migration = migrate_sqlite_journals_to_postgres(
+    evidence_snapshot,
+    trace_snapshot,
+    query_history_snapshot,
+    store=storage.store,
+    token=storage.current_token(),
+    max_history_records=500,
+)
+```
+
+The migration manifest contains source SHA-256 digests, schema versions, checkpoint identities, and record counts, but no source paths or record contents. The same snapshot is idempotent; a changed snapshot or a different manifest cannot be imported into a non-empty tenant. Evidence, DecisionTrace, Query History, counters, checkpoints, and the migration manifest commit in one tenant-fenced PostgreSQL transaction. Any validation or insert failure rolls back the entire import.
 
 ## Integration tests
 

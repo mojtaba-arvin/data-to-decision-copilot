@@ -1,4 +1,4 @@
--- PostgreSQL-authoritative relational storage schema, version 1.
+-- PostgreSQL-authoritative relational storage schema, versions 1 and 2.
 -- This schema is opt-in. The embedded DuckDB + SQLite profile is unchanged.
 
 CREATE TABLE IF NOT EXISTS d2d_schema_migrations (
@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS d2d_evidence_records (
     evidence_id TEXT NOT NULL,
     payload JSONB NOT NULL,
     record_sha256 TEXT NOT NULL CHECK (record_sha256 ~ '^[0-9a-f]{64}$'),
+    previous_sha256 TEXT,
+    entry_sha256 TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, sequence),
     UNIQUE (tenant_id, evidence_id)
@@ -41,10 +43,17 @@ CREATE TABLE IF NOT EXISTS d2d_decision_trace_records (
     trace_id TEXT NOT NULL,
     payload JSONB NOT NULL,
     record_sha256 TEXT NOT NULL CHECK (record_sha256 ~ '^[0-9a-f]{64}$'),
+    previous_sha256 TEXT,
+    entry_sha256 TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, sequence),
     UNIQUE (tenant_id, trace_id)
 );
+
+ALTER TABLE d2d_evidence_records ADD COLUMN IF NOT EXISTS previous_sha256 TEXT;
+ALTER TABLE d2d_evidence_records ADD COLUMN IF NOT EXISTS entry_sha256 TEXT;
+ALTER TABLE d2d_decision_trace_records ADD COLUMN IF NOT EXISTS previous_sha256 TEXT;
+ALTER TABLE d2d_decision_trace_records ADD COLUMN IF NOT EXISTS entry_sha256 TEXT;
 
 CREATE TABLE IF NOT EXISTS d2d_query_history_records (
     tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
@@ -54,6 +63,23 @@ CREATE TABLE IF NOT EXISTS d2d_query_history_records (
     record_sha256 TEXT NOT NULL CHECK (record_sha256 ~ '^[0-9a-f]{64}$'),
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, sequence)
+);
+
+CREATE TABLE IF NOT EXISTS d2d_journal_checkpoints (
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    stream_name TEXT NOT NULL CHECK (stream_name IN ('evidence', 'decision_trace')),
+    checkpoint_sequence BIGINT NOT NULL CHECK (checkpoint_sequence >= 0),
+    checkpoint_sha256 TEXT NOT NULL CHECK (checkpoint_sha256 ~ '^[0-9a-f]{64}$'),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, stream_name)
+);
+
+CREATE TABLE IF NOT EXISTS d2d_migration_manifests (
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    source_sha256 TEXT NOT NULL CHECK (source_sha256 ~ '^[0-9a-f]{64}$'),
+    manifest JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, source_sha256)
 );
 
 CREATE INDEX IF NOT EXISTS d2d_query_history_tenant_created_idx
@@ -92,5 +118,5 @@ BEFORE UPDATE OR DELETE ON d2d_decision_trace_records
 FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
 
 INSERT INTO d2d_schema_migrations(version)
-VALUES (1)
+VALUES (1), (2)
 ON CONFLICT (version) DO NOTHING;
