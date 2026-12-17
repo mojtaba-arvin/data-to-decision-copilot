@@ -22,6 +22,15 @@ class _FailingService:
         self.failure = failure
         self.closed = False
 
+
+class _PostgresOperationalError(Exception):
+    pass
+
+
+_PostgresOperationalError.__module__ = "psycopg"
+
+
+
     async def query(self, question: str) -> dict[str, object]:
         raise self.failure
 
@@ -39,6 +48,7 @@ class _FailingService:
         (QueryTimeoutError("private timeout detail"), "query_timeout", 1),
         (QueryWorkerError("private worker detail"), "query_worker_unavailable", 1),
         (QueryExecutionError("private execution detail"), "query_execution_failed", 1),
+        (_PostgresOperationalError("private postgres DSN"), "storage_unavailable", 1),
         (sqlite3.OperationalError("database is locked"), "storage_busy", 1),
         (sqlite3.OperationalError("database or disk is full"), "storage_unavailable", 1),
         (sqlite3.DatabaseError("private corruption detail"), "storage_unavailable", 1),
@@ -206,3 +216,41 @@ def test_cli_postgres_profile_fails_closed_when_dsn_is_missing(
         )
 
     assert called is False
+
+
+def test_cli_postgres_rest_serve_requires_the_locked_tenant_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("D2D_POSTGRES_DSN", "postgresql://test.invalid/d2d")
+
+    with pytest.raises(ValueError, match="requires --tenant-resources"):
+        main(
+            [
+                "serve",
+                "--catalog",
+                "catalog.duckdb",
+                "--storage-backend",
+                "postgres",
+                "--postgres-tenant-id",
+                "tenant-a",
+            ]
+        )
+
+
+def test_cli_standalone_mcp_rejects_postgres_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("D2D_POSTGRES_DSN", "postgresql://test.invalid/d2d")
+
+    with pytest.raises(ValueError, match="not supported by the standalone MCP host"):
+        main(
+            [
+                "mcp",
+                "--catalog",
+                "catalog.duckdb",
+                "--storage-backend",
+                "postgres",
+                "--postgres-tenant-id",
+                "tenant-a",
+            ]
+        )
