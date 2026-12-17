@@ -650,14 +650,55 @@ class PostgresFencedStore:
             if sequence_row is None:
                 raise RuntimeError("tenant sequence allocation returned no row")
             sequence = int(sequence_row[0])
-            cursor.execute(
-                f"""
-                INSERT INTO {table} (
-                    tenant_id, sequence, {id_column}, payload, record_sha256
-                ) VALUES (%s, %s, %s, %s::jsonb, %s)
-                """,
-                (token.tenant_id, sequence, record_id, encoded, digest),
-            )
+            if stream in _JOURNAL_STREAMS:
+                cursor.execute(
+                    """
+                    SELECT checkpoint_sequence, checkpoint_sha256
+                    FROM d2d_journal_checkpoints
+                    WHERE tenant_id = %s AND stream_name = %s
+                    """,
+                    (token.tenant_id, stream),
+                )
+                checkpoint = cursor.fetchone()
+                if checkpoint is None:
+                    raise RuntimeError(f"missing {stream} journal checkpoint")
+                previous_sequence, previous_hash = int(checkpoint[0]), str(checkpoint[1])
+                cursor.execute(
+                    f"""
+                    SELECT sequence, entry_sha256 FROM {table}
+                    WHERE tenant_id = %s ORDER BY sequence DESC LIMIT 1
+                    """,
+                    (token.tenant_id,),
+                )
+                previous_row = cursor.fetchone()
+                if previous_row is not None:
+                    previous_sequence, previous_hash = int(previous_row[0]), str(previous_row[1])
+                if sequence != previous_sequence + 1:
+                    raise RuntimeError(f"{stream} sequence counter is not checkpoint-aligned")
+                entry_hash = _entry_digest(
+                    stream, sequence, record_id, digest, previous_hash
+                )
+                cursor.execute(
+                    f"""
+                    INSERT INTO {table} (
+                        tenant_id, sequence, {id_column}, payload, record_sha256,
+                        previous_sha256, entry_sha256
+                    ) VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s)
+                    """,
+                    (
+                        token.tenant_id, sequence, record_id, encoded, digest,
+                        previous_hash, entry_hash,
+                    ),
+                )
+            else:
+                cursor.execute(
+                    f"""
+                    INSERT INTO {table} (
+                        tenant_id, sequence, {id_column}, payload, record_sha256
+                    ) VALUES (%s, %s, %s, %s::jsonb, %s)
+                    """,
+                    (token.tenant_id, sequence, record_id, encoded, digest),
+                )
             if max_records is not None:
                 cursor.execute(
                     """
