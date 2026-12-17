@@ -169,8 +169,45 @@ CREATE TRIGGER d2d_trace_no_update_delete
 BEFORE UPDATE OR DELETE ON d2d_decision_trace_records
 FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
 
+CREATE OR REPLACE FUNCTION d2d_reject_artifact_outbox_identity_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'd2d_artifact_outbox records are retained for reconciliation';
+    END IF;
+    IF NEW.event_id IS DISTINCT FROM OLD.event_id
+       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.authority_epoch IS DISTINCT FROM OLD.authority_epoch
+       OR NEW.generation IS DISTINCT FROM OLD.generation
+       OR NEW.owner_id IS DISTINCT FROM OLD.owner_id
+       OR NEW.expected_prior_head IS DISTINCT FROM OLD.expected_prior_head
+       OR NEW.artifact_sha256 IS DISTINCT FROM OLD.artifact_sha256
+       OR NEW.artifact_key IS DISTINCT FROM OLD.artifact_key
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'd2d_artifact_outbox identity fields are immutable';
+    END IF;
+    IF OLD.status <> 'pending' AND NEW.status IS DISTINCT FROM OLD.status THEN
+        RAISE EXCEPTION 'terminal artifact outbox status cannot be changed';
+    END IF;
+    IF NEW.attempt_count < OLD.attempt_count THEN
+        RAISE EXCEPTION 'artifact outbox attempt_count cannot decrease';
+    END IF;
+    IF OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at THEN
+        RAISE EXCEPTION 'artifact outbox published_at is immutable once set';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_artifact_outbox_identity_immutable ON d2d_artifact_outbox;
+CREATE TRIGGER d2d_artifact_outbox_identity_immutable
+BEFORE UPDATE OR DELETE ON d2d_artifact_outbox
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_artifact_outbox_identity_mutation();
+
 INSERT INTO d2d_schema_migrations(version)
-VALUES (1), (2)
+VALUES (1), (2), (3)
 ON CONFLICT (version) DO NOTHING;
 
     ),
