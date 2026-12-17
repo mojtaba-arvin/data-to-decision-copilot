@@ -84,7 +84,7 @@ class PostgresFencedStore:
             import psycopg
         except ImportError as exc:
             raise RuntimeError(
-                "PostgreSQL storage requires the optional 'postgres' dependency"
+                "PostgreSQL storage requires psycopg; install 'psycopg[binary]>=3.2,<4'"
             ) from exc
         return psycopg.connect(self._dsn, connect_timeout=5)
 
