@@ -513,13 +513,6 @@ class TenantServicePool:
 
     def storage_usage_summary(self, tenant_id: str) -> dict[str, object]:
         """Return path-redacted logical storage measurements for one tenant."""
-        if self._storage_backend == "postgres":
-            return {
-                "status": "unavailable",
-                "measurement": "postgresql_logical_bytes",
-                "storage_backend": "postgres",
-                "reason": "postgresql_database_size_reporting_not_supported",
-            }
         with self._lock:
             if self._closed:
                 raise RuntimeError("tenant service pool is closed")
@@ -530,6 +523,13 @@ class TenantServicePool:
                     "status": "unavailable",
                     "measurement": "logical_file_bytes",
                     "reason": "tenant_resource_mapping_unavailable",
+                }
+            if self._storage_backend == "postgres":
+                return {
+                    "status": "unavailable",
+                    "measurement": "postgresql_logical_bytes",
+                    "storage_backend": "postgres",
+                    "reason": "postgresql_database_size_reporting_not_supported",
                 }
             root = self._registry.storage_root
         from d2d.resource_usage import inspect_tenant_usage
