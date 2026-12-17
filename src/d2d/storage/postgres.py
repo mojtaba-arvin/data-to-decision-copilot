@@ -364,9 +364,10 @@ class PostgresFencedStore:
         if isinstance(payload_value, dict):
             payload = cast(dict[str, Any], payload_value)
         else:
-            payload = cast(dict[str, Any], json.loads(cast(str, payload_value)))
-        if not isinstance(payload, dict):
-            raise RuntimeError("stored PostgreSQL record payload is not an object")
+            decoded = json.loads(cast(str, payload_value))
+            if not isinstance(decoded, dict):
+                raise RuntimeError("stored PostgreSQL record payload is not an object")
+            payload = cast(dict[str, Any], decoded)
         return int(row[0]), payload, str(row[2])
 
     def list_records(
@@ -401,9 +402,10 @@ class PostgresFencedStore:
             if isinstance(payload_value, dict):
                 payload = cast(dict[str, Any], payload_value)
             else:
-                payload = cast(dict[str, Any], json.loads(cast(str, payload_value)))
-            if not isinstance(payload, dict):
-                raise RuntimeError("stored PostgreSQL record payload is not an object")
+                decoded = json.loads(cast(str, payload_value))
+                if not isinstance(decoded, dict):
+                    raise RuntimeError("stored PostgreSQL record payload is not an object")
+                payload = cast(dict[str, Any], decoded)
             records.append((int(row[0]), str(row[1]), payload, str(row[3])))
         return records
 
