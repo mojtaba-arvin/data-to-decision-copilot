@@ -12,7 +12,24 @@ from uuid import uuid4
 
 import pytest
 
+from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
+from d2d.core.decision_trace import create_decision_trace
+from d2d.core.evidence import create_execution_evidence
+from d2d.core.sql_executor import QueryResult
+from d2d.protocols import (
+    EvidenceStore,
+    QueryHistoryStore,
+    TraceStore,
+    require_adapter_capabilities,
+)
+from d2d.query_history import QueryHistoryItem
 from d2d.storage.postgres import FencingToken, PostgresFencedStore, StaleOwnerError
+from d2d.storage.postgres_adapters import (
+    PostgresDecisionTraceStore,
+    PostgresEvidenceStore,
+    PostgresLeaseKeeper,
+    PostgresQueryHistoryStore,
+)
 
 DSN = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="D2D_TEST_POSTGRES_DSN is not configured")
@@ -42,6 +59,48 @@ def store_and_token() -> Iterator[StoreFixture]:
         tenant_id=tenant_id, authority_epoch=uuid4(), owner_id=uuid4(), lease_seconds=60
     )
     yield store, token, driver.errors.UniqueViolation
+
+
+
+def make_evidence(value: int = 7) -> Evidence:
+    return create_execution_evidence(
+        sql=f"SELECT {value} AS value",
+        dialect="duckdb",
+        result=QueryResult(
+            columns=("value",),
+            rows=((value,),),
+            captured_rows=1,
+            output_bytes=20,
+            truncated=False,
+        ),
+        source_id="postgres-test-source",
+        schema_fingerprint="d" * 64,
+        execution_ms=1.0,
+    )
+
+
+def make_trace(evidence_store: EvidenceStore, value: int = 7) -> DecisionTrace:
+    evidence = make_evidence(value)
+    evidence_store.append(evidence)
+    decision = Decision(
+        action="Review replenishment",
+        rationale="Observed stock is below the configured threshold.",
+        evidence_ids=(evidence.evidence_id,),
+        confidence=Confidence.MEDIUM,
+    )
+    claim = DecisionClaim(
+        claim_id=f"claim-{value}",
+        statement="Observed stock is below the configured threshold.",
+        evidence_ids=(evidence.evidence_id,),
+    )
+    return create_decision_trace(
+        question="Which items need replenishment review?",
+        decision=decision,
+        claims=(claim,),
+        planner_version="planner-1.2.0",
+        policy_version="inventory-policy-3",
+        evidence_store=evidence_store,
+    )
 
 
 def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
@@ -131,6 +190,130 @@ def test_query_history_retention_is_applied_in_the_same_transaction(
         ).fetchall()
     assert rows == [(2,), (3,)]
 
+
+
+
+def test_postgres_adapters_implement_runtime_protocols_and_preserve_contracts(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    def token_provider() -> FencingToken:
+        return token
+    evidence_store = PostgresEvidenceStore(store, token_provider)
+    trace_store = PostgresDecisionTraceStore(store, token_provider)
+    history_store = PostgresQueryHistoryStore(
+        store, token_provider, max_records=2
+    )
+
+    assert isinstance(evidence_store, EvidenceStore)
+    assert isinstance(trace_store, TraceStore)
+    assert isinstance(history_store, QueryHistoryStore)
+    require_adapter_capabilities(
+        evidence_store,
+        tenant_scoping=True,
+        transactional_writes=True,
+        durable_append=True,
+        isolation_scope="tenant",
+    )
+    require_adapter_capabilities(
+        trace_store,
+        tenant_scoping=True,
+        transactional_writes=True,
+        durable_append=True,
+        isolation_scope="tenant",
+    )
+    require_adapter_capabilities(
+        history_store,
+        tenant_scoping=True,
+        transactional_writes=True,
+        durable_append=True,
+        bounded_execution=True,
+        isolation_scope="tenant",
+    )
+
+    evidence = make_evidence()
+    assert evidence_store.append(evidence) == 1
+    assert evidence_store.get(evidence.evidence_id) == evidence
+    assert evidence_store.count() == 1
+    assert evidence_store.verify().valid
+
+    trace = make_trace(evidence_store, value=8)
+    assert trace_store.append(trace) == 1
+    assert trace_store.get(trace.trace_id) == trace
+    report = trace_store.verify(evidence_store=evidence_store)
+    assert report.valid
+    assert report.records_checked == 1
+    assert report.evidence_checked == 1
+    assert trace_store.replay(trace.trace_id, evidence_store=evidence_store) == trace
+    assert trace_store.list(limit=1, evidence_store=evidence_store) == [trace]
+
+    for index in range(1, 4):
+        history_store.append(
+            QueryHistoryItem(
+                question=f"count rows {index}",
+                evidence_id=evidence.evidence_id,
+                evidence_sequence=1,
+                schema_fingerprint="d" * 64,
+                planner_reference="planner@1",
+                created_at=f"2026-12-17T00:00:0{index}+00:00",
+            )
+        )
+    history = history_store.list(limit=2)
+    assert [item.question for item in history] == ["count rows 3", "count rows 2"]
+    history_store.close()
+
+
+
+def test_postgres_lease_keeper_fails_closed_after_renewal_loss(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    keeper = PostgresLeaseKeeper(store, token, lease_seconds=1)
+    try:
+        with _connect() as connection:
+            connection.execute(
+                "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+                (token.tenant_id,),
+            )
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            try:
+                keeper.current_token()
+            except StaleOwnerError as exc:
+                assert "renewal failed" in str(exc)
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("lease keeper did not fail closed after renewal loss")
+    finally:
+        keeper.close()
+
+
+def test_postgres_adapters_isolate_records_by_tenant(
+    store_and_token: StoreFixture,
+) -> None:
+    store, first_token, _ = store_and_token
+    second_token = store.initialize_tenant(
+        tenant_id=f"other-{uuid4()}",
+        authority_epoch=uuid4(),
+        owner_id=uuid4(),
+        lease_seconds=60,
+    )
+    first_store = PostgresEvidenceStore(store, lambda: first_token)
+    second_store = PostgresEvidenceStore(store, lambda: second_token)
+    first_evidence = make_evidence(31)
+    second_evidence = make_evidence(32)
+
+    first_store.append(first_evidence)
+    second_store.append(second_evidence)
+
+    assert first_store.count() == 1
+    assert second_store.count() == 1
+    assert first_store.get(first_evidence.evidence_id) == first_evidence
+    assert first_store.get(second_evidence.evidence_id) is None
+    assert second_store.get(second_evidence.evidence_id) == second_evidence
+    assert first_store.verify().valid
+    assert second_store.verify().valid
 
 
 def test_query_history_rejects_result_rows(store_and_token: StoreFixture) -> None:

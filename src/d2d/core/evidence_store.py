@@ -56,6 +56,11 @@ def _read_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
     return sequence, digest
 
 
+def validate_evidence(evidence: Evidence) -> None:
+    """Validate the immutable execution payload and its query/result digests."""
+    _validate_evidence(evidence)
+
+
 def _validate_evidence(evidence: Evidence) -> None:
     if evidence.status is not EvidenceStatus.EXECUTED:
         raise ValueError("only executed evidence can be persisted")
