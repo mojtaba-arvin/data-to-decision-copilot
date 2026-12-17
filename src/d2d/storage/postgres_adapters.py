@@ -1,9 +1,9 @@
 """Runtime protocol adapters backed by the optional fenced PostgreSQL store."""
 from __future__ import annotations
 
-from collections.abc import Callable
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from typing import Any
