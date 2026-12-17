@@ -7,8 +7,8 @@ import os
 import stat
 import tempfile
 from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from d2d.core.journal_archive import publish_immutable_artifact
 from d2d.storage.postgres import FencingToken, PostgresFencedStore, StaleOwnerError
