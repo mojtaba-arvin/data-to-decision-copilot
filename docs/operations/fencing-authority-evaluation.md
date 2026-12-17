@@ -1,6 +1,6 @@
 # Distributed fencing authority evaluation (Issue #276)
 
-Status: **evaluation contract only; no provider selected and no multi-replica capability implemented**.
+Status: **evaluation contract only; no provider selected for a production adapter and no multi-replica capability implemented**. ADR 0026 recommends an optional PostgreSQL-authoritative storage mode; it is not implemented or qualified.
 
 This record narrows the next implementation decision. It does not change the supported deployment topology: one active application process per tenant storage root. A provider is not acceptable merely because it can issue a lease or increment a counter. The authority must be enforceable at every durable mutation boundary, including after a former owner pauses, loses its lease, and later resumes.
 
@@ -20,12 +20,12 @@ This record narrows the next implementation decision. It does not change the sup
 | Candidate | Potential strength | Blocking concern / proof required | Current decision |
 |---|---|---|---|
 | DynamoDB conditional-write authority | Durable conditional generation updates; already an optional integration in this repository | Each target store still needs atomic enforcement of the generation. A DynamoDB check before a DuckDB/SQLite write is not atomic. AWS becomes an operational dependency and requires independent account/region qualification. | Do not select yet |
-| PostgreSQL authority | Transactional row locks and durable sequence/counter allocation | A separate PostgreSQL transaction cannot atomically fence writes to independent DuckDB/SQLite files. A PostgreSQL-backed storage gateway or co-located durable mutation service would be a larger architecture change. | Do not select yet |
+| PostgreSQL authority | Transactional row locks and durable sequence/counter allocation; one transaction can own relational tenant state and fence its mutation at commit. | It cannot fence writes that remain in independent DuckDB/SQLite files. The recommended mode therefore migrates authoritative mutable state to PostgreSQL and uses an outbox for external artifacts; this is a substantial storage migration, not a lease-only adapter. | Recommended by ADR 0026 for a future optional distributed-storage mode; not implemented or qualified. |
 | Redis lease/lock | Low-latency coordination primitives | A lease/lock alone is not a durable monotonic fence; asynchronous replication/failover and token persistence need proof. Target stores still need atomic token enforcement. | Reject as a lease-only solution |
 | Shared filesystem lock / SQLite lease file | Minimal additional infrastructure | Host/filesystem lock semantics and lease checks do not reject a paused stale owner at every independent store mutation boundary; network filesystems remain unqualified. | Reject for multi-host fencing |
-| Dedicated mutation gateway | Can serialize and validate all writes behind one authority boundary | Requires routing every catalog/journal/archive/recovery mutation through the gateway and qualifying its own durability and availability. This is a material product architecture, not a small lease adapter. | Viable architecture candidate; not selected |
+| Dedicated mutation gateway | Can serialize and validate all writes behind one authority boundary | Requires routing every catalog/journal/archive/recovery mutation through the gateway and qualifying its own durability and availability. This is a material product architecture, not a small lease adapter. | Alternative not selected; ADR 0026 recommends PostgreSQL as the authoritative storage boundary instead. |
 
-No candidate currently meets the complete end-to-end requirements with the existing DuckDB catalog and separate SQLite journals. The next design decision must therefore be about **where durable writes are enforced**, not merely which service issues lease IDs.
+No lease-only candidate can meet the complete end-to-end requirements while authoritative writes remain split across the existing DuckDB catalog and separate SQLite journals. ADR 0026 recommends changing the distributed-mode storage boundary so PostgreSQL owns mutable relational state and external artifacts use a transactional outbox. The recommendation remains unimplemented; the embedded mode is unchanged.
 
 ## Durable mutation inventory
 
@@ -48,7 +48,8 @@ A fence check performed only in TenantServicePool, REST middleware, or a backgro
 - [x] Preserve the single-process-per-tenant-root restriction and same-host owner lock.
 - [x] Inventory the durable mutation families and state the atomic enforcement requirement.
 - [x] Map concrete runtime entry points and current transaction/publication boundaries at the reviewed main SHA.
-- [ ] Choose the write-enforcement architecture before choosing a lease provider.
+- [x] Recommend PostgreSQL as the optional authoritative storage boundary for distributed mode; keep embedded mode unchanged.
+- [ ] Implement and qualify the PostgreSQL storage adapters and transactional outbox before enabling any multi-replica topology.
 - [ ] Define a versioned token/owner/authority-epoch contract and crash-safe generation persistence.
 - [ ] Implement enforcement in every durable adapter or route all writes through one qualified mutation gateway.
 - [ ] Add independent-process stale-owner, pause/resume, lease-expiry, authority-restart, partition, crash, and recovery tests.
