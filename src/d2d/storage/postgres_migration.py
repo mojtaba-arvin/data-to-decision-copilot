@@ -245,6 +245,44 @@ def migrate_sqlite_journals_to_postgres(
         trace_records=trace_records,
         query_history_records=history_records,
     )
+
+    from d2d.storage.postgres_adapters import (
+        PostgresDecisionTraceStore,
+        PostgresEvidenceStore,
+    )
+
+    evidence_adapter = PostgresEvidenceStore(store, lambda: token)
+    trace_adapter = PostgresDecisionTraceStore(store, lambda: token)
+    evidence_verification = evidence_adapter.verify()
+    if not evidence_verification.valid:
+        raise RuntimeError(
+            f"PostgreSQL Evidence verification failed after import: {evidence_verification.error}"
+        )
+    trace_verification = trace_adapter.verify(evidence_store=evidence_adapter)
+    if not trace_verification.valid:
+        raise RuntimeError(
+            f"PostgreSQL DecisionTrace verification failed after import: {trace_verification.error}"
+        )
+
+    expected_evidence = [
+        (sequence, record_id, dict(payload), record_hash, previous, entry)
+        for sequence, record_id, payload, record_hash, previous, entry in evidence_records
+    ]
+    expected_traces = [
+        (sequence, record_id, dict(payload), record_hash, previous, entry)
+        for sequence, record_id, payload, record_hash, previous, entry in trace_records
+    ]
+    expected_history = [
+        (sequence, evidence_id, dict(payload), record_hash)
+        for sequence, evidence_id, payload, record_hash in history_records
+    ]
+    if store.list_journal_records(token, "evidence") != expected_evidence:
+        raise RuntimeError("PostgreSQL Evidence destination differs from the verified source snapshot")
+    if store.list_journal_records(token, "decision_trace") != expected_traces:
+        raise RuntimeError("PostgreSQL DecisionTrace destination differs from the verified source snapshot")
+    if store.list_records(token, "query_history") != expected_history:
+        raise RuntimeError("PostgreSQL Query History destination differs from the verified source snapshot")
+
     return PostgresMigrationReport(
         source_sha256=source_sha256,
         imported=imported,
