@@ -136,7 +136,7 @@ def test_fence_row_lock_serializes_owner_transfer_through_commit(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
-    with psycopg.connect(DSN) as connection:
+    with _connect() as connection:
         connection.execute(
             "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() + INTERVAL '150 milliseconds' WHERE tenant_id = %s",
             (token.tenant_id,),
