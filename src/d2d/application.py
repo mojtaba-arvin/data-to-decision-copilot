@@ -491,15 +491,15 @@ def build_service(
     else:
         raise ValueError("provider must be 'rules' or 'ollama'")
     source = DuckDBConnector(catalog_path)
-    source.open()
-    executor = (
-        IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
-        if isolated_worker
-        else DuckDBQueryExecutor(catalog_path)
-    )
     history_store: SQLiteQueryHistoryStore | None = None
     postgres_storage: PostgresStorageAdapters | None = None
     try:
+        source.open()
+        executor = (
+            IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
+            if isolated_worker
+            else DuckDBQueryExecutor(catalog_path)
+        )
         if storage_backend == "postgres":
             from d2d.storage import create_postgres_storage_adapters
 
@@ -560,11 +560,13 @@ def build_service(
             close_history_store=True,
         )
     except BaseException:
-        if postgres_storage is not None:
-            postgres_storage.close()
-        if history_store is not None:
-            history_store.close()
-        source.close()
+        try:
+            if postgres_storage is not None:
+                postgres_storage.close()
+            if history_store is not None:
+                history_store.close()
+        finally:
+            source.close()
         raise
 
 
