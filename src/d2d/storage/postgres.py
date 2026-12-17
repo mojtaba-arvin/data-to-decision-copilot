@@ -159,7 +159,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2]:
+                if versions != [1, 2, 3]:
                     raise RuntimeError(
                         f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
@@ -375,6 +375,10 @@ class PostgresFencedStore:
                 if row is None:
                     raise RuntimeError("tenant authority initialization returned no row")
                 self._initialize_tenant_stream_metadata(cursor, tenant_id)
+                cursor.execute(
+                    "INSERT INTO d2d_archive_heads (tenant_id) VALUES (%s) ON CONFLICT (tenant_id) DO NOTHING",
+                    (tenant_id,),
+                )
             return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
         finally:
             connection.close()
@@ -410,6 +414,10 @@ class PostgresFencedStore:
                 row = cursor.fetchone()
                 if row is not None:
                     self._initialize_tenant_stream_metadata(cursor, tenant_id)
+                cursor.execute(
+                    "INSERT INTO d2d_archive_heads (tenant_id) VALUES (%s) ON CONFLICT (tenant_id) DO NOTHING",
+                    (tenant_id,),
+                )
             if row is not None:
                 return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
         finally:
