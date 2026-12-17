@@ -654,12 +654,18 @@ class PostgresFencedStore:
                     expected_sequence += 1
                     previous_hash = entry
 
+            evidence_sequences = {
+                record_id: sequence
+                for sequence, record_id, _, _, _, _ in evidence_records
+            }
             previous_history_sequence = 0
             for sequence, evidence_id, payload_mapping, record_hash in query_history_records:
                 payload = dict(payload_mapping)
                 if sequence <= previous_history_sequence:
                     raise ValueError("query history import sequence must be strictly increasing")
                 _validate_query_history_payload(evidence_id, payload)
+                if evidence_sequences.get(evidence_id) != payload["evidence_sequence"]:
+                    raise ValueError("query history references an unknown Evidence record or sequence")
                 if _canonical_payload(payload)[1] != record_hash:
                     raise ValueError("query history import record digest mismatch")
                 encoded, _ = _canonical_payload(payload)
