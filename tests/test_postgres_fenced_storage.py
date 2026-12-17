@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from d2d.core.contracts import Confidence, Decision, DecisionClaim
+from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
 from d2d.core.decision_trace import create_decision_trace
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.sql_executor import QueryResult
@@ -61,7 +61,7 @@ def store_and_token() -> Iterator[StoreFixture]:
 
 
 
-def make_evidence(value: int = 7):
+def make_evidence(value: int = 7) -> Evidence:
     return create_execution_evidence(
         sql=f"SELECT {value} AS value",
         dialect="duckdb",
@@ -78,7 +78,7 @@ def make_evidence(value: int = 7):
     )
 
 
-def make_trace(evidence_store: EvidenceStore, value: int = 7):
+def make_trace(evidence_store: EvidenceStore, value: int = 7) -> DecisionTrace:
     evidence = make_evidence(value)
     evidence_store.append(evidence)
     decision = Decision(
@@ -261,7 +261,9 @@ def test_postgres_adapters_implement_runtime_protocols_and_preserve_contracts(
     history_store.close()
 
 
-def test_postgres_adapters_isolate_records_by_tenant(store_and_token) -> None:
+def test_postgres_adapters_isolate_records_by_tenant(
+    store_and_token: StoreFixture,
+) -> None:
     store, first_token, _ = store_and_token
     second_token = store.initialize_tenant(
         tenant_id=f"other-{uuid4()}",
