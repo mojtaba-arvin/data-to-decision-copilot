@@ -421,6 +421,8 @@ def test_sqlite_import_accepts_verified_paired_archive_restore(
     evidence_store.append(first_evidence)
     trace = make_trace(evidence_store, value=602)
     trace_store.append(trace)
+    evidence_store.initialize_checkpoint_metadata()
+    trace_store.initialize_checkpoint_metadata()
     history_store.append(
         QueryHistoryItem(
             question="archive restored query",
