@@ -11,7 +11,7 @@ The script uses independent psql processes against a real PostgreSQL server and 
 3. A token from a prior authority epoch is rejected.
 4. An expired lease is rejected using PostgreSQL clock_timestamp() rather than a client clock.
 5. A live lease can be renewed, an active lease cannot be stolen, and acquisition after expiry advances the generation monotonically across independent psql connections.
-6. Killing a process while it holds the fence-row lock releases the PostgreSQL transaction; a replacement process acquires the next generation, and the old token is rejected.
+6. Killing the psql client while it holds the fence-row lock does not by itself prove server-side transaction termination. The harness explicitly terminates the orphaned PostgreSQL backend, verifies that its row lock is released, then proves a replacement process acquires the next generation and the old token is rejected.
 
 The apply_fenced_mutation function acquires the tenant fence row with SELECT FOR UPDATE, validates the epoch, generation, owner, and lease, and inserts the durable mutation in the same transaction. The test deliberately keeps the fence row and mutation table in one PostgreSQL database; it does not prove atomicity across PostgreSQL, DuckDB, SQLite journals, filesystem artifacts, or object storage.
 
