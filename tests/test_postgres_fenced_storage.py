@@ -65,7 +65,15 @@ def test_fenced_append_persists_all_relational_streams(
     assert store.append_evidence(token, "evidence-1", {"query_sha256": "a" * 64}) == 1
     assert store.append_decision_trace(token, "trace-1", {"evidence_id": "evidence-1"}) == 1
     assert store.append_query_history(
-        token, "evidence-1", {"question": "count rows", "evidence_sequence": 1}
+        token,
+        "evidence-1",
+        {
+            "question": "count rows",
+            "evidence_sequence": 1,
+            "schema_fingerprint": "a" * 64,
+            "planner_reference": "planner@1",
+            "created_at": "2026-12-17T00:00:00+00:00",
+        },
     ) == 1
 
     with _connect() as connection:
@@ -102,7 +110,16 @@ def test_query_history_retention_is_applied_in_the_same_transaction(
     store, token, _ = store_and_token
     for index in range(1, 4):
         store.append_query_history(
-            token, f"evidence-{index}", {"question": f"query-{index}"}, max_records=2
+            token,
+            f"evidence-{index}",
+            {
+                "question": f"query-{index}",
+                "evidence_sequence": index,
+                "schema_fingerprint": "b" * 64,
+                "planner_reference": "planner@1",
+                "created_at": f"2026-12-17T00:00:0{index}+00:00",
+            },
+            max_records=2,
         )
     with _connect() as connection:
         rows = connection.execute(
@@ -114,6 +131,23 @@ def test_query_history_retention_is_applied_in_the_same_transaction(
         ).fetchall()
     assert rows == [(2,), (3,)]
 
+
+
+def test_query_history_rejects_result_rows(store_and_token: StoreFixture) -> None:
+    store, token, _ = store_and_token
+    with pytest.raises(ValueError, match="non-metadata fields"):
+        store.append_query_history(
+            token,
+            "evidence-rows",
+            {
+                "question": "count rows",
+                "evidence_sequence": 1,
+                "schema_fingerprint": "c" * 64,
+                "planner_reference": "planner@1",
+                "created_at": "2026-12-17T00:00:00+00:00",
+                "rows": [[1, "private-result"]],
+            },
+        )
 
 def test_new_generation_rejects_stale_owner_at_mutation_boundary(
     store_and_token: StoreFixture,
