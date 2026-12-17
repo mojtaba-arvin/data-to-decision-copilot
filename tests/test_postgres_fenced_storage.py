@@ -847,6 +847,41 @@ def test_postgres_outbox_reconciliation_reports_uncommitted_staged_orphans(
     ).is_file()
 
 
+def test_schema_v2_pending_outbox_rows_without_artifact_keys_fail_closed(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO d2d_artifact_outbox (
+                event_id, tenant_id, authority_epoch, generation, owner_id,
+                expected_prior_head, artifact_sha256, status
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending')
+            """,
+            (
+                "legacy-outbox-event",
+                token.tenant_id,
+                token.authority_epoch,
+                token.generation,
+                token.owner_id,
+                GENESIS,
+                "d" * 64,
+            ),
+        )
+        connection.execute(
+            "DELETE FROM d2d_schema_migrations WHERE version = 3"
+        )
+
+    store.apply_schema()
+    event = next(
+        item for item in store.list_artifact_outbox(token)
+        if item.event_id == "legacy-outbox-event"
+    )
+    assert event.status == "failed"
+    assert event.last_error_code == "artifact_key_missing"
+
+
 def test_schema_v1_data_upgrades_to_checkpoint_linked_hash_chains(
     store_and_token: StoreFixture,
 ) -> None:
