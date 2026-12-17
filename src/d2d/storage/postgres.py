@@ -279,6 +279,25 @@ class PostgresFencedStore:
     ) -> int:
         if max_records is not None and max_records < 1:
             raise ValueError("max_records must be positive when configured")
+        required_fields = {
+            "question", "evidence_sequence", "schema_fingerprint",
+            "planner_reference", "created_at",
+        }
+        allowed_fields = required_fields | {"evidence_id"}
+        missing = required_fields - payload.keys()
+        unexpected = payload.keys() - allowed_fields
+        if missing:
+            raise ValueError(f"query history is missing metadata fields: {sorted(missing)}")
+        if unexpected:
+            raise ValueError(
+                f"query history cannot store non-metadata fields: {sorted(unexpected)}"
+            )
+        if payload.get("evidence_id", evidence_id) != evidence_id:
+            raise ValueError("query-history evidence ID does not match its record key")
+        if not isinstance(payload["question"], str) or not payload["question"].strip():
+            raise ValueError("query-history question must not be empty")
+        if not isinstance(payload["evidence_sequence"], int) or payload["evidence_sequence"] < 1:
+            raise ValueError("query-history evidence sequence must be positive")
         return self._append(
             token, "query_history", evidence_id, payload, max_records=max_records
         )
