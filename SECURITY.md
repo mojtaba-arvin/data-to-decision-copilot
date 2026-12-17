@@ -21,14 +21,31 @@ general user-management system.
 An optional tenant-resource mode combines the identity registry with an
 administrator-managed resource map. On supported Linux hosts, it creates a
 separate Engine/service and distinct catalog, Evidence, DecisionTrace, history,
-archive, and recovery resources for each configured tenant. It is opt-in and
-single-process; the complete adversarial acceptance remains open in #236.
-Cross-process and multi-replica coordination/fencing are not provided and are
-tracked in #276. Browser sessions and MCP caller authentication remain
-responsibilities of the embedding host. Keep remote deployments behind a
-network firewall and do not expose them to untrusted networks. TLS and a
-shared token are not substitutes for host authorization or deployment-level
-network policy.
+archive, and recovery resources for each configured tenant. The default
+embedded profile remains single-process and uses DuckDB + SQLite.
+
+The source tree also provides an explicit, optional PostgreSQL profile for
+Evidence, DecisionTrace, and Query History. The DSN is read from a server-side
+environment variable; tenant identity is resolved from the protected tenant
+resource registry and authenticated Engine context, never from request-body
+fields. The PostgreSQL lease fences those three relational streams, while the
+DuckDB catalog remains a local read-only source and artifact publication,
+archive rotation, backup, restore, and authority recovery are not yet
+coordinated by PostgreSQL. Before cutover, all SQLite writers must be stopped
+and existing SQLite sources must be imported. If local source files remain,
+startup requires the exact source digests to match the fenced PostgreSQL
+migration manifest; partial, missing-manifest, or modified sources fail
+closed. No dual-write or mixed-profile operation is supported. The REST tenant
+pool retains its local process-owner lock. This profile does not qualify
+multi-replica/active-active operation; that remains gated by #276 and follow-ups
+#449-#451. The published 0.1.0 wheel predates this source-tree runtime
+integration.
+
+The standalone MCP host does not support the PostgreSQL profile. Browser
+sessions and MCP caller authentication remain responsibilities of the
+embedding host. Keep remote deployments behind a network firewall and do not
+expose them to untrusted networks. TLS and a shared token are not substitutes
+for host authorization or deployment-level network policy.
 
 ## Trust boundaries
 
@@ -65,23 +82,28 @@ network policy.
   an attacker with full database-file and process access from rewriting the
   entire journal. Higher assurance requires external anchoring or signatures
   with separately protected keys.
-- Query history is stored in a local SQLite database and persists questions and
-  evidence metadata, but not result rows or raw SQL bind values. It is retained
-  without automatic pruning by default; an explicit `--history-max-records N`
-  enables bounded retention. Questions may themselves contain sensitive
-  information; protect the history database and apply only an explicitly
-  approved retention policy.
+- In the default embedded profile, query history is stored in a local SQLite
+  database. The optional PostgreSQL profile stores the same question/evidence
+  metadata in PostgreSQL; neither profile stores result rows or raw SQL bind
+  values. History is retained without automatic pruning by default; an explicit
+  `--history-max-records N` enables bounded retention. Questions may themselves
+  contain sensitive information; protect the selected database and apply only
+  an explicitly approved retention policy.
 - Query history is not a substitute for the independently verified Evidence
   journal and DecisionTrace audit stores.
-- `d2d recovery backup` creates a local integrity-checked bundle of the
-  materialized DuckDB catalog and all three SQLite databases while the serving
-  process is stopped. It excludes source snapshots, secrets, TLS keys, host
-  configuration, and model weights. The bundle is not encrypted, signed, or
-  automatically copied off-host; deployment operators must protect it.
+- `d2d recovery backup` is for the embedded DuckDB + SQLite profile. It
+  creates a local integrity-checked bundle of the materialized DuckDB catalog
+  and all three SQLite databases while the serving process is stopped. It does
+  not back up PostgreSQL state or external artifacts; do not use it as a
+  PostgreSQL-profile backup until the restore/recovery gates in #450 are
+  complete. The bundle is not encrypted, signed, or automatically copied
+  off-host; deployment operators must protect it.
 - Evidence and DecisionTrace journals are append-only and currently have no
-  automatic pruning/compaction policy. Monitor disk growth and plan verified
-  archival/rotation before long-running or high-volume deployments; do not delete
-  journal rows in place because doing so invalidates sequence/hash-chain checks.
+  automatic pruning/compaction policy. The PostgreSQL profile enforces
+  checkpoint-linked hash chains and append-only database triggers for these
+  streams, but PostgreSQL-backed archive rotation and coordinated recovery are
+  not yet implemented. Monitor disk growth and do not delete journal rows in
+  place because doing so invalidates sequence/hash-chain checks.
 - The Ollama adapter accepts loopback HTTP only. Model tags are descriptive
   identifiers, not cryptographic model provenance.
 

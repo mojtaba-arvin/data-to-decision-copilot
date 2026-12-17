@@ -1,6 +1,6 @@
 # PostgreSQL fencing transaction prototype
 
-This is an executable, test-only proof for the transaction boundary proposed by ADR 0026. It is not a production adapter, migration, or authorization service.
+This script remains an executable, test-only proof for the transaction boundary proposed by ADR 0026. It is not the production adapter, migration, or authorization service. The repository now has a separate opt-in PostgreSQL relational profile for Evidence, DecisionTrace, and Query History; that runtime slice is documented in [the PostgreSQL storage adapter guide](postgresql-storage-adapter.md) and is not multi-replica-qualified.
 
 ## What it exercises
 
@@ -51,9 +51,9 @@ The optional PostgreSQL fencing prototype workflow runs on relevant pull request
 
 ## Explicit non-goals
 
-- No PostgreSQL production adapter or public configuration surface.
+- The prototype itself is not a production adapter. The separate opt-in runtime profile now persists Evidence, DecisionTrace, and Query History through fenced PostgreSQL adapters and verifies migrated SQLite source manifests.
 - No claim of multi-replica, Active/Active, or distributed deployment support.
-- No production-adapter proof for Evidence, DecisionTrace, query history, paired rotation/checkpoints, archives, backups, restore, or recovery. The generic mutation/outbox tables are an isolated model, not the application's existing stores.
+- The prototype's artifact outbox remains an isolated model. A production outbox publisher, paired rotation/head coordination, PostgreSQL backup/restore, recovery, and failover are not implemented by this script; see #449-#451 and parent #276.
 - No change to the one-active-process-per-tenant-root default.
 
-Those remain issue #435 acceptance work and must be proven before any production mode or capability claim changes. PostgreSQL server restart/failover, network partition, renewal/expiry races under concurrent load, actual remote object-store semantics, and the production storage adapters are not yet qualified by this prototype. The outbox proof models the external artifact as a local staged file and validates its digest before the PostgreSQL publication transaction; it does not claim atomicity between PostgreSQL and a real filesystem or S3. A stale-generation outbox event remains pending and unpublishable in this prototype; production needs an explicit idempotent supersession/orphan-reconciliation policy for pending events and staged artifacts after owner handoff.
+The prototype is supporting evidence for the narrow PostgreSQL transaction contract only. It does not qualify the full production topology or remove any remaining ADR 0026 gates. PostgreSQL server restart/failover, network partition, renewal/expiry races under concurrent load, actual remote object-store semantics, and the production storage adapters are not yet qualified by this prototype. The outbox proof models the external artifact as a local staged file and validates its digest before the PostgreSQL publication transaction; it does not claim atomicity between PostgreSQL and a real filesystem or S3. A stale-generation outbox event remains pending and unpublishable in this prototype; production needs an explicit idempotent supersession/orphan-reconciliation policy for pending events and staged artifacts after owner handoff.

@@ -24,7 +24,7 @@ Exit: installed-wheel consumer smoke passes.
 - Built-in DuckDB/SQLite adapters are exercised by the shared contract tests.
 - Third-party adapter contracts are available, but the public Engine facade remains DuckDB-only; no automatic plugin discovery is provided.
 
-Exit: protocol/conformance foundation merged; PostgreSQL and public Engine adapter injection remain future work.
+Exit: protocol/conformance foundation merged; An opt-in PostgreSQL relational profile is now available through the internal service builder for Evidence, DecisionTrace, and Query History; public Engine adapter injection remains future work.
 
 ## Phase 3 — Semantic model and trustworthy analytics (#250)
 

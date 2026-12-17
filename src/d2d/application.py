@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from d2d.connectors.base import DataSource
 from d2d.connectors.duckdb import DuckDBConnector
@@ -35,6 +36,10 @@ from d2d.protocols import (
 )
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.runtime_services import LoggingEventSink, SystemClock
+from d2d.validation import validate_postgres_lease_seconds
+
+if TYPE_CHECKING:
+    from d2d.storage import PostgresStorageAdapters
 
 
 class CopilotService:
@@ -423,12 +428,28 @@ def build_service(
     ollama_timeout_seconds: float = 30.0,
     isolated_worker: bool = False,
     sandbox_image: str | None = None,
+    storage_backend: str = "sqlite",
+    postgres_dsn: str | None = None,
+    postgres_tenant_id: str | None = None,
+    postgres_lease_seconds: int = 30,
     clock: Clock | None = None,
     event_sink: EventSink | None = None,
 ) -> CopilotService:
-    """Build the same read-only query pipeline for every product interface."""
+    """Build the read-only query pipeline with an explicit, fail-closed storage profile."""
     if history_max_records is not None and history_max_records < 1:
         raise ValueError("history_max_records must be positive when configured")
+    if storage_backend not in {"sqlite", "postgres"}:
+        raise ValueError("storage_backend must be 'sqlite' or 'postgres'")
+    if storage_backend == "postgres":
+        if not isinstance(postgres_dsn, str) or not postgres_dsn.strip():
+            raise ValueError("PostgreSQL storage requires a non-empty server-side DSN")
+        if not isinstance(postgres_tenant_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", postgres_tenant_id
+        ):
+            raise ValueError("PostgreSQL storage requires a valid trusted tenant ID")
+        postgres_lease_seconds = validate_postgres_lease_seconds(postgres_lease_seconds)
+    elif postgres_dsn is not None or postgres_tenant_id is not None:
+        raise ValueError("PostgreSQL DSN and tenant ID require storage_backend='postgres'")
     if isolated_worker and os.name != "posix":
         raise ValueError("isolated query workers require a POSIX platform")
     if isolated_worker and catalog_path == ":memory:":
@@ -466,9 +487,47 @@ def build_service(
     else:
         raise ValueError("provider must be 'rules' or 'ollama'")
     source = DuckDBConnector(catalog_path)
-    source.open()
     history_store: SQLiteQueryHistoryStore | None = None
+    postgres_storage: PostgresStorageAdapters | None = None
     try:
+        source.open()
+        executor = (
+            IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
+            if isolated_worker
+            else DuckDBQueryExecutor(catalog_path)
+        )
+        if storage_backend == "postgres":
+            from d2d.storage import create_postgres_storage_adapters
+
+            postgres_storage = create_postgres_storage_adapters(
+                postgres_dsn or "",
+                tenant_id=postgres_tenant_id or "",
+                max_history_records=history_max_records,
+                lease_seconds=postgres_lease_seconds,
+            )
+            from d2d.storage.postgres_migration import verify_postgres_runtime_sources
+
+            verify_postgres_runtime_sources(
+                evidence_path,
+                trace_path,
+                history_path,
+                store=postgres_storage.store,
+                token=postgres_storage.current_token(),
+            )
+            return build_service_with_adapters(
+                source=source,
+                executor=executor,
+                evidence_store=postgres_storage.evidence_store,
+                planner=planner,
+                source_id="analytics-catalog",
+                history_store=postgres_storage.history_store,
+                trace_store=postgres_storage.trace_store,
+                clock=clock,
+                event_sink=event_sink,
+                close_source=True,
+                close_history_store=True,
+            )
+
         evidence_exists = Path(evidence_path).is_file()
         trace_exists = Path(trace_path).is_file()
         if evidence_exists != trace_exists:
@@ -494,11 +553,7 @@ def build_service(
         )
         return build_service_with_adapters(
             source=source,
-            executor=(
-                IsolatedDuckDBQueryExecutor(catalog_path, container_image=sandbox_image)
-                if isolated_worker
-                else DuckDBQueryExecutor(catalog_path)
-            ),
+            executor=executor,
             evidence_store=evidence_store,
             planner=planner,
             source_id="analytics-catalog",
@@ -510,9 +565,13 @@ def build_service(
             close_history_store=True,
         )
     except BaseException:
-        if history_store is not None:
-            history_store.close()
-        source.close()
+        try:
+            if postgres_storage is not None:
+                postgres_storage.close()
+            if history_store is not None:
+                history_store.close()
+        finally:
+            source.close()
         raise
 
 

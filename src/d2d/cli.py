@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import os
+import re
 import signal
 import sqlite3
 import sys
@@ -290,6 +291,27 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--evidence-db", default="d2d-evidence.sqlite")
         command.add_argument("--history-db", default="d2d-history.sqlite")
         command.add_argument("--trace-db", default="d2d-traces.sqlite")
+        command.add_argument(
+            "--storage-backend",
+            choices=("sqlite", "postgres"),
+            default="sqlite",
+            help="Explicit durable storage profile; SQLite remains the default",
+        )
+        command.add_argument(
+            "--postgres-dsn-env",
+            default="D2D_POSTGRES_DSN",
+            help="Environment variable containing the PostgreSQL DSN; its value is never logged",
+        )
+        command.add_argument(
+            "--postgres-tenant-id",
+            help="Trusted operator tenant ID for single-tenant PostgreSQL mode; tenant-resource mode derives IDs from its protected registry",
+        )
+        command.add_argument(
+            "--postgres-lease-seconds",
+            type=int,
+            default=30,
+            help="PostgreSQL tenant lease duration (1-3600 seconds)",
+        )
         command.add_argument(
             "--journal-archive-dir",
             type=Path,
@@ -1232,6 +1254,55 @@ def main(argv: Sequence[str] | None = None) -> int:
             allow_insecure_container_bind=args.allow_insecure_container_bind,
             trusted_client_cidrs=tuple(args.trusted_client_cidr),
         )
+
+    postgres_dsn: str | None = None
+    postgres_tenant_id: str | None = None
+    if args.command in {"query", "serve", "mcp", "schema"}:
+        if args.storage_backend == "postgres":
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", args.postgres_dsn_env):
+                raise ValueError("--postgres-dsn-env must be a valid environment variable name")
+            if not 1 <= args.postgres_lease_seconds <= 3600:
+                raise ValueError("--postgres-lease-seconds must be between 1 and 3600")
+            postgres_dsn = os.environ.get(args.postgres_dsn_env)
+            if not postgres_dsn or not postgres_dsn.strip():
+                raise ValueError(
+                    f"PostgreSQL storage requires the {args.postgres_dsn_env} environment variable"
+                )
+            if args.command == "mcp":
+                raise ValueError(
+                    "PostgreSQL storage is not supported by the standalone MCP host; use the authenticated REST tenant pool"
+                )
+            if args.command == "serve" and tenant_resource_registry is None:
+                raise ValueError(
+                    "PostgreSQL REST serving requires --tenant-resources and --identity-file so the local tenant process lock is enforced"
+                )
+            if tenant_resource_registry is not None:
+                if args.postgres_tenant_id is not None:
+                    raise ValueError(
+                        "--postgres-tenant-id is derived from --tenant-resources and must not be supplied"
+                    )
+            else:
+                postgres_tenant_id = args.postgres_tenant_id
+                if postgres_tenant_id is None and identity_registry is not None:
+                    configured_tenants = identity_registry.tenant_ids
+                    if len(configured_tenants) == 1:
+                        postgres_tenant_id = configured_tenants[0]
+                if not postgres_tenant_id or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", postgres_tenant_id
+                ):
+                    raise ValueError(
+                        "PostgreSQL single-tenant mode requires a valid --postgres-tenant-id or exactly one trusted identity-registry tenant"
+                    )
+                if (
+                    identity_registry is not None
+                    and postgres_tenant_id not in identity_registry.tenant_ids
+                ):
+                    raise ValueError(
+                        "--postgres-tenant-id must match the trusted identity registry"
+                    )
+        elif args.postgres_tenant_id is not None:
+            raise ValueError("--postgres-tenant-id requires --storage-backend postgres")
+
     protected_paths: list[str | Path] = []
     if args.command in {"query", "serve", "mcp"}:
         protected_paths = [
@@ -1293,6 +1364,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ollama_timeout_seconds=args.ollama_timeout_seconds,
                 isolated_worker=args.isolated_worker,
                 sandbox_image=args.sandbox_image,
+                storage_backend=args.storage_backend,
+                postgres_dsn=postgres_dsn,
+                postgres_lease_seconds=args.postgres_lease_seconds,
             )
             service.validate_all()
         else:
@@ -1308,6 +1382,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ollama_timeout_seconds=args.ollama_timeout_seconds,
                 isolated_worker=args.isolated_worker,
                 sandbox_image=args.sandbox_image,
+                storage_backend=args.storage_backend,
+                postgres_dsn=postgres_dsn,
+                postgres_tenant_id=postgres_tenant_id,
+                postgres_lease_seconds=args.postgres_lease_seconds,
             )
         if args.command == "query":
             assert service is not None
@@ -1337,6 +1415,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     code = "query_worker_unavailable"
                 elif isinstance(exc, QueryExecutionError):
                     code = "query_execution_failed"
+                elif type(exc).__name__ == "StaleOwnerError":
+                    code = "storage_busy"
+                elif type(exc).__module__.startswith("psycopg"):
+                    code = "storage_unavailable"
                 elif isinstance(exc, sqlite3.OperationalError):
                     message = str(exc).lower()
                     code = (
@@ -1416,6 +1498,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                     signal.signal(signal.SIGINT, previous_sigint)
                     signal.signal(signal.SIGTERM, previous_sigterm)
             return 0 if drained else 1
+    except Exception as exc:
+        if args.command in {"query", "schema", "serve"} and args.storage_backend == "postgres":
+            if type(exc).__name__ == "StaleOwnerError":
+                print(json.dumps({"error": "storage_busy"}, ensure_ascii=False))
+                return 1
+            if type(exc).__module__.startswith("psycopg") or isinstance(
+                exc, (RuntimeError, ValueError)
+            ):
+                print(json.dumps({"error": "storage_unavailable"}, ensure_ascii=False))
+                return 1
+        raise
     finally:
         try:
             if service is not None:

@@ -29,6 +29,13 @@ class _FailingService:
         self.closed = True
 
 
+class _PostgresOperationalError(Exception):
+    pass
+
+
+_PostgresOperationalError.__module__ = "psycopg"
+
+
 @pytest.mark.parametrize(
     ("failure", "expected_code", "expected_exit"),
     [
@@ -39,6 +46,7 @@ class _FailingService:
         (QueryTimeoutError("private timeout detail"), "query_timeout", 1),
         (QueryWorkerError("private worker detail"), "query_worker_unavailable", 1),
         (QueryExecutionError("private execution detail"), "query_execution_failed", 1),
+        (_PostgresOperationalError("private postgres DSN"), "storage_unavailable", 1),
         (sqlite3.OperationalError("database is locked"), "storage_busy", 1),
         (sqlite3.OperationalError("database or disk is full"), "storage_unavailable", 1),
         (sqlite3.DatabaseError("private corruption detail"), "storage_unavailable", 1),
@@ -124,3 +132,123 @@ def test_cli_journal_verify_reports_full_chain_summary(
         "traces_evidence_checked": 3,
     }
     assert output.err == ""
+
+
+def test_cli_postgres_profile_reads_dsn_from_environment_and_passes_tenant(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import d2d.cli
+
+    class SuccessfulService:
+        closed = False
+
+        async def query(self, question: str) -> dict[str, object]:
+            return {"question": question}
+
+        def close(self) -> None:
+            self.closed = True
+
+    service = SuccessfulService()
+    captured: dict[str, object] = {}
+
+    def fake_build_service(**kwargs: object) -> CopilotService:
+        captured.update(kwargs)
+        return cast(CopilotService, service)
+
+    monkeypatch.setattr(d2d.cli, "build_service", fake_build_service)
+    monkeypatch.setenv("D2D_POSTGRES_DSN", "postgresql://private.example/d2d")
+
+    exit_code = main(
+        [
+            "query",
+            "--catalog",
+            "catalog.duckdb",
+            "--question",
+            "count rows",
+            "--storage-backend",
+            "postgres",
+            "--postgres-tenant-id",
+            "tenant-a",
+        ]
+    )
+
+    output = capsys.readouterr()
+    assert exit_code == 0
+    assert json.loads(output.out) == {"question": "count rows"}
+    assert "postgresql://private.example/d2d" not in output.out
+    assert captured["storage_backend"] == "postgres"
+    assert captured["postgres_dsn"] == "postgresql://private.example/d2d"
+    assert captured["postgres_tenant_id"] == "tenant-a"
+    assert captured["postgres_lease_seconds"] == 30
+    assert service.closed is True
+
+
+def test_cli_postgres_profile_fails_closed_when_dsn_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import d2d.cli
+
+    called = False
+
+    def fake_build_service(**kwargs: object) -> CopilotService:
+        nonlocal called
+        called = True
+        raise AssertionError("SQLite fallback must not be attempted")
+
+    monkeypatch.setattr(d2d.cli, "build_service", fake_build_service)
+    monkeypatch.delenv("D2D_POSTGRES_DSN", raising=False)
+
+    with pytest.raises(ValueError, match="D2D_POSTGRES_DSN"):
+        main(
+            [
+                "query",
+                "--catalog",
+                "catalog.duckdb",
+                "--question",
+                "count rows",
+                "--storage-backend",
+                "postgres",
+                "--postgres-tenant-id",
+                "tenant-a",
+            ]
+        )
+
+    assert called is False
+
+
+def test_cli_postgres_rest_serve_requires_the_locked_tenant_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("D2D_POSTGRES_DSN", "postgresql://test.invalid/d2d")
+
+    with pytest.raises(ValueError, match="requires --tenant-resources"):
+        main(
+            [
+                "serve",
+                "--catalog",
+                "catalog.duckdb",
+                "--storage-backend",
+                "postgres",
+                "--postgres-tenant-id",
+                "tenant-a",
+            ]
+        )
+
+
+def test_cli_standalone_mcp_rejects_postgres_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("D2D_POSTGRES_DSN", "postgresql://test.invalid/d2d")
+
+    with pytest.raises(ValueError, match="not supported by the standalone MCP host"):
+        main(
+            [
+                "mcp",
+                "--catalog",
+                "catalog.duckdb",
+                "--storage-backend",
+                "postgres",
+                "--postgres-tenant-id",
+                "tenant-a",
+            ]
+        )
