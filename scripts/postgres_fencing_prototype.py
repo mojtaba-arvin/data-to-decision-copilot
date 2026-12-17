@@ -53,6 +53,8 @@ def _initialize() -> None:
     _psql(
         """
         DROP FUNCTION IF EXISTS apply_fenced_mutation(TEXT, UUID, BIGINT, UUID, TEXT);
+        DROP FUNCTION IF EXISTS acquire_tenant_fence(TEXT, UUID, INTEGER);
+        DROP FUNCTION IF EXISTS renew_tenant_fence(TEXT, UUID, BIGINT, UUID, INTEGER);
         DROP TABLE IF EXISTS durable_mutation;
         DROP TABLE IF EXISTS tenant_fence;
         CREATE TABLE tenant_fence (
@@ -70,6 +72,80 @@ def _initialize() -> None:
             owner_id UUID NOT NULL,
             value TEXT NOT NULL
         );
+        CREATE OR REPLACE FUNCTION acquire_tenant_fence(
+            p_tenant_id TEXT,
+            p_owner_id UUID,
+            p_lease_seconds INTEGER
+        ) RETURNS TABLE(
+            authority_epoch UUID,
+            generation BIGINT,
+            owner_id UUID,
+            lease_expires_at TIMESTAMPTZ
+        )
+        LANGUAGE plpgsql
+        AS $function$
+        DECLARE
+            current_fence tenant_fence%ROWTYPE;
+        BEGIN
+            IF p_lease_seconds < 1 OR p_lease_seconds > 3600 THEN
+                RAISE EXCEPTION 'lease duration out of range';
+            END IF;
+            SELECT fence.* INTO current_fence
+            FROM tenant_fence AS fence
+            WHERE fence.tenant_id = p_tenant_id
+            FOR UPDATE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'tenant fence is not initialized';
+            END IF;
+            IF current_fence.lease_expires_at > clock_timestamp() THEN
+                RAISE EXCEPTION 'lease still active';
+            END IF;
+            UPDATE tenant_fence AS fence
+            SET generation = current_fence.generation + 1,
+                owner_id = p_owner_id,
+                lease_expires_at = clock_timestamp() + make_interval(secs => p_lease_seconds)
+            WHERE fence.tenant_id = p_tenant_id;
+            RETURN QUERY
+            SELECT fence.authority_epoch, fence.generation, fence.owner_id, fence.lease_expires_at
+            FROM tenant_fence AS fence
+            WHERE fence.tenant_id = p_tenant_id;
+        END;
+        $function$;
+
+        CREATE OR REPLACE FUNCTION renew_tenant_fence(
+            p_tenant_id TEXT,
+            p_authority_epoch UUID,
+            p_generation BIGINT,
+            p_owner_id UUID,
+            p_lease_seconds INTEGER
+        ) RETURNS BOOLEAN
+        LANGUAGE plpgsql
+        AS $function$
+        DECLARE
+            current_fence tenant_fence%ROWTYPE;
+        BEGIN
+            IF p_lease_seconds < 1 OR p_lease_seconds > 3600 THEN
+                RAISE EXCEPTION 'lease duration out of range';
+            END IF;
+            SELECT fence.* INTO current_fence
+            FROM tenant_fence AS fence
+            WHERE fence.tenant_id = p_tenant_id
+            FOR UPDATE;
+            IF NOT FOUND
+               OR current_fence.authority_epoch <> p_authority_epoch
+               OR current_fence.generation <> p_generation
+               OR current_fence.owner_id <> p_owner_id
+               OR current_fence.lease_expires_at <= clock_timestamp()
+            THEN
+                RAISE EXCEPTION 'stale owner rejected';
+            END IF;
+            UPDATE tenant_fence AS fence
+            SET lease_expires_at = clock_timestamp() + make_interval(secs => p_lease_seconds)
+            WHERE fence.tenant_id = p_tenant_id;
+            RETURN TRUE;
+        END;
+        $function$;
+
         CREATE OR REPLACE FUNCTION apply_fenced_mutation(
             p_tenant_id TEXT,
             p_authority_epoch UUID,
@@ -351,6 +427,171 @@ def _test_authority_epoch_and_database_time() -> None:
         raise AssertionError(f"rejected epoch/lease attempts wrote {rows} durable rows")
 
 
+def _test_generation_monotonicity_and_lease_renewal() -> None:
+    _reset_fence()
+    renewed = _psql(
+        f"SELECT renew_tenant_fence('{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 300)"
+    ).stdout.strip()
+    if renewed != "t":
+        raise AssertionError(f"active owner lease renewal failed: {renewed}")
+
+    active_acquisition = _psql(
+        f"""
+        SELECT authority_epoch::text || ':' || generation::text || ':' || owner_id::text
+        FROM acquire_tenant_fence('{TENANT_ID}', '{OWNER_2}', 300);
+        """,
+        check=False,
+    )
+    if active_acquisition.returncode == 0 or "lease still active" not in active_acquisition.stderr:
+        raise AssertionError("a second owner acquired a lease while the current lease was active")
+
+    _psql(
+        f"""
+        UPDATE tenant_fence
+        SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+        WHERE tenant_id = '{TENANT_ID}';
+        """
+    )
+    first_acquisition = _psql(
+        f"""
+        SELECT authority_epoch::text || ':' || generation::text || ':' || owner_id::text
+        FROM acquire_tenant_fence('{TENANT_ID}', '{OWNER_2}', 300);
+        """,
+        app_name="replacement-owner-acquires",
+    ).stdout.strip()
+    if first_acquisition != f"{EPOCH_1}:2:{OWNER_2}":
+        raise AssertionError(f"first acquired generation was not monotonic: {first_acquisition}")
+
+    persisted = _psql(
+        f"SELECT generation::text || ':' || owner_id::text FROM tenant_fence WHERE tenant_id = '{TENANT_ID}'",
+        app_name="new-connection-reads-generation",
+    ).stdout.strip()
+    if persisted != f"2:{OWNER_2}":
+        raise AssertionError(f"generation did not persist across independent connections: {persisted}")
+
+    second_active = _psql(
+        f"SELECT * FROM acquire_tenant_fence('{TENANT_ID}', '{OWNER_1}', 300)",
+        check=False,
+    )
+    if second_active.returncode == 0 or "lease still active" not in second_active.stderr:
+        raise AssertionError("generation 2 lease was unexpectedly replaced while active")
+
+    _psql(
+        f"""
+        UPDATE tenant_fence
+        SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+        WHERE tenant_id = '{TENANT_ID}';
+        """
+    )
+    second_acquisition = _psql(
+        f"""
+        SELECT authority_epoch::text || ':' || generation::text || ':' || owner_id::text
+        FROM acquire_tenant_fence('{TENANT_ID}', '{OWNER_1}', 300);
+        """,
+        app_name="third-owner-acquires",
+    ).stdout.strip()
+    if second_acquisition != f"{EPOCH_1}:3:{OWNER_1}":
+        raise AssertionError(f"generation was reused or skipped unexpectedly: {second_acquisition}")
+
+    stale_renewal = _psql(
+        f"SELECT renew_tenant_fence('{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 300)",
+        check=False,
+    )
+    if stale_renewal.returncode == 0 or "stale owner rejected" not in stale_renewal.stderr:
+        raise AssertionError("a stale owner renewed its lease after generation handoff")
+
+    final = _psql(
+        f"SELECT generation::text || ':' || owner_id::text FROM tenant_fence WHERE tenant_id = '{TENANT_ID}'"
+    ).stdout.strip()
+    if final != f"3:{OWNER_1}":
+        raise AssertionError(f"unexpected final authority state: {final}")
+
+
+def _test_process_termination_releases_lock_and_fences_old_owner() -> None:
+    _reset_fence()
+    executable = shutil.which("psql")
+    if executable is None:
+        raise RuntimeError("psql is required; install the PostgreSQL client")
+    stale_sql = f"""
+    BEGIN;
+    SELECT generation FROM tenant_fence WHERE tenant_id = '{TENANT_ID}' FOR UPDATE;
+    SELECT pg_sleep(30);
+    SELECT apply_fenced_mutation(
+        '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 'killed-before-commit'
+    );
+    COMMIT;
+    """
+    stale_environment = os.environ.copy()
+    stale_environment["PGAPPNAME"] = "stale-owner-killed-with-lock"
+    stale = subprocess.Popen(
+        [executable, "-X", "-v", "ON_ERROR_STOP=1", "-Atq", "-c", stale_sql],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=stale_environment,
+    )
+    try:
+        _wait_until(
+            lambda: _activity_count("stale-owner-killed-with-lock", wait_for_sleep=True),
+            timeout=5,
+            message="stale process did not acquire the fence row lock before termination",
+        )
+        stale.kill()
+        stale.wait(timeout=5)
+        _wait_until(
+            lambda: not _activity_count("stale-owner-killed-with-lock", wait_for_sleep=True),
+            timeout=5,
+            message="PostgreSQL did not release the killed process's transaction lock",
+        )
+    finally:
+        if stale.poll() is None:
+            stale.kill()
+            stale.wait(timeout=5)
+
+    _psql(
+        f"""
+        UPDATE tenant_fence
+        SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+        WHERE tenant_id = '{TENANT_ID}';
+        """
+    )
+    acquired = _psql(
+        f"""
+        SELECT authority_epoch::text || ':' || generation::text || ':' || owner_id::text
+        FROM acquire_tenant_fence('{TENANT_ID}', '{OWNER_2}', 300);
+        """,
+        app_name="owner-after-process-death",
+    ).stdout.strip()
+    if acquired != f"{EPOCH_1}:2:{OWNER_2}":
+        raise AssertionError(f"replacement process did not acquire generation 2: {acquired}")
+
+    _psql(
+        f"""
+        SELECT apply_fenced_mutation(
+            '{TENANT_ID}', '{EPOCH_1}', 2, '{OWNER_2}', 'replacement-after-process-death'
+        );
+        """
+    )
+    stale_result = _psql(
+        f"""
+        SELECT apply_fenced_mutation(
+            '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 'stale-after-process-death'
+        );
+        """,
+        check=False,
+    )
+    if stale_result.returncode == 0 or "stale owner rejected" not in stale_result.stderr:
+        raise AssertionError("the terminated process's old token was accepted after restart")
+
+    rows = _psql(
+        "SELECT owner_id::text || ':' || generation::text || ':' || value "
+        "FROM durable_mutation ORDER BY sequence"
+    ).stdout.splitlines()
+    expected = [f"{OWNER_2}:2:replacement-after-process-death"]
+    if rows != expected:
+        raise AssertionError(f"unexpected durable rows after process termination: {rows}")
+
+
 def main() -> int:
     if len(sys.argv) == 4 and sys.argv[1] == "--stale-writer":
         return _stale_writer(Path(sys.argv[2]), Path(sys.argv[3]))
@@ -358,10 +599,12 @@ def main() -> int:
     _test_stale_owner_after_handoff()
     _test_lock_serializes_generation_handoff()
     _test_authority_epoch_and_database_time()
+    _test_generation_monotonicity_and_lease_renewal()
+    _test_process_termination_releases_lock_and_fences_old_owner()
     print("PostgreSQL fencing prototype: PASS")
     print(
-        "Verified: stale-owner rejection, row-lock serialization, "
-        "authority-epoch rejection, database-time lease expiry."
+        "Verified: stale-owner rejection, row-lock serialization, authority-epoch rejection, "
+        "database-time lease expiry, monotonic acquisition, lease renewal, and process-death handoff."
     )
     print(
         "Boundary: test-only transaction prototype; "
