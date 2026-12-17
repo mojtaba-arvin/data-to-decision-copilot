@@ -495,7 +495,6 @@ class PostgresArtifactOutboxPublisher:
                 pending.append(event.event_id)
 
         refreshed_events = self.store.list_artifact_outbox(token)
-        known_event_ids = {event.event_id for event in refreshed_events}
         known_artifact_keys = {event.artifact_key for event in refreshed_events}
         known_staged_keys = {
             f"{event.event_id}/{event.artifact_key}" for event in refreshed_events
