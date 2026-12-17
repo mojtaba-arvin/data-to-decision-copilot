@@ -22,6 +22,28 @@ _STREAM_TABLES = {
     "decision_trace": ("d2d_decision_trace_records", "trace_id"),
     "query_history": ("d2d_query_history_records", "evidence_id"),
 }
+_JOURNAL_STREAMS = {
+    "evidence": ("d2d_evidence_records", "evidence_id"),
+    "decision_trace": ("d2d_decision_trace_records", "trace_id"),
+}
+GENESIS = "0" * 64
+
+
+def _entry_digest(
+    stream: str,
+    sequence: int,
+    record_id: str,
+    record_sha256: str,
+    previous_sha256: str,
+) -> str:
+    payload = {
+        "schema_version": 1,
+        "sequence": sequence,
+        "evidence_id" if stream == "evidence" else "trace_id": record_id,
+        "record_sha256": record_sha256,
+        "previous_sha256": previous_sha256,
+    }
+    return _canonical_payload(payload)[1]
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,16 +121,163 @@ class PostgresFencedStore:
         try:
             with connection.transaction(), connection.cursor() as cursor:
                 cursor.execute(schema)
+                cursor.execute("DROP TRIGGER IF EXISTS d2d_evidence_no_update_delete ON d2d_evidence_records")
+                cursor.execute("DROP TRIGGER IF EXISTS d2d_trace_no_update_delete ON d2d_decision_trace_records")
+                self._backfill_journal_integrity(cursor)
+                cursor.execute(
+                    "ALTER TABLE d2d_evidence_records ALTER COLUMN previous_sha256 SET NOT NULL"
+                )
+                cursor.execute(
+                    "ALTER TABLE d2d_evidence_records ALTER COLUMN entry_sha256 SET NOT NULL"
+                )
+                cursor.execute(
+                    "ALTER TABLE d2d_decision_trace_records ALTER COLUMN previous_sha256 SET NOT NULL"
+                )
+                cursor.execute(
+                    "ALTER TABLE d2d_decision_trace_records ALTER COLUMN entry_sha256 SET NOT NULL"
+                )
+                cursor.execute(
+                    """
+                    CREATE TRIGGER d2d_evidence_no_update_delete
+                    BEFORE UPDATE OR DELETE ON d2d_evidence_records
+                    FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation()
+                    """
+                )
+                cursor.execute(
+                    """
+                    CREATE TRIGGER d2d_trace_no_update_delete
+                    BEFORE UPDATE OR DELETE ON d2d_decision_trace_records
+                    FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation()
+                    """
+                )
                 cursor.execute(
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1]:
+                if versions != [1, 2]:
                     raise RuntimeError(
                         f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
         finally:
             connection.close()
+
+    def _backfill_journal_integrity(self, cursor: Any) -> None:
+        """Upgrade v1 records to checkpoint-linked v2 hash chains without rewriting payloads."""
+        cursor.execute("SELECT tenant_id FROM d2d_tenant_fence ORDER BY tenant_id")
+        tenants = [str(row[0]) for row in cursor.fetchall()]
+        for tenant_id in tenants:
+            for stream, (table, id_column) in _JOURNAL_STREAMS.items():
+                cursor.execute(
+                    """
+                    SELECT checkpoint_sequence, checkpoint_sha256
+                    FROM d2d_journal_checkpoints
+                    WHERE tenant_id = %s AND stream_name = %s
+                    """,
+                    (tenant_id, stream),
+                )
+                checkpoint = cursor.fetchone()
+                if checkpoint is None:
+                    checkpoint_sequence, checkpoint_hash = 0, GENESIS
+                    cursor.execute(
+                        """
+                        INSERT INTO d2d_journal_checkpoints (
+                            tenant_id, stream_name, checkpoint_sequence, checkpoint_sha256
+                        ) VALUES (%s, %s, 0, %s)
+                        """,
+                        (tenant_id, stream, GENESIS),
+                    )
+                else:
+                    checkpoint_sequence, checkpoint_hash = int(checkpoint[0]), str(checkpoint[1])
+                cursor.execute(
+                    f"""
+                    SELECT sequence, {id_column}, payload, record_sha256,
+                           previous_sha256, entry_sha256
+                    FROM {table}
+                    WHERE tenant_id = %s ORDER BY sequence
+                    """,
+                    (tenant_id,),
+                )
+                rows = cursor.fetchall()
+                expected_sequence = checkpoint_sequence + 1
+                previous_hash = checkpoint_hash
+                for row in rows:
+                    sequence = int(row[0])
+                    record_id = str(row[1])
+                    payload_value = row[2]
+                    if isinstance(payload_value, dict):
+                        payload = cast(dict[str, Any], payload_value)
+                    else:
+                        decoded = json.loads(cast(str, payload_value))
+                        if not isinstance(decoded, dict):
+                            raise RuntimeError("stored PostgreSQL record payload is not an object")
+                        payload = cast(dict[str, Any], decoded)
+                    record_hash = str(row[3])
+                    if sequence != expected_sequence:
+                        raise RuntimeError(
+                            f"{stream} journal has a sequence gap for tenant {tenant_id}"
+                        )
+                    if _canonical_payload(payload)[1] != record_hash:
+                        raise RuntimeError(
+                            f"{stream} journal record digest mismatch for tenant {tenant_id}"
+                        )
+                    expected_entry = _entry_digest(
+                        stream, sequence, record_id, record_hash, previous_hash
+                    )
+                    stored_previous, stored_entry = row[4], row[5]
+                    if stored_previous is None and stored_entry is None:
+                        cursor.execute(
+                            f"""
+                            UPDATE {table}
+                            SET previous_sha256 = %s, entry_sha256 = %s
+                            WHERE tenant_id = %s AND sequence = %s
+                            """,
+                            (previous_hash, expected_entry, tenant_id, sequence),
+                        )
+                    elif (
+                        stored_previous != previous_hash
+                        or stored_entry != expected_entry
+                    ):
+                        raise RuntimeError(
+                            f"{stream} journal hash chain mismatch for tenant {tenant_id}"
+                        )
+                    previous_hash = expected_entry
+                    expected_sequence += 1
+                last_sequence = expected_sequence - 1
+                cursor.execute(
+                    """
+                    INSERT INTO d2d_tenant_storage_counters (
+                        tenant_id, stream_name, next_sequence
+                    ) VALUES (%s, %s, %s)
+                    ON CONFLICT (tenant_id, stream_name)
+                    DO UPDATE SET next_sequence = EXCLUDED.next_sequence
+                    """,
+                    (tenant_id, stream, last_sequence),
+                )
+            cursor.execute(
+                """
+                INSERT INTO d2d_tenant_storage_counters (
+                    tenant_id, stream_name, next_sequence
+                ) VALUES (%s, 'query_history', 0)
+                ON CONFLICT (tenant_id, stream_name) DO NOTHING
+                """,
+                (tenant_id,),
+            )
+            cursor.execute(
+                """
+                SELECT COALESCE(MAX(sequence), 0)
+                FROM d2d_query_history_records WHERE tenant_id = %s
+                """,
+                (tenant_id,),
+            )
+            history_max = int(cursor.fetchone()[0])
+            cursor.execute(
+                """
+                UPDATE d2d_tenant_storage_counters
+                SET next_sequence = %s
+                WHERE tenant_id = %s AND stream_name = 'query_history'
+                """,
+                (history_max, tenant_id),
+            )
 
     def initialize_tenant(
         self,
