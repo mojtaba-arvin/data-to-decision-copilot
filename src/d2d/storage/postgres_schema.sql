@@ -114,6 +114,12 @@ ALTER TABLE d2d_artifact_outbox
     ADD CONSTRAINT d2d_artifact_outbox_status_check
     CHECK (status IN ('pending', 'published', 'superseded', 'failed'));
 
+CREATE INDEX IF NOT EXISTS d2d_artifact_outbox_pending_idx
+    ON d2d_artifact_outbox (tenant_id, created_at)
+    WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS d2d_artifact_outbox_artifact_key_idx
+    ON d2d_artifact_outbox (tenant_id, artifact_key);
+
 CREATE TABLE IF NOT EXISTS d2d_archive_heads (
     tenant_id TEXT PRIMARY KEY REFERENCES d2d_tenant_fence(tenant_id),
     head_sha256 TEXT NOT NULL DEFAULT
