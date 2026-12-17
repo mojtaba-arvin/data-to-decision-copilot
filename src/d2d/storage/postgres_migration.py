@@ -37,11 +37,11 @@ def _snapshot_digest(
     if supplied.is_symlink() or not supplied.is_file():
         raise ValueError("migration source must be an existing regular, non-symlink SQLite snapshot")
     path = supplied.resolve(strict=True)
-    file_paths = [path] + [
-        Path(f"{path}{suffix}")
-        for suffix in ("-wal", "-shm")
-        if Path(f"{path}{suffix}").exists()
-    ]
+    wal_path = Path(f"{path}-wal")
+    shm_path = Path(f"{path}-shm")
+    if shm_path.exists() and (shm_path.is_symlink() or not shm_path.is_file()):
+        raise ValueError("SQLite shared-memory sidecar must be a regular file")
+    file_paths = [path] + ([wal_path] if wal_path.exists() else [])
     components: list[tuple[str, str, int]] = []
     identities: list[tuple[int, int, int]] = []
     total_bytes = 0
