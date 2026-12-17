@@ -410,7 +410,8 @@ def test_sqlite_import_rejects_untrusted_non_genesis_checkpoint(
     evidence_path = tmp_path / "evidence-non-genesis.sqlite"
     trace_path = tmp_path / "trace-genesis.sqlite"
     history_path = tmp_path / "history-empty.sqlite"
-    SQLiteEvidenceStore(evidence_path)
+    evidence_source = SQLiteEvidenceStore(evidence_path)
+    evidence_source.initialize_checkpoint_metadata()
     SQLiteDecisionTraceStore(trace_path)
     history = SQLiteQueryHistoryStore(history_path)
     history.close()
