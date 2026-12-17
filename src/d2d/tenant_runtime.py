@@ -407,8 +407,9 @@ class TenantProcessLock:
 class TenantServicePool:
     """Own one independent CopilotService and store set per configured tenant.
 
-    Runtime objects are never shared between tenant IDs. The pool is process-local;
-    it is not a distributed cache or a cross-process locking mechanism.
+    Runtime objects are never shared between tenant IDs. The pool uses a local
+    process-owner lock to exclude a second process on the same host/storage root;
+    it is not a distributed or cross-host coordination mechanism.
     """
 
     def __init__(
