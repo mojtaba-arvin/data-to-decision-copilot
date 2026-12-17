@@ -723,6 +723,71 @@ def test_postgres_outbox_reports_missing_and_corrupt_artifacts_without_advancing
     assert head.pending_event_id is None
 
 
+def test_postgres_outbox_missing_artifact_becomes_durable_failure(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    publisher = PostgresArtifactOutboxPublisher(
+        store,
+        lambda: token,
+        FilesystemArtifactStore(tmp_path / "artifact-root"),
+        tenant_id=token.tenant_id,
+    )
+    store.stage_artifact_intent(
+        token,
+        event_id="archive-event-missing",
+        expected_prior_head=GENESIS,
+        artifact_sha256="a" * 64,
+        artifact_key="missing/manifest.json",
+    )
+
+    report = publisher.reconcile_pending()
+    event = next(
+        item for item in store.list_artifact_outbox(token)
+        if item.event_id == "archive-event-missing"
+    )
+    head = store.get_archive_head(token)
+    assert "archive-event-missing" in report.failed_event_ids
+    assert event.status == "failed"
+    assert event.last_error_code == "artifact_missing"
+    assert head.head_sha256 == GENESIS
+    assert head.pending_event_id is None
+
+
+def test_postgres_outbox_rejects_event_identity_and_artifact_key_reuse(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    store.stage_artifact_intent(
+        token,
+        event_id="archive-event-identity",
+        expected_prior_head=GENESIS,
+        artifact_sha256="b" * 64,
+        artifact_key="manifests/current.json",
+    )
+    head = store.get_archive_head(token)
+    assert head.head_sha256 == GENESIS
+    assert head.pending_event_id == "archive-event-identity"
+    assert head.pending_artifact_sha256 == "b" * 64
+
+    with pytest.raises(ValueError, match="already bound"):
+        store.stage_artifact_intent(
+            token,
+            event_id="archive-event-identity",
+            expected_prior_head=GENESIS,
+            artifact_sha256="c" * 64,
+            artifact_key="manifests/current.json",
+        )
+    with pytest.raises(ValueError, match="already bound"):
+        store.stage_artifact_intent(
+            token,
+            event_id="archive-event-identity-2",
+            expected_prior_head=GENESIS,
+            artifact_sha256="b" * 64,
+            artifact_key="manifests/current.json",
+        )
+
+
 def test_postgres_outbox_reconciliation_reports_uncommitted_staged_orphans(
     store_and_token: StoreFixture, tmp_path: Path
 ) -> None:
