@@ -431,13 +431,7 @@ class TenantServicePool:
         if storage_backend == "postgres":
             if not isinstance(postgres_dsn, str) or not postgres_dsn.strip():
                 raise ValueError("PostgreSQL tenant pool requires a non-empty server-side DSN")
-            lease_seconds_value: object = postgres_lease_seconds
-            if (
-                isinstance(lease_seconds_value, bool)
-                or not isinstance(lease_seconds_value, int)
-                or not 1 <= lease_seconds_value <= 3600
-            ):
-                raise ValueError("PostgreSQL lease seconds must be an integer between 1 and 3600")
+            postgres_lease_seconds = validate_postgres_lease_seconds(postgres_lease_seconds)
         elif postgres_dsn is not None:
             raise ValueError("PostgreSQL DSN requires storage_backend='postgres'")
         self._registry = registry
@@ -492,6 +486,7 @@ class TenantServicePool:
                 return self._services[key]
             paths = self._registry.resolve(key)
             from d2d.application import build_service
+from d2d.validation import validate_postgres_lease_seconds
 
             service = build_service(
                 catalog_path=str(paths.catalog),
