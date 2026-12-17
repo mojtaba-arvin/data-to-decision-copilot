@@ -88,6 +88,15 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _seal_immutable_file(path: Path) -> None:
+    os.chmod(path, 0o400)
+    file_fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(file_fd)
+    finally:
+        os.close(file_fd)
+
+
 def publish_immutable_artifact(
     source_path: str | Path,
     target_path: str | Path,
@@ -117,6 +126,7 @@ def publish_immutable_artifact(
     if target.exists():
         if target.is_symlink() or not target.is_file() or _file_sha256(target) != expected_sha256:
             raise FileExistsError("immutable artifact destination contains different content")
+        _seal_immutable_file(target)
         return False
     try:
         os.link(source, target)
@@ -125,7 +135,9 @@ def publish_immutable_artifact(
             raise FileExistsError(
                 "immutable artifact destination contains different content"
             ) from exc
+        _seal_immutable_file(target)
         return False
+    _seal_immutable_file(target)
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     directory_fd = os.open(target.parent, directory_flags)
     try:
