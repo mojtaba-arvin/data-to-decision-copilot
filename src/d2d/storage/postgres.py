@@ -577,6 +577,13 @@ class PostgresFencedStore:
         """Atomically import one verified paired-journal snapshot into an empty tenant."""
         if len(source_sha256) != 64 or any(ch not in "0123456789abcdef" for ch in source_sha256):
             raise ValueError("source_sha256 must be 64 lowercase hexadecimal characters")
+        expected_tenant_digest = hashlib.sha256(token.tenant_id.encode("utf-8")).hexdigest()
+        if (
+            manifest.get("format_version") != 1
+            or manifest.get("source_sha256") != source_sha256
+            or manifest.get("tenant_id_sha256") != expected_tenant_digest
+        ):
+            raise ValueError("migration manifest identity does not match the fenced target")
         manifest_json, _ = _canonical_payload(manifest)
         with self.fenced_transaction(token) as cursor:
             cursor.execute(
