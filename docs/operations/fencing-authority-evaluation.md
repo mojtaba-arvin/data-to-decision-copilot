@@ -1,6 +1,6 @@
 # Distributed fencing authority evaluation (Issue #276)
 
-Status: **evaluation contract only; no provider selected for a production adapter and no multi-replica capability implemented**. ADR 0026 recommends an optional PostgreSQL-authoritative storage mode; it is not implemented or qualified.
+Status: **the PostgreSQL relational slice is implemented as an opt-in single-process profile; multi-replica capability remains unqualified**. Evidence, DecisionTrace, and Query History have fenced PostgreSQL adapters and a runtime selection path. ADR 0026's complete distributed mode remains incomplete.
 
 This record narrows the next implementation decision. It does not change the supported deployment topology: one active application process per tenant storage root. A provider is not acceptable merely because it can issue a lease or increment a counter. The authority must be enforceable at every durable mutation boundary, including after a former owner pauses, loses its lease, and later resumes.
 
@@ -20,21 +20,21 @@ This record narrows the next implementation decision. It does not change the sup
 | Candidate | Potential strength | Blocking concern / proof required | Current decision |
 |---|---|---|---|
 | DynamoDB conditional-write authority | Durable conditional generation updates; already an optional integration in this repository | Each target store still needs atomic enforcement of the generation. A DynamoDB check before a DuckDB/SQLite write is not atomic. AWS becomes an operational dependency and requires independent account/region qualification. | Do not select yet |
-| PostgreSQL authority | Transactional row locks and durable sequence/counter allocation; one transaction can own relational tenant state and fence its mutation at commit. | It cannot fence writes that remain in independent DuckDB/SQLite files. The recommended mode therefore migrates authoritative mutable state to PostgreSQL and uses an outbox for external artifacts; this is a substantial storage migration, not a lease-only adapter. | Recommended by ADR 0026 for a future optional distributed-storage mode; not implemented or qualified. |
+| PostgreSQL authority | Transactional row locks and durable sequence/counter allocation. The source tree now has an opt-in profile that fences Evidence, DecisionTrace, and Query History and verifies the SQLite import manifest/source digests. | It still does not coordinate DuckDB writes, production artifact publication/outbox, paired rotation, backup, restore, or authority recovery. Each relational stream commits in its own transaction; no cross-stream atomicity is claimed. | Implemented for bounded single-process opt-in relational persistence (#443, #446, #448); not qualified for multi-replica. Production outbox/recovery/failover remain #449-#451. |
 | Redis lease/lock | Low-latency coordination primitives | A lease/lock alone is not a durable monotonic fence; asynchronous replication/failover and token persistence need proof. Target stores still need atomic token enforcement. | Reject as a lease-only solution |
 | Shared filesystem lock / SQLite lease file | Minimal additional infrastructure | Host/filesystem lock semantics and lease checks do not reject a paused stale owner at every independent store mutation boundary; network filesystems remain unqualified. | Reject for multi-host fencing |
 | Dedicated mutation gateway | Can serialize and validate all writes behind one authority boundary | Requires routing every catalog/journal/archive/recovery mutation through the gateway and qualifying its own durability and availability. This is a material product architecture, not a small lease adapter. | Alternative not selected; ADR 0026 recommends PostgreSQL as the authoritative storage boundary instead. |
 
-No lease-only candidate can meet the complete end-to-end requirements while authoritative writes remain split across the existing DuckDB catalog and separate SQLite journals. ADR 0026 recommends changing the distributed-mode storage boundary so PostgreSQL owns mutable relational state and external artifacts use a transactional outbox. The recommendation remains unimplemented; the embedded mode is unchanged.
+No lease-only candidate can meet the complete end-to-end requirements while authoritative writes remain split across independent stores and filesystem artifacts. The repository now implements a bounded PostgreSQL relational slice: Evidence, DecisionTrace, and Query History use fenced PostgreSQL transactions when explicitly selected, and existing SQLite sources are checked against a verified migration manifest. The embedded DuckDB + SQLite mode remains the default. The production artifact outbox, recovery/restore, failover, and complete cross-store enforcement are still outstanding, so the full distributed mode remains unimplemented and multi-replica stays disabled.
 
 ## Durable mutation inventory
 
 | Mutation family | Current durable target | Required fence point |
 |---|---|---|
 | Catalog mutation / metadata publication | No application-owned catalog-row mutation in the current serving runtime; persistent user-owned DuckDB catalogs are opened read-only. Full-runtime backup uses a writable DuckDB connection only for CHECKPOINT while the service is stopped. | Keep user catalogs read-only. If application-owned catalog metadata or a derived projection is introduced, route that new write path through the authoritative transaction and record its projection watermark. |
-| Evidence append | Evidence SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
-| DecisionTrace append | DecisionTrace SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
-| Query-history update | History SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
+| Evidence append | SQLite journal by default; PostgreSQL `d2d_evidence_records` in the opt-in profile | Same SQLite transaction or PostgreSQL fence-row transaction must compare/validate the owner and commit the append |
+| DecisionTrace append | SQLite journal by default; PostgreSQL `d2d_decision_trace_records` in the opt-in profile | Same SQLite transaction or PostgreSQL fence-row transaction must compare/validate the owner and commit the append |
+| Query-history update | SQLite journal by default; PostgreSQL `d2d_query_history_records` in the opt-in profile | Same SQLite transaction or PostgreSQL fence-row transaction must compare/validate the owner and commit the append/retention update |
 | Journal rotation / checkpoint | Journal databases and archive files | Fence must cover checkpoint/head transition and atomic archive publication |
 | Backup | Catalog and journal snapshots plus manifest | Fence must cover snapshot consistency and manifest publication |
 | Restore | Recovery target and restored journals | Fence must cover target ownership, replacement, and post-restore generation |
@@ -49,10 +49,13 @@ A fence check performed only in TenantServicePool, REST middleware, or a backgro
 - [x] Inventory the durable mutation families and state the atomic enforcement requirement.
 - [x] Map concrete runtime entry points and current transaction/publication boundaries at the reviewed main SHA.
 - [x] Recommend PostgreSQL as the optional authoritative storage boundary for distributed mode; keep embedded mode unchanged.
-- [ ] Implement and qualify the PostgreSQL storage adapters and transactional outbox before enabling any multi-replica topology.
-- [ ] Define a versioned token/owner/authority-epoch contract and crash-safe generation persistence.
-- [ ] Implement enforcement in every durable adapter or route all writes through one qualified mutation gateway.
-- [ ] Add independent-process stale-owner, pause/resume, lease-expiry, authority-restart, partition, crash, and recovery tests.
+- [x] Implement the optional PostgreSQL schema, fenced Evidence/DecisionTrace/Query History adapters, and verified SQLite import manifest (#443, #446).
+- [x] Expose explicit runtime selection through the service builder, CLI query/schema commands, and authenticated REST tenant pool (#448).
+- [ ] Implement the production transactional outbox publisher and authoritative artifact-head compare-and-swap (#449).
+- [ ] Coordinate backup, restore, and recovery with PostgreSQL authority (#450).
+- [ ] Qualify failover, partition, lease-expiry, and authority-epoch rotation (#451).
+- [ ] Extend enforcement to every remaining durable mutation boundary; partial relational coverage cannot enable multi-replica mode.
+- [ ] Complete independent-process stale-owner, pause/resume, lease-expiry, authority-restart, partition, crash, and recovery tests.
 - [ ] Qualify the exact storage/filesystem topology and only then consider enabling multiple replicas.
 
 ## Safety rule
