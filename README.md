@@ -235,9 +235,9 @@ d2d serve --identity-file ./identities.json \
 ```
 
 SQLite remains the default and is never used as a silent fallback after
-explicit PostgreSQL selection. Before switching a tenant with existing SQLite
-files, run the verified import; startup checks the stored migration manifest and
-exact source digests, and rejects incomplete or post-import-modified sources.
+explicit PostgreSQL selection. Stop all SQLite writers before switching a tenant with existing SQLite
+files, then run the verified import; startup checks the stored migration
+manifest and exact source digests, and rejects incomplete or post-import-modified sources.
 New tenants with no SQLite source files may initialize an empty PostgreSQL
 profile. This profile fences Evidence, DecisionTrace, and Query History only;
 DuckDB remains a local read-only source, while artifact publication, archive
