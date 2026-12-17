@@ -31,10 +31,15 @@ resource registry and authenticated Engine context, never from request-body
 fields. The PostgreSQL lease fences those three relational streams, while the
 DuckDB catalog remains a local read-only source and artifact publication,
 archive rotation, backup, restore, and authority recovery are not yet
-coordinated by PostgreSQL. The REST tenant pool retains its local process-owner
-lock. This profile does not qualify multi-replica/active-active operation;
-that remains gated by #276 and follow-ups #449-#451. The published 0.1.0 wheel
-predates this source-tree runtime integration.
+coordinated by PostgreSQL. Before cutover, all SQLite writers must be stopped
+and existing SQLite sources must be imported. If local source files remain,
+startup requires the exact source digests to match the fenced PostgreSQL
+migration manifest; partial, missing-manifest, or modified sources fail
+closed. No dual-write or mixed-profile operation is supported. The REST tenant
+pool retains its local process-owner lock. This profile does not qualify
+multi-replica/active-active operation; that remains gated by #276 and follow-ups
+#449-#451. The published 0.1.0 wheel predates this source-tree runtime
+integration.
 
 The standalone MCP host does not support the PostgreSQL profile. Browser
 sessions and MCP caller authentication remain responsibilities of the
