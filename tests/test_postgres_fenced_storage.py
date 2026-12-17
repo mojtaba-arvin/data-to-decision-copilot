@@ -353,6 +353,48 @@ def test_verified_sqlite_journals_import_atomically_and_idempotently(
     assert source_hashes_after == source_hashes_before
 
 
+
+def test_schema_v1_data_upgrades_to_checkpoint_linked_hash_chains(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    evidence_adapter = PostgresEvidenceStore(store, lambda: token)
+    trace_adapter = PostgresDecisionTraceStore(store, lambda: token)
+    evidence = make_evidence(501)
+    evidence_adapter.append(evidence)
+    trace = make_trace(evidence_adapter, value=502)
+    trace_adapter.append(trace)
+
+    with _connect() as connection:
+        connection.execute(
+            "DROP TRIGGER d2d_evidence_no_update_delete ON d2d_evidence_records"
+        )
+        connection.execute(
+            "DROP TRIGGER d2d_trace_no_update_delete ON d2d_decision_trace_records"
+        )
+        connection.execute(
+            """
+            ALTER TABLE d2d_evidence_records
+            DROP COLUMN previous_sha256, DROP COLUMN entry_sha256
+            """
+        )
+        connection.execute(
+            """
+            ALTER TABLE d2d_decision_trace_records
+            DROP COLUMN previous_sha256, DROP COLUMN entry_sha256
+            """
+        )
+        connection.execute("DELETE FROM d2d_schema_migrations WHERE version = 2")
+
+    store.apply_schema()
+    assert evidence_adapter.verify().valid
+    report = trace_adapter.verify(evidence_store=evidence_adapter)
+    assert report.valid
+    assert report.records_checked == 1
+    assert store.read_journal_checkpoint(token, "evidence") == (0, GENESIS)
+    assert store.read_journal_checkpoint(token, "decision_trace") == (0, GENESIS)
+
+
 def test_sqlite_import_rolls_back_all_streams_on_invalid_trace_hash(
     store_and_token: StoreFixture,
 ) -> None:
