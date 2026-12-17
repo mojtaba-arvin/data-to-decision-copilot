@@ -105,6 +105,7 @@ class PostgresArchiveHead:
 _ARTIFACT_FAILURE_CODES = frozenset(
     {
         "artifact_missing",
+        "artifact_key_missing",
         "artifact_digest_mismatch",
         "artifact_path_conflict",
         "artifact_io_error",
