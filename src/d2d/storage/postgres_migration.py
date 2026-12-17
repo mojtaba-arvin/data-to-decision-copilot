@@ -9,14 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from d2d.core.decision_trace_store import (
-    SCHEMA_VERSION as TRACE_SCHEMA_VERSION,
-    read_trace_checkpoint,
-)
-from d2d.core.evidence_store import (
-    SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION,
-    read_evidence_checkpoint,
-)
+import d2d.core.decision_trace_store as trace_store
+import d2d.core.evidence_store as evidence_store
 from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
 from d2d.query_history import QUERY_HISTORY_SCHEMA_VERSION, verify_history_database
 from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore, _canonical_payload
@@ -67,9 +61,9 @@ def _read_journal(
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
         checkpoint = (
-            read_evidence_checkpoint(connection)
+            evidence_store.read_evidence_checkpoint(connection)
             if kind == "evidence"
-            else read_trace_checkpoint(connection)
+            else trace_store.read_trace_checkpoint(connection)
         )
         rows = connection.execute(
             f"""
@@ -222,8 +216,8 @@ def migrate_sqlite_journals_to_postgres(
         "trace_bytes": trace_bytes,
         "query_history_sha256": history_sha,
         "query_history_bytes": history_bytes,
-        "evidence_schema_version": EVIDENCE_SCHEMA_VERSION,
-        "trace_schema_version": TRACE_SCHEMA_VERSION,
+        "evidence_schema_version": evidence_store.SCHEMA_VERSION,
+        "trace_schema_version": trace_store.SCHEMA_VERSION,
         "query_history_schema_version": QUERY_HISTORY_SCHEMA_VERSION,
         "evidence_checkpoint": {
             "sequence": evidence_checkpoint[0],
