@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import duckdb
@@ -842,7 +842,7 @@ def test_build_service_postgres_profile_persists_query_evidence_trace_and_histor
             decision=proposal.model_dump(mode="json"),
             claims=[claim.model_dump(mode="json")],
         )
-        trace_payload = decision_result["trace"]
+        trace_payload = cast(dict[str, object], decision_result["trace"])
         trace_id = str(trace_payload["trace_id"])
         assert service.get_trace(trace_id) is not None
         assert service.verify_traces().valid
