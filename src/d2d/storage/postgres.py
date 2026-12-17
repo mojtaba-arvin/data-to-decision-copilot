@@ -273,7 +273,7 @@ class PostgresFencedStore:
             cursor.execute(
                 """
                 UPDATE d2d_tenant_storage_counters
-                SET next_sequence = %s
+                SET next_sequence = GREATEST(next_sequence, %s)
                 WHERE tenant_id = %s AND stream_name = 'query_history'
                 """,
                 (history_max, tenant_id),
@@ -536,6 +536,7 @@ class PostgresFencedStore:
         query_history_records: Sequence[
             tuple[int, str, Mapping[str, Any], str]
         ],
+        query_history_next_sequence: int,
     ) -> bool:
         """Atomically import one verified paired-journal snapshot into an empty tenant."""
         if len(source_sha256) != 64 or any(ch not in "0123456789abcdef" for ch in source_sha256):
@@ -658,6 +659,8 @@ class PostgresFencedStore:
                 record_id: sequence
                 for sequence, record_id, _, _, _, _ in evidence_records
             }
+            if query_history_next_sequence < 0:
+                raise ValueError("query history next sequence must not be negative")
             previous_history_sequence = 0
             for sequence, evidence_id, payload_mapping, record_hash in query_history_records:
                 payload = dict(payload_mapping)
@@ -679,13 +682,15 @@ class PostgresFencedStore:
                 )
                 previous_history_sequence = sequence
 
+            if query_history_next_sequence < previous_history_sequence:
+                raise ValueError("query history next sequence is below an imported record")
             cursor.execute(
                 """
                 UPDATE d2d_tenant_storage_counters
                 SET next_sequence = %s
                 WHERE tenant_id = %s AND stream_name = 'query_history'
                 """,
-                (previous_history_sequence, token.tenant_id),
+                (query_history_next_sequence, token.tenant_id),
             )
             cursor.execute(
                 """
