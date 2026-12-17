@@ -144,6 +144,45 @@ class PostgresFencedStore:
         finally:
             connection.close()
 
+    def initialize_or_acquire_fence(
+        self,
+        *,
+        tenant_id: str,
+        owner_id: UUID,
+        authority_epoch: UUID,
+        lease_seconds: int = 30,
+    ) -> FencingToken:
+        """Create first authority or acquire an expired lease without resetting its epoch."""
+        _validate_lease(lease_seconds)
+        if not tenant_id.strip():
+            raise ValueError("tenant_id must not be empty")
+        connection = self._connect()
+        try:
+            with connection.transaction(), connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO d2d_tenant_fence (
+                        tenant_id, token_version, authority_epoch, generation,
+                        owner_id, lease_expires_at
+                    )
+                    VALUES (%s, 1, %s, 1, %s,
+                            clock_timestamp() + (%s * INTERVAL '1 second'))
+                    ON CONFLICT (tenant_id) DO NOTHING
+                    RETURNING tenant_id, authority_epoch, generation, owner_id
+                    """,
+                    (tenant_id, authority_epoch, owner_id, lease_seconds),
+                )
+                row = cursor.fetchone()
+            if row is not None:
+                return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
+        finally:
+            connection.close()
+        return self.acquire_fence(
+            tenant_id=tenant_id,
+            owner_id=owner_id,
+            lease_seconds=lease_seconds,
+        )
+
     def acquire_fence(
         self,
         *,
