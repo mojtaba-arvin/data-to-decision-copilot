@@ -31,6 +31,7 @@ from d2d.core.decision_trace import create_decision_trace
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.journal_archive import create_archive_manifest
 from d2d.core.journal_chain import create_archive_segment_manifest
 from d2d.core.journal_restore import restore_paired_journals
 from d2d.core.sql_executor import QueryResult
@@ -57,6 +58,10 @@ from d2d.storage.postgres_adapters import (
 from d2d.storage.postgres_migration import (
     migrate_sqlite_journals_to_postgres,
     verify_postgres_runtime_sources,
+)
+from d2d.storage.postgres_outbox import (
+    FilesystemArtifactStore,
+    PostgresArtifactOutboxPublisher,
 )
 
 DSN = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
@@ -143,6 +148,15 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
             owner_id=uuid4(),
             lease_seconds=60,
         )
+    with _connect() as connection:
+        versions = [
+            int(row[0])
+            for row in connection.execute(
+                "SELECT version FROM d2d_schema_migrations ORDER BY version"
+            ).fetchall()
+        ]
+    assert versions == [1, 2, 3]
+    assert store.get_archive_head(token).head_sha256 == GENESIS
 
 
 def test_fenced_append_persists_all_relational_streams(
@@ -561,6 +575,178 @@ def test_sqlite_import_rejects_untrusted_non_genesis_checkpoint(
     assert store.count_records(token, "evidence") == 0
     assert store.count_records(token, "decision_trace") == 0
     assert store.count_records(token, "query_history") == 0
+
+
+def test_postgres_outbox_publishes_archive_manifest_and_is_idempotent(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    source = tmp_path / "live-evidence.sqlite"
+    snapshot = tmp_path / "snapshot-evidence.sqlite"
+    SQLiteEvidenceStore(source).backup(snapshot)
+    artifact_store = FilesystemArtifactStore(tmp_path / "artifact-root")
+    publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: token, artifact_store, tenant_id=token.tenant_id
+    )
+    manifest = artifact_store.root / token.tenant_id / "snapshots" / "evidence.manifest.json"
+
+    first = create_archive_manifest(
+        snapshot,
+        manifest,
+        journal_kind="evidence",
+        schema_version=1,
+        verify=lambda path: SQLiteEvidenceStore(path).verify(),
+        outbox_publisher=publisher,
+        event_id="archive-event-1",
+        expected_prior_head=GENESIS,
+    )
+    second = create_archive_manifest(
+        snapshot,
+        manifest,
+        journal_kind="evidence",
+        schema_version=1,
+        verify=lambda path: SQLiteEvidenceStore(path).verify(),
+        outbox_publisher=publisher,
+        event_id="archive-event-1",
+        expected_prior_head=GENESIS,
+    )
+
+    artifact_digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    head = store.get_archive_head(token)
+    events = store.list_artifact_outbox(token)
+    assert first.valid and second.valid
+    assert head.head_sha256 == artifact_digest
+    assert head.head_event_id == "archive-event-1"
+    assert head.pending_event_id is None
+    assert len(events) == 1
+    assert events[0].status == "published"
+    assert events[0].artifact_sha256 == artifact_digest
+
+
+def test_postgres_outbox_reconciles_after_publish_before_ack_and_rejects_stale_owner(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, old_token, _ = store_and_token
+    artifact_store = FilesystemArtifactStore(tmp_path / "artifact-root")
+    source = tmp_path / "artifact.bin"
+    source.write_bytes(b"immutable archive payload")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    key = "segments/segment-1.bin"
+    artifact_store.stage(
+        old_token.tenant_id,
+        "archive-event-2",
+        key,
+        source,
+        expected_sha256=digest,
+    )
+    store.stage_artifact_intent(
+        old_token,
+        event_id="archive-event-2",
+        expected_prior_head=GENESIS,
+        artifact_sha256=digest,
+        artifact_key=key,
+    )
+    artifact_store.publish(
+        old_token.tenant_id,
+        "archive-event-2",
+        key,
+        expected_sha256=digest,
+    )
+
+    with _connect() as connection:
+        connection.execute(
+            """
+            UPDATE d2d_tenant_fence
+            SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+            WHERE tenant_id = %s
+            """,
+            (old_token.tenant_id,),
+        )
+    new_token = store.acquire_fence(
+        tenant_id=old_token.tenant_id, owner_id=uuid4(), lease_seconds=60
+    )
+    with pytest.raises(StaleOwnerError):
+        store.publish_artifact_head(old_token, event_id="archive-event-2")
+
+    publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: new_token, artifact_store, tenant_id=new_token.tenant_id
+    )
+    report = publisher.reconcile_pending()
+    head = store.get_archive_head(new_token)
+    assert "archive-event-2" in report.published_event_ids
+    assert head.head_sha256 == digest
+    assert head.head_event_id == "archive-event-2"
+    assert head.pending_event_id is None
+
+
+def test_postgres_outbox_reports_missing_and_corrupt_artifacts_without_advancing_head(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    artifact_store = FilesystemArtifactStore(tmp_path / "artifact-root")
+    source = tmp_path / "artifact.bin"
+    source.write_bytes(b"expected payload")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: token, artifact_store, tenant_id=token.tenant_id
+    )
+
+    artifact_store.stage(
+        token.tenant_id,
+        "archive-event-3",
+        "segments/segment-3.bin",
+        source,
+        expected_sha256=digest,
+    )
+    store.stage_artifact_intent(
+        token,
+        event_id="archive-event-3",
+        expected_prior_head=GENESIS,
+        artifact_sha256=digest,
+        artifact_key="segments/segment-3.bin",
+    )
+    staged = artifact_store.staged_path(
+        token.tenant_id, "archive-event-3", "segments/segment-3.bin"
+    )
+    staged.write_bytes(b"tampered payload")
+
+    report = publisher.reconcile_pending()
+    head = store.get_archive_head(token)
+    event = next(
+        item for item in store.list_artifact_outbox(token)
+        if item.event_id == "archive-event-3"
+    )
+    assert "archive-event-3" in report.failed_event_ids
+    assert event.status == "failed"
+    assert event.last_error_code == "artifact_digest_mismatch"
+    assert head.head_sha256 == GENESIS
+    assert head.pending_event_id is None
+
+
+def test_postgres_outbox_reconciliation_reports_uncommitted_staged_orphans(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    artifact_store = FilesystemArtifactStore(tmp_path / "artifact-root")
+    source = tmp_path / "orphan.bin"
+    source.write_bytes(b"orphaned staged bytes")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    artifact_store.stage(
+        token.tenant_id,
+        "orphan-event",
+        "orphan.bin",
+        source,
+        expected_sha256=digest,
+    )
+    # No PostgreSQL intent is committed: reconciliation must report, never delete it.
+    publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: token, artifact_store, tenant_id=token.tenant_id
+    )
+    report = publisher.reconcile_pending()
+    assert any("orphan-event" in key for key in report.orphan_staged_keys)
+    assert artifact_store.staged_path(
+        token.tenant_id, "orphan-event", "orphan.bin"
+    ).is_file()
 
 
 def test_schema_v1_data_upgrades_to_checkpoint_linked_hash_chains(
