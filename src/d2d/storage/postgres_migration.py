@@ -277,24 +277,33 @@ def migrate_sqlite_journals_to_postgres(
             f"PostgreSQL DecisionTrace verification failed after import: {trace_verification.error}"
         )
 
-    expected_evidence = [
-        (sequence, record_id, dict(payload), record_hash, previous, entry)
-        for sequence, record_id, payload, record_hash, previous, entry in evidence_records
-    ]
-    expected_traces = [
-        (sequence, record_id, dict(payload), record_hash, previous, entry)
-        for sequence, record_id, payload, record_hash, previous, entry in trace_records
-    ]
-    expected_history = [
-        (sequence, evidence_id, dict(payload), record_hash)
-        for sequence, evidence_id, payload, record_hash in history_records
-    ]
-    if store.list_journal_records(token, "evidence") != expected_evidence:
-        raise RuntimeError("PostgreSQL Evidence destination differs from the verified source snapshot")
-    if store.list_journal_records(token, "decision_trace") != expected_traces:
-        raise RuntimeError("PostgreSQL DecisionTrace destination differs from the verified source snapshot")
-    if store.list_records(token, "query_history") != expected_history:
-        raise RuntimeError("PostgreSQL Query History destination differs from the verified source snapshot")
+    if imported:
+        expected_evidence = [
+            (sequence, record_id, dict(payload), record_hash, previous, entry)
+            for sequence, record_id, payload, record_hash, previous, entry in evidence_records
+        ]
+        expected_traces = [
+            (sequence, record_id, dict(payload), record_hash, previous, entry)
+            for sequence, record_id, payload, record_hash, previous, entry in trace_records
+        ]
+        expected_history = [
+            (sequence, evidence_id, dict(payload), record_hash)
+            for sequence, evidence_id, payload, record_hash in history_records
+        ]
+        if store.list_journal_records(token, "evidence") != expected_evidence:
+            raise RuntimeError("PostgreSQL Evidence destination differs from the verified source snapshot")
+        if store.list_journal_records(token, "decision_trace") != expected_traces:
+            raise RuntimeError("PostgreSQL DecisionTrace destination differs from the verified source snapshot")
+        if store.list_records(token, "query_history") != expected_history:
+            raise RuntimeError("PostgreSQL Query History destination differs from the verified source snapshot")
+    else:
+        # A repeated import is a no-op even after the live tenant has advanced or
+        # bounded Query History has pruned records from the original snapshot.
+        for _, evidence_id, payload, record_hash in store.list_records(token, "query_history"):
+            if _canonical_payload(payload)[1] != record_hash:
+                raise RuntimeError(
+                    f"PostgreSQL Query History record digest mismatch for {evidence_id}"
+                )
 
     return PostgresMigrationReport(
         source_sha256=source_sha256,
