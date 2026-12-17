@@ -1415,6 +1415,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     code = "query_worker_unavailable"
                 elif isinstance(exc, QueryExecutionError):
                     code = "query_execution_failed"
+                elif type(exc).__name__ == "StaleOwnerError":
+                    code = "storage_busy"
                 elif type(exc).__module__.startswith("psycopg"):
                     code = "storage_unavailable"
                 elif isinstance(exc, sqlite3.OperationalError):
@@ -1496,6 +1498,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                     signal.signal(signal.SIGINT, previous_sigint)
                     signal.signal(signal.SIGTERM, previous_sigterm)
             return 0 if drained else 1
+    except Exception as exc:
+        if args.storage_backend == "postgres" and args.command in {"query", "schema", "serve"}:
+            if type(exc).__name__ == "StaleOwnerError":
+                print(json.dumps({"error": "storage_busy"}, ensure_ascii=False))
+                return 1
+            if type(exc).__module__.startswith("psycopg") or (
+                isinstance(exc, RuntimeError)
+                and "PostgreSQL storage requires psycopg" in str(exc)
+            ):
+                print(json.dumps({"error": "storage_unavailable"}, ensure_ascii=False))
+                return 1
+        raise
     finally:
         try:
             if service is not None:
