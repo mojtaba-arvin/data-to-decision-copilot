@@ -366,6 +366,7 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import d2d.storage
+    from d2d.storage import PostgresStorageAdapters
 
     catalog = tmp_path / "analytics.duckdb"
     connection = duckdb.connect(str(catalog))
@@ -400,7 +401,7 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
         max_history_records: int | None = None,
         lease_seconds: int = 30,
         **kwargs: object,
-    ) -> FakeStorage:
+    ) -> PostgresStorageAdapters:
         captured.update(
             {
                 "dsn": dsn,
@@ -409,7 +410,7 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
                 "lease_seconds": lease_seconds,
             }
         )
-        return storage
+        return cast(PostgresStorageAdapters, storage)
 
     monkeypatch.setattr(d2d.storage, "create_postgres_storage_adapters", fake_create)
     evidence_path = tmp_path / "evidence.sqlite"
