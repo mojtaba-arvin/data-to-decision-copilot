@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.resources import files
@@ -514,28 +514,181 @@ class PostgresFencedStore:
     ) -> int:
         if max_records is not None and max_records < 1:
             raise ValueError("max_records must be positive when configured")
-        required_fields = {
-            "question", "evidence_sequence", "schema_fingerprint",
-            "planner_reference", "created_at",
-        }
-        allowed_fields = required_fields | {"evidence_id"}
-        missing = required_fields - payload.keys()
-        unexpected = payload.keys() - allowed_fields
-        if missing:
-            raise ValueError(f"query history is missing metadata fields: {sorted(missing)}")
-        if unexpected:
-            raise ValueError(
-                f"query history cannot store non-metadata fields: {sorted(unexpected)}"
-            )
-        if payload.get("evidence_id", evidence_id) != evidence_id:
-            raise ValueError("query-history evidence ID does not match its record key")
-        if not isinstance(payload["question"], str) or not payload["question"].strip():
-            raise ValueError("query-history question must not be empty")
-        if not isinstance(payload["evidence_sequence"], int) or payload["evidence_sequence"] < 1:
-            raise ValueError("query-history evidence sequence must be positive")
+        _validate_query_history_payload(evidence_id, payload)
         return self._append(
             token, "query_history", evidence_id, payload, max_records=max_records
         )
+
+    def import_journal_bundle(
+        self,
+        token: FencingToken,
+        *,
+        source_sha256: str,
+        manifest: Mapping[str, Any],
+        evidence_checkpoint: tuple[int, str],
+        evidence_records: Sequence[
+            tuple[int, str, Mapping[str, Any], str, str, str]
+        ],
+        trace_checkpoint: tuple[int, str],
+        trace_records: Sequence[
+            tuple[int, str, Mapping[str, Any], str, str, str]
+        ],
+        query_history_records: Sequence[
+            tuple[int, str, Mapping[str, Any], str]
+        ],
+    ) -> bool:
+        """Atomically import one verified paired-journal snapshot into an empty tenant."""
+        if len(source_sha256) != 64 or any(ch not in "0123456789abcdef" for ch in source_sha256):
+            raise ValueError("source_sha256 must be 64 lowercase hexadecimal characters")
+        manifest_json, _ = _canonical_payload(manifest)
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT manifest FROM d2d_migration_manifests
+                WHERE tenant_id = %s AND source_sha256 = %s
+                """,
+                (token.tenant_id, source_sha256),
+            )
+            existing = cursor.fetchone()
+            if existing is not None:
+                existing_manifest = (
+                    existing[0]
+                    if isinstance(existing[0], dict)
+                    else json.loads(cast(str, existing[0]))
+                )
+                if existing_manifest != dict(manifest):
+                    raise ValueError("source digest already exists with a different migration manifest")
+                return False
+
+            for stream, (table, _) in _STREAM_TABLES.items():
+                cursor.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE tenant_id = %s",
+                    (token.tenant_id,),
+                )
+                if int(cursor.fetchone()[0]) != 0:
+                    raise ValueError("SQLite import requires an empty PostgreSQL tenant")
+                cursor.execute(
+                    """
+                    SELECT next_sequence FROM d2d_tenant_storage_counters
+                    WHERE tenant_id = %s AND stream_name = %s
+                    """,
+                    (token.tenant_id, stream),
+                )
+                counter = cursor.fetchone()
+                if counter is None or int(counter[0]) != 0:
+                    raise ValueError("SQLite import requires zeroed tenant sequence counters")
+
+            checkpoints = {
+                "evidence": evidence_checkpoint,
+                "decision_trace": trace_checkpoint,
+            }
+            for stream, (checkpoint_sequence, checkpoint_hash) in checkpoints.items():
+                if (
+                    checkpoint_sequence < 0
+                    or len(checkpoint_hash) != 64
+                    or any(ch not in "0123456789abcdef" for ch in checkpoint_hash)
+                ):
+                    raise ValueError(f"invalid {stream} trusted checkpoint")
+                cursor.execute(
+                    """
+                    UPDATE d2d_journal_checkpoints
+                    SET checkpoint_sequence = %s, checkpoint_sha256 = %s,
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s AND stream_name = %s
+                      AND checkpoint_sequence = 0 AND checkpoint_sha256 = %s
+                    """,
+                    (checkpoint_sequence, checkpoint_hash, token.tenant_id, stream, GENESIS),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError(f"{stream} destination checkpoint is not at genesis")
+                cursor.execute(
+                    """
+                    UPDATE d2d_tenant_storage_counters
+                    SET next_sequence = %s
+                    WHERE tenant_id = %s AND stream_name = %s
+                    """,
+                    (checkpoint_sequence, token.tenant_id, stream),
+                )
+
+            for stream, records, checkpoint in (
+                ("evidence", evidence_records, evidence_checkpoint),
+                ("decision_trace", trace_records, trace_checkpoint),
+            ):
+                table, id_column = _JOURNAL_STREAMS[stream]
+                expected_sequence = checkpoint[0] + 1
+                previous_hash = checkpoint[1]
+                for sequence, record_id, payload_mapping, record_hash, previous, entry in records:
+                    payload = dict(payload_mapping)
+                    if sequence != expected_sequence:
+                        raise ValueError(f"{stream} import sequence is not contiguous")
+                    if _canonical_payload(payload)[1] != record_hash:
+                        raise ValueError(f"{stream} import record digest mismatch")
+                    if previous != previous_hash:
+                        raise ValueError(f"{stream} import previous-hash mismatch")
+                    expected_entry = _entry_digest(
+                        stream, sequence, record_id, record_hash, previous_hash
+                    )
+                    if entry != expected_entry:
+                        raise ValueError(f"{stream} import entry-hash mismatch")
+                    encoded, _ = _canonical_payload(payload)
+                    cursor.execute(
+                        f"""
+                        INSERT INTO {table} (
+                            tenant_id, sequence, {id_column}, payload, record_sha256,
+                            previous_sha256, entry_sha256
+                        ) VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s)
+                        """,
+                        (
+                            token.tenant_id, sequence, record_id, encoded,
+                            record_hash, previous, entry,
+                        ),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE d2d_tenant_storage_counters
+                        SET next_sequence = %s
+                        WHERE tenant_id = %s AND stream_name = %s
+                        """,
+                        (sequence, token.tenant_id, stream),
+                    )
+                    expected_sequence += 1
+                    previous_hash = entry
+
+            previous_history_sequence = 0
+            for sequence, evidence_id, payload_mapping, record_hash in query_history_records:
+                payload = dict(payload_mapping)
+                if sequence <= previous_history_sequence:
+                    raise ValueError("query history import sequence must be strictly increasing")
+                _validate_query_history_payload(evidence_id, payload)
+                if _canonical_payload(payload)[1] != record_hash:
+                    raise ValueError("query history import record digest mismatch")
+                encoded, _ = _canonical_payload(payload)
+                cursor.execute(
+                    """
+                    INSERT INTO d2d_query_history_records (
+                        tenant_id, sequence, evidence_id, payload, record_sha256
+                    ) VALUES (%s, %s, %s, %s::jsonb, %s)
+                    """,
+                    (token.tenant_id, sequence, evidence_id, encoded, record_hash),
+                )
+                previous_history_sequence = sequence
+
+            cursor.execute(
+                """
+                UPDATE d2d_tenant_storage_counters
+                SET next_sequence = %s
+                WHERE tenant_id = %s AND stream_name = 'query_history'
+                """,
+                (previous_history_sequence, token.tenant_id),
+            )
+            cursor.execute(
+                """
+                INSERT INTO d2d_migration_manifests (tenant_id, source_sha256, manifest)
+                VALUES (%s, %s, %s::jsonb)
+                """,
+                (token.tenant_id, source_sha256, manifest_json),
+            )
+        return True
 
     def get_record(
         self, token: FencingToken, stream: str, record_id: str
@@ -766,6 +919,34 @@ class PostgresFencedStore:
                     (token.tenant_id, max_records, token.tenant_id),
                 )
         return sequence
+
+
+def _validate_query_history_payload(
+    evidence_id: str, payload: Mapping[str, Any]
+) -> None:
+    required_fields = {
+        "question", "evidence_sequence", "schema_fingerprint",
+        "planner_reference", "created_at",
+    }
+    allowed_fields = required_fields | {"evidence_id"}
+    missing = required_fields - payload.keys()
+    unexpected = payload.keys() - allowed_fields
+    if missing:
+        raise ValueError(f"query history is missing metadata fields: {sorted(missing)}")
+    if unexpected:
+        raise ValueError(
+            f"query history cannot store non-metadata fields: {sorted(unexpected)}"
+        )
+    if payload.get("evidence_id", evidence_id) != evidence_id:
+        raise ValueError("query-history evidence ID does not match its record key")
+    if not isinstance(payload["question"], str) or not payload["question"].strip():
+        raise ValueError("query-history question must not be empty")
+    if (
+        not isinstance(payload["evidence_sequence"], int)
+        or isinstance(payload["evidence_sequence"], bool)
+        or payload["evidence_sequence"] < 1
+    ):
+        raise ValueError("query-history evidence sequence must be positive")
 
 
 def _validate_lease(lease_seconds: int) -> None:
