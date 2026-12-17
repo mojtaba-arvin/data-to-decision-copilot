@@ -5,9 +5,9 @@ import importlib
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -91,7 +91,7 @@ def test_duplicate_append_rolls_back_sequence_allocation(
 ) -> None:
     store, token, unique_violation = store_and_token
     assert store.append_evidence(token, "same-id", {"value": 1}) == 1
-    with pytest.raises(psycopg.errors.UniqueViolation):
+    with pytest.raises(unique_violation):
         store.append_evidence(token, "same-id", {"value": 2})
     assert store.append_evidence(token, "next-id", {"value": 3}) == 2
 
@@ -104,7 +104,7 @@ def test_query_history_retention_is_applied_in_the_same_transaction(
         store.append_query_history(
             token, f"evidence-{index}", {"question": f"query-{index}"}, max_records=2
         )
-    with psycopg.connect(DSN) as connection:
+    with _connect() as connection:
         rows = connection.execute(
             """
             SELECT sequence FROM d2d_query_history_records
