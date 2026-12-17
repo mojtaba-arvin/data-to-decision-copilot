@@ -243,6 +243,9 @@ def test_manifest_can_delegate_publication_to_an_outbox_boundary(tmp_path: Path)
             self.event_id: str | None = None
             self.expected_prior_head: str | None = None
 
+        def validate_target_path(self, target_path: Path) -> str:
+            return target_path.name
+
         def publish_artifact(
             self,
             source_path: Path,
