@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -55,6 +56,10 @@ def _initialize() -> None:
         DROP FUNCTION IF EXISTS apply_fenced_mutation(TEXT, UUID, BIGINT, UUID, TEXT);
         DROP FUNCTION IF EXISTS acquire_tenant_fence(TEXT, UUID, INTEGER);
         DROP FUNCTION IF EXISTS renew_tenant_fence(TEXT, UUID, BIGINT, UUID, INTEGER);
+        DROP FUNCTION IF EXISTS stage_artifact_intent(TEXT, UUID, BIGINT, UUID, TEXT, TEXT, TEXT);
+        DROP FUNCTION IF EXISTS publish_artifact_head(TEXT, UUID, BIGINT, UUID, TEXT);
+        DROP TABLE IF EXISTS artifact_outbox;
+        DROP TABLE IF EXISTS archive_head;
         DROP TABLE IF EXISTS durable_mutation;
         DROP TABLE IF EXISTS tenant_fence;
         CREATE TABLE tenant_fence (
@@ -72,6 +77,132 @@ def _initialize() -> None:
             owner_id UUID NOT NULL,
             value TEXT NOT NULL
         );
+        CREATE TABLE archive_head (
+            tenant_id TEXT PRIMARY KEY,
+            head_sha256 TEXT NOT NULL CHECK (head_sha256 ~ '^[0-9a-f]{64}$')
+        );
+        INSERT INTO archive_head (tenant_id, head_sha256)
+        VALUES ('tenant-a', repeat('0', 64));
+        CREATE TABLE artifact_outbox (
+            event_id TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            authority_epoch UUID NOT NULL,
+            generation BIGINT NOT NULL,
+            owner_id UUID NOT NULL,
+            expected_prior_head TEXT NOT NULL CHECK (expected_prior_head ~ '^[0-9a-f]{64}$'),
+            artifact_sha256 TEXT NOT NULL CHECK (artifact_sha256 ~ '^[0-9a-f]{64}$'),
+            status TEXT NOT NULL CHECK (status IN ('pending', 'published'))
+        );
+        CREATE OR REPLACE FUNCTION stage_artifact_intent(
+            p_tenant_id TEXT,
+            p_authority_epoch UUID,
+            p_generation BIGINT,
+            p_owner_id UUID,
+            p_event_id TEXT,
+            p_expected_prior_head TEXT,
+            p_artifact_sha256 TEXT
+        ) RETURNS VOID
+        LANGUAGE plpgsql
+        AS $function$
+        DECLARE
+            current_fence tenant_fence%ROWTYPE;
+            current_head TEXT;
+        BEGIN
+            SELECT fence.* INTO current_fence
+            FROM tenant_fence AS fence
+            WHERE fence.tenant_id = p_tenant_id
+            FOR UPDATE;
+            IF NOT FOUND
+               OR current_fence.authority_epoch <> p_authority_epoch
+               OR current_fence.generation <> p_generation
+               OR current_fence.owner_id <> p_owner_id
+               OR current_fence.lease_expires_at <= clock_timestamp()
+            THEN
+                RAISE EXCEPTION 'stale owner rejected';
+            END IF;
+            SELECT head.head_sha256 INTO current_head
+            FROM archive_head AS head
+            WHERE head.tenant_id = p_tenant_id
+            FOR UPDATE;
+            IF NOT FOUND OR current_head <> p_expected_prior_head THEN
+                RAISE EXCEPTION 'archive head conflict';
+            END IF;
+            INSERT INTO artifact_outbox (
+                event_id, tenant_id, authority_epoch, generation, owner_id,
+                expected_prior_head, artifact_sha256, status
+            ) VALUES (
+                p_event_id, p_tenant_id, p_authority_epoch, p_generation, p_owner_id,
+                p_expected_prior_head, p_artifact_sha256, 'pending'
+            );
+            INSERT INTO durable_mutation (
+                tenant_id, authority_epoch, generation, owner_id, value
+            ) VALUES (
+                p_tenant_id, p_authority_epoch, p_generation, p_owner_id,
+                'artifact-intent:' || p_event_id
+            );
+        END;
+        $function$;
+
+        CREATE OR REPLACE FUNCTION publish_artifact_head(
+            p_tenant_id TEXT,
+            p_authority_epoch UUID,
+            p_generation BIGINT,
+            p_owner_id UUID,
+            p_event_id TEXT
+        ) RETURNS VOID
+        LANGUAGE plpgsql
+        AS $function$
+        DECLARE
+            current_fence tenant_fence%ROWTYPE;
+            intent artifact_outbox%ROWTYPE;
+            current_head TEXT;
+        BEGIN
+            SELECT fence.* INTO current_fence
+            FROM tenant_fence AS fence
+            WHERE fence.tenant_id = p_tenant_id
+            FOR UPDATE;
+            IF NOT FOUND
+               OR current_fence.authority_epoch <> p_authority_epoch
+               OR current_fence.generation <> p_generation
+               OR current_fence.owner_id <> p_owner_id
+               OR current_fence.lease_expires_at <= clock_timestamp()
+            THEN
+                RAISE EXCEPTION 'stale owner rejected';
+            END IF;
+            SELECT outbox.* INTO intent
+            FROM artifact_outbox AS outbox
+            WHERE outbox.event_id = p_event_id
+              AND outbox.tenant_id = p_tenant_id
+            FOR UPDATE;
+            IF NOT FOUND
+               OR intent.authority_epoch <> p_authority_epoch
+               OR intent.generation <> p_generation
+               OR intent.owner_id <> p_owner_id
+            THEN
+                RAISE EXCEPTION 'outbox intent does not belong to current owner';
+            END IF;
+            SELECT head.head_sha256 INTO current_head
+            FROM archive_head AS head
+            WHERE head.tenant_id = p_tenant_id
+            FOR UPDATE;
+            IF intent.status = 'published' THEN
+                IF current_head = intent.artifact_sha256 THEN
+                    RETURN;
+                END IF;
+                RAISE EXCEPTION 'published artifact is no longer the authoritative head';
+            END IF;
+            IF current_head <> intent.expected_prior_head THEN
+                RAISE EXCEPTION 'archive head conflict';
+            END IF;
+            UPDATE archive_head AS head
+            SET head_sha256 = intent.artifact_sha256
+            WHERE head.tenant_id = p_tenant_id;
+            UPDATE artifact_outbox AS outbox
+            SET status = 'published'
+            WHERE outbox.event_id = p_event_id;
+        END;
+        $function$;
+
         CREATE OR REPLACE FUNCTION acquire_tenant_fence(
             p_tenant_id TEXT,
             p_owner_id UUID,
@@ -188,6 +319,8 @@ def _reset_fence() -> None:
     _psql(
         f"""
         TRUNCATE durable_mutation RESTART IDENTITY;
+        TRUNCATE artifact_outbox;
+        UPDATE archive_head SET head_sha256 = repeat('0', 64) WHERE tenant_id = '{TENANT_ID}';
         INSERT INTO tenant_fence (
             tenant_id, authority_epoch, generation, owner_id, lease_expires_at
         ) VALUES (
@@ -620,6 +753,158 @@ def _test_process_termination_releases_lock_and_fences_old_owner() -> None:
         raise AssertionError(f"unexpected durable rows after process termination: {rows}")
 
 
+def _test_outbox_publication_crash_and_stale_owner() -> None:
+    _reset_fence()
+    genesis = "0" * 64
+    with tempfile.TemporaryDirectory(prefix="d2d-pg-outbox-") as directory:
+        root = Path(directory)
+
+        committed_artifact = root / "committed-before-publish.bin"
+        committed_artifact.write_bytes(b"immutable-artifact-after-outbox-commit")
+        committed_digest = hashlib.sha256(committed_artifact.read_bytes()).hexdigest()
+        _psql(
+            f"""
+            SELECT stage_artifact_intent(
+                '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}',
+                'event-after-commit-before-publish', '{genesis}', '{committed_digest}'
+            );
+            """,
+            app_name="outbox-stage-before-crash",
+        )
+        pending = _psql(
+            "SELECT status FROM artifact_outbox "
+            "WHERE event_id = 'event-after-commit-before-publish'"
+        ).stdout.strip()
+        head_before_recovery = _psql(
+            f"SELECT head_sha256 FROM archive_head WHERE tenant_id = '{TENANT_ID}'"
+        ).stdout.strip()
+        if pending != "pending" or head_before_recovery != genesis:
+            raise AssertionError("committed outbox event was not left pending after simulated publisher crash")
+
+        _psql(
+            f"""
+            SELECT publish_artifact_head(
+                '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}',
+                'event-after-commit-before-publish'
+            );
+            """,
+            app_name="outbox-recovery-worker",
+        )
+        _psql(
+            f"""
+            SELECT publish_artifact_head(
+                '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}',
+                'event-after-commit-before-publish'
+            );
+            """,
+            app_name="outbox-duplicate-delivery",
+        )
+        recovered_head = _psql(
+            f"SELECT head_sha256 FROM archive_head WHERE tenant_id = '{TENANT_ID}'"
+        ).stdout.strip()
+        recovered_status = _psql(
+            "SELECT status FROM artifact_outbox "
+            "WHERE event_id = 'event-after-commit-before-publish'"
+        ).stdout.strip()
+        if recovered_head != committed_digest or recovered_status != "published":
+            raise AssertionError("outbox recovery did not publish the exact immutable artifact idempotently")
+
+        orphaned_artifact = root / "artifact-before-transaction-rollback.bin"
+        orphaned_artifact.write_bytes(b"artifact-staged-before-outbox-rollback")
+        orphaned_digest = hashlib.sha256(orphaned_artifact.read_bytes()).hexdigest()
+        _psql(
+            f"""
+            BEGIN;
+            SELECT stage_artifact_intent(
+                '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}',
+                'event-rolled-back-before-outbox-commit', '{committed_digest}', '{orphaned_digest}'
+            );
+            ROLLBACK;
+            """,
+            app_name="outbox-stage-then-rollback",
+        )
+        orphan_count = _psql(
+            "SELECT count(*) FROM artifact_outbox "
+            "WHERE event_id = 'event-rolled-back-before-outbox-commit'"
+        ).stdout.strip()
+        orphan_mutation_count = _psql(
+            "SELECT count(*) FROM durable_mutation "
+            "WHERE value = 'artifact-intent:event-rolled-back-before-outbox-commit'"
+        ).stdout.strip()
+        head_after_rollback = _psql(
+            f"SELECT head_sha256 FROM archive_head WHERE tenant_id = '{TENANT_ID}'"
+        ).stdout.strip()
+        if (
+            not orphaned_artifact.is_file()
+            or orphan_count != "0"
+            or orphan_mutation_count != "0"
+            or head_after_rollback != committed_digest
+        ):
+            raise AssertionError("rolled-back outbox transaction exposed an uncommitted authoritative head")
+
+        stale_artifact = root / "stale-owner-artifact.bin"
+        stale_artifact.write_bytes(b"artifact-staged-by-former-owner")
+        stale_digest = hashlib.sha256(stale_artifact.read_bytes()).hexdigest()
+        _psql(
+            f"""
+            SELECT stage_artifact_intent(
+                '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}',
+                'event-from-stale-owner', '{committed_digest}', '{stale_digest}'
+            );
+            UPDATE tenant_fence
+            SET generation = 2,
+                owner_id = '{OWNER_2}',
+                lease_expires_at = clock_timestamp() + INTERVAL '5 minutes'
+            WHERE tenant_id = '{TENANT_ID}';
+            """,
+            app_name="outbox-owner-handoff",
+        )
+        stale_publish = _psql(
+            f"""
+            SELECT publish_artifact_head(
+                '{TENANT_ID}', '{EPOCH_1}', 1, '{OWNER_1}', 'event-from-stale-owner'
+            );
+            """,
+            check=False,
+            app_name="stale-outbox-publisher",
+        )
+        if stale_publish.returncode == 0 or "stale owner rejected" not in stale_publish.stderr:
+            raise AssertionError("stale publisher advanced the authoritative archive head")
+
+        stale_state = _psql(
+            "SELECT status FROM artifact_outbox WHERE event_id = 'event-from-stale-owner'"
+        ).stdout.strip()
+        head_after_stale_publish = _psql(
+            f"SELECT head_sha256 FROM archive_head WHERE tenant_id = '{TENANT_ID}'"
+        ).stdout.strip()
+        if stale_state != "pending" or head_after_stale_publish != committed_digest:
+            raise AssertionError("stale publisher changed the archive head or outbox status")
+
+        replacement_artifact = root / "replacement-owner-artifact.bin"
+        replacement_artifact.write_bytes(b"artifact-published-by-current-owner")
+        replacement_digest = hashlib.sha256(replacement_artifact.read_bytes()).hexdigest()
+        _psql(
+            f"""
+            SELECT stage_artifact_intent(
+                '{TENANT_ID}', '{EPOCH_1}', 2, '{OWNER_2}',
+                'event-from-current-owner', '{committed_digest}', '{replacement_digest}'
+            );
+            SELECT publish_artifact_head(
+                '{TENANT_ID}', '{EPOCH_1}', 2, '{OWNER_2}', 'event-from-current-owner'
+            );
+            """,
+            app_name="current-owner-outbox-publisher",
+        )
+        final_head = _psql(
+            f"SELECT head_sha256 FROM archive_head WHERE tenant_id = '{TENANT_ID}'"
+        ).stdout.strip()
+        final_status = _psql(
+            "SELECT status FROM artifact_outbox WHERE event_id = 'event-from-current-owner'"
+        ).stdout.strip()
+        if final_head != replacement_digest or final_status != "published":
+            raise AssertionError("current owner did not publish the next authoritative archive head")
+
+
 def main() -> int:
     if len(sys.argv) == 4 and sys.argv[1] == "--stale-writer":
         return _stale_writer(Path(sys.argv[2]), Path(sys.argv[3]))
@@ -629,10 +914,12 @@ def main() -> int:
     _test_authority_epoch_and_database_time()
     _test_generation_monotonicity_and_lease_renewal()
     _test_process_termination_releases_lock_and_fences_old_owner()
+    _test_outbox_publication_crash_and_stale_owner()
     print("PostgreSQL fencing prototype: PASS")
     print(
         "Verified: stale-owner rejection, row-lock serialization, authority-epoch rejection, "
-        "database-time lease expiry, monotonic acquisition, lease renewal, and process-death handoff."
+        "database-time lease expiry, monotonic acquisition, lease renewal, process-death handoff, "
+        "and outbox crash recovery/idempotent publication/stale-publisher rejection."
     )
     print(
         "Boundary: test-only transaction prototype; "
