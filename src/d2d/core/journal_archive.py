@@ -97,6 +97,14 @@ def _seal_immutable_file(path: Path) -> None:
         os.close(file_fd)
 
 
+def _fsync_directory(path: Path) -> None:
+    directory_fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def publish_immutable_artifact(
     source_path: str | Path,
     target_path: str | Path,
@@ -127,6 +135,7 @@ def publish_immutable_artifact(
         if target.is_symlink() or not target.is_file() or _file_sha256(target) != expected_sha256:
             raise FileExistsError("immutable artifact destination contains different content")
         _seal_immutable_file(target)
+        _fsync_directory(target.parent)
         return False
     try:
         os.link(source, target)
@@ -136,14 +145,10 @@ def publish_immutable_artifact(
                 "immutable artifact destination contains different content"
             ) from exc
         _seal_immutable_file(target)
+        _fsync_directory(target.parent)
         return False
     _seal_immutable_file(target)
-    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    directory_fd = os.open(target.parent, directory_flags)
-    try:
-        os.fsync(directory_fd)
-    finally:
-        os.close(directory_fd)
+    _fsync_directory(target.parent)
     return True
 
 
