@@ -65,6 +65,7 @@ packages = ["src/d2d"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "src/d2d/web/index.html" = "d2d/web/index.html"
+"src/d2d/storage/postgres_schema.sql" = "d2d/storage/postgres_schema.sql"
 
 [tool.hatch.build.targets.sdist]
 only-include = [
@@ -78,6 +79,7 @@ only-include = [
 
 [tool.hatch.build.targets.sdist.force-include]
 "src/d2d/web/index.html" = "src/d2d/web/index.html"
+"src/d2d/storage/postgres_schema.sql" = "src/d2d/storage/postgres_schema.sql"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
