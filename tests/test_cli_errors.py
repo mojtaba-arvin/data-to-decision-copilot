@@ -124,3 +124,85 @@ def test_cli_journal_verify_reports_full_chain_summary(
         "traces_evidence_checked": 3,
     }
     assert output.err == ""
+
+
+def test_cli_postgres_profile_reads_dsn_from_environment_and_passes_tenant(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import d2d.cli
+
+    class SuccessfulService:
+        closed = False
+
+        async def query(self, question: str) -> dict[str, object]:
+            return {"question": question}
+
+        def close(self) -> None:
+            self.closed = True
+
+    service = SuccessfulService()
+    captured: dict[str, object] = {}
+
+    def fake_build_service(**kwargs: object) -> CopilotService:
+        captured.update(kwargs)
+        return cast(CopilotService, service)
+
+    monkeypatch.setattr(d2d.cli, "build_service", fake_build_service)
+    monkeypatch.setenv("D2D_POSTGRES_DSN", "postgresql://private.example/d2d")
+
+    exit_code = main(
+        [
+            "query",
+            "--catalog",
+            "catalog.duckdb",
+            "--question",
+            "count rows",
+            "--storage-backend",
+            "postgres",
+            "--postgres-tenant-id",
+            "tenant-a",
+        ]
+    )
+
+    output = capsys.readouterr()
+    assert exit_code == 0
+    assert json.loads(output.out) == {"question": "count rows"}
+    assert "postgresql://private.example/d2d" not in output.out
+    assert captured["storage_backend"] == "postgres"
+    assert captured["postgres_dsn"] == "postgresql://private.example/d2d"
+    assert captured["postgres_tenant_id"] == "tenant-a"
+    assert captured["postgres_lease_seconds"] == 30
+    assert service.closed is True
+
+
+def test_cli_postgres_profile_fails_closed_when_dsn_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import d2d.cli
+
+    called = False
+
+    def fake_build_service(**kwargs: object) -> CopilotService:
+        nonlocal called
+        called = True
+        raise AssertionError("SQLite fallback must not be attempted")
+
+    monkeypatch.setattr(d2d.cli, "build_service", fake_build_service)
+    monkeypatch.delenv("D2D_POSTGRES_DSN", raising=False)
+
+    with pytest.raises(ValueError, match="D2D_POSTGRES_DSN"):
+        main(
+            [
+                "query",
+                "--catalog",
+                "catalog.duckdb",
+                "--question",
+                "count rows",
+                "--storage-backend",
+                "postgres",
+                "--postgres-tenant-id",
+                "tenant-a",
+            ]
+        )
+
+    assert called is False
