@@ -31,7 +31,7 @@ No candidate currently meets the complete end-to-end requirements with the exist
 
 | Mutation family | Current durable target | Required fence point |
 |---|---|---|
-| Catalog mutation / metadata publication | DuckDB catalog and provenance sidecar | same transaction or a storage gateway that rejects stale generation before commit |
+| Catalog mutation / metadata publication | No application-owned catalog-row mutation in the current serving runtime; persistent user-owned DuckDB catalogs are opened read-only. Full-runtime backup uses a writable DuckDB connection only for CHECKPOINT while the service is stopped. | Keep user catalogs read-only. If application-owned catalog metadata or a derived projection is introduced, route that new write path through the authoritative transaction and record its projection watermark. |
 | Evidence append | Evidence SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
 | DecisionTrace append | DecisionTrace SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
 | Query-history update | History SQLite journal | Same SQLite write transaction must compare and advance accepted generation |
@@ -41,12 +41,13 @@ No candidate currently meets the complete end-to-end requirements with the exist
 | Archive publication | Local archive tree / optional remote object store | Fence must cover immutable object creation and authoritative head publication |
 | Recovery | Journal heads, provenance, and recovery metadata | Recovery must reject a stale generation and must never roll authority state backward |
 
-A fence check performed only in TenantServicePool, REST middleware, or a background lease-renewal task is insufficient. Every row above needs a durable enforcement point.
+A fence check performed only in TenantServicePool, REST middleware, or a background lease-renewal task is insufficient. Every mutable row above needs a durable enforcement point. The current source-level call sites and existing transaction/publication boundaries are mapped in the [concrete mutation-path inventory](fencing-mutation-path-inventory.md).
 
 ## Implementation sequence
 
 - [x] Preserve the single-process-per-tenant-root restriction and same-host owner lock.
 - [x] Inventory the durable mutation families and state the atomic enforcement requirement.
+- [x] Map concrete runtime entry points and current transaction/publication boundaries at the reviewed main SHA.
 - [ ] Choose the write-enforcement architecture before choosing a lease provider.
 - [ ] Define a versioned token/owner/authority-epoch contract and crash-safe generation persistence.
 - [ ] Implement enforcement in every durable adapter or route all writes through one qualified mutation gateway.
