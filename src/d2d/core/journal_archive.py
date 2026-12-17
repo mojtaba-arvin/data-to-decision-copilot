@@ -48,6 +48,8 @@ class VerificationResult(Protocol):
 
 
 class ArtifactOutboxPublisher(Protocol):
+    def validate_target_path(self, target_path: Path) -> str: ...
+
     def publish_artifact(
         self,
         source_path: Path,
@@ -215,6 +217,8 @@ def create_archive_manifest(
         raise ValueError("archive snapshot and manifest paths must not be symlinks")
     database = supplied_database.resolve()
     target = supplied_target.resolve()
+    if outbox_publisher is not None:
+        outbox_publisher.validate_target_path(supplied_target)
     if database == target:
         raise ValueError("manifest destination must differ from the database")
     if outbox_publisher is None:
@@ -261,7 +265,7 @@ def create_archive_manifest(
         else:
             outbox_publisher.publish_artifact(
                 temporary,
-                target,
+                supplied_target,
                 event_id=cast(str, event_id),
                 expected_prior_head=cast(str, expected_prior_head),
             )
