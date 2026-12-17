@@ -97,9 +97,13 @@ def publish_immutable_artifact(
     Returns True when a new link is created and False when the exact artifact was
     already published. A different file at the destination is never overwritten.
     """
-    source = Path(source_path).resolve()
-    target = Path(target_path).resolve()
-    if source == target or source.is_symlink() or not source.is_file():
+    supplied_source = Path(source_path)
+    supplied_target = Path(target_path)
+    if supplied_source.is_symlink() or supplied_target.is_symlink():
+        raise ValueError("immutable artifact paths must not be symlinks")
+    source = supplied_source.resolve()
+    target = supplied_target.resolve()
+    if source == target or not source.is_file():
         raise ValueError("immutable artifact source must be a distinct regular file")
     if len(expected_sha256) != 64 or any(
         character not in "0123456789abcdef" for character in expected_sha256
@@ -205,8 +209,12 @@ def create_archive_manifest(
     durable intent and authoritative head transition govern publication. The caller
     is responsible for creating the snapshot through SQLite's online backup API.
     """
-    database = Path(database_path).resolve()
-    target = Path(manifest_path).resolve()
+    supplied_database = Path(database_path)
+    supplied_target = Path(manifest_path)
+    if supplied_database.is_symlink() or supplied_target.is_symlink():
+        raise ValueError("archive snapshot and manifest paths must not be symlinks")
+    database = supplied_database.resolve()
+    target = supplied_target.resolve()
     if database == target:
         raise ValueError("manifest destination must differ from the database")
     if outbox_publisher is None:
