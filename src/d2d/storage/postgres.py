@@ -95,17 +95,16 @@ class PostgresFencedStore:
         )
         connection = self._connect()
         try:
-            with connection.transaction():
-                with connection.cursor() as cursor:
-                    cursor.execute(schema)
-                    cursor.execute(
-                        "SELECT version FROM d2d_schema_migrations ORDER BY version"
+            with connection.transaction(), connection.cursor() as cursor:
+                cursor.execute(schema)
+                cursor.execute(
+                    "SELECT version FROM d2d_schema_migrations ORDER BY version"
+                )
+                versions = [int(row[0]) for row in cursor.fetchall()]
+                if versions != [1]:
+                    raise RuntimeError(
+                        f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
-                    versions = [int(row[0]) for row in cursor.fetchall()]
-                    if versions != [1]:
-                        raise RuntimeError(
-                            f"unsupported PostgreSQL storage schema versions: {versions}"
-                        )
         finally:
             connection.close()
 
@@ -123,23 +122,22 @@ class PostgresFencedStore:
             raise ValueError("tenant_id must not be empty")
         connection = self._connect()
         try:
-            with connection.transaction():
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        INSERT INTO d2d_tenant_fence (
-                            tenant_id, token_version, authority_epoch, generation,
-                            owner_id, lease_expires_at
-                        )
-                        VALUES (%s, 1, %s, 1, %s,
-                                clock_timestamp() + (%s * INTERVAL '1 second'))
-                        RETURNING tenant_id, authority_epoch, generation, owner_id
-                        """,
-                        (tenant_id, authority_epoch, owner_id, lease_seconds),
+            with connection.transaction(), connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO d2d_tenant_fence (
+                        tenant_id, token_version, authority_epoch, generation,
+                        owner_id, lease_expires_at
                     )
-                    row = cursor.fetchone()
-                    if row is None:
-                        raise RuntimeError("tenant authority initialization returned no row")
+                    VALUES (%s, 1, %s, 1, %s,
+                            clock_timestamp() + (%s * INTERVAL '1 second'))
+                    RETURNING tenant_id, authority_epoch, generation, owner_id
+                    """,
+                    (tenant_id, authority_epoch, owner_id, lease_seconds),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise RuntimeError("tenant authority initialization returned no row")
             return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
         finally:
             connection.close()
@@ -155,45 +153,44 @@ class PostgresFencedStore:
         _validate_lease(lease_seconds)
         connection = self._connect()
         try:
-            with connection.transaction():
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        SELECT authority_epoch, generation
-                        FROM d2d_tenant_fence
-                        WHERE tenant_id = %s
-                        FOR UPDATE
-                        """,
-                        (tenant_id,),
-                    )
-                    row = cursor.fetchone()
-                    if row is None:
-                        raise KeyError(f"tenant authority is not initialized: {tenant_id}")
-                    cursor.execute(
-                        """
-                        SELECT lease_expires_at <= clock_timestamp()
-                        FROM d2d_tenant_fence WHERE tenant_id = %s
-                        """,
-                        (tenant_id,),
-                    )
-                    expired = cursor.fetchone()
-                    if expired is None or not bool(expired[0]):
-                        raise StaleOwnerError("tenant lease is still active")
-                    cursor.execute(
-                        """
-                        UPDATE d2d_tenant_fence
-                        SET generation = generation + 1,
-                            owner_id = %s,
-                            lease_expires_at = clock_timestamp() + (%s * INTERVAL '1 second'),
-                            updated_at = clock_timestamp()
-                        WHERE tenant_id = %s
-                        RETURNING tenant_id, authority_epoch, generation, owner_id
-                        """,
-                        (owner_id, lease_seconds, tenant_id),
-                    )
-                    updated = cursor.fetchone()
-                    if updated is None:
-                        raise RuntimeError("fence acquisition did not update the tenant")
+            with connection.transaction(), connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT authority_epoch, generation
+                    FROM d2d_tenant_fence
+                    WHERE tenant_id = %s
+                    FOR UPDATE
+                    """,
+                    (tenant_id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    raise KeyError(f"tenant authority is not initialized: {tenant_id}")
+                cursor.execute(
+                    """
+                    SELECT lease_expires_at <= clock_timestamp()
+                    FROM d2d_tenant_fence WHERE tenant_id = %s
+                    """,
+                    (tenant_id,),
+                )
+                expired = cursor.fetchone()
+                if expired is None or not bool(expired[0]):
+                    raise StaleOwnerError("tenant lease is still active")
+                cursor.execute(
+                    """
+                    UPDATE d2d_tenant_fence
+                    SET generation = generation + 1,
+                        owner_id = %s,
+                        lease_expires_at = clock_timestamp() + (%s * INTERVAL '1 second'),
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s
+                    RETURNING tenant_id, authority_epoch, generation, owner_id
+                    """,
+                    (owner_id, lease_seconds, tenant_id),
+                )
+                updated = cursor.fetchone()
+                if updated is None:
+                    raise RuntimeError("fence acquisition did not update the tenant")
             return FencingToken(str(updated[0]), updated[1], int(updated[2]), updated[3])
         finally:
             connection.close()
@@ -222,42 +219,41 @@ class PostgresFencedStore:
         """Yield a cursor while the exact tenant fence row remains locked through commit."""
         connection = self._connect()
         try:
-            with connection.transaction():
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        SELECT token_version, authority_epoch, generation, owner_id
-                        FROM d2d_tenant_fence
-                        WHERE tenant_id = %s
-                        FOR UPDATE
-                        """,
-                        (token.tenant_id,),
+            with connection.transaction(), connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT token_version, authority_epoch, generation, owner_id
+                    FROM d2d_tenant_fence
+                    WHERE tenant_id = %s
+                    FOR UPDATE
+                    """,
+                    (token.tenant_id,),
+                )
+                row = cursor.fetchone()
+                expected = (
+                    token.token_version,
+                    token.authority_epoch,
+                    token.generation,
+                    token.owner_id,
+                )
+                cursor.execute(
+                    """
+                    SELECT lease_expires_at > clock_timestamp()
+                    FROM d2d_tenant_fence WHERE tenant_id = %s
+                    """,
+                    (token.tenant_id,),
+                )
+                lease_row = cursor.fetchone()
+                if (
+                    row is None
+                    or tuple(row) != expected
+                    or lease_row is None
+                    or not bool(lease_row[0])
+                ):
+                    raise StaleOwnerError(
+                        "tenant owner token is stale, expired, or belongs to another authority epoch"
                     )
-                    row = cursor.fetchone()
-                    expected = (
-                        token.token_version,
-                        token.authority_epoch,
-                        token.generation,
-                        token.owner_id,
-                    )
-                    cursor.execute(
-                        """
-                        SELECT lease_expires_at > clock_timestamp()
-                        FROM d2d_tenant_fence WHERE tenant_id = %s
-                        """,
-                        (token.tenant_id,),
-                    )
-                    lease_row = cursor.fetchone()
-                    if (
-                        row is None
-                        or tuple(row) != expected
-                        or lease_row is None
-                        or not bool(lease_row[0])
-                    ):
-                        raise StaleOwnerError(
-                            "tenant owner token is stale, expired, or belongs to another authority epoch"
-                        )
-                    yield cursor
+                yield cursor
         finally:
             connection.close()
 
