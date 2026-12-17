@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from d2d.protocols import AdapterCapabilities
+from d2d.validation import validate_postgres_lease_seconds
 
 if TYPE_CHECKING:
     from d2d.application import CopilotService
@@ -486,7 +487,6 @@ class TenantServicePool:
                 return self._services[key]
             paths = self._registry.resolve(key)
             from d2d.application import build_service
-from d2d.validation import validate_postgres_lease_seconds
 
             service = build_service(
                 catalog_path=str(paths.catalog),
