@@ -27,6 +27,7 @@ was required.
 ### Added
 - Explicit opt-in PostgreSQL runtime profile for Evidence, DecisionTrace, and Query History through the service builder, CLI query/schema commands, and the authenticated REST tenant pool.
 - Server-side DSN environment-variable selection, trusted tenant-ID binding, fail-closed startup, lease lifecycle management, and redacted PostgreSQL storage errors.
+- Exact SQLite import-manifest/source-digest verification before switching tenants to the PostgreSQL profile; incomplete or post-import-modified local sources fail closed.
 
 ### Changed
 - Embedded DuckDB + SQLite remains the default. PostgreSQL runtime support is not included in the published 0.1.0 wheel and does not authorize multi-replica/active-active deployment.
