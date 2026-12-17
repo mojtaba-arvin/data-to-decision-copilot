@@ -77,11 +77,15 @@ d2d serve --identity-file ./identities.json \
 
 The tenant ID is resolved from the protected resource registry after authenticated Engine context selection. Do not send tenant IDs, owner IDs, authority epochs, or generations in request bodies. Owner identity and initial authority epoch are generated server-side. The pool keeps its local process-owner lock, and the PostgreSQL lease independently rejects a second active owner. A clean shutdown stops lease renewal; the lease remains valid until expiry, so a replacement process may need to wait up to the configured lease duration before acquiring it.
 
-This profile fences only Evidence, DecisionTrace, and Query History. The DuckDB source catalog remains read-only and local; archive publication, paired rotation, backup, restore, and authority recovery are not yet coordinated by PostgreSQL. Do not use the SQLite recovery/rotation commands as PostgreSQL backup or recovery procedures. Multi-replica/active-active remains disabled pending #276 and follow-up gates #449-#451. The standalone MCP host is intentionally unsupported until it has a trusted tenant-pool lifecycle.
+This profile fences only Evidence, DecisionTrace, and Query History. The DuckDB source catalog remains read-only and local; archive publication, paired rotation, backup, restore, and authority recovery are not yet coordinated by PostgreSQL. Do not use the SQLite recovery/rotation commands as PostgreSQL backup or recovery procedures.
+
+Before switching a tenant with existing SQLite files, run the verified import. At startup, if any of the three SQLite source databases or sidecars exists, all three must exist and their current snapshot digests must match the sole verified migration manifest stored for that tenant in PostgreSQL. Missing manifests, partial source sets, or any post-import SQLite write make startup fail closed. A new tenant with no SQLite source files may initialize an empty PostgreSQL profile. After a verified import, all three source files may be moved or removed together once separately archived.
+
+Multi-replica/active-active remains disabled pending #276 and follow-up gates #449-#451. The standalone MCP host is intentionally unsupported until it has a trusted tenant-pool lifecycle.
 
 ## Runtime injection
 
-The factory returns one tenant's three adapters and lease keeper. Keep the returned object alive for the lifetime of the service and close it during shutdown:
+The factory returns one tenant's three adapters and lease keeper. For a manually assembled service, keep the returned object alive and close it during shutdown. The built-in `build_service(storage_backend="postgres", ...)` path retains the lease keeper through the history adapter's close callback and closes it with the service:
 
 ```python
 from d2d.storage import create_postgres_storage_adapters
