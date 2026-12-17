@@ -716,9 +716,6 @@ class PostgresFencedStore:
             if existing is not None:
                 same_identity = (
                     str(existing[0]) == token.tenant_id
-                    and existing[1] == token.authority_epoch
-                    and int(existing[2]) == token.generation
-                    and existing[3] == token.owner_id
                     and str(existing[4]) == expected_prior_head
                     and str(existing[5]) == artifact_sha256
                     and str(existing[6]) == artifact_key
