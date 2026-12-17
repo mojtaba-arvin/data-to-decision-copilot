@@ -22,6 +22,17 @@ configuration, and GitHub Release creation uses the scoped repository
 `GITHUB_TOKEN`. No additional reviewer Environment or separate Release App
 was required.
 
+## [Unreleased]
+
+### Added
+- Explicit opt-in PostgreSQL runtime profile for Evidence, DecisionTrace, and Query History through the service builder, CLI query/schema commands, and the authenticated REST tenant pool.
+- Server-side DSN environment-variable selection, trusted tenant-ID binding, fail-closed startup, lease lifecycle management, and redacted PostgreSQL storage errors.
+
+### Changed
+- Embedded DuckDB + SQLite remains the default. PostgreSQL runtime support is not included in the published 0.1.0 wheel and does not authorize multi-replica/active-active deployment.
+- PostgreSQL REST serving requires the protected tenant resource map and identity registry; the standalone MCP host remains on the embedded profile.
+- PostgreSQL-backed archive publication, paired rotation, backup/restore, authority recovery, and failover remain separately gated by #276 and #449-#451.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added
