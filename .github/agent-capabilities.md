@@ -69,7 +69,7 @@ Do not add prose, Markdown fences, shell commands, URLs, actor IDs, or extra fie
 ## Current central capability examples
 
 - GH-001 workflow dispatch: exact allowlisted workflow path, typed inputs, Actions:write on the exact target installation, and exact run read-back.
-- GH-005 guarded branch deletion: exact ref and expected SHA; rejects default/protected branches, active ruleset matches, and open PR references; verifies ref absence.
+- GH-005 guarded branch deletion: `rest.refs.delete` requires Contents:write, Administration:read, Pull requests:read, Issues:read, and Actions:read. Provide every required field: `ref` under `heads/`, full `expected_sha` (the expected SHA), full `expected_default_branch_sha`, `lifecycle_disposition` (`DELETE` or explicit `DISCARD`), `lifecycle_evidence` identifying the reviewed ref/SHA and reason, and `confirm_no_linked_issue_work: true`. The Gateway revalidates both SHAs, checks default/protected status, active rulesets, open PR references, linked Issue work, and active workflows, then verifies ref absence. For a superseded branch replayed through a different merged PR, the request may include `replacement_pr_number`; Gateway verifies that PR is merged into the current default branch and that every branch-specific changed path matches its merge tree by type, mode, and blob SHA. For a superseded branch, `replacement_pr_number` may prove that all changed paths were replayed and merged in a separate PR. For unique tree content not proven preserved, `DELETE` requires the paired optional `archive_tag` and `expected_archive_tag_sha` proof; explicit `lifecycle_disposition=DISCARD` instead requires `confirm_unique_content_discard: true` and returns discarded paths. Never combine archive proof with `DISCARD`. GitHub's delete-ref endpoint has no atomic compare-and-delete; SHA checks are preconditions, not an atomic server-side guard.
 - GH-006 repository label definitions: list/create/update/delete through the Gateway with Issues:read/write; distinct from applying/removing an existing Issue/PR label.
 - GH-012 repository metadata: `rest.repository.metadata.get/update` for Description, complete Topics list, and boolean `is_template`; template flag is live E2E verified.
 - GH-014 governance: repository rulesets only; Administration:write; no arbitrary repository settings or Organization/Enterprise governance.
@@ -80,8 +80,10 @@ The Gateway mints a short-lived, least-privilege App installation token for the 
 
 ### GH-019 — Repository Environment lifecycle
 
-- Supported operations are only `rest.environments.list`, `rest.environments.get`, and `rest.environments.delete`; there is no Environment create/update operation.
+- Supported operations are typed `rest.environments.list`, `rest.environments.get`, `rest.environments.create`, `rest.environments.update`, and guarded `rest.environments.delete`.
 - List/get require Actions: read and return metadata plus visible protection configuration only. Secret and variable values are never read or returned.
+- Create/update require Actions: read and target-scoped Administration: write. Inputs are bounded reviewer, wait-timer, self-review, bypass, deployment-policy, and branch/tag-pattern fields; update additionally requires exact `updated_at`, visible-configuration SHA-256, and expected policy-name preconditions.
+- Branch/tag types are submitted explicitly. GitHub's policy-list response may expose only IDs and names; when type is omitted on read-back, report it as unverified and do not claim full verification.
 - Delete requires Actions: read, Administration: write, Deployments: read, and Contents: read on the exact target repository installation.
 - Before deletion, inspect the Environment and supply its exact `updated_at` and `config_sha256`, plus both explicit confirmations: `confirm_delete_protection_rules: true` and `confirm_delete_environment_secrets: true`.
 - Deletion removes the Environment, protection rules, deployment-branch restrictions, and all Environment secrets/variables. Never use it to remove an active approval gate; migrate and verify the replacement boundary first.
@@ -142,3 +144,11 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Result:** require top-level `status: ok` and `data.qualification.status: GATEWAY_INSTANCE_QUALIFIED`; compare the returned Gateway ID/SHA/Skill version, App ID, target ID, installation ID, and explicit permission map. Every failure or mismatch stops the parent flow.
 - **Safety:** GET-only; no target Issue, ref, commit, PR, workflow run, settings, or merge is created. A public Gateway qualifies public targets only; private/internal/unknown targets require an explicitly configured private Gateway and never fall back to a public Inbox.
 - **Boundary:** qualification is not authorization for a later mutation. The parent still applies its own policy and obtains explicit user intent for high-impact actions.
+
+
+### GH-025 — fixed process-pause flag
+
+- **Operations:** `repository.process_pause.get` and `repository.process_pause.set` through the configured Gateway Inbox.
+- **Fixed scope:** only the non-secret `NEW_WORK_PAUSED` boolean; no caller-supplied variable names, arbitrary values, variable listing, or secret access.
+- **Permissions:** Actions:read for get; Actions:write for high-risk set, with explicit owner intent and Gateway manual review.
+- **Verification:** require minimized boolean read-back; do not treat dispatch acceptance as variable-update success.
