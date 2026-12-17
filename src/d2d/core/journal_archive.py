@@ -120,9 +120,11 @@ def publish_immutable_artifact(
         return False
     try:
         os.link(source, target)
-    except FileExistsError:
+    except FileExistsError as exc:
         if target.is_symlink() or not target.is_file() or _file_sha256(target) != expected_sha256:
-            raise FileExistsError("immutable artifact destination contains different content")
+            raise FileExistsError(
+                "immutable artifact destination contains different content"
+            ) from exc
         return False
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     directory_fd = os.open(target.parent, directory_flags)
