@@ -9,11 +9,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-import d2d.core.decision_trace_store as trace_store
-import d2d.core.evidence_store as evidence_store
+import d2d.core.decision_trace_store as trace_store_module
+import d2d.core.evidence_store as evidence_store_module
 from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
 from d2d.query_history import QUERY_HISTORY_SCHEMA_VERSION, verify_history_database
-from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore, _canonical_payload
+from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore, canonical_payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,9 +61,9 @@ def _read_journal(
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
         checkpoint = (
-            evidence_store.read_evidence_checkpoint(connection)
+            evidence_store_module.read_evidence_checkpoint(connection)
             if kind == "evidence"
-            else trace_store.read_trace_checkpoint(connection)
+            else trace_store_module.read_trace_checkpoint(connection)
         )
         rows = connection.execute(
             f"""
@@ -129,7 +129,7 @@ def _read_query_history(
                 int(row["sequence"]),
                 evidence_id,
                 payload,
-                _canonical_payload(payload)[1],
+                canonical_payload(payload)[1],
             )
         )
     return records, next_sequence
@@ -174,12 +174,12 @@ def migrate_sqlite_journals_to_postgres(
     from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
     from d2d.core.evidence_store import SQLiteEvidenceStore
 
-    evidence_store = SQLiteEvidenceStore(evidence_path, trusted_checkpoint=evidence_checkpoint)
-    trace_store = SQLiteDecisionTraceStore(trace_path, trusted_checkpoint=trace_checkpoint)
-    evidence_report = evidence_store.verify()
+    sqlite_evidence_store = SQLiteEvidenceStore(evidence_path, trusted_checkpoint=evidence_checkpoint)
+    sqlite_trace_store = SQLiteDecisionTraceStore(trace_path, trusted_checkpoint=trace_checkpoint)
+    evidence_report = sqlite_evidence_store.verify()
     if not evidence_report.valid:
         raise ValueError(f"Evidence snapshot verification failed: {evidence_report.error}")
-    trace_report = trace_store.verify(evidence_store=evidence_store)
+    trace_report = sqlite_trace_store.verify(evidence_store=sqlite_evidence_store)
     if not trace_report.valid:
         raise ValueError(f"DecisionTrace snapshot verification failed: {trace_report.error}")
 
@@ -209,15 +209,15 @@ def migrate_sqlite_journals_to_postgres(
         if (observed[1], observed[2], observed[3]) != expected:
             raise RuntimeError("SQLite migration source changed during verification")
 
-    source_document = {
+    source_document: dict[str, Any] = {
         "evidence_sha256": evidence_sha,
         "evidence_bytes": evidence_bytes,
         "trace_sha256": trace_sha,
         "trace_bytes": trace_bytes,
         "query_history_sha256": history_sha,
         "query_history_bytes": history_bytes,
-        "evidence_schema_version": evidence_store.SCHEMA_VERSION,
-        "trace_schema_version": trace_store.SCHEMA_VERSION,
+        "evidence_schema_version": evidence_store_module.SCHEMA_VERSION,
+        "trace_schema_version": trace_store_module.SCHEMA_VERSION,
         "query_history_schema_version": QUERY_HISTORY_SCHEMA_VERSION,
         "evidence_checkpoint": {
             "sequence": evidence_checkpoint[0],
@@ -234,7 +234,7 @@ def migrate_sqlite_journals_to_postgres(
         "query_history_max_records": max_history_records,
     }
     source_sha256 = _canonical_payload(source_document)[1]
-    manifest = {
+    manifest: dict[str, Any] = {
         "format_version": 1,
         "source_sha256": source_sha256,
         "source": source_document,
