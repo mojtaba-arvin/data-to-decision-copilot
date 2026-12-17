@@ -1503,9 +1503,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if type(exc).__name__ == "StaleOwnerError":
                 print(json.dumps({"error": "storage_busy"}, ensure_ascii=False))
                 return 1
-            if type(exc).__module__.startswith("psycopg") or (
-                isinstance(exc, RuntimeError)
-                and "PostgreSQL storage requires psycopg" in str(exc)
+            if type(exc).__module__.startswith("psycopg") or isinstance(
+                exc, (RuntimeError, ValueError)
             ):
                 print(json.dumps({"error": "storage_unavailable"}, ensure_ascii=False))
                 return 1
