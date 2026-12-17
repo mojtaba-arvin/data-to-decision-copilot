@@ -28,9 +28,9 @@ def store_and_token():
 
 
 def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(store_and_token):
-    store, token, _ = store_and_token
+    store, token, psycopg = store_and_token
     store.apply_schema()
-    with pytest.raises(psycopyg.errors.UniqueViolation):
+    with pytest.raises(psycopg.errors.UniqueViolation):
         store.initialize_tenant(
             tenant_id=token.tenant_id,
             authority_epoch=uuid4(),
