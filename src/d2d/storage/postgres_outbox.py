@@ -102,6 +102,7 @@ class FilesystemArtifactStore:
         if supplied_root.is_symlink() or not supplied_root.is_dir():
             raise ValueError("artifact storage root must be a regular directory")
         self.root = supplied_root.resolve()
+        _ensure_directory(self.root)
         self.staging_root = self.root / ".staging"
         _ensure_directory(self.staging_root)
 
@@ -124,7 +125,10 @@ class FilesystemArtifactStore:
         if not resolved.is_relative_to(event_staging.resolve()):
             raise ValueError("staged artifact path escapes its event directory")
         _reject_symlink_components(event_staging, path)
-        _ensure_directory(path.parent)
+        current = event_staging
+        for component in artifact_key.split("/")[:-1]:
+            current = current / component
+            _ensure_directory(current)
         return path
 
     def _published_path(self, tenant_id: str, artifact_key: str) -> Path:
@@ -135,7 +139,10 @@ class FilesystemArtifactStore:
         if not resolved.is_relative_to(tenant_root.resolve()):
             raise ValueError("published artifact path escapes its tenant directory")
         _reject_symlink_components(tenant_root, path)
-        _ensure_directory(path.parent)
+        current = tenant_root
+        for component in artifact_key.split("/")[:-1]:
+            current = current / component
+            _ensure_directory(current)
         return path
 
     def artifact_key_for_target(self, tenant_id: str, target_path: str | Path) -> str:
@@ -151,6 +158,10 @@ class FilesystemArtifactStore:
         except ValueError as exc:
             raise ValueError("artifact destination must be inside the tenant artifact root") from exc
         _validate_artifact_key(artifact_key)
+        current = tenant_root
+        for component in artifact_key.split("/")[:-1]:
+            current = current / component
+            _ensure_directory(current)
         return artifact_key
 
     def stage(
