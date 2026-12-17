@@ -4,7 +4,7 @@ An embeddable, evidence-first Python analytics and decision engine. Turn natural
 
 > **Current published release:** [`0.1.0` Beta on PyPI](https://pypi.org/project/data-to-decision-copilot/0.1.0/) and [GitHub Release](https://github.com/mojtaba-arvin/data-to-decision-copilot/releases/tag/v0.1.0), published 2026-12-13 from immutable tag `v0.1.0` (source commit `97f4a1173098f0b36858ec5397238f1808f896ef`). The release includes the authenticated browser/Compose host and optional remote MCP host. Publication run [#49141635315](https://github.com/mojtaba-arvin/data-to-decision-copilot/actions/runs/49141635315) built and smoke-tested wheel/sdist, generated the offline bundle and CycloneDX SBOM, independently verified attestations and negative-evidence rejection, published both PyPI files with Trusted Publishing attestations, and created the GitHub Release assets. The release's SLSA build-provenance identity records the guarded `main` workflow invocation; signed CycloneDX attestations on the distribution artifacts and offline-bundle metadata bind them to the exact `v0.1.0` tag commit. `0.0.2` remains the historical public alpha baseline. The Engine remains DuckDB-backed; PostgreSQL, multi-replica/active-active operation, and autonomous/model-generated decisions are not included.
 
-> **Install the published Beta:** `python -m pip install "data-to-decision-copilot==0.1.0"` using the [0.1.0 installation guide](docs/installation/pypi-beta.md). This release provides the public DuckDB-backed Python Engine, bounded read-only queries, evidence and trace journals, CLI, REST, local MCP tools, the optional authenticated browser host, and the optional OAuth 2.1 Streamable HTTP MCP host. The Compose reference host includes first-admin bootstrap, secure sessions, local user lifecycle, CSRF/Host/Origin checks, role authorization, resource-bound MCP tokens, server-derived tenant identity, scoped tools, and credential revocation. The supported deployment remains bounded: Python 3.13, Linux x86_64 for the offline bundle, one active process per tenant data root, no PostgreSQL backend, no multi-replica/active-active topology, and no autonomous/model-generated decision planning. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. The Linux Docker worker backend requires a trusted local Docker Engine whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. See [the Docker sandbox operations guide](docs/operations/docker-sandbox.md), [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276), and [#31/#35](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/31).
+> **Install the published Beta:** `python -m pip install "data-to-decision-copilot==0.1.0"` using the [0.1.0 installation guide](docs/installation/pypi-beta.md). This release provides the public DuckDB-backed Python Engine, bounded read-only queries, evidence and trace journals, CLI, REST, local MCP tools, the optional authenticated browser host, and the optional OAuth 2.1 Streamable HTTP MCP host. The Compose reference host includes first-admin bootstrap, secure sessions, local user lifecycle, CSRF/Host/Origin checks, role authorization, resource-bound MCP tokens, server-derived tenant identity, scoped tools, and credential revocation. The published 0.1.0 package remains bounded: Python 3.13, Linux x86_64 for the offline bundle, one active process per tenant data root, no PostgreSQL runtime profile, no multi-replica/active-active topology, and no autonomous/model-generated decision planning. The current source tree adds an opt-in PostgreSQL profile for Evidence, DecisionTrace, and Query History; it remains single-process per tenant root and does not qualify multi-replica/active-active operation. The opt-in `--isolated-worker` mode provides process separation and resource limits only; it is not an OS sandbox. The Linux Docker worker backend requires a trusted local Docker Engine whose daemon access is effectively host-root authority; it does not cover macOS/Windows Docker Desktop or imply production qualification. See [the Docker sandbox operations guide](docs/operations/docker-sandbox.md), [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276), and [#31/#35](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/31).
 
 ## Try it locally with Docker (no Git or Python required)
 
@@ -203,6 +203,48 @@ d2d query --catalog ./analytics.duckdb --provider ollama --model qwen3:8b --ques
 d2d serve --catalog ./analytics.duckdb --host 127.0.0.1 --port 8765
 d2d mcp --catalog ./analytics.duckdb
 ```
+
+
+### Optional PostgreSQL relational profile (source checkout)
+
+The published 0.1.0 wheel predates this profile. In a source checkout, install
+the optional driver only when PostgreSQL storage is selected:
+
+```bash
+python -m pip install 'psycopg[binary]>=3.2,<4'
+```
+
+Provide the connection string through the server-side `D2D_POSTGRES_DSN`
+environment variable (or select another environment-variable name with
+`--postgres-dsn-env`). Never put database credentials in CLI arguments.
+
+A one-shot query uses an explicit trusted tenant ID:
+
+```bash
+d2d query --catalog ./analytics.duckdb --storage-backend postgres \
+  --postgres-tenant-id tenant-a --question "count rows in orders"
+```
+
+For REST serving, use the protected identity registry and tenant resource map
+together so the authenticated Engine context selects the tenant and
+`TenantServicePool` enforces its local process-owner lock:
+
+```bash
+d2d serve --identity-file ./identities.json \
+  --tenant-resources ./tenants.json --storage-backend postgres
+```
+
+SQLite remains the default and is never used as a silent fallback after
+explicit PostgreSQL selection. This profile fences Evidence, DecisionTrace,
+and Query History only; DuckDB remains a local read-only source, while
+artifact publication, archive rotation, backup, restore, and authority recovery
+remain separate unfinished gates. The standalone MCP host is not supported
+with this profile. Do not enable multi-replica/active-active operation; see
+[#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276)
+and follow-up issues [#449](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/449),
+[#450](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/450), and
+[#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451).
+
 
 The CLI query command always emits JSON. Successful queries exit with status
 `0`; validation or policy rejection exits with status `2`; execution and
