@@ -165,7 +165,7 @@ def test_fenced_append_persists_all_relational_streams(
             "SELECT COUNT(*) FROM d2d_query_history_records WHERE tenant_id = %s",
             (token.tenant_id,),
         ).fetchone()[0]
-    assert evidence == ("a" * 64,)
+    assert evidence == (evidence_record.query_sha256,)
     assert trace_count == 1
     assert history_count == 1
 
