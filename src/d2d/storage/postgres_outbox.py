@@ -412,6 +412,13 @@ class PostgresArtifactOutboxPublisher:
             )
             raise ArtifactPublicationError("artifact publication remains pending for reconciliation") from exc
 
+        if not self.artifact_store.verify_published(
+            self.tenant_id, artifact_key, artifact_sha256
+        ):
+            self.store.fail_artifact_intent(
+                token, event_id=event_id, error_code="artifact_digest_mismatch"
+            )
+            raise ArtifactPublicationError("published artifact digest changed before acknowledgement")
         self.store.publish_artifact_head(token, event_id=event_id)
         event = next(
             (
@@ -503,6 +510,16 @@ class PostgresArtifactOutboxPublisher:
                     failed.append(event.event_id)
                     continue
 
+                if not self.artifact_store.verify_published(
+                    self.tenant_id, event.artifact_key, event.artifact_sha256
+                ):
+                    self.store.fail_artifact_intent(
+                        token,
+                        event_id=event.event_id,
+                        error_code="artifact_digest_mismatch",
+                    )
+                    failed.append(event.event_id)
+                    continue
                 self.store.publish_artifact_head(token, event_id=event.event_id)
                 refreshed = next(
                     (
@@ -540,7 +557,7 @@ class PostgresArtifactOutboxPublisher:
 
         refreshed_events = self.store.list_artifact_outbox(token)
         for event in refreshed_events:
-            if event.status == "published":
+            if event.status == "published" and event.artifact_key:
                 try:
                     self.artifact_store.cleanup_staged(
                         self.tenant_id,
