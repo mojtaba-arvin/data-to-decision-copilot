@@ -266,6 +266,32 @@ class FilesystemArtifactStore:
                 "published artifact key contains different bytes"
             ) from exc
 
+    def cleanup_staged(
+        self,
+        tenant_id: str,
+        event_id: str,
+        artifact_key: str,
+        *,
+        expected_sha256: str,
+    ) -> bool:
+        """Remove a staged hard-link only after the published copy is verified."""
+        staged = self.staged_path(tenant_id, event_id, artifact_key)
+        if not staged.exists():
+            return False
+        if not self.verify_staged(
+            tenant_id, event_id, artifact_key, expected_sha256
+        ) or not self.verify_published(tenant_id, artifact_key, expected_sha256):
+            return False
+        staged.unlink()
+        directory_fd = os.open(
+            staged.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        )
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        return True
+
     def scan_orphans(
         self,
         tenant_id: str,
@@ -401,6 +427,14 @@ class PostgresArtifactOutboxPublisher:
             if event is not None and event.status == "failed":
                 raise ArtifactPublicationError("artifact intent failed and requires operator attention")
             raise ArtifactPublicationError("artifact intent is pending reconciliation")
+        try:
+            self.artifact_store.cleanup_staged(
+                self.tenant_id, event_id, artifact_key,
+                expected_sha256=artifact_sha256,
+            )
+        except OSError:
+            # Publication is already committed; reconciliation will report retained staging.
+            pass
 
     def reconcile_pending(self) -> OutboxReconciliationReport:
         """Retry durable pending intents and report staged/published objects without intents."""
@@ -505,9 +539,24 @@ class PostgresArtifactOutboxPublisher:
                 pending.append(event.event_id)
 
         refreshed_events = self.store.list_artifact_outbox(token)
-        known_artifact_keys = {event.artifact_key for event in refreshed_events}
+        for event in refreshed_events:
+            if event.status == "published":
+                try:
+                    self.artifact_store.cleanup_staged(
+                        self.tenant_id,
+                        event.event_id,
+                        event.artifact_key,
+                        expected_sha256=event.artifact_sha256,
+                    )
+                except OSError:
+                    pass
+        known_artifact_keys = {
+            event.artifact_key for event in refreshed_events
+            if event.status in {"pending", "published"}
+        }
         known_staged_keys = {
             f"{event.event_id}/{event.artifact_key}" for event in refreshed_events
+            if event.status == "pending"
         }
         orphan_staged, orphan_published = self.artifact_store.scan_orphans(
             self.tenant_id,
