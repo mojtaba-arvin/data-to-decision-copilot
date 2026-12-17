@@ -23,7 +23,7 @@ def _connect() -> Any:
     if DSN is None:
         pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
     driver = importlib.import_module("psycopg")
-    connect: Callable[..., Any] = getattr(driver, "connect")
+    connect: Callable[..., Any] = driver.connect
     return connect(DSN)
 
 
@@ -41,7 +41,7 @@ def store_and_token() -> Iterator[StoreFixture]:
     token = store.initialize_tenant(
         tenant_id=tenant_id, authority_epoch=uuid4(), owner_id=uuid4(), lease_seconds=60
     )
-    yield store, token, getattr(driver, "errors").UniqueViolation
+    yield store, token, driver.errors.UniqueViolation
 
 
 def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
@@ -119,7 +119,7 @@ def test_new_generation_rejects_stale_owner_at_mutation_boundary(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
-    with psycopg.connect(DSN) as connection:
+    with _connect() as connection:
         connection.execute(
             "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
             (token.tenant_id,),
