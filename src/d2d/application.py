@@ -36,6 +36,7 @@ from d2d.protocols import (
 )
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.runtime_services import LoggingEventSink, SystemClock
+from d2d.validation import validate_postgres_lease_seconds
 
 if TYPE_CHECKING:
     from d2d.storage import PostgresStorageAdapters
@@ -446,13 +447,7 @@ def build_service(
             r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", postgres_tenant_id
         ):
             raise ValueError("PostgreSQL storage requires a valid trusted tenant ID")
-        lease_seconds_value: object = postgres_lease_seconds
-        if (
-            isinstance(lease_seconds_value, bool)
-            or not isinstance(lease_seconds_value, int)
-            or not 1 <= lease_seconds_value <= 3600
-        ):
-            raise ValueError("PostgreSQL lease seconds must be an integer between 1 and 3600")
+        postgres_lease_seconds = validate_postgres_lease_seconds(postgres_lease_seconds)
     elif postgres_dsn is not None or postgres_tenant_id is not None:
         raise ValueError("PostgreSQL DSN and tenant ID require storage_backend='postgres'")
     if isolated_worker and os.name != "posix":
