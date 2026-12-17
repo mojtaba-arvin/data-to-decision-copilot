@@ -54,7 +54,10 @@ from d2d.storage.postgres_adapters import (
     PostgresLeaseKeeper,
     PostgresQueryHistoryStore,
 )
-from d2d.storage.postgres_migration import migrate_sqlite_journals_to_postgres
+from d2d.storage.postgres_migration import (
+    migrate_sqlite_journals_to_postgres,
+    verify_postgres_runtime_sources,
+)
 
 DSN = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="D2D_TEST_POSTGRES_DSN is not configured")
@@ -865,3 +868,60 @@ def test_build_service_postgres_profile_persists_query_evidence_trace_and_histor
     assert evidence_count == 1
     assert trace_count == 1
     assert history_count == 1
+
+
+def test_runtime_profile_requires_a_matching_sqlite_migration_manifest(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    evidence_path = tmp_path / "evidence.sqlite"
+    trace_path = tmp_path / "trace.sqlite"
+    history_path = tmp_path / "history.sqlite"
+    SQLiteEvidenceStore(evidence_path)
+    SQLiteDecisionTraceStore(trace_path)
+    SQLiteQueryHistoryStore(history_path)
+
+    with pytest.raises(RuntimeError, match="without a verified migration manifest"):
+        verify_postgres_runtime_sources(
+            evidence_path,
+            trace_path,
+            history_path,
+            store=store,
+            token=token,
+        )
+
+    report = migrate_sqlite_journals_to_postgres(
+        evidence_path,
+        trace_path,
+        history_path,
+        store=store,
+        token=token,
+    )
+    assert report.imported is True
+    verify_postgres_runtime_sources(
+        evidence_path,
+        trace_path,
+        history_path,
+        store=store,
+        token=token,
+    )
+
+    history_store = SQLiteQueryHistoryStore(history_path)
+    history_store.append(
+        QueryHistoryItem(
+            question="a post-migration SQLite write",
+            evidence_id="evidence-not-imported",
+            evidence_sequence=1,
+            schema_fingerprint="e" * 64,
+            planner_reference="planner@1",
+            created_at="2026-12-17T00:00:00+00:00",
+        )
+    )
+    with pytest.raises(RuntimeError, match="changed after verified PostgreSQL import"):
+        verify_postgres_runtime_sources(
+            evidence_path,
+            trace_path,
+            history_path,
+            store=store,
+            token=token,
+        )
