@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import importlib
 import os
-import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -316,6 +315,7 @@ def test_verified_sqlite_journals_import_atomically_and_idempotently(
         history_path,
         store=store,
         token=token,
+        max_history_records=2,
     )
     assert report.imported
     assert (report.evidence_records, report.trace_records, report.query_history_records) == (
@@ -343,6 +343,7 @@ def test_verified_sqlite_journals_import_atomically_and_idempotently(
         history_path,
         store=store,
         token=token,
+        max_history_records=2,
     )
     assert not repeated.imported
     source_hashes_after = tuple(
