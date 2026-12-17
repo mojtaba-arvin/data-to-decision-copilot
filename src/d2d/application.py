@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -441,8 +442,10 @@ def build_service(
     if storage_backend == "postgres":
         if not isinstance(postgres_dsn, str) or not postgres_dsn.strip():
             raise ValueError("PostgreSQL storage requires a non-empty server-side DSN")
-        if not isinstance(postgres_tenant_id, str) or not postgres_tenant_id.strip():
-            raise ValueError("PostgreSQL storage requires a trusted tenant ID")
+        if not isinstance(postgres_tenant_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", postgres_tenant_id
+        ):
+            raise ValueError("PostgreSQL storage requires a valid trusted tenant ID")
         if (
             isinstance(postgres_lease_seconds, bool)
             or not isinstance(postgres_lease_seconds, int)
