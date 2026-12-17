@@ -270,22 +270,18 @@ class FilesystemArtifactStore:
         self,
         tenant_id: str,
         *,
-        known_event_ids: set[str],
+        known_staged_keys: set[str],
         known_artifact_keys: set[str],
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
         _validate_component(tenant_id, label="tenant_id")
         orphan_staged: list[str] = []
         tenant_staging = self.staging_root / tenant_id
         if tenant_staging.exists() and not tenant_staging.is_symlink():
-            for event_directory in tenant_staging.iterdir():
-                if event_directory.is_symlink() or not event_directory.is_dir():
-                    orphan_staged.append(event_directory.relative_to(self.staging_root).as_posix())
-                elif event_directory.name not in known_event_ids:
-                    orphan_staged.extend(
-                        path.relative_to(self.staging_root).as_posix()
-                        for path in event_directory.rglob("*")
-                        if path.is_file() or path.is_symlink()
-                    )
+            for path in tenant_staging.rglob("*"):
+                if path.is_file() or path.is_symlink():
+                    staged_key = path.relative_to(tenant_staging).as_posix()
+                    if staged_key not in known_staged_keys:
+                        orphan_staged.append(f"{tenant_id}/{staged_key}")
 
         orphan_published: list[str] = []
         tenant_root = self.root / tenant_id
@@ -501,9 +497,12 @@ class PostgresArtifactOutboxPublisher:
         refreshed_events = self.store.list_artifact_outbox(token)
         known_event_ids = {event.event_id for event in refreshed_events}
         known_artifact_keys = {event.artifact_key for event in refreshed_events}
+        known_staged_keys = {
+            f"{event.event_id}/{event.artifact_key}" for event in refreshed_events
+        }
         orphan_staged, orphan_published = self.artifact_store.scan_orphans(
             self.tenant_id,
-            known_event_ids=known_event_ids,
+            known_staged_keys=known_staged_keys,
             known_artifact_keys=known_artifact_keys,
         )
         pending.extend(
