@@ -1,0 +1,249 @@
+"""Offline migration of verified SQLite journals into a fenced PostgreSQL tenant."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+from d2d.core.decision_trace_store import (
+    SCHEMA_VERSION as TRACE_SCHEMA_VERSION,
+    read_trace_checkpoint,
+)
+from d2d.core.evidence_store import (
+    SCHEMA_VERSION as EVIDENCE_SCHEMA_VERSION,
+    read_evidence_checkpoint,
+)
+from d2d.core.journal_rotation_coordinator import load_verified_trusted_checkpoints
+from d2d.query_history import QUERY_HISTORY_SCHEMA_VERSION, verify_history_database
+from d2d.storage.postgres import FencingToken, GENESIS, PostgresFencedStore, _canonical_payload
+
+
+@dataclass(frozen=True, slots=True)
+class PostgresMigrationReport:
+    """Path-redacted result of one verified SQLite-to-PostgreSQL import."""
+
+    source_sha256: str
+    imported: bool
+    evidence_records: int
+    trace_records: int
+    query_history_records: int
+    evidence_checkpoint: tuple[int, str]
+    trace_checkpoint: tuple[int, str]
+    manifest: dict[str, Any]
+
+
+def _snapshot_digest(path_value: str | Path) -> tuple[Path, str, int, tuple[int, int, int]]:
+    supplied = Path(path_value)
+    if supplied.is_symlink() or not supplied.is_file():
+        raise ValueError("migration source must be an existing regular, non-symlink SQLite snapshot")
+    path = supplied.resolve(strict=True)
+    for suffix in ("-wal", "-shm"):
+        if Path(f"{path}{suffix}").exists():
+            raise ValueError("SQLite migration snapshots must not have WAL/SHM sidecars")
+    before = path.stat()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    after = path.stat()
+    before_identity = (before.st_size, before.st_mtime_ns, before.st_ino)
+    after_identity = (after.st_size, after.st_mtime_ns, after.st_ino)
+    if before_identity != after_identity:
+        raise RuntimeError("SQLite migration snapshot changed while it was being read")
+    return path, digest.hexdigest(), int(after.st_size), after_identity
+
+
+def _read_journal(
+    path: Path,
+    *,
+    kind: str,
+) -> tuple[tuple[int, str], list[tuple[int, str, dict[str, Any], str, str, str]]]:
+    table = "evidence_journal" if kind == "evidence" else "decision_trace_journal"
+    id_column = "evidence_id" if kind == "evidence" else "trace_id"
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        checkpoint = (
+            read_evidence_checkpoint(connection)
+            if kind == "evidence"
+            else read_trace_checkpoint(connection)
+        )
+        rows = connection.execute(
+            f"""
+            SELECT sequence, {id_column}, payload, record_sha256,
+                   previous_sha256, entry_sha256
+            FROM {table} ORDER BY sequence
+            """
+        ).fetchall()
+    records: list[tuple[int, str, dict[str, Any], str, str, str]] = []
+    for row in rows:
+        payload = json.loads(str(row["payload"]))
+        if not isinstance(payload, dict):
+            raise ValueError(f"{kind} SQLite payload must be a JSON object")
+        records.append(
+            (
+                int(row["sequence"]),
+                str(row[id_column]),
+                cast(dict[str, Any], payload),
+                str(row["record_sha256"]),
+                str(row["previous_sha256"]),
+                str(row["entry_sha256"]),
+            )
+        )
+    return checkpoint, records
+
+
+def _read_query_history(
+    path: Path,
+) -> list[tuple[int, str, dict[str, Any], str]]:
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            """
+            SELECT sequence, question, evidence_id, evidence_sequence,
+                   schema_fingerprint, planner_reference, created_at
+            FROM query_history ORDER BY sequence
+            """
+        ).fetchall()
+    records: list[tuple[int, str, dict[str, Any], str]] = []
+    for row in rows:
+        evidence_id = str(row["evidence_id"])
+        payload: dict[str, Any] = {
+            "question": str(row["question"]),
+            "evidence_id": evidence_id,
+            "evidence_sequence": int(row["evidence_sequence"]),
+            "schema_fingerprint": str(row["schema_fingerprint"]),
+            "planner_reference": str(row["planner_reference"]),
+            "created_at": str(row["created_at"]),
+        }
+        records.append(
+            (
+                int(row["sequence"]),
+                evidence_id,
+                payload,
+                _canonical_payload(payload)[1],
+            )
+        )
+    return records
+
+
+def migrate_sqlite_journals_to_postgres(
+    evidence_database: str | Path,
+    trace_database: str | Path,
+    query_history_database: str | Path,
+    *,
+    store: PostgresFencedStore,
+    token: FencingToken,
+) -> PostgresMigrationReport:
+    """Verify immutable SQLite snapshots and atomically import one complete tenant set.
+
+    Evidence and DecisionTrace inputs must be full, genesis-based journals.
+    Restore rotated/non-genesis journal pairs through the verified paired-archive
+    restore workflow before supplying their reconstructed full snapshots here.
+    The input files are never modified or deleted.
+    """
+    evidence_path, evidence_sha, evidence_bytes, evidence_identity = _snapshot_digest(
+        evidence_database
+    )
+    trace_path, trace_sha, trace_bytes, trace_identity = _snapshot_digest(trace_database)
+    history_path, history_sha, history_bytes, history_identity = _snapshot_digest(
+        query_history_database
+    )
+    if len({evidence_path, trace_path, history_path}) != 3:
+        raise ValueError("Evidence, DecisionTrace, and Query History snapshots must be distinct")
+
+    evidence_checkpoint, trace_checkpoint = load_verified_trusted_checkpoints(
+        evidence_path, trace_path, None
+    )
+    if evidence_checkpoint != (0, GENESIS) or trace_checkpoint != (0, GENESIS):
+        raise ValueError(
+            "migration requires full genesis-based SQLite journals; restore the paired archive chain first"
+        )
+
+    from d2d.core.evidence_store import SQLiteEvidenceStore
+    from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+
+    evidence_store = SQLiteEvidenceStore(evidence_path, trusted_checkpoint=evidence_checkpoint)
+    trace_store = SQLiteDecisionTraceStore(trace_path, trusted_checkpoint=trace_checkpoint)
+    evidence_report = evidence_store.verify()
+    if not evidence_report.valid:
+        raise ValueError(f"Evidence snapshot verification failed: {evidence_report.error}")
+    trace_report = trace_store.verify(evidence_store=evidence_store)
+    if not trace_report.valid:
+        raise ValueError(f"DecisionTrace snapshot verification failed: {trace_report.error}")
+
+    history_report = verify_history_database(history_path)
+    if not history_report.valid:
+        raise ValueError(f"Query History snapshot verification failed: {history_report.error}")
+
+    evidence_checkpoint, evidence_records = _read_journal(evidence_path, kind="evidence")
+    trace_checkpoint, trace_records = _read_journal(trace_path, kind="decision_trace")
+    history_records = _read_query_history(history_path)
+
+    after_sources = (
+        _snapshot_digest(evidence_path),
+        _snapshot_digest(trace_path),
+        _snapshot_digest(history_path),
+    )
+    expected_sources = (
+        (evidence_sha, evidence_bytes, evidence_identity),
+        (trace_sha, trace_bytes, trace_identity),
+        (history_sha, history_bytes, history_identity),
+    )
+    for observed, expected in zip(after_sources, expected_sources, strict=True):
+        if (observed[1], observed[2], observed[3]) != expected:
+            raise RuntimeError("SQLite migration source changed during verification")
+
+    source_document = {
+        "evidence_sha256": evidence_sha,
+        "evidence_bytes": evidence_bytes,
+        "trace_sha256": trace_sha,
+        "trace_bytes": trace_bytes,
+        "query_history_sha256": history_sha,
+        "query_history_bytes": history_bytes,
+        "evidence_schema_version": EVIDENCE_SCHEMA_VERSION,
+        "trace_schema_version": TRACE_SCHEMA_VERSION,
+        "query_history_schema_version": QUERY_HISTORY_SCHEMA_VERSION,
+        "evidence_checkpoint": {
+            "sequence": evidence_checkpoint[0],
+            "sha256": evidence_checkpoint[1],
+        },
+        "trace_checkpoint": {
+            "sequence": trace_checkpoint[0],
+            "sha256": trace_checkpoint[1],
+        },
+        "evidence_records": len(evidence_records),
+        "trace_records": len(trace_records),
+        "query_history_records": len(history_records),
+    }
+    source_sha256 = _canonical_payload(source_document)[1]
+    manifest = {
+        "format_version": 1,
+        "source_sha256": source_sha256,
+        "source": source_document,
+        "destination_schema_version": 2,
+        "tenant_id_sha256": hashlib.sha256(token.tenant_id.encode("utf-8")).hexdigest(),
+    }
+    imported = store.import_journal_bundle(
+        token,
+        source_sha256=source_sha256,
+        manifest=manifest,
+        evidence_checkpoint=evidence_checkpoint,
+        evidence_records=evidence_records,
+        trace_checkpoint=trace_checkpoint,
+        trace_records=trace_records,
+        query_history_records=history_records,
+    )
+    return PostgresMigrationReport(
+        source_sha256=source_sha256,
+        imported=imported,
+        evidence_records=len(evidence_records),
+        trace_records=len(trace_records),
+        query_history_records=len(history_records),
+        evidence_checkpoint=evidence_checkpoint,
+        trace_checkpoint=trace_checkpoint,
+        manifest=manifest,
+    )
