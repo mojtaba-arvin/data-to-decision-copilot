@@ -302,6 +302,79 @@ class PostgresFencedStore:
             token, "query_history", evidence_id, payload, max_records=max_records
         )
 
+    def get_record(
+        self, token: FencingToken, stream: str, record_id: str
+    ) -> tuple[int, dict[str, Any], str] | None:
+        """Read one tenant-owned record only while its current fence remains valid."""
+        if stream not in _STREAM_TABLES:
+            raise ValueError(f"unsupported persistence stream: {stream}")
+        table, id_column = _STREAM_TABLES[stream]
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                f"""
+                SELECT sequence, payload, record_sha256
+                FROM {table}
+                WHERE tenant_id = %s AND {id_column} = %s
+                """,
+                (token.tenant_id, record_id),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            return None
+        payload = row[1] if isinstance(row[1], dict) else json.loads(row[1])
+        if not isinstance(payload, dict):
+            raise RuntimeError("stored PostgreSQL record payload is not an object")
+        return int(row[0]), payload, str(row[2])
+
+    def list_records(
+        self,
+        token: FencingToken,
+        stream: str,
+        *,
+        limit: int | None = None,
+        descending: bool = False,
+    ) -> list[tuple[int, str, dict[str, Any], str]]:
+        """Read a tenant's records in sequence order under its current fence."""
+        if stream not in _STREAM_TABLES:
+            raise ValueError(f"unsupported persistence stream: {stream}")
+        if limit is not None and not 1 <= limit <= 1000:
+            raise ValueError("record list limit must be between 1 and 1000")
+        table, id_column = _STREAM_TABLES[stream]
+        order = "DESC" if descending else "ASC"
+        query = (
+            f"SELECT sequence, {id_column}, payload, record_sha256 "
+            f"FROM {table} WHERE tenant_id = %s ORDER BY sequence {order}"
+        )
+        parameters: tuple[Any, ...] = (token.tenant_id,)
+        if limit is not None:
+            query += " LIMIT %s"
+            parameters += (limit,)
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(query, parameters)
+            rows = cursor.fetchall()
+        records: list[tuple[int, str, dict[str, Any], str]] = []
+        for row in rows:
+            payload = row[2] if isinstance(row[2], dict) else json.loads(row[2])
+            if not isinstance(payload, dict):
+                raise RuntimeError("stored PostgreSQL record payload is not an object")
+            records.append((int(row[0]), str(row[1]), payload, str(row[3])))
+        return records
+
+    def count_records(self, token: FencingToken, stream: str) -> int:
+        """Count records without exposing another tenant's rows."""
+        if stream not in _STREAM_TABLES:
+            raise ValueError(f"unsupported persistence stream: {stream}")
+        table, _ = _STREAM_TABLES[stream]
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE tenant_id = %s",
+                (token.tenant_id,),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            raise RuntimeError("PostgreSQL record count returned no row")
+        return int(row[0])
+
     def _append(
         self,
         token: FencingToken,
