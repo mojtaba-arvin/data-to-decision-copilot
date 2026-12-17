@@ -120,6 +120,12 @@ def _initialize() -> None:
                 p_event_id, p_tenant_id, p_authority_epoch, p_generation, p_owner_id,
                 p_expected_prior_head, p_artifact_sha256, 'pending'
             );
+            INSERT INTO durable_mutation (
+                tenant_id, authority_epoch, generation, owner_id, value
+            ) VALUES (
+                p_tenant_id, p_authority_epoch, p_generation, p_owner_id,
+                'artifact-intent:' || p_event_id
+            );
         END;
         $function$;
 
@@ -807,10 +813,19 @@ def _test_outbox_publication_crash_and_stale_owner() -> None:
             "SELECT count(*) FROM artifact_outbox "
             "WHERE event_id = 'event-rolled-back-before-outbox-commit'"
         ).stdout.strip()
+        orphan_mutation_count = _psql(
+            "SELECT count(*) FROM durable_mutation "
+            "WHERE value = 'artifact-intent:event-rolled-back-before-outbox-commit'"
+        ).stdout.strip()
         head_after_rollback = _psql(
             f"SELECT head_sha256 FROM archive_head WHERE tenant_id = '{TENANT_ID}'"
         ).stdout.strip()
-        if not orphaned_artifact.is_file() or orphan_count != "0" or head_after_rollback != committed_digest:
+        if (
+            not orphaned_artifact.is_file()
+            or orphan_count != "0"
+            or orphan_mutation_count != "0"
+            or head_after_rollback != committed_digest
+        ):
             raise AssertionError("rolled-back outbox transaction exposed an uncommitted authoritative head")
 
         stale_artifact = root / "stale-owner-artifact.bin"
