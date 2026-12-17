@@ -1499,7 +1499,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     signal.signal(signal.SIGTERM, previous_sigterm)
             return 0 if drained else 1
     except Exception as exc:
-        if args.storage_backend == "postgres" and args.command in {"query", "schema", "serve"}:
+        if args.command in {"query", "schema", "serve"} and args.storage_backend == "postgres":
             if type(exc).__name__ == "StaleOwnerError":
                 print(json.dumps({"error": "storage_busy"}, ensure_ascii=False))
                 return 1
