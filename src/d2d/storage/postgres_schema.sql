@@ -1,0 +1,96 @@
+-- PostgreSQL-authoritative relational storage schema, version 1.
+-- This schema is opt-in. The embedded DuckDB + SQLite profile is unchanged.
+
+CREATE TABLE IF NOT EXISTS d2d_schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE IF NOT EXISTS d2d_tenant_fence (
+    tenant_id TEXT PRIMARY KEY,
+    token_version INTEGER NOT NULL CHECK (token_version = 1),
+    authority_epoch UUID NOT NULL,
+    generation BIGINT NOT NULL CHECK (generation > 0),
+    owner_id UUID NOT NULL,
+    lease_expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE IF NOT EXISTS d2d_tenant_storage_counters (
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    stream_name TEXT NOT NULL CHECK (stream_name IN ('evidence', 'decision_trace', 'query_history')),
+    next_sequence BIGINT NOT NULL DEFAULT 0 CHECK (next_sequence >= 0),
+    PRIMARY KEY (tenant_id, stream_name)
+);
+
+CREATE TABLE IF NOT EXISTS d2d_evidence_records (
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    sequence BIGINT NOT NULL CHECK (sequence > 0),
+    evidence_id TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    record_sha256 TEXT NOT NULL CHECK (record_sha256 ~ '^[0-9a-f]{64}$'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, sequence),
+    UNIQUE (tenant_id, evidence_id)
+);
+
+CREATE TABLE IF NOT EXISTS d2d_decision_trace_records (
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    sequence BIGINT NOT NULL CHECK (sequence > 0),
+    trace_id TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    record_sha256 TEXT NOT NULL CHECK (record_sha256 ~ '^[0-9a-f]{64}$'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, sequence),
+    UNIQUE (tenant_id, trace_id)
+);
+
+CREATE TABLE IF NOT EXISTS d2d_query_history_records (
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    sequence BIGINT NOT NULL CHECK (sequence > 0),
+    evidence_id TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    record_sha256 TEXT NOT NULL CHECK (record_sha256 ~ '^[0-9a-f]{64}$'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (tenant_id, sequence)
+);
+
+CREATE INDEX IF NOT EXISTS d2d_query_history_tenant_created_idx
+    ON d2d_query_history_records (tenant_id, created_at DESC, sequence DESC);
+
+CREATE TABLE IF NOT EXISTS d2d_artifact_outbox (
+    event_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    authority_epoch UUID NOT NULL,
+    generation BIGINT NOT NULL CHECK (generation > 0),
+    owner_id UUID NOT NULL,
+    expected_prior_head TEXT NOT NULL CHECK (expected_prior_head ~ '^[0-9a-f]{64}$'),
+    artifact_sha256 TEXT NOT NULL CHECK (artifact_sha256 ~ '^[0-9a-f]{64}$'),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'published')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    published_at TIMESTAMPTZ
+);
+
+CREATE OR REPLACE FUNCTION d2d_reject_immutable_record_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_evidence_no_update_delete ON d2d_evidence_records;
+CREATE TRIGGER d2d_evidence_no_update_delete
+BEFORE UPDATE OR DELETE ON d2d_evidence_records
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
+
+DROP TRIGGER IF EXISTS d2d_trace_no_update_delete ON d2d_decision_trace_records;
+CREATE TRIGGER d2d_trace_no_update_delete
+BEFORE UPDATE OR DELETE ON d2d_decision_trace_records
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
+
+INSERT INTO d2d_schema_migrations(version)
+VALUES (1)
+ON CONFLICT (version) DO NOTHING;
