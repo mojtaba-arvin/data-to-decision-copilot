@@ -43,7 +43,7 @@ Start an isolated PostgreSQL 17 container:
 
     docker rm --force d2d-pg-fencing
 
-The test drops and recreates only its two prototype tables and function in the supplied database. Use a disposable database, never a production database.
+The test drops and recreates only its prototype tables and functions in the supplied database. Use a disposable database, never a production database.
 
 ## CI
 
@@ -53,7 +53,7 @@ The optional PostgreSQL fencing prototype workflow runs on relevant pull request
 
 - No PostgreSQL production adapter or public configuration surface.
 - No claim of multi-replica, Active/Active, or distributed deployment support.
-- No proof yet for DuckDB catalog mutations, Evidence, DecisionTrace, query history, paired rotation/checkpoints, archives, backups, restore, or recovery.
+- No production-adapter proof for Evidence, DecisionTrace, query history, paired rotation/checkpoints, archives, backups, restore, or recovery. The generic mutation/outbox tables are an isolated model, not the application's existing stores.
 - No change to the one-active-process-per-tenant-root default.
 
-Those remain issue #435 acceptance work and must be proven before any production mode or capability claim changes. PostgreSQL server restart/failover, network partition, renewal/expiry races under concurrent load, actual remote object-store semantics, and the production storage adapters are not yet qualified by this prototype. The outbox proof models the external artifact as a local staged file and validates its digest before the PostgreSQL publication transaction; it does not claim atomicity between PostgreSQL and a real filesystem or S3.
+Those remain issue #435 acceptance work and must be proven before any production mode or capability claim changes. PostgreSQL server restart/failover, network partition, renewal/expiry races under concurrent load, actual remote object-store semantics, and the production storage adapters are not yet qualified by this prototype. The outbox proof models the external artifact as a local staged file and validates its digest before the PostgreSQL publication transaction; it does not claim atomicity between PostgreSQL and a real filesystem or S3. A stale-generation outbox event remains pending and unpublishable in this prototype; production needs an explicit idempotent supersession/orphan-reconciliation policy for pending events and staged artifacts after owner handoff.
