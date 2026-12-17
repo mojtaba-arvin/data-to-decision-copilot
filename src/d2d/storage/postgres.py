@@ -250,20 +250,9 @@ class PostgresFencedStore:
     ) -> int:
         if max_records is not None and max_records < 1:
             raise ValueError("max_records must be positive when configured")
-        sequence = self._append(token, "query_history", evidence_id, payload)
-        if max_records is not None:
-            with self.fenced_transaction(token) as cursor:
-                cursor.execute(
-                    """
-                    DELETE FROM d2d_query_history_records
-                    WHERE tenant_id = %s AND sequence <= (
-                        SELECT COALESCE(MAX(sequence), 0) - %s
-                        FROM d2d_query_history_records WHERE tenant_id = %s
-                    )
-                    """,
-                    (token.tenant_id, max_records, token.tenant_id),
-                )
-        return sequence
+        return self._append(
+            token, "query_history", evidence_id, payload, max_records=max_records
+        )
 
     def _append(
         self,
@@ -271,6 +260,8 @@ class PostgresFencedStore:
         stream: str,
         record_id: str,
         payload: Mapping[str, Any],
+        *,
+        max_records: int | None = None,
     ) -> int:
         if stream not in _STREAM_TABLES:
             raise ValueError(f"unsupported persistence stream: {stream}")
@@ -301,6 +292,17 @@ class PostgresFencedStore:
                 """,
                 (token.tenant_id, sequence, record_id, encoded, digest),
             )
+            if max_records is not None:
+                cursor.execute(
+                    """
+                    DELETE FROM d2d_query_history_records
+                    WHERE tenant_id = %s AND sequence <= (
+                        SELECT COALESCE(MAX(sequence), 0) - %s
+                        FROM d2d_query_history_records WHERE tenant_id = %s
+                    )
+                    """,
+                    (token.tenant_id, max_records, token.tenant_id),
+                )
         return sequence
 
 
