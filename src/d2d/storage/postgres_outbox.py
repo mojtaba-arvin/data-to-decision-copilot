@@ -318,6 +318,11 @@ class PostgresArtifactOutboxPublisher:
             raise ValueError("artifact publisher token belongs to another tenant")
         return token
 
+    def validate_target_path(self, target_path: Path) -> str:
+        return self.artifact_store.artifact_key_for_target(
+            self.tenant_id, target_path
+        )
+
     def publish_artifact(
         self,
         source_path: Path,
@@ -327,9 +332,7 @@ class PostgresArtifactOutboxPublisher:
         expected_prior_head: str,
     ) -> None:
         token = self._current_token()
-        artifact_key = self.artifact_store.artifact_key_for_target(
-            self.tenant_id, target_path
-        )
+        artifact_key = self.validate_target_path(target_path)
         digest = _sha256_file(source_path)
         self.artifact_store.stage(
             self.tenant_id,
