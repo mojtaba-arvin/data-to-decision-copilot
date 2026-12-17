@@ -164,7 +164,7 @@ class PostgresEvidenceStore:
                 )
             try:
                 evidence = Evidence.model_validate(payload)
-                _validate_evidence(evidence)
+                validate_evidence(evidence)
             except (TypeError, ValueError) as exc:
                 return VerificationReport(
                     False, expected_sequence - 1, f"invalid evidence: {exc}"
