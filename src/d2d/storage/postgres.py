@@ -117,7 +117,7 @@ def _validate_artifact_identity(
     event_id: str, expected_prior_head: str, artifact_sha256: str, artifact_key: str
 ) -> None:
     if not event_id or len(event_id) > 128 or any(
-        character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
+        character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
         for character in event_id
     ):
         raise ValueError("artifact event_id is invalid")
