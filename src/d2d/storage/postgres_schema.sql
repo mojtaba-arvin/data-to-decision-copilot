@@ -1,4 +1,4 @@
--- PostgreSQL-authoritative relational storage schema, versions 1 and 2.
+-- PostgreSQL-authoritative relational storage schema, versions 1, 2, and 3.
 -- This schema is opt-in. The embedded DuckDB + SQLite profile is unchanged.
 
 CREATE TABLE IF NOT EXISTS d2d_schema_migrations (
@@ -97,6 +97,84 @@ CREATE TABLE IF NOT EXISTS d2d_artifact_outbox (
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     published_at TIMESTAMPTZ
 );
+
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS artifact_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0
+    CHECK (attempt_count >= 0);
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS last_error_code TEXT;
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp();
+
+ALTER TABLE d2d_artifact_outbox
+    DROP CONSTRAINT IF EXISTS d2d_artifact_outbox_status_check;
+ALTER TABLE d2d_artifact_outbox
+    ADD CONSTRAINT d2d_artifact_outbox_status_check
+    CHECK (status IN ('pending', 'published', 'superseded', 'failed'));
+
+CREATE TABLE IF NOT EXISTS d2d_archive_heads (
+    tenant_id TEXT PRIMARY KEY REFERENCES d2d_tenant_fence(tenant_id),
+    head_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (head_sha256 ~ '^[0-9a-f]{64}
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_evidence_no_update_delete ON d2d_evidence_records;
+CREATE TRIGGER d2d_evidence_no_update_delete
+BEFORE UPDATE OR DELETE ON d2d_evidence_records
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
+
+DROP TRIGGER IF EXISTS d2d_trace_no_update_delete ON d2d_decision_trace_records;
+CREATE TRIGGER d2d_trace_no_update_delete
+BEFORE UPDATE OR DELETE ON d2d_decision_trace_records
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
+
+INSERT INTO d2d_schema_migrations(version)
+VALUES (1), (2), (3)
+ON CONFLICT (version) DO NOTHING;
+),
+    head_event_id TEXT REFERENCES d2d_artifact_outbox(event_id),
+    pending_event_id TEXT REFERENCES d2d_artifact_outbox(event_id),
+    pending_artifact_sha256 TEXT CHECK (
+        pending_artifact_sha256 IS NULL OR pending_artifact_sha256 ~ '^[0-9a-f]{64}
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_evidence_no_update_delete ON d2d_evidence_records;
+CREATE TRIGGER d2d_evidence_no_update_delete
+BEFORE UPDATE OR DELETE ON d2d_evidence_records
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
+
+DROP TRIGGER IF EXISTS d2d_trace_no_update_delete ON d2d_decision_trace_records;
+CREATE TRIGGER d2d_trace_no_update_delete
+BEFORE UPDATE OR DELETE ON d2d_decision_trace_records
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
+
+INSERT INTO d2d_schema_migrations(version)
+VALUES (1), (2)
+ON CONFLICT (version) DO NOTHING;
+
+    ),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK ((pending_event_id IS NULL) = (pending_artifact_sha256 IS NULL))
+);
+
+INSERT INTO d2d_archive_heads (tenant_id)
+SELECT tenant_id FROM d2d_tenant_fence
+ON CONFLICT (tenant_id) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION d2d_reject_immutable_record_mutation()
 RETURNS TRIGGER
