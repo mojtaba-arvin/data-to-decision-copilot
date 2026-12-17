@@ -28,7 +28,8 @@ class OutboxReconciliationReport:
     failed_event_ids: tuple[str, ...]
     superseded_event_ids: tuple[str, ...]
     pending_event_ids: tuple[str, ...]
-    orphan_staged_keys: tuple[str, ...]
+    corrupt_published_event_ids: tuple[str, ...]
+    orphan_staged_keys: tuple[str, ...>
     orphan_published_keys: tuple[str, ...]
 
 
@@ -556,8 +557,14 @@ class PostgresArtifactOutboxPublisher:
                 pending.append(event.event_id)
 
         refreshed_events = self.store.list_artifact_outbox(token)
+        corrupt_published: list[str] = []
         for event in refreshed_events:
             if event.status == "published" and event.artifact_key:
+                if not self.artifact_store.verify_published(
+                    self.tenant_id, event.artifact_key, event.artifact_sha256
+                ):
+                    corrupt_published.append(event.event_id)
+                    continue
                 try:
                     self.artifact_store.cleanup_staged(
                         self.tenant_id,
@@ -601,6 +608,7 @@ class PostgresArtifactOutboxPublisher:
             failed_event_ids=tuple(sorted(set(failed))),
             superseded_event_ids=tuple(sorted(set(superseded))),
             pending_event_ids=tuple(sorted(set(pending))),
+            corrupt_published_event_ids=tuple(sorted(set(corrupt_published))),
             orphan_staged_keys=orphan_staged,
             orphan_published_keys=orphan_published,
         )
