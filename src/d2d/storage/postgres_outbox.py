@@ -6,8 +6,8 @@ import hashlib
 import os
 import stat
 import tempfile
-from dataclasses import dataclass
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from d2d.core.journal_archive import publish_immutable_artifact
