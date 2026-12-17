@@ -14,6 +14,9 @@ on:
     paths:
       - "scripts/postgres_fencing_prototype.py"
       - "docs/operations/postgresql-fencing-prototype.md"
+      - "src/d2d/storage/**"
+      - "tests/test_postgres_fenced_storage.py"
+      - "pyproject.toml"
       - ".github/workflows/postgres-fencing-prototype.yml"
   workflow_dispatch:
 
