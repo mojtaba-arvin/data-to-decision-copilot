@@ -25,14 +25,12 @@ def store_and_token():
         tenant_id=tenant_id, authority_epoch=uuid4(), owner_id=uuid4(), lease_seconds=60
     )
     yield store, token, psycopg
-    with psycopg.connect(DSN) as connection:
-        connection.execute("DELETE FROM d2d_tenant_fence WHERE tenant_id = %s", (tenant_id,))
 
 
 def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(store_and_token):
     store, token, _ = store_and_token
     store.apply_schema()
-    with pytest.raises(Exception):
+    with pytest.raises(psycopyg.errors.UniqueViolation):
         store.initialize_tenant(
             tenant_id=token.tenant_id,
             authority_epoch=uuid4(),
@@ -113,7 +111,7 @@ def test_fence_row_lock_serializes_owner_transfer_through_commit(store_and_token
     store, token, psycopg = store_and_token
     with psycopg.connect(DSN) as connection:
         connection.execute(
-            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() + INTERVAL '150 milliseconds' WHERE tenant_id = %s",
             (token.tenant_id,),
         )
 
