@@ -605,6 +605,61 @@ class PostgresFencedStore:
             records.append((int(row[0]), str(row[1]), payload, str(row[3])))
         return records
 
+    def read_journal_checkpoint(
+        self, token: FencingToken, stream: str
+    ) -> tuple[int, str]:
+        if stream not in _JOURNAL_STREAMS:
+            raise ValueError(f"unsupported journal stream: {stream}")
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT checkpoint_sequence, checkpoint_sha256
+                FROM d2d_journal_checkpoints
+                WHERE tenant_id = %s AND stream_name = %s
+                """,
+                (token.tenant_id, stream),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            raise RuntimeError(f"missing {stream} journal checkpoint")
+        return int(row[0]), str(row[1])
+
+    def list_journal_records(
+        self, token: FencingToken, stream: str
+    ) -> list[tuple[int, str, dict[str, Any], str, str, str]]:
+        """Read all checkpoint-linked records under the tenant fence."""
+        if stream not in _JOURNAL_STREAMS:
+            raise ValueError(f"unsupported journal stream: {stream}")
+        table, id_column = _JOURNAL_STREAMS[stream]
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                f"""
+                SELECT sequence, {id_column}, payload, record_sha256,
+                       previous_sha256, entry_sha256
+                FROM {table}
+                WHERE tenant_id = %s ORDER BY sequence
+                """,
+                (token.tenant_id,),
+            )
+            rows = cursor.fetchall()
+        records: list[tuple[int, str, dict[str, Any], str, str, str]] = []
+        for row in rows:
+            payload_value = row[2]
+            if isinstance(payload_value, dict):
+                payload = cast(dict[str, Any], payload_value)
+            else:
+                decoded = json.loads(cast(str, payload_value))
+                if not isinstance(decoded, dict):
+                    raise RuntimeError("stored PostgreSQL record payload is not an object")
+                payload = cast(dict[str, Any], decoded)
+            records.append(
+                (
+                    int(row[0]), str(row[1]), payload, str(row[3]),
+                    str(row[4]), str(row[5]),
+                )
+            )
+        return records
+
     def count_records(self, token: FencingToken, stream: str) -> int:
         """Count records without exposing another tenant's rows."""
         if stream not in _STREAM_TABLES:
