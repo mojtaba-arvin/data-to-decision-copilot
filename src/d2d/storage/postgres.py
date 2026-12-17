@@ -11,7 +11,8 @@ import json
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.resources import files
-from typing import Any, Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any
 from uuid import UUID
 
 ConnectionFactory = Callable[[], Any]
@@ -158,7 +159,7 @@ class PostgresFencedStore:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         """
-                        SELECT authority_epoch, generation, lease_expires_at <= clock_timestamp()
+                        SELECT authority_epoch, generation
                         FROM d2d_tenant_fence
                         WHERE tenant_id = %s
                         FOR UPDATE
@@ -168,7 +169,15 @@ class PostgresFencedStore:
                     row = cursor.fetchone()
                     if row is None:
                         raise KeyError(f"tenant authority is not initialized: {tenant_id}")
-                    if not bool(row[2]):
+                    cursor.execute(
+                        """
+                        SELECT lease_expires_at <= clock_timestamp()
+                        FROM d2d_tenant_fence WHERE tenant_id = %s
+                        """,
+                        (tenant_id,),
+                    )
+                    expired = cursor.fetchone()
+                    if expired is None or not bool(expired[0]):
                         raise StaleOwnerError("tenant lease is still active")
                     cursor.execute(
                         """
@@ -217,8 +226,7 @@ class PostgresFencedStore:
                 with connection.cursor() as cursor:
                     cursor.execute(
                         """
-                        SELECT token_version, authority_epoch, generation, owner_id,
-                               lease_expires_at > clock_timestamp()
+                        SELECT token_version, authority_epoch, generation, owner_id
                         FROM d2d_tenant_fence
                         WHERE tenant_id = %s
                         FOR UPDATE
@@ -232,7 +240,20 @@ class PostgresFencedStore:
                         token.generation,
                         token.owner_id,
                     )
-                    if row is None or tuple(row[:4]) != expected or not bool(row[4]):
+                    cursor.execute(
+                        """
+                        SELECT lease_expires_at > clock_timestamp()
+                        FROM d2d_tenant_fence WHERE tenant_id = %s
+                        """,
+                        (token.tenant_id,),
+                    )
+                    lease_row = cursor.fetchone()
+                    if (
+                        row is None
+                        or tuple(row) != expected
+                        or lease_row is None
+                        or not bool(lease_row[0])
+                    ):
                         raise StaleOwnerError(
                             "tenant owner token is stale, expired, or belongs to another authority epoch"
                         )
