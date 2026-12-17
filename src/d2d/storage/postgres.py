@@ -7,12 +7,13 @@ gates are qualified.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.resources import files
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 ConnectionFactory = Callable[[], Any]
@@ -81,12 +82,13 @@ class PostgresFencedStore:
         if self._connection_factory is not None:
             return self._connection_factory()
         try:
-            import psycopg
+            driver = importlib.import_module("psycopg")
         except ImportError as exc:
             raise RuntimeError(
                 "PostgreSQL storage requires psycopg; install 'psycopg[binary]>=3.2,<4'"
             ) from exc
-        return psycopg.connect(self._dsn, connect_timeout=5)
+        connect = cast(Callable[..., Any], getattr(driver, "connect"))
+        return connect(self._dsn, connect_timeout=5)
 
     def apply_schema(self) -> None:
         """Apply the versioned schema in one PostgreSQL transaction."""
@@ -215,7 +217,7 @@ class PostgresFencedStore:
         return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
 
     @contextmanager
-    def fenced_transaction(self, token: FencingToken) -> Iterator[Any]:
+    def fenced_transaction(self, token: FencingToken) -> Generator[Any, None, None]:
         """Yield a cursor while the exact tenant fence row remains locked through commit."""
         connection = self._connect()
         try:
