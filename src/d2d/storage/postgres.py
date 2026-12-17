@@ -164,8 +164,12 @@ class PostgresFencedStore:
     def _backfill_journal_integrity(self, cursor: Any) -> None:
         """Upgrade v1 records to checkpoint-linked v2 hash chains without rewriting payloads."""
         cursor.execute("SELECT tenant_id FROM d2d_tenant_fence ORDER BY tenant_id")
+        from d2d.core.contracts import DecisionTrace, Evidence
+        from d2d.core.evidence_store import validate_evidence
+
         tenants = [str(row[0]) for row in cursor.fetchall()]
         for tenant_id in tenants:
+            evidence_sequences: dict[str, int] = {}
             for stream, (table, id_column) in _JOURNAL_STREAMS.items():
                 cursor.execute(
                     """
@@ -220,6 +224,19 @@ class PostgresFencedStore:
                         raise RuntimeError(
                             f"{stream} journal record digest mismatch for tenant {tenant_id}"
                         )
+                    if stream == "evidence":
+                        evidence = Evidence.model_validate(payload)
+                        validate_evidence(evidence)
+                        if evidence.evidence_id != record_id:
+                            raise RuntimeError("Evidence ID mismatch during schema migration")
+                        evidence_sequences[record_id] = sequence
+                    else:
+                        trace = DecisionTrace.model_validate(payload)
+                        trace_digest = _canonical_payload(
+                            trace.model_dump(mode="json", exclude={"trace_sha256"})
+                        )[1]
+                        if trace.trace_id != record_id or trace.trace_sha256 != trace_digest:
+                            raise RuntimeError("DecisionTrace integrity mismatch during schema migration")
                     expected_entry = _entry_digest(
                         stream, sequence, record_id, record_hash, previous_hash
                     )
@@ -264,12 +281,31 @@ class PostgresFencedStore:
             )
             cursor.execute(
                 """
-                SELECT COALESCE(MAX(sequence), 0)
-                FROM d2d_query_history_records WHERE tenant_id = %s
+                SELECT sequence, evidence_id, payload, record_sha256
+                FROM d2d_query_history_records
+                WHERE tenant_id = %s ORDER BY sequence
                 """,
                 (tenant_id,),
             )
-            history_max = int(cursor.fetchone()[0])
+            history_rows = cursor.fetchall()
+            history_max = 0
+            for history_row in history_rows:
+                history_sequence = int(history_row[0])
+                evidence_id = str(history_row[1])
+                history_payload_value = history_row[2]
+                if isinstance(history_payload_value, dict):
+                    history_payload = cast(dict[str, Any], history_payload_value)
+                else:
+                    history_decoded = json.loads(cast(str, history_payload_value))
+                    if not isinstance(history_decoded, dict):
+                        raise RuntimeError("stored Query History payload is not an object")
+                    history_payload = cast(dict[str, Any], history_decoded)
+                _validate_query_history_payload(evidence_id, history_payload)
+                if _canonical_payload(history_payload)[1] != str(history_row[3]):
+                    raise RuntimeError("Query History record digest mismatch during schema migration")
+                if evidence_sequences.get(evidence_id) != history_payload["evidence_sequence"]:
+                    raise RuntimeError("Query History references missing Evidence during schema migration")
+                history_max = max(history_max, history_sequence)
             cursor.execute(
                 """
                 UPDATE d2d_tenant_storage_counters
