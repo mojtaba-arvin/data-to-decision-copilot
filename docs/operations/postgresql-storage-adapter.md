@@ -79,7 +79,7 @@ The tenant ID and owner/authority identity must come from trusted server-side id
 
 ## Offline SQLite migration
 
-Create quiesced, full SQLite snapshots of the Evidence journal, DecisionTrace journal, and Query History database. For rotated journals, first restore the complete paired archive chain to new full databases using the existing verified restore workflow. Do not pass an active non-genesis tail without its archive chain. The migration reads the three snapshot files read-only, rejects WAL/SHM sidecars and mutable/symlink inputs, verifies the paired journals and Query History schema, and leaves all source files untouched.
+Create quiesced, full SQLite snapshots of the Evidence journal, DecisionTrace journal, and Query History database. For rotated journals, first restore the complete paired archive chain to new full databases using the existing verified restore workflow. Do not pass an active non-genesis tail without its archive chain. The migration fingerprints each database and any committed WAL file, copies them to a private temporary directory, and performs all verification and reads against those private copies. It rejects symlink/non-regular inputs and detects source changes during copying; shared-memory files are not treated as durable database content. The original snapshots are never opened for writing, modified, or deleted.
 
 ```python
 from d2d.storage import migrate_sqlite_journals_to_postgres
