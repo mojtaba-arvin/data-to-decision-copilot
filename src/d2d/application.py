@@ -446,11 +446,7 @@ def build_service(
             r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", postgres_tenant_id
         ):
             raise ValueError("PostgreSQL storage requires a valid trusted tenant ID")
-        if (
-            isinstance(postgres_lease_seconds, bool)
-            or not isinstance(postgres_lease_seconds, int)
-            or not 1 <= postgres_lease_seconds <= 3600
-        ):
+        if type(postgres_lease_seconds) is not int or not 1 <= postgres_lease_seconds <= 3600:
             raise ValueError("PostgreSQL lease seconds must be an integer between 1 and 3600")
     elif postgres_dsn is not None or postgres_tenant_id is not None:
         raise ValueError("PostgreSQL DSN and tenant ID require storage_backend='postgres'")
