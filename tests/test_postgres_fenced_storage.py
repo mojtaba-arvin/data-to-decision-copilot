@@ -877,8 +877,10 @@ def test_runtime_profile_requires_a_matching_sqlite_migration_manifest(
     evidence_path = tmp_path / "evidence.sqlite"
     trace_path = tmp_path / "trace.sqlite"
     history_path = tmp_path / "history.sqlite"
-    SQLiteEvidenceStore(evidence_path)
-    SQLiteDecisionTraceStore(trace_path)
+    evidence_store = SQLiteEvidenceStore(evidence_path)
+    trace_store = SQLiteDecisionTraceStore(trace_path)
+    evidence_store.initialize_checkpoint_metadata()
+    trace_store.initialize_checkpoint_metadata()
     SQLiteQueryHistoryStore(history_path)
 
     with pytest.raises(RuntimeError, match="without a verified migration manifest"):
