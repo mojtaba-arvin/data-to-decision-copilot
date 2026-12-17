@@ -360,7 +360,11 @@ class PostgresFencedStore:
             row = cursor.fetchone()
         if row is None:
             return None
-        payload = row[1] if isinstance(row[1], dict) else json.loads(row[1])
+        payload_value = row[1]
+        if isinstance(payload_value, dict):
+            payload = cast(dict[str, Any], payload_value)
+        else:
+            payload = cast(dict[str, Any], json.loads(cast(str, payload_value)))
         if not isinstance(payload, dict):
             raise RuntimeError("stored PostgreSQL record payload is not an object")
         return int(row[0]), payload, str(row[2])
@@ -393,7 +397,11 @@ class PostgresFencedStore:
             rows = cursor.fetchall()
         records: list[tuple[int, str, dict[str, Any], str]] = []
         for row in rows:
-            payload = row[2] if isinstance(row[2], dict) else json.loads(row[2])
+            payload_value = row[2]
+            if isinstance(payload_value, dict):
+                payload = cast(dict[str, Any], payload_value)
+            else:
+                payload = cast(dict[str, Any], json.loads(cast(str, payload_value)))
             if not isinstance(payload, dict):
                 raise RuntimeError("stored PostgreSQL record payload is not an object")
             records.append((int(row[0]), str(row[1]), payload, str(row[3])))
