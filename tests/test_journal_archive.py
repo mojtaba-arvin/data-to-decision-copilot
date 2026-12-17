@@ -303,4 +303,4 @@ def test_manifest_publication_syncs_file_and_parent_directory(
     )
 
     assert report.valid
-    assert synced_descriptors == [False, True]
+    assert synced_descriptors == [False, False, True]
