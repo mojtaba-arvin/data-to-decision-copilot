@@ -509,6 +509,15 @@ def build_service(
                 max_history_records=history_max_records,
                 lease_seconds=postgres_lease_seconds,
             )
+            from d2d.storage.postgres_migration import verify_postgres_runtime_sources
+
+            verify_postgres_runtime_sources(
+                evidence_path,
+                trace_path,
+                history_path,
+                store=postgres_storage.store,
+                token=postgres_storage.current_token(),
+            )
             return build_service_with_adapters(
                 source=source,
                 executor=executor,
