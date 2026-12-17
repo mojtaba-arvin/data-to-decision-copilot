@@ -274,9 +274,16 @@ def test_postgres_lease_keeper_fails_closed_after_renewal_loss(
                 "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
                 (token.tenant_id,),
             )
-        time.sleep(0.5)
-        with pytest.raises(StaleOwnerError, match="renewal failed"):
-            keeper.current_token()
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            try:
+                keeper.current_token()
+            except StaleOwnerError as exc:
+                assert "renewal failed" in str(exc)
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("lease keeper did not fail closed after renewal loss")
     finally:
         keeper.close()
 
