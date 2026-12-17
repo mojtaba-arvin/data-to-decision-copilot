@@ -431,7 +431,12 @@ class TenantServicePool:
         if storage_backend == "postgres":
             if not isinstance(postgres_dsn, str) or not postgres_dsn.strip():
                 raise ValueError("PostgreSQL tenant pool requires a non-empty server-side DSN")
-            if type(postgres_lease_seconds) is not int or not 1 <= postgres_lease_seconds <= 3600:
+            lease_seconds_value: object = postgres_lease_seconds
+            if (
+                isinstance(lease_seconds_value, bool)
+                or not isinstance(lease_seconds_value, int)
+                or not 1 <= lease_seconds_value <= 3600
+            ):
                 raise ValueError("PostgreSQL lease seconds must be an integer between 1 and 3600")
         elif postgres_dsn is not None:
             raise ValueError("PostgreSQL DSN requires storage_backend='postgres'")
