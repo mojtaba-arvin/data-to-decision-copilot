@@ -6,7 +6,7 @@
 
 ## Context
 
-The current self-hosted runtime has one DuckDB catalog, separate SQLite databases for Evidence, DecisionTrace, and query history, plus filesystem artifacts for journal archives and recovery bundles. Each SQLite adapter owns its own write transaction. Catalog commits, paired journal rotation, archive publication, backup, restore, and recovery do not share one transaction.
+The current self-hosted runtime has a user-owned DuckDB catalog opened read-only by the serving query path, separate SQLite databases for Evidence, DecisionTrace, and query history, plus filesystem artifacts for journal archives and recovery bundles. Each SQLite adapter owns its own write transaction. Evidence, DecisionTrace, and query-history commits, paired journal rotation, archive publication, backup, restore, and recovery do not share one transaction. The current serving runtime has no application-owned DuckDB catalog-row mutation path; full-runtime backup opens DuckDB writable only to issue a maintenance CHECKPOINT while the service is stopped. See the [concrete mutation-path inventory](../operations/fencing-mutation-path-inventory.md) for the source-level call sites and current boundaries.
 
 The existing Linux tenant process-owner lock and per-journal advisory locks prevent selected same-host concurrency. They are not distributed leases and do not provide a durable fencing token at the actual commit boundary. A lease check in REST middleware or TenantServicePool followed by a write is a time-of-check/time-of-use race.
 
@@ -22,7 +22,7 @@ PostgreSQL is selected here as a self-hostable transactional storage boundary, n
 
 In the distributed storage mode, PostgreSQL becomes authoritative for all mutable tenant state:
 
-- Catalog metadata and authoritative catalog mutations.
+- Any future application-owned catalog metadata or analytical-projection mutations; the current user-owned DuckDB source catalog remains read-only.
 - Evidence records and hash-chain/checkpoint metadata.
 - DecisionTrace records and checkpoint metadata.
 - Query history and retention/pruning state.
@@ -30,7 +30,7 @@ In the distributed storage mode, PostgreSQL becomes authoritative for all mutabl
 - Backup/recovery manifests, restore state, and idempotent publication records.
 - Tenant ownership and fencing metadata.
 
-DuckDB is retained as a rebuildable analytical/read projection, not as an independent authoritative write store in this mode. Its projection watermark must be recorded. A query that requires read-after-write consistency must use the authoritative PostgreSQL state or wait until the DuckDB projection reaches the required watermark. Direct writes to the DuckDB projection are prohibited.
+If distributed mode introduces an application-owned analytical projection, DuckDB is a rebuildable read projection, not an independent authoritative write store. Its projection watermark must be recorded. A query that requires read-after-write consistency must use the authoritative PostgreSQL state or wait until the DuckDB projection reaches the required watermark. Direct writes to that projection are prohibited. The existing user-owned DuckDB catalog remains a read-only source; no current application catalog-write path is implied by this decision.
 
 The embedded single-process mode remains unchanged and continues to use the current DuckDB + SQLite layout. There is no dual-write period between the two modes.
 
@@ -124,7 +124,7 @@ A full authority-cluster restore must stop all application writers, restore the 
 - Two independent processes: old owner pauses before transaction; new generation commits; old owner resumes and is rejected.
 - Old owner pauses while holding the fence-row lock; new acquisition cannot commit until the old transaction commits or is terminated.
 - Lease expiry, renewal race, owner process kill, connection loss, PostgreSQL restart, and database failover.
-- All catalog, Evidence, DecisionTrace, and query-history writes validate the same fence inside their transaction.
+- All application-owned catalog metadata/projection writes, if introduced, plus Evidence, DecisionTrace, and query-history writes validate the same fence inside their transaction.
 - Paired journal rotation and checkpoint transitions are one authoritative transaction.
 - Outbox crash points before and after artifact creation and database commit.
 - Stale publisher cannot advance an archive/recovery head.

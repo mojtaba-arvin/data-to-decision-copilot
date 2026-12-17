@@ -1,0 +1,81 @@
+# Concrete durable mutation-path inventory
+
+- Scope: current protected-main implementation at `803ff4e7f577589074a8f8a20bc3cf65a79e484b`.
+- Related: #276, #393, #435, ADR 0026.
+- Status: source inventory; no production fencing is implemented by this document.
+- Safety boundary: the supported topology remains one active application process per tenant storage root.
+
+This inventory distinguishes application-owned durable writes from user-owned catalog reads and maintenance operations. It records the actual transaction or publication boundary that exists today, then states what the optional PostgreSQL-authoritative mode would have to replace or coordinate. A process lock, lease check, SQLite transaction, atomic rename, or successful backup is not by itself a cross-store fencing guarantee.
+
+## Current write-path inventory
+
+| Family | Runtime entry point and concrete writer | Current durable boundary | Current coverage / gap |
+|---|---|---|---|
+| Evidence | `CopilotService.query()` calls the query-planning runtime; `src/d2d/core/query_planning.py` persists with `self._evidence_store.append(evidence)`. `SQLiteEvidenceStore.append()` delegates to `_append_unlocked()`. | `journal_write_lock(path)` plus one SQLite `BEGIN IMMEDIATE` transaction; sequence, previous hash, record hash, and journal insert commit together. | Atomic within the Evidence SQLite file only. The store API accepts no authority epoch, owner, generation, or fence token. |
+| DecisionTrace | `CopilotService.decide()` invokes `DecisionRuntime.run()` in `src/d2d/core/runtime.py`; the runtime calls `self._trace_store.append(trace)`. `SQLiteDecisionTraceStore.append()` delegates to `_append_unlocked()`. | `journal_write_lock(path)` plus a separate SQLite `BEGIN IMMEDIATE` transaction; trace digest, sequence, prior hash, and journal insert commit together. | Atomic within the DecisionTrace SQLite file only. Evidence and trace are separate databases; there is no shared commit or shared fencing row. |
+| Query history | `CopilotService.query()` in `src/d2d/application.py` calls `SQLiteQueryHistoryStore.append()` after the Evidence/query runtime succeeds. | One history-database `BEGIN IMMEDIATE` transaction inserts the history row and, when configured, prunes older rows before commit. | Atomic within query-history SQLite only. It is a later commit than Evidence append; a crash can leave Evidence without the corresponding history row. |
+| SQLite schema bootstrap | `SQLiteEvidenceStore.__init__()`, `SQLiteDecisionTraceStore.__init__()`, and `SQLiteQueryHistoryStore.__init__()` create new schemas or perform the explicitly supported query-history 0→1 migration. | Per-database transactions; Evidence and DecisionTrace schema creation use `BEGIN IMMEDIATE`; Query History creates/migrates metadata and updates `PRAGMA user_version` transactionally. | Initialization is not one transaction across the three files. Existing malformed stores fail closed; this is schema integrity, not ownership fencing. |
+| Checkpoint metadata | `SQLiteEvidenceStore.initialize_checkpoint_metadata()` and `SQLiteDecisionTraceStore.initialize_checkpoint_metadata()`; rotation also uses `_set_empty_checkpoint()` in `journal_rotation_coordinator.py`. | Each database updates its own metadata in its own SQLite transaction. Rotation checkpoints the Evidence and DecisionTrace databases separately. | No atomic paired checkpoint commit. The paired journal lock serializes cooperating local operations but does not create a durable cross-database authority boundary. |
+| Paired rotation and active-journal replacement | `rotate_paired_journals()` and `recover_paired_journal_rotations()` in `journal_rotation_coordinator.py`; helpers include `_create_segments_and_replacements()`, `_resume_intent_unlocked()`, `_set_empty_checkpoint()`, and `_atomic_replace_active()`. | A paired local writer lock encloses the operation. Snapshots and manifests are staged, fsynced, and published by no-replace directory rename. Each active journal is then replaced separately with `os.replace()`; intent phases are appended to a filesystem intent log. Recovery resumes from the intent log. | No single transaction spans both SQLite checkpoint updates, archive-directory publication, intent-log updates, and two active-file replacements. Crash recovery is explicit, but the filesystem intent log is not a transactional PostgreSQL outbox and has no distributed fence. |
+| Paired journal backup | `backup_paired_journals()` in `journal_restore.py` calls `_backup_paired_journals_unlocked()`; each SQLite store uses its online backup API, then per-segment manifests and pair verification run before directory publication. | A paired local writer lock, independent SQLite backup snapshots, per-file fsync, then one no-replace directory rename for the staged pair. | The pair is published as one directory, but the source snapshots are read sequentially and are not committed under one durable cross-store transaction or generation. |
+| Single-journal backup | `create_verified_backup()` in `journal_backup.py`; store-specific `backup()` methods in Evidence, DecisionTrace, and Query History. | SQLite online backup API into a new destination, followed by integrity/hash verification and filesystem durability steps. | One database per backup. No cross-store snapshot generation or fence. |
+| Full runtime backup | `backup_runtime()` in `runtime_recovery.py`. It opens the catalog writable only to issue DuckDB `CHECKPOINT`, then copies the catalog and independently backs up Evidence, DecisionTrace, and Query History, verifies them, writes a digest-bound manifest, fsyncs, and publishes the staged bundle by directory rename. | Exclusive DuckDB writer connection is used as a quiescence check; SQLite online backups are separate; the manifest and directory publication are filesystem operations. The runbook requires the serving workload to be stopped and prevented from restarting. | This is an operator-quiesced workflow, not a transaction spanning the four stores. The DuckDB writer connection checkpoints the file; it does not mutate catalog rows. |
+| Paired journal restore | `restore_paired_journals()` in `journal_restore.py` restores verified Evidence and DecisionTrace archive chains into a new staging directory, verifies both, fsyncs, and publishes the new directory with a no-replace rename. | Two restored SQLite databases plus a filesystem directory publication. | Publishes to a new destination; it does not atomically replace an active tenant root or rotate an external authority epoch. |
+| Single archive snapshot restore | `restore_archive_snapshot()` in `journal_archive.py` verifies the source manifest, copies to a staged file, re-verifies, then hard-links the destination without replacement. | One file's verified staged copy and atomic link publication. | Single artifact only; no pair, tenant ownership, or cross-store fencing. |
+| Full runtime restore | `restore_runtime()` in `runtime_recovery.py` copies four verified artifacts into a new staged directory, validates schema versions, hashes, journal heads, and record counts, then publishes the directory by no-replace rename. | Filesystem staging/fsync/directory rename after independent artifact validation. | Restore creates a new destination. It does not update a live authority epoch, invalidate pre-restore owner tokens, or fence writers that resume against an old root. |
+| Local archive manifests | `create_archive_manifest()` in `journal_archive.py` writes a canonical manifest to a temporary file, fsyncs, hard-links it to the final name without replacement, and fsyncs the parent directory. Rotation also publishes segment manifests with the archive directory. | Per-manifest atomic filesystem publication. | No database transaction binds the manifest publication to a new authoritative journal head. |
+| Optional off-host archive | `S3ArchiveTransport.upload()` in `s3_archive_transport.py` uploads an immutable versioned object (single PUT or multipart completion) and returns its version ID and digest. Off-host archive workflows call this transport separately from local journal/manifest operations. | Remote object-store commit/versioning and local manifest state are separate operations. | No cross-resource transaction. A successful upload is not proof that a fenced authoritative head references that object; partial multipart cleanup is a separate failure path. |
+
+## Catalog boundary clarification
+
+The application query path is intentionally read-only for persistent DuckDB catalogs:
+
+- `DuckDBConnector.open()` connects with `read_only=True` whenever the catalog is a persistent file.
+- The query executor is a bounded read-only SQL path; the application does not expose a catalog DDL/DML API.
+- Repository search at this source revision found the product's only explicit `duckdb.connect(..., read_only=False)` in `runtime_recovery.backup_runtime()`, where it executes `CHECKPOINT` while the serving workload is stopped. This is a storage-maintenance checkpoint, not a catalog-row mutation.
+- Demo catalog creation and test/fixture setup are data-producer tooling, not tenant-serving application writes.
+
+Therefore the current product does **not** have a normal runtime DuckDB catalog mutation entry point to fence. The previous broad phrase “catalog mutations” in ADR 0026 must not be interpreted as evidence that the serving runtime currently writes user catalogs. If distributed mode later adds application-owned catalog metadata or a mutable analytical projection, that new write path must be inventoried and fenced explicitly. User-owned source catalogs remain read-only unless a separately reviewed product contract changes that boundary.
+
+## Cross-store ordering and partial-failure map
+
+1. A successful query appends Evidence first, then appends Query History in a separate SQLite transaction. A process crash between those commits can leave an Evidence record without a history row. The current API surfaces history persistence failure; it does not roll back the committed Evidence row.
+2. DecisionTrace is appended in its own SQLite transaction after policy/evidence validation. It is not atomically committed with the Evidence record(s) or Query History.
+3. Paired rotation stages archive files and manifests, publishes the archive directory, updates checkpoints in the two SQLite files, replaces the active files separately, and advances an intent log through recoverable phases. Crash recovery reconciles these phases, but there is no all-or-nothing transaction across the stores and filesystem.
+4. Paired backup and full runtime backup publish a verified bundle only after separate snapshots. Their documented stop-the-service requirement is the consistency boundary; they do not prove a distributed snapshot under concurrent replicas.
+5. Restore publishes a new directory only after validation. The current contract relies on operator-controlled quiescence and a new destination; it does not invalidate a stale process or a pre-restore authority token.
+6. Optional remote archive upload can commit before or after local metadata publication. The immutable object version and digest allow verification, but no current transactional outbox binds remote publication to a fenced authoritative manifest head.
+
+## Fencing conclusion by mutation family
+
+| Family | Existing atomicity | Required distributed-mode boundary | Status |
+|---|---|---|---|
+| Evidence append | One SQLite transaction | Same PostgreSQL transaction as tenant fence validation and authoritative append | Not implemented |
+| DecisionTrace append | One separate SQLite transaction | Same PostgreSQL transaction as tenant fence validation and authoritative append | Not implemented |
+| Query History append/prune | One separate SQLite transaction | Same PostgreSQL transaction as tenant fence validation and append/prune | Not implemented |
+| Schema bootstrap/checkpoint | Per-database SQLite transaction | Versioned migrations/checkpoint state committed with authority; no unfenced fallback | Not implemented |
+| Rotation/active-file swap | Multiple SQLite transactions + filesystem intent/rename phases | PostgreSQL-authoritative rotation state and transactional outbox; idempotent artifact publication and fenced head advance | Not implemented |
+| Backup | Sequential per-store snapshots + manifest | Defined consistent PostgreSQL snapshot plus immutable artifact manifest under a captured generation | Not implemented |
+| Restore/recovery | Verified new-directory publication | Restore operation under authority; tenant restore cannot roll back live fence; full authority restore rotates epoch before writes resume | Not implemented |
+| DuckDB catalog | Persistent runtime reads only; maintenance checkpoint during quiesced backup | Keep read-only, or define/fence any future application-owned write/projection explicitly | No runtime catalog mutation path to fence today |
+| Local/off-host archive | Per-file atomic publication / remote immutable object version | PostgreSQL outbox and authoritative manifest/head compare-and-swap; orphan handling and stale publisher rejection | Not implemented |
+
+## Existing controls that are not distributed fencing
+
+- Linux tenant process-owner lock: prevents a second cooperating local process from opening the same tenant storage root on the qualified host/platform. It is not a cross-host lease or monotonic fence.
+- Per-journal writer locks and paired journal lock: coordinate cooperating local writers around append/rotation/backup. They do not make separate databases or remote objects one transaction.
+- SQLite `BEGIN IMMEDIATE`: serializes writers to one SQLite database. It cannot atomically serialize Evidence, DecisionTrace, Query History, DuckDB, and filesystem/object-store changes together.
+- DuckDB file locking during backup: establishes a quiescence check for the current process layout; it does not provide an owner-generation token.
+- Atomic filesystem rename/link and immutable S3 version IDs: protect publication integrity/identity, not the authority to publish after ownership loss.
+
+## Required next implementation increments
+
+1. Freeze this inventory against the exact release/source tree and add a test or static guard that catches new persistence entry points without an explicit classification.
+2. Implement the optional PostgreSQL authoritative schema/adapter and token-aware mutation transaction only after the port boundary is defined; the prototype in `scripts/postgres_fencing_prototype.py` is not a production adapter.
+3. Move Evidence, DecisionTrace, and Query History authoritative writes plus their checkpoints/retention state into the same PostgreSQL transaction as fence validation. Do not retain unfenced SQLite fallbacks in distributed mode.
+4. Represent rotation, backup, restore, and remote artifact publication with generation-bound authoritative manifests and a transactional outbox. Test each crash point, duplicate delivery, orphan, stale publisher, and manifest-head compare-and-swap.
+5. Decide the DuckDB projection contract explicitly: user catalog remains read-only; any derived projection needs a watermark and a rebuild/reconciliation path.
+6. Add independent-process pause/resume, lock-holder handoff, connection loss, PostgreSQL restart/failover, network partition, process kill, tenant restore, and full-authority epoch-rotation tests.
+7. Keep embedded DuckDB + SQLite and the one-active-process-per-tenant-root rule unchanged until all distributed acceptance gates pass.
+
+This inventory closes only the source-mapping slice of #435. It does not close the architecture, production adapter, outbox, cross-store fault-injection, topology, or recovery acceptance criteria.
