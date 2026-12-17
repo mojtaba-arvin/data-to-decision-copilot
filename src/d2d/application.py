@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import os
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from d2d.connectors.base import DataSource
 from d2d.connectors.duckdb import DuckDBConnector
@@ -35,6 +35,9 @@ from d2d.protocols import (
 )
 from d2d.query_history import QueryHistoryItem, SQLiteQueryHistoryStore
 from d2d.runtime_services import LoggingEventSink, SystemClock
+
+if TYPE_CHECKING:
+    from d2d.storage import PostgresStorageAdapters
 
 
 class CopilotService:
@@ -492,7 +495,7 @@ def build_service(
         else DuckDBQueryExecutor(catalog_path)
     )
     history_store: SQLiteQueryHistoryStore | None = None
-    postgres_storage = None
+    postgres_storage: PostgresStorageAdapters | None = None
     try:
         if storage_backend == "postgres":
             from d2d.storage import create_postgres_storage_adapters
