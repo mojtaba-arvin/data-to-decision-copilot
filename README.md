@@ -235,10 +235,13 @@ d2d serve --identity-file ./identities.json \
 ```
 
 SQLite remains the default and is never used as a silent fallback after
-explicit PostgreSQL selection. This profile fences Evidence, DecisionTrace,
-and Query History only; DuckDB remains a local read-only source, while
-artifact publication, archive rotation, backup, restore, and authority recovery
-remain separate unfinished gates. The standalone MCP host is not supported
+explicit PostgreSQL selection. Before switching a tenant with existing SQLite
+files, run the verified import; startup checks the stored migration manifest and
+exact source digests, and rejects incomplete or post-import-modified sources.
+New tenants with no SQLite source files may initialize an empty PostgreSQL
+profile. This profile fences Evidence, DecisionTrace, and Query History only;
+DuckDB remains a local read-only source, while artifact publication, archive
+rotation, backup, restore, and authority recovery remain separate unfinished gates. The standalone MCP host is not supported
 with this profile. Do not enable multi-replica/active-active operation; see
 [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276)
 and follow-up issues [#449](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/449),
