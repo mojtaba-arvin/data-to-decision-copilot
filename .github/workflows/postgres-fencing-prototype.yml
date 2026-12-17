@@ -1,0 +1,63 @@
+name: PostgreSQL fencing prototype
+
+on:
+  pull_request:
+    paths:
+      - "scripts/postgres_fencing_prototype.py"
+      - "docs/operations/postgresql-fencing-prototype.md"
+      - ".github/workflows/postgres-fencing-prototype.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/postgres_fencing_prototype.py"
+      - "docs/operations/postgresql-fencing-prototype.md"
+      - ".github/workflows/postgres-fencing-prototype.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d2d-postgres-fencing-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-fencing-prototype:
+    name: PostgreSQL transaction-boundary proof
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: d2d_fencing
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d d2d_fencing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGDATABASE: d2d_fencing
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Run independent-process fencing proof
+        run: python scripts/postgres_fencing_prototype.py
