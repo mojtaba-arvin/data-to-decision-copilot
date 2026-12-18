@@ -259,3 +259,65 @@ with sqlite3.connect(database, isolation_level=None, timeout=5) as connection:
         if new_owner is not None and new_owner.poll() is None:
             new_owner.kill()
             new_owner.wait(timeout=5)
+
+
+def test_process_death_rolls_back_uncommitted_fence_and_mutation(
+    tmp_path: Path,
+) -> None:
+    """A killed owner cannot leave a half-committed fence/mutation pair."""
+    database = tmp_path / "crash.sqlite"
+    ready = tmp_path / "transaction-open"
+    _initialize(database)
+    writer_script = """
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+database, ready = map(Path, sys.argv[1:])
+with sqlite3.connect(database, isolation_level=None, timeout=5) as connection:
+    connection.execute("BEGIN IMMEDIATE")
+    connection.execute(
+        "UPDATE tenant_fence SET generation = 2 WHERE tenant_id = ?",
+        ("tenant-a",),
+    )
+    connection.execute(
+        "INSERT INTO durable_mutation(owner, generation) VALUES (?, ?)",
+        ("crashed-owner", 2),
+    )
+    ready.touch()
+    time.sleep(30)
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", writer_script, str(database), str(ready)]
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert ready.exists(), "writer did not reach its uncommitted transaction"
+        process.kill()
+        assert process.wait(timeout=5) < 0
+
+        with sqlite3.connect(database) as connection:
+            assert connection.execute(
+                "SELECT generation FROM tenant_fence WHERE tenant_id = ?",
+                ("tenant-a",),
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT owner, generation FROM durable_mutation"
+            ).fetchall() == []
+
+        _advance_owner(database, "recovered-owner", 2)
+        with sqlite3.connect(database) as connection:
+            assert connection.execute(
+                "SELECT generation FROM tenant_fence WHERE tenant_id = ?",
+                ("tenant-a",),
+            ).fetchone() == (2,)
+            assert connection.execute(
+                "SELECT owner, generation FROM durable_mutation"
+            ).fetchall() == [("recovered-owner", 2)]
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
