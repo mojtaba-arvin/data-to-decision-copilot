@@ -1707,14 +1707,18 @@ def _validate_recovery_manifest(
         raise ValueError("recovery manifest generation does not match the live tenant")
     if manifest["snapshot_sha256"] != verified_snapshot_sha256:
         raise ValueError("verified snapshot digest does not match the recovery manifest")
-    checkpoints = manifest["journal_checkpoints"]
-    if not isinstance(checkpoints, Mapping) or set(checkpoints) != {
+    checkpoints_value = manifest["journal_checkpoints"]
+    if not isinstance(checkpoints_value, Mapping) or set(checkpoints_value) != {
         "evidence", "decision_trace"
     }:
         raise ValueError("recovery manifest must include both journal checkpoints")
-    for stream, checkpoint in checkpoints.items():
-        if not isinstance(checkpoint, Mapping) or set(checkpoint) != {"sequence", "sha256"}:
+    checkpoints = cast(Mapping[str, Any], checkpoints_value)
+    for stream, checkpoint_value in checkpoints.items():
+        if not isinstance(checkpoint_value, Mapping) or set(checkpoint_value) != {
+            "sequence", "sha256"
+        }:
             raise ValueError(f"recovery manifest checkpoint is invalid: {stream}")
+        checkpoint = cast(Mapping[str, Any], checkpoint_value)
         sequence = checkpoint["sequence"]
         digest = checkpoint["sha256"]
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
@@ -1723,9 +1727,12 @@ def _validate_recovery_manifest(
             character not in "0123456789abcdef" for character in digest
         ):
             raise ValueError(f"recovery manifest checkpoint digest is invalid: {stream}")
-    archive_head = manifest["archive_head"]
-    if not isinstance(archive_head, Mapping) or set(archive_head) != {"sha256", "event_id"}:
+    archive_head_value = manifest["archive_head"]
+    if not isinstance(archive_head_value, Mapping) or set(archive_head_value) != {
+        "sha256", "event_id"
+    }:
         raise ValueError("recovery manifest archive head is invalid")
+    archive_head = cast(Mapping[str, Any], archive_head_value)
     head_digest = archive_head["sha256"]
     event_id = archive_head["event_id"]
     if not isinstance(head_digest, str) or len(head_digest) != 64 or any(
