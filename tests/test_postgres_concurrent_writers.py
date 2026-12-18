@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -15,8 +16,9 @@ import pytest
 
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.sql_executor import QueryResult
+from d2d.core.sql_executor import QueryResult
 from d2d.storage.postgres import FencingToken, PostgresFencedStore
-from d2d.storage.postgres_adapters import PostgresEvidenceStore
+from d2d.storage.postgres_adapters import PostgresEvidenceStore, PostgresLeaseKeeper
 
 DSN = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(
@@ -122,3 +124,89 @@ def test_independent_process_writers_preserve_contiguous_evidence_journal() -> N
                 process.join(timeout=1)
         outcomes.close()
         outcomes.join_thread()
+
+
+
+def _sustained_writer(
+    dsn: str, token: FencingToken, worker: int, stop: Any, outcomes: Any
+) -> None:
+    store = PostgresFencedStore(dsn)
+    count = 0
+    try:
+        while not stop.is_set():
+            evidence = create_execution_evidence(
+                sql=f"SELECT {worker * 1_000_000 + count} AS value",
+                dialect="duckdb",
+                result=QueryResult(
+                    columns=("value",),
+                    rows=((worker * 1_000_000 + count,),),
+                    captured_rows=1,
+                    output_bytes=24,
+                    truncated=False,
+                ),
+                source_id=f"sustained-worker-{worker}",
+                schema_fingerprint="f" * 64,
+                execution_ms=1.0,
+            )
+            store.append_evidence(
+                token, evidence.evidence_id, evidence.model_dump(mode="json")
+            )
+            count += 1
+        outcomes.put((worker, count, None))
+    except Exception as exc:
+        outcomes.put((worker, count, f"{type(exc).__name__}: {exc}"))
+        raise
+
+
+def test_sustained_concurrent_writes_survive_repeated_lease_renewal() -> None:
+    assert DSN is not None
+    store = PostgresFencedStore(DSN)
+    store.apply_schema()
+    token = store.initialize_tenant(
+        tenant_id=f"sustained-{uuid4()}",
+        authority_epoch=uuid4(),
+        owner_id=uuid4(),
+        lease_seconds=6,
+    )
+    keeper = PostgresLeaseKeeper(store, token, lease_seconds=6)
+    context = multiprocessing.get_context("spawn")
+    stop = context.Event()
+    outcomes = context.Queue()
+    worker_count = 6
+    processes = [
+        context.Process(
+            target=_sustained_writer,
+            args=(DSN, token, worker, stop, outcomes),
+        )
+        for worker in range(worker_count)
+    ]
+    try:
+        for process in processes:
+            process.start()
+        deadline = time.monotonic() + 30
+        renewals_observed = 0
+        while time.monotonic() < deadline:
+            keeper.current_token()
+            renewals_observed += 1
+            time.sleep(0.25)
+        assert renewals_observed >= 100
+    finally:
+        stop.set()
+        for process in processes:
+            process.join(timeout=45)
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=5)
+        final_token = keeper.current_token()
+        keeper.close()
+
+    batches = [outcomes.get(timeout=10) for _ in processes]
+    assert all(error is None for _, _, error in batches), batches
+    assert {worker for worker, _, _ in batches} == set(range(worker_count))
+    assert sum(count for _, count, _ in batches) >= worker_count
+    records = store.list_records(final_token, "evidence")
+    assert len(records) == sum(count for _, count, _ in batches)
+    assert [record[0] for record in records] == list(range(1, len(records) + 1))
+    assert store.count_records(final_token, "evidence") == len(records)
+    verification = PostgresEvidenceStore(store, lambda: final_token).verify()
+    assert verification.valid
