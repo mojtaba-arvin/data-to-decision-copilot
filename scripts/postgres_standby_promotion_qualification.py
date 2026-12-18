@@ -110,6 +110,9 @@ def main() -> None:
     else:
         raise TimeoutError("standby did not receive the fenced write before promotion")
 
+    # Fence the old primary before promotion. pg_promote() does not do this.
+    _assert_old_primary_fenced()
+
     with _connect(STANDBY_DSN) as connection:
         promoted = connection.execute("SELECT pg_promote(true, 30)").fetchone()
     if promoted != (True,):
