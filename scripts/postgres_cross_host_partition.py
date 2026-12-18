@@ -20,6 +20,7 @@ from uuid import uuid4
 
 import psycopg
 
+from d2d.core.contracts import Evidence
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.sql_executor import QueryResult
 from d2d.storage.postgres import FencingToken, PostgresFencedStore, StaleOwnerError
@@ -81,7 +82,7 @@ def _set_status(
         )
 
 
-def _evidence(value: int) -> Any:
+def _evidence(value: int) -> Evidence:
     return create_execution_evidence(
         sql=f"SELECT {value} AS value",
         dialect="duckdb",
@@ -208,6 +209,7 @@ def _owner_host() -> None:
     finally:
         for address in reversed(installed):
             _firewall_rule("-D", address, port)
+        resume.set()
 
     deadline = time.monotonic() + 150
     while time.monotonic() < deadline:
