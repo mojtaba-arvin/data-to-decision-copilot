@@ -425,21 +425,28 @@ def _read_bundle(bundle: str | Path, destination: Path) -> dict[str, Any]:
         raise ValueError("unsupported PostgreSQL recovery bundle version")
     if manifest["manifest_sha256"] != _manifest_digest(manifest):
         raise ValueError("recovery bundle manifest digest mismatch")
-    dump = manifest["database_dump"]
+    dump_value = manifest["database_dump"]
+    if not isinstance(dump_value, dict):
+        raise ValueError("PostgreSQL database dump manifest is invalid")
+    dump = cast(dict[str, Any], dump_value)
     dump_path = destination / DATABASE_DUMP
     if (
-        not isinstance(dump, dict)
-        or set(dump) != {"file", "bytes", "sha256"}
+        set(dump) != {"file", "bytes", "sha256"}
         or dump["file"] != DATABASE_DUMP
         or dump["bytes"] != dump_path.stat().st_size
         or dump["sha256"] != _sha256(dump_path)
     ):
         raise ValueError("PostgreSQL database dump digest or size mismatch")
     expected = {MANIFEST_NAME, DATABASE_DUMP}
-    for item in manifest["artifacts"]:
-        if not isinstance(item, dict) or set(item) != {
-            "event_id", "artifact_key", "sha256", "bytes", "path"
-        }:
+    artifacts_value = manifest["artifacts"]
+    if not isinstance(artifacts_value, list):
+        raise ValueError("recovery artifact manifest must be a list")
+    artifacts = cast(list[dict[str, Any]], artifacts_value)
+    for item_value in artifacts:
+        if not isinstance(item_value, dict):
+            raise ValueError("recovery artifact manifest entry is invalid")
+        item = cast(dict[str, Any], item_value)
+        if set(item) != {"event_id", "artifact_key", "sha256", "bytes", "path"}:
             raise ValueError("recovery artifact manifest entry is invalid")
         artifact_key = str(item["artifact_key"])
         relative = PurePosixPath(str(item["path"]))
@@ -471,9 +478,10 @@ def _read_bundle(bundle: str | Path, destination: Path) -> dict[str, Any]:
     }
     if actual != expected:
         raise ValueError("recovery bundle contains missing or unexpected files")
-    recovery_manifest = manifest["recovery_manifest"]
-    if not isinstance(recovery_manifest, dict):
+    recovery_manifest_value = manifest["recovery_manifest"]
+    if not isinstance(recovery_manifest_value, dict):
         raise ValueError("recovery authority manifest is invalid")
+    recovery_manifest = cast(dict[str, Any], recovery_manifest_value)
     if recovery_manifest.get("tenant_id") != manifest["tenant_id"]:
         raise ValueError("recovery bundle tenant identity mismatch")
     if recovery_manifest.get("snapshot_sha256") != dump["sha256"]:
@@ -547,8 +555,11 @@ def _load_recovery_marker(path: Path) -> dict[str, Any] | None:
         return None
     if path.is_symlink() or not path.is_file():
         raise ValueError("recovery marker is missing or unsafe")
-    value = json.loads(path.read_bytes())
-    if not isinstance(value, dict) or set(value) != {
+    value_raw = json.loads(path.read_bytes())
+    if not isinstance(value_raw, dict):
+        raise ValueError("recovery marker must be an object")
+    value = cast(dict[str, Any], value_raw)
+    if set(value) != {
         "version", "tenant_id", "target_database", "bundle_sha256",
         "recovery_id", "phase"
     }:
@@ -558,7 +569,7 @@ def _load_recovery_marker(path: Path) -> dict[str, Any] | None:
     }:
         raise ValueError("recovery marker version or phase is invalid")
     UUID(str(value["recovery_id"]))
-    return cast(dict[str, Any], value)
+    return value
 
 
 def _completed_recovery(
