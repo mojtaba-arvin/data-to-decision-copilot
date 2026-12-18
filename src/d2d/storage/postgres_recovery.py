@@ -216,15 +216,15 @@ def create_postgres_recovery_bundle(
     timeout_seconds: int = 900,
 ) -> PostgresRecoveryBundleReport:
     """Capture a fenced, verified custom-format database dump and referenced artifacts."""
+    target = Path(output)
+    if target.exists() or target.is_symlink():
+        raise FileExistsError("recovery bundle destination already exists")
+    target.parent.mkdir(parents=True, exist_ok=True)
     if not 1 <= timeout_seconds <= _MAX_TOOL_TIMEOUT - 60:
         raise ValueError("backup timeout must leave a 60-second lease safety margin")
     token = store.renew_fence(
         token, lease_seconds=timeout_seconds + 60
     )
-    target = Path(output)
-    if target.exists() or target.is_symlink():
-        raise FileExistsError("recovery bundle destination already exists")
-    target.parent.mkdir(parents=True, exist_ok=True)
     environment, database = _postgres_environment(dsn)
     if getattr(store, "_dsn", None) != dsn:
         raise ValueError("pg_dump DSN must exactly match the fenced store connection DSN")
