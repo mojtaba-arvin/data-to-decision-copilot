@@ -160,9 +160,84 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
                 "SELECT version FROM d2d_schema_migrations ORDER BY version"
             ).fetchall()
         ]
-    assert versions == [1, 2, 3, 4]
+    assert versions == [1, 2, 3, 4, 5]
     assert store.get_archive_head(token).head_sha256 == GENESIS
 
+
+
+
+@pytest.mark.parametrize(
+    ("stream", "record_id", "payload"),
+    [
+        ("evidence", "ambiguous-evidence", {"value": "evidence"}),
+        ("decision_trace", "ambiguous-trace", {"value": "trace"}),
+        (
+            "query_history",
+            "ambiguous-history",
+            {
+                "question": "count rows",
+                "evidence_sequence": 1,
+                "schema_fingerprint": "a" * 64,
+                "planner_reference": "rules@1",
+                "created_at": "2026-12-18T00:00:00+00:00",
+            },
+        ),
+    ],
+)
+def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
+    store_and_token: StoreFixture,
+    stream: str,
+    record_id: str,
+    payload: dict[str, Any],
+) -> None:
+    store, token, _ = store_and_token
+    append = {
+        "evidence": store.append_evidence,
+        "decision_trace": store.append_decision_trace,
+        "query_history": store.append_query_history,
+    }[stream]
+
+    first_sequence = append(token, record_id, payload)
+    retry_sequence = append(token, record_id, payload)
+
+    assert retry_sequence == first_sequence == 1
+    assert store.count_records(token, stream) == 1
+    with pytest.raises(ValueError, match="different content"):
+        append(token, record_id, {**payload, "retry_conflict": True})
+    assert store.count_records(token, stream) == 1
+
+
+def test_query_history_retry_stays_idempotent_after_retention_prunes_record(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    first = {
+        "question": "first query",
+        "evidence_sequence": 1,
+        "schema_fingerprint": "a" * 64,
+        "planner_reference": "rules@1",
+        "created_at": "2026-12-18T00:00:00+00:00",
+    }
+    second = {
+        "question": "second query",
+        "evidence_sequence": 2,
+        "schema_fingerprint": "b" * 64,
+        "planner_reference": "rules@1",
+        "created_at": "2026-12-18T00:00:01+00:00",
+    }
+    assert store.append_query_history(token, "history-first", first, max_records=1) == 1
+    assert store.append_query_history(token, "history-second", second, max_records=1) == 2
+    assert store.count_records(token, "query_history") == 1
+
+    # A late retry after retention pruning must not recreate the old record.
+    assert store.append_query_history(token, "history-first", first, max_records=1) == 1
+    assert store.count_records(token, "query_history") == 1
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT evidence_id FROM d2d_query_history_records WHERE tenant_id = %s",
+            (token.tenant_id,),
+        ).fetchone()
+    assert row == ("history-second",)
 
 
 def _recovery_manifest(token: FencingToken, snapshot_sha256: str) -> dict[str, Any]:
