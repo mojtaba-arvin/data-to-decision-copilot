@@ -1927,3 +1927,148 @@ def test_runtime_profile_requires_a_matching_sqlite_migration_manifest(
             store=store,
             token=token,
         )
+
+
+class _TcpBlackholeProxy(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(
+        self,
+        address: tuple[str, int],
+        upstream: tuple[str, int],
+        blackhole: threading.Event,
+    ) -> None:
+        self.upstream = upstream
+        self.blackhole = blackhole
+        super().__init__(address, _TcpBlackholeHandler)
+
+
+class _TcpBlackholeHandler(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        server = cast(_TcpBlackholeProxy, self.server)
+        upstream = socket.create_connection(server.upstream, timeout=5)
+        sockets = (self.request, upstream)
+        try:
+            while True:
+                readable, _, exceptional = select.select(sockets, (), sockets, 0.05)
+                if exceptional:
+                    return
+                for source in readable:
+                    payload = source.recv(65536)
+                    if not payload:
+                        return
+                    if server.blackhole.is_set():
+                        # Consume packets without forwarding or closing either socket.
+                        continue
+                    destination = upstream if source is self.request else self.request
+                    destination.sendall(payload)
+        finally:
+            upstream.close()
+
+
+def _owner_blocked_by_silent_blackhole(
+    dsn: str, token: FencingToken, ready: Any, issue_query: Any, outcomes: Any
+) -> None:
+    store = PostgresFencedStore(dsn)
+    try:
+        with store.fenced_transaction(token) as cursor:
+            cursor.execute("SELECT pg_backend_pid()")
+            ready.put(int(cursor.fetchone()[0]))
+            if not issue_query.wait(timeout=30):
+                outcomes.put("query_not_requested")
+                return
+            # The proxy silently drops this request while keeping both TCP sockets open.
+            cursor.execute("SELECT 1")
+            outcomes.put("query_unexpectedly_completed")
+    except Exception as exc:
+        outcomes.put(type(exc).__name__)
+
+
+def test_silent_tcp_blackhole_cannot_authorize_overlapping_owner(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    if DSN is None:
+        pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
+    parsed = urlsplit(DSN)
+    if parsed.hostname is None:
+        pytest.skip("PostgreSQL DSN must provide a TCP hostname for the fault proxy")
+
+    blackhole = threading.Event()
+    proxy = _TcpBlackholeProxy(
+        ("127.0.0.1", 0),
+        (parsed.hostname, parsed.port or 5432),
+        blackhole,
+    )
+    proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    proxy_thread.start()
+    context = multiprocessing.get_context("spawn")
+    ready = context.Queue()
+    issue_query = context.Event()
+    outcomes = context.Queue()
+    process = context.Process(
+        target=_owner_blocked_by_silent_blackhole,
+        args=(_proxy_dsn(DSN, proxy.server_address[1]), token, ready, issue_query, outcomes),
+    )
+    process.start()
+    try:
+        backend_pid = ready.get(timeout=15)
+        blackhole.set()
+        issue_query.set()
+        time.sleep(0.5)
+        assert outcomes.empty(), "the blackholed PostgreSQL request unexpectedly completed"
+
+        # A silent partition leaves the server transaction holding its fence row.
+        # The owner is terminated before a new generation may be acquired.
+        with _connect() as connection:
+            active = connection.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = %s)",
+                (backend_pid,),
+            ).fetchone()
+        assert active == (True,)
+
+        process.kill()
+        assert process.wait(timeout=10) < 0
+        blackhole.clear()
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with _connect() as connection:
+                active = connection.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = %s)",
+                    (backend_pid,),
+                ).fetchone()
+            if active == (False,):
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("terminated blackholed owner retained its PostgreSQL backend")
+
+        with _connect() as connection:
+            connection.execute(
+                "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+                (token.tenant_id,),
+            )
+        new_token = store.acquire_fence(
+            tenant_id=token.tenant_id, owner_id=uuid4(), lease_seconds=60
+        )
+        assert new_token.generation == token.generation + 1
+        fresh = make_evidence(9519)
+        assert store.append_evidence(
+            new_token, fresh.evidence_id, fresh.model_dump(mode="json")
+        ) == 1
+        with _connect() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM d2d_evidence_records WHERE tenant_id = %s",
+                (token.tenant_id,),
+            ).fetchone()
+        assert count == (1,)
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=5)
+        blackhole.clear()
+        proxy.shutdown()
+        proxy.server_close()
+        proxy_thread.join(timeout=5)
