@@ -80,7 +80,9 @@ jobs:
         run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4" pytest
       - name: Run PostgreSQL storage adapter integration tests
         run: python -m pytest -q tests/test_postgres_fenced_storage.py
-      - name: Qualify concurrent independent-process Evidence writers
+      - name: Qualify concurrent independent-process Evidence writers under a five-minute lease-renewal soak
+        env:
+          D2D_TEST_POSTGRES_SOAK_SECONDS: "300"
         run: python -m pytest -q tests/test_postgres_concurrent_writers.py
       - name: Restart PostgreSQL and reject pre-restart fencing token
         run: python scripts/postgres_restart_probe.py
