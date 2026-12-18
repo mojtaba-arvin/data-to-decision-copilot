@@ -70,12 +70,12 @@ from d2d.storage.postgres_outbox import (
     FilesystemArtifactStore,
     PostgresArtifactOutboxPublisher,
 )
-
 from d2d.storage.postgres_recovery import (
     create_postgres_recovery_bundle,
     restore_postgres_recovery_bundle,
     verify_postgres_recovery_bundle,
 )
+
 DSN = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="D2D_TEST_POSTGRES_DSN is not configured")
 StoreFixture = tuple[PostgresFencedStore, FencingToken, Any]
