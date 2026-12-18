@@ -302,6 +302,8 @@ def create_postgres_recovery_bundle(
                 if path.is_file() and not path.is_symlink():
                     archive.add(path, arcname=path.relative_to(staging).as_posix(), recursive=False)
         temporary_archive = target.with_suffix(target.suffix + ".tmp")
+        if os.name == "posix":
+            os.chmod(temporary_archive, 0o600)
         with temporary_archive.open("rb") as stream:
             os.fsync(stream.fileno())
         os.link(temporary_archive, target)
@@ -381,13 +383,18 @@ def _read_bundle(bundle: str | Path, destination: Path) -> dict[str, Any]:
             "event_id", "artifact_key", "sha256", "bytes", "path"
         }:
             raise ValueError("recovery artifact manifest entry is invalid")
+        artifact_key = str(item["artifact_key"])
         relative = PurePosixPath(str(item["path"]))
         if (
-            relative.is_absolute()
+            not artifact_key
+            or artifact_key.startswith("/")
+            or "\\" in artifact_key
+            or any(part in {"", ".", ".."} for part in artifact_key.split("/"))
+            or relative.is_absolute()
             or not relative.parts
             or relative.parts[0] != "artifacts"
             or any(part in {"", ".", ".."} for part in relative.parts)
-            or relative.as_posix() != f"artifacts/{item['artifact_key']}"
+            or relative.as_posix() != f"artifacts/{artifact_key}"
         ):
             raise ValueError("recovery artifact path is unsafe")
         path = destination.joinpath(*relative.parts)
