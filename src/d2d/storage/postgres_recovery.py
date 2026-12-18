@@ -643,6 +643,7 @@ def restore_postgres_recovery_bundle(
         snapshot_sha256 = str(manifest["database_dump"]["sha256"])
         recovery_manifest = cast(dict[str, Any], manifest["recovery_manifest"])
         artifact_store = FilesystemArtifactStore(artifact_root)
+        tenant_root = artifact_store._tenant_root(tenant_id)
         marker_path = _recovery_marker_path(artifact_store, tenant_id)
         try:
             import psycopg
@@ -714,7 +715,6 @@ def restore_postgres_recovery_bundle(
         if marker["phase"] == "authority_rotated":
             raise RuntimeError("recovery marker reports completion but no durable recovery record exists")
 
-        tenant_root = artifact_store.root / tenant_id
         expected_artifacts = {
             str(item["artifact_key"]): str(item["sha256"])
             for item in manifest["artifacts"]
