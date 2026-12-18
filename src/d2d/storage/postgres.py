@@ -581,16 +581,15 @@ class PostgresFencedStore:
             raise RuntimeError(
                 "cannot build a recovery manifest while artifact publication is pending"
             )
-        checkpoints = {
-            stream: {
+        checkpoints: dict[str, dict[str, Any]] = {}
+        for stream in _JOURNAL_STREAMS:
+            sequence, checkpoint_sha256 = self.read_journal_checkpoint(
+                token, stream
+            )
+            checkpoints[stream] = {
                 "sequence": sequence,
                 "sha256": checkpoint_sha256,
             }
-            for stream in _JOURNAL_STREAMS
-            for sequence, checkpoint_sha256 in [
-                self.read_journal_checkpoint(token, stream)
-            ]
-        }
         manifest: dict[str, Any] = {
             "schema_version": 4,
             "tenant_id": token.tenant_id,
