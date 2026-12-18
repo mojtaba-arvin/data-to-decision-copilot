@@ -2031,7 +2031,8 @@ def test_silent_tcp_blackhole_cannot_authorize_overlapping_owner(
         assert active == (True,)
 
         process.kill()
-        assert process.wait(timeout=10) < 0
+        process.join(timeout=10)
+        assert process.exitcode is not None and process.exitcode < 0
         blackhole.clear()
 
         deadline = time.monotonic() + 10
