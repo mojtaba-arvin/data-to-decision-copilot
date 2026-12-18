@@ -84,7 +84,18 @@ def _postgres_environment(dsn: str) -> tuple[dict[str, str], str]:
         "application_name": "PGAPPNAME",
         "options": "PGOPTIONS",
     }
+    unsupported = {
+        key for key, value in values.items()
+        if key not in {*mapping, "dbname"} and value not in (None, "")
+    }
+    if unsupported:
+        raise ValueError(
+            "unsupported PostgreSQL recovery connection parameters: "
+            + ", ".join(sorted(unsupported))
+        )
     environment = os.environ.copy()
+    for env_key in mapping.values():
+        environment.pop(env_key, None)
     for key, env_key in mapping.items():
         value = values.get(key)
         if value is not None:
