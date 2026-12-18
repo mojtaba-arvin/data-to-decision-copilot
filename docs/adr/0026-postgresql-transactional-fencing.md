@@ -138,7 +138,7 @@ A full authority-cluster restore must stop all application writers, restore the 
 - DuckDB becomes a derived analytical projection in distributed mode; read-after-write semantics must be explicit.
 - External artifact publication is eventually consistent but cannot become authoritative without a fenced PostgreSQL commit.
 - The architecture avoids a mandatory managed cloud service and places fencing at the durable transaction boundary.
-- The recommendation remains Proposed until the independent-process PostgreSQL prototype demonstrates the required serialization and recovery properties.
+- The architecture recommendation is accepted for the optional PostgreSQL-authoritative profile; implementation and topology qualification remain governed by the explicit limits below.
 
 
 ## Implementation status and qualification boundary (2026-12-18)
