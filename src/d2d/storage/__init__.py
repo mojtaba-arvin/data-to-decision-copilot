@@ -13,6 +13,12 @@ from d2d.storage.postgres_migration import (
     PostgresMigrationReport,
     migrate_sqlite_journals_to_postgres,
 )
+from d2d.storage.postgres_recovery import (
+    PostgresRecoveryBundleReport,
+    create_postgres_recovery_bundle,
+    restore_postgres_recovery_bundle,
+    verify_postgres_recovery_bundle,
+)
 
 __all__ = [
     "FencingToken",
@@ -22,8 +28,12 @@ __all__ = [
     "PostgresLeaseKeeper",
     "PostgresMigrationReport",
     "PostgresQueryHistoryStore",
+    "PostgresRecoveryBundleReport",
     "PostgresStorageAdapters",
     "StaleOwnerError",
+    "create_postgres_recovery_bundle",
     "create_postgres_storage_adapters",
     "migrate_sqlite_journals_to_postgres",
+    "restore_postgres_recovery_bundle",
+    "verify_postgres_recovery_bundle",
 ]
