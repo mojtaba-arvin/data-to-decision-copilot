@@ -226,7 +226,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2, 3, 4]:
+                if versions != [1, 2, 3, 4, 5]:
                     raise RuntimeError(
                         f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
@@ -653,7 +653,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2, 3, 4]:
+                if versions != [1, 2, 3, 4, 5]:
                     raise RuntimeError("recovery requires the current PostgreSQL schema")
 
                 cursor.execute(
@@ -1563,6 +1563,24 @@ class PostgresFencedStore:
         encoded, digest = _canonical_payload(payload)
         table, id_column = _STREAM_TABLES[stream]
         with self.fenced_transaction(token) as cursor:
+            # The tenant fence row serializes all writes for this tenant. Check
+            # the durable identity ledger before allocating a sequence so a
+            # retry after an ambiguous COMMIT returns the original result.
+            cursor.execute(
+                """
+                SELECT record_sha256, sequence
+                FROM d2d_write_idempotency
+                WHERE tenant_id = %s AND stream_name = %s AND record_id = %s
+                """,
+                (token.tenant_id, stream, record_id),
+            )
+            existing = cursor.fetchone()
+            if existing is not None:
+                if str(existing[0]) != digest:
+                    raise ValueError(
+                        f"{stream} record identity already exists with different content"
+                    )
+                return int(existing[1])
             cursor.execute(
                 """
                 INSERT INTO d2d_tenant_storage_counters (tenant_id, stream_name, next_sequence)
@@ -1626,6 +1644,14 @@ class PostgresFencedStore:
                     """,
                     (token.tenant_id, sequence, record_id, encoded, digest),
                 )
+            cursor.execute(
+                """
+                INSERT INTO d2d_write_idempotency (
+                    tenant_id, stream_name, record_id, record_sha256, sequence
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                (token.tenant_id, stream, record_id, digest, sequence),
+            )
             if max_records is not None:
                 cursor.execute(
                     """
