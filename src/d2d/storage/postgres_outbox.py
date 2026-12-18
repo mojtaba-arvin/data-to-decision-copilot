@@ -114,6 +114,10 @@ class FilesystemArtifactStore:
         _ensure_directory(path)
         return path
 
+    def tenant_root(self, tenant_id: str) -> Path:
+        """Return the validated tenant artifact directory."""
+        return self._tenant_root(tenant_id)
+
     def _staged_path(self, tenant_id: str, event_id: str, artifact_key: str) -> Path:
         _validate_component(event_id, label="event_id")
         _validate_artifact_key(artifact_key)
