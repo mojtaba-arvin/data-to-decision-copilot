@@ -275,7 +275,7 @@ def create_postgres_recovery_bundle(
             artifact_rows = cursor.fetchall()
             # The fence-row lock blocks every cooperating tenant mutation until the
             # database dump, manifest, and immutable artifact bytes are captured.
-            _run_tool(
+            run_postgres_utility(
                 pg_dump,
                 [
                     "--format=custom",
@@ -498,7 +498,7 @@ def verify_postgres_recovery_bundle(
         manifest = _read_bundle(bundle, root)
         environment, _ = _postgres_environment("dbname=postgres")
         pg_restore = _postgres_utility("pg_restore", environment)
-        _run_tool(
+        run_postgres_utility(
             pg_restore,
             ["--list", str(root / DATABASE_DUMP)],
             environment=environment,
@@ -743,13 +743,13 @@ def restore_postgres_recovery_bundle(
                     if key not in expected_artifacts or _sha256(path) != expected_artifacts[key]:
                         raise ValueError("recovery artifact destination contains unexpected or conflicting bytes")
 
-        _run_tool(
+        run_postgres_utility(
             pg_restore,
             ["--list", str(root / DATABASE_DUMP)],
             environment=environment,
             timeout=timeout_seconds,
         )
-        _run_tool(
+        run_postgres_utility(
             pg_restore,
             [
                 "--clean", "--if-exists", "--no-owner", "--no-acl",
