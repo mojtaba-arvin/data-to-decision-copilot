@@ -49,9 +49,9 @@ def test_postgres_ha_qualification_fails_closed_without_old_primary_fencing() ->
     assert "Status: Accepted" in adr
     assert "does not authorize multi-replica/active-active deployment" in adr
     assert "pg_promote()" in operations
-    assert "old primary must be externally fenced" in operations
+    assert "old primary must be fenced by the infrastructure failover controller" in operations
     assert "old primary is still writable" in promotion
-    assert promotion.index("_assert_old_primary_fenced()") < promotion.index(
+    assert promotion.index("# Fence the old primary before promotion.") < promotion.index(
         'SELECT pg_promote(true, 30)'
     )
     assert "iptables" in cross_host
