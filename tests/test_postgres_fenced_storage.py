@@ -22,6 +22,7 @@ from uuid import uuid4
 
 import duckdb
 import pytest
+import d2d.storage.postgres_recovery as postgres_recovery_module
 
 from d2d.application import build_service
 from d2d.core.contracts import (
@@ -2083,7 +2084,7 @@ def test_silent_tcp_blackhole_cannot_authorize_overlapping_owner(
 
 
 def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if DSN is None:
         pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
@@ -2145,6 +2146,60 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
         assert verified.snapshot_sha256 == report.snapshot_sha256
         assert verified.database_bytes > 0
 
+        original_run_tool = postgres_recovery_module._run_tool
+        crash_after_database_restore = [False]
+
+        def fail_after_database_restore(
+            executable: str,
+            arguments: list[str],
+            *,
+            environment: dict[str, str],
+            timeout: int,
+        ) -> str:
+            result = original_run_tool(
+                executable, arguments, environment=environment, timeout=timeout
+            )
+            if (
+                executable == "pg_restore"
+                and f"--dbname={target_database}" in arguments
+                and not crash_after_database_restore[0]
+            ):
+                crash_after_database_restore[0] = True
+                raise RuntimeError("simulated crash after database restore")
+            return result
+
+        monkeypatch.setattr(
+            postgres_recovery_module, "_run_tool", fail_after_database_restore
+        )
+        with pytest.raises(RuntimeError, match="simulated crash after database restore"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(postgres_recovery_module, "_run_tool", original_run_tool)
+
+        original_rotate = PostgresFencedStore.rotate_authority_epoch
+
+        def fail_after_authority_commit(self: PostgresFencedStore, *args: Any, **kwargs: Any) -> FencingToken:
+            result = original_rotate(self, *args, **kwargs)
+            raise RuntimeError("simulated lost recovery acknowledgement")
+
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", fail_after_authority_commit
+        )
+        with pytest.raises(RuntimeError, match="simulated lost recovery acknowledgement"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", original_rotate
+        )
+
+        # The recovery row is the durable acknowledgement when the caller lost
+        # the response after the epoch transition committed.
         restored_token = restore_postgres_recovery_bundle(
             bundle=bundle,
             target_dsn=target_dsn,
