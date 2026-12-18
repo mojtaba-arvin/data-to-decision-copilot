@@ -197,47 +197,73 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
 
 
 
-@pytest.mark.parametrize(
-    ("stream", "record_id", "payload"),
-    [
-        ("evidence", "ambiguous-evidence", {"value": "evidence"}),
-        ("decision_trace", "ambiguous-trace", {"value": "trace"}),
-        (
-            "query_history",
-            "ambiguous-history",
-            {
-                "question": "count rows",
-                "evidence_sequence": 1,
-                "schema_fingerprint": "a" * 64,
-                "planner_reference": "rules@1",
-                "created_at": "2026-12-18T00:00:00+00:00",
-            },
-        ),
-    ],
-)
 def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
-    store_and_token: StoreFixture,
-    stream: str,
-    record_id: str,
-    payload: dict[str, Any],
+    store_and_token: StoreFixture, tmp_path: Path
 ) -> None:
     store, token, _ = store_and_token
-    append = {
-        "evidence": store.append_evidence,
-        "decision_trace": store.append_decision_trace,
-        "query_history": store.append_query_history,
-    }[stream]
 
-    first_sequence = append(token, record_id, payload)
-    retry_sequence = append(token, record_id, payload)
-
-    assert retry_sequence == first_sequence == 1
-    assert store.count_records(token, stream) == 1
-    conflicting_payload = dict(payload)
-    conflicting_payload[next(iter(conflicting_payload))] = "different-content"
+    evidence = make_evidence(9515)
+    evidence_payload = evidence.model_dump(mode="json")
+    first_sequence = store.append_evidence(
+        token, evidence.evidence_id, evidence_payload
+    )
+    assert store.append_evidence(
+        token, evidence.evidence_id, evidence_payload
+    ) == first_sequence == 1
+    conflicting_evidence = dict(evidence_payload)
+    conflicting_evidence["data_version"] = "different-source-version"
     with pytest.raises(ValueError, match="different content"):
-        append(token, record_id, conflicting_payload)
-    assert store.count_records(token, stream) == 1
+        store.append_evidence(token, evidence.evidence_id, conflicting_evidence)
+    assert store.count_records(token, "evidence") == 1
+
+    trace = make_trace(SQLiteEvidenceStore(tmp_path / "trace-evidence.sqlite"), 9516)
+    trace_payload = trace.model_dump(mode="json")
+    trace_sequence = store.append_decision_trace(
+        token, trace.trace_id, trace_payload
+    )
+    assert store.append_decision_trace(
+        token, trace.trace_id, trace_payload
+    ) == trace_sequence == 1
+    conflicting_trace = dict(trace_payload)
+    conflicting_trace["policy_version"] = "different-policy"
+    conflicting_trace["trace_sha256"] = canonical_payload(
+        {
+            key: value
+            for key, value in conflicting_trace.items()
+            if key != "trace_sha256"
+        }
+    )[1]
+    with pytest.raises(ValueError, match="different content"):
+        store.append_decision_trace(token, trace.trace_id, conflicting_trace)
+    assert store.count_records(token, "decision_trace") == 1
+
+    history_evidence = make_evidence(9517)
+    history_sequence = store.append_evidence(
+        token,
+        history_evidence.evidence_id,
+        history_evidence.model_dump(mode="json"),
+    )
+    history_payload = {
+        "question": "count rows",
+        "evidence_id": history_evidence.evidence_id,
+        "evidence_sequence": history_sequence,
+        "schema_fingerprint": "a" * 64,
+        "planner_reference": "rules@1",
+        "created_at": "2026-12-18T00:00:00+00:00",
+    }
+    assert store.append_query_history(
+        token, history_evidence.evidence_id, history_payload
+    ) == 1
+    assert store.append_query_history(
+        token, history_evidence.evidence_id, history_payload
+    ) == 1
+    conflicting_history = dict(history_payload)
+    conflicting_history["question"] = "different question"
+    with pytest.raises(ValueError, match="different content"):
+        store.append_query_history(
+            token, history_evidence.evidence_id, conflicting_history
+        )
+    assert store.count_records(token, "query_history") == 1
 
 
 def test_lost_commit_acknowledgement_retries_without_duplicate_mutation(
@@ -251,13 +277,14 @@ def test_lost_commit_acknowledgement_retries_without_duplicate_mutation(
             _connect(), state
         ),
     )
-    payload = {"value": "committed-once"}
+    evidence = make_evidence(9518)
+    payload = evidence.model_dump(mode="json")
     with pytest.raises(OSError, match="lost acknowledgement"):
-        ambiguous_store.append_evidence(token, "ambiguous-commit", payload)
+        ambiguous_store.append_evidence(token, evidence.evidence_id, payload)
 
     # The first transaction committed despite the simulated lost response.
     # Retrying the same source identity returns the original sequence.
-    assert store.append_evidence(token, "ambiguous-commit", payload) == 1
+    assert store.append_evidence(token, evidence.evidence_id, payload) == 1
     assert store.count_records(token, "evidence") == 1
 
 
