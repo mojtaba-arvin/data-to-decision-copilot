@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 import shutil
-import stat
 import subprocess
 import tarfile
 import tempfile
@@ -22,7 +21,6 @@ from uuid import UUID, uuid4
 from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
-    StaleOwnerError,
     _validate_recovery_manifest,
 )
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
