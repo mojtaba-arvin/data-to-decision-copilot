@@ -506,9 +506,10 @@ class _TcpPartitionHandler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         server = cast(_TcpPartitionProxy, self.server)
         upstream = socket.create_connection(server.upstream, timeout=5)
+        sockets = (self.request, upstream)
         try:
-            while not self.server.partitioned.is_set():
             while not server.partitioned.is_set():
+                readable, _, exceptional = select.select(sockets, (), sockets, 0.05)
                 if exceptional:
                     return
                 for source in readable:
