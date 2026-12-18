@@ -372,6 +372,37 @@ def _recovery_manifest(token: FencingToken, snapshot_sha256: str) -> dict[str, A
     }
 
 
+def test_build_recovery_manifest_captures_fenced_postgres_state(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    snapshot_sha256 = "a" * 64
+
+    manifest = store.build_recovery_manifest(
+        token, snapshot_sha256=snapshot_sha256
+    )
+
+    assert manifest == _recovery_manifest(token, snapshot_sha256)
+
+
+def test_build_recovery_manifest_rejects_pending_artifact_publication(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    store.stage_artifact_intent(
+        token,
+        event_id=str(uuid4()),
+        expected_prior_head=GENESIS,
+        artifact_sha256="b" * 64,
+        artifact_key="recovery/pending.bin",
+    )
+
+    with pytest.raises(RuntimeError, match="artifact publication is pending"):
+        store.build_recovery_manifest(
+            token, snapshot_sha256="c" * 64
+        )
+
+
 def test_recovery_rotates_authority_epoch_atomically_and_is_idempotent(
     store_and_token: StoreFixture,
 ) -> None:
