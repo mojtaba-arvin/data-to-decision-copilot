@@ -2159,7 +2159,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
                 executable, arguments, environment=environment, timeout=timeout
             )
             if (
-                executable == "pg_restore"
+                Path(executable).name == "pg_restore"
                 and f"--dbname={target_database}" in arguments
                 and not crash_after_database_restore[0]
             ):
