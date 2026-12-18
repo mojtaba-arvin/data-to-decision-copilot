@@ -155,8 +155,117 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
                 "SELECT version FROM d2d_schema_migrations ORDER BY version"
             ).fetchall()
         ]
-    assert versions == [1, 2, 3]
+    assert versions == [1, 2, 3, 4]
     assert store.get_archive_head(token).head_sha256 == GENESIS
+
+
+
+def _recovery_manifest(token: FencingToken, snapshot_sha256: str) -> dict[str, Any]:
+    with _connect() as connection:
+        checkpoints = {
+            str(row[0]): {"sequence": int(row[1]), "sha256": str(row[2])}
+            for row in connection.execute(
+                """
+                SELECT stream_name, checkpoint_sequence, checkpoint_sha256
+                FROM d2d_journal_checkpoints
+                WHERE tenant_id = %s ORDER BY stream_name
+                """,
+                (token.tenant_id,),
+            ).fetchall()
+        }
+        head = connection.execute(
+            """
+            SELECT head_sha256, head_event_id FROM d2d_archive_heads
+            WHERE tenant_id = %s
+            """,
+            (token.tenant_id,),
+        ).fetchone()
+    assert head is not None
+    return {
+        "schema_version": 4,
+        "tenant_id": token.tenant_id,
+        "authority_epoch": str(token.authority_epoch),
+        "generation": token.generation,
+        "snapshot_sha256": snapshot_sha256,
+        "journal_checkpoints": checkpoints,
+        "archive_head": {
+            "sha256": str(head[0]),
+            "event_id": None if head[1] is None else str(head[1]),
+        },
+    }
+
+
+def test_recovery_rotates_authority_epoch_atomically_and_is_idempotent(
+    store_and_token: StoreFixture,
+) -> None:
+    store, old_token, _ = store_and_token
+    snapshot_sha256 = "a" * 64
+    manifest = _recovery_manifest(old_token, snapshot_sha256)
+    recovery_id = uuid4()
+
+    new_token = store.rotate_authority_epoch(
+        old_token,
+        recovery_id=recovery_id,
+        manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256,
+        lease_seconds=60,
+    )
+
+    assert new_token.tenant_id == old_token.tenant_id
+    assert new_token.authority_epoch != old_token.authority_epoch
+    assert new_token.generation == old_token.generation + 1
+    with pytest.raises(StaleOwnerError):
+        store.append_evidence(old_token, "pre-recovery-write", {"value": "rejected"})
+    assert store.append_evidence(new_token, "post-recovery-write", {"value": "accepted"}) == 1
+
+    repeated = store.rotate_authority_epoch(
+        old_token,
+        recovery_id=recovery_id,
+        manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256,
+        lease_seconds=60,
+    )
+    assert repeated == new_token
+    with _connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT COUNT(*) FROM d2d_recovery_operations
+            WHERE recovery_id = %s AND tenant_id = %s
+            """,
+            (recovery_id, old_token.tenant_id),
+        ).fetchone()
+    assert rows == (1,)
+
+
+def test_recovery_rejects_mismatched_snapshot_before_authority_change(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    manifest = _recovery_manifest(token, "b" * 64)
+    with pytest.raises(ValueError, match="does not match"):
+        store.rotate_authority_epoch(
+            token,
+            recovery_id=uuid4(),
+            manifest=manifest,
+            verified_snapshot_sha256="c" * 64,
+        )
+    assert store.append_evidence(token, "still-current", {"value": "accepted"}) == 1
+
+
+def test_recovery_rejects_manifest_checkpoint_drift_without_rotating_authority(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    manifest = _recovery_manifest(token, "d" * 64)
+    manifest["journal_checkpoints"]["evidence"]["sequence"] = 1
+    with pytest.raises(ValueError, match="checkpoints"):
+        store.rotate_authority_epoch(
+            token,
+            recovery_id=uuid4(),
+            manifest=manifest,
+            verified_snapshot_sha256="d" * 64,
+        )
+    assert store.append_evidence(token, "checkpoint-drift-rejected", {"value": "accepted"}) == 1
 
 
 def test_fenced_append_persists_all_relational_streams(
