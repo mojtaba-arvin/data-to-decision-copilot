@@ -305,6 +305,109 @@ def test_recovery_rejects_manifest_checkpoint_drift_without_rotating_authority(
     ) == 1
 
 
+
+def test_recovery_supersedes_pending_outbox_and_rejects_old_publisher(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    event_id = str(uuid4())
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO d2d_artifact_outbox (
+                event_id, tenant_id, authority_epoch, generation, owner_id,
+                expected_prior_head, artifact_sha256, status, artifact_key
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', %s)
+            """,
+            (event_id, token.tenant_id, token.authority_epoch, token.generation,
+             token.owner_id, GENESIS, "f" * 64, "recovery-artifact.bin"),
+        )
+        connection.execute(
+            """
+            UPDATE d2d_archive_heads
+            SET pending_event_id = %s, pending_artifact_sha256 = %s
+            WHERE tenant_id = %s
+            """,
+            (event_id, "f" * 64, token.tenant_id),
+        )
+    snapshot_sha256 = "f" * 64
+    manifest = _recovery_manifest(token, snapshot_sha256)
+    recovered = store.rotate_authority_epoch(
+        token, recovery_id=uuid4(), manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256, lease_seconds=60,
+    )
+    assert recovered.authority_epoch != token.authority_epoch
+    with _connect() as connection:
+        outbox = connection.execute(
+            "SELECT status, last_error_code FROM d2d_artifact_outbox WHERE event_id = %s",
+            (event_id,),
+        ).fetchone()
+        head = connection.execute(
+            "SELECT pending_event_id, pending_artifact_sha256 FROM d2d_archive_heads WHERE tenant_id = %s",
+            (token.tenant_id,),
+        ).fetchone()
+    assert outbox == ("superseded", "authority_epoch_changed")
+    assert head == (None, None)
+    publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: token, FilesystemArtifactStore(tmp_path / "artifacts"),
+        tenant_id=token.tenant_id,
+    )
+    with pytest.raises(StaleOwnerError):
+        publisher.reconcile_pending()
+
+
+def test_recovery_transition_rolls_back_record_and_outbox_on_injected_crash(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    snapshot_sha256 = "9" * 64
+    manifest = _recovery_manifest(token, snapshot_sha256)
+    recovery_id = uuid4()
+    with _connect() as connection:
+        connection.execute(
+            """
+            CREATE OR REPLACE FUNCTION d2d_test_abort_recovery_transition()
+            RETURNS TRIGGER LANGUAGE plpgsql AS $
+            BEGIN
+                RAISE EXCEPTION 'injected recovery crash before authority commit';
+            END;
+            $
+            """
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER d2d_test_abort_recovery_transition
+            BEFORE UPDATE ON d2d_tenant_fence
+            FOR EACH ROW EXECUTE FUNCTION d2d_test_abort_recovery_transition()
+            """
+        )
+    try:
+        driver = importlib.import_module("psycopg")
+        with pytest.raises(driver.Error, match="injected recovery crash"):
+            store.rotate_authority_epoch(
+                token, recovery_id=recovery_id, manifest=manifest,
+                verified_snapshot_sha256=snapshot_sha256, lease_seconds=60,
+            )
+    finally:
+        with _connect() as connection:
+            connection.execute("DROP TRIGGER IF EXISTS d2d_test_abort_recovery_transition ON d2d_tenant_fence")
+            connection.execute("DROP FUNCTION IF EXISTS d2d_test_abort_recovery_transition()")
+    with _connect() as connection:
+        operation = connection.execute(
+            "SELECT COUNT(*) FROM d2d_recovery_operations WHERE recovery_id = %s",
+            (recovery_id,),
+        ).fetchone()
+        fence = connection.execute(
+            "SELECT authority_epoch, generation, owner_id FROM d2d_tenant_fence WHERE tenant_id = %s",
+            (token.tenant_id,),
+        ).fetchone()
+    assert operation == (0,)
+    assert fence == (token.authority_epoch, token.generation, token.owner_id)
+    still_current = make_evidence(9504)
+    assert store.append_evidence(
+        token, still_current.evidence_id, still_current.model_dump(mode="json")
+    ) == 1
+
 def test_fenced_append_persists_all_relational_streams(
     store_and_token: StoreFixture,
 ) -> None:
