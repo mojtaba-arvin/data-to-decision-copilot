@@ -274,10 +274,19 @@ def create_postgres_recovery_bundle(
                 cursor, token, snapshot_sha256
             )
             artifact_entries: list[dict[str, Any]] = []
+            captured_artifacts: dict[str, str] = {}
             for event_id_value, key_value, digest_value in artifact_rows:
                 event_id = str(event_id_value)
                 artifact_key = str(key_value)
                 digest = str(digest_value)
+                previous_digest = captured_artifacts.get(artifact_key)
+                if previous_digest is not None:
+                    if previous_digest != digest:
+                        raise ValueError(
+                            "one immutable artifact key is bound to multiple digests"
+                        )
+                    continue
+                captured_artifacts[artifact_key] = digest
                 source = artifact_store.published_path(token.tenant_id, artifact_key)
                 if (
                     source.is_symlink()
