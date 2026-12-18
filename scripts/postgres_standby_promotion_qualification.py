@@ -53,17 +53,23 @@ def _assert_old_primary_fenced() -> None:
     assert PRIMARY_DSN is not None
     try:
         with _connect(PRIMARY_DSN) as connection:
+            in_recovery = bool(
+                connection.execute("SELECT pg_is_in_recovery()").fetchone()[0]
+            )
             read_only = bool(
                 connection.execute("SHOW transaction_read_only").fetchone()[0]
                 in ("on", "true", True)
             )
-            if not read_only:
+            if not (in_recovery or read_only):
                 raise AssertionError(
                     "old primary is still writable after standby promotion; "
                     "split-brain protection is not qualified"
                 )
-    except psycopg.OperationalError:
-        # A stopped or network-fenced old primary is acceptable.
+    except psycopg.OperationalError as exc:
+        # A stopped or network-fenced old primary is acceptable. Authentication
+        # and server-side SQL errors have a SQLSTATE and are not fencing evidence.
+        if exc.sqlstate is not None:
+            raise
         return
 
 
