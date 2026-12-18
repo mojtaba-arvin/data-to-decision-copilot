@@ -202,6 +202,7 @@ def test_sustained_concurrent_writes_survive_repeated_lease_renewal() -> None:
                 process.join(timeout=5)
         final_token = keeper.current_token()
         keeper.close()
+    assert all(process.exitcode == 0 for process in processes)
 
     batches = [outcomes.get(timeout=10) for _ in processes]
     assert all(error is None for _, _, error in batches), batches
