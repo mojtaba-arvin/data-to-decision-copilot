@@ -567,6 +567,45 @@ class PostgresFencedStore:
                 raise StaleOwnerError("tenant fence disappeared during renewal")
         return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
 
+    def build_recovery_manifest(
+        self, token: FencingToken, *, snapshot_sha256: str
+    ) -> dict[str, Any]:
+        """Build the canonical restore manifest for a fenced PostgreSQL snapshot."""
+        archive_head = self.get_archive_head(token)
+        pending_intents = self.list_artifact_outbox(token, pending_only=True)
+        if (
+            pending_intents
+            or archive_head.pending_event_id is not None
+            or archive_head.pending_artifact_sha256 is not None
+        ):
+            raise RuntimeError(
+                "cannot build a recovery manifest while artifact publication is pending"
+            )
+        checkpoints = {
+            stream: {
+                "sequence": sequence,
+                "sha256": checkpoint_sha256,
+            }
+            for stream in _JOURNAL_STREAMS
+            for sequence, checkpoint_sha256 in [
+                self.read_journal_checkpoint(token, stream)
+            ]
+        }
+        manifest: dict[str, Any] = {
+            "schema_version": 4,
+            "tenant_id": token.tenant_id,
+            "authority_epoch": str(token.authority_epoch),
+            "generation": token.generation,
+            "snapshot_sha256": snapshot_sha256,
+            "journal_checkpoints": checkpoints,
+            "archive_head": {
+                "sha256": archive_head.head_sha256,
+                "event_id": archive_head.head_event_id,
+            },
+        }
+        _validate_recovery_manifest(manifest, token, snapshot_sha256)
+        return manifest
+
     def rotate_authority_epoch(
         self,
         token: FencingToken,
