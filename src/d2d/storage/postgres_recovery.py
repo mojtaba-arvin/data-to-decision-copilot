@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -132,14 +133,10 @@ def _run_tool(
 
 def _tool_major(executable: str, environment: dict[str, str]) -> int:
     output = _run_tool(executable, ["--version"], environment=environment, timeout=30)
-    words = output.split()
-    if not words:
-        raise RuntimeError(f"could not determine {executable} version")
-    version = words[-1].split(".")
-    try:
-        return int(version[0])
-    except ValueError as exc:
-        raise RuntimeError(f"could not parse {executable} version") from exc
+    match = re.search(r"\b(\d+)\.\d+(?:\.\d+)?\b", output)
+    if match is None:
+        raise RuntimeError(f"could not parse {executable} version")
+    return int(match.group(1))
 
 
 def _validate_database_scope(cursor: Any, tenant_id: str) -> None:
