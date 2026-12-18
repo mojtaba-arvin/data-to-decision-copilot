@@ -222,15 +222,15 @@ def create_postgres_recovery_bundle(
     target.parent.mkdir(parents=True, exist_ok=True)
     if not 1 <= timeout_seconds <= _MAX_TOOL_TIMEOUT - 60:
         raise ValueError("backup timeout must leave a 60-second lease safety margin")
-    token = store.renew_fence(
-        token, lease_seconds=timeout_seconds + 60
-    )
     environment, database = _postgres_environment(dsn)
     if getattr(store, "_dsn", None) != dsn:
         raise ValueError("pg_dump DSN must exactly match the fenced store connection DSN")
     pg_dump_major = _tool_major("pg_dump", environment)
     if pg_dump_major != 17:
         raise RuntimeError("PostgreSQL 17 pg_dump is required for the PostgreSQL 17 profile")
+    token = store.renew_fence(
+        token, lease_seconds=timeout_seconds + 60
+    )
 
     database_bytes = 0
     with tempfile.TemporaryDirectory(prefix=".d2d-pg-backup-", dir=target.parent) as temp:
