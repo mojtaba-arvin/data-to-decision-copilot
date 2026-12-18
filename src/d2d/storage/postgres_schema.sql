@@ -286,10 +286,14 @@ UNION ALL
 SELECT tenant_id, 'decision_trace', trace_id, record_sha256, sequence
 FROM d2d_decision_trace_records
 UNION ALL
-SELECT DISTINCT ON (tenant_id, evidence_id)
-    tenant_id, 'query_history', evidence_id, record_sha256, sequence
-FROM d2d_query_history_records
-ORDER BY tenant_id, evidence_id, sequence
+SELECT tenant_id, stream_name, record_id, record_sha256, sequence
+FROM (
+    SELECT DISTINCT ON (tenant_id, evidence_id)
+        tenant_id, 'query_history' AS stream_name, evidence_id AS record_id,
+        record_sha256, sequence
+    FROM d2d_query_history_records
+    ORDER BY tenant_id, evidence_id, sequence
+) AS retained_history
 ON CONFLICT (tenant_id, stream_name, record_id) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION d2d_reject_write_idempotency_mutation()
