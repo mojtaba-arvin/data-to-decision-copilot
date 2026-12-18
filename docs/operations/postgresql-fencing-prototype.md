@@ -16,6 +16,14 @@ The script uses independent psql processes against a real PostgreSQL server and 
 
 The apply_fenced_mutation function acquires the tenant fence row with SELECT FOR UPDATE, validates the epoch, generation, owner, and lease, and inserts the durable mutation in the same transaction. The test deliberately keeps the fence row and mutation table in one PostgreSQL database; it does not prove atomicity across PostgreSQL, DuckDB, SQLite journals, filesystem artifacts, or object storage.
 
+## PostgreSQL restart and paused-owner qualification
+
+The dedicated PostgreSQL workflow now also:
+
+- Runs an adapter-level independent-process test in which a writer pauses while holding the tenant fence transaction, its PostgreSQL backend is terminated, a newer generation is acquired, and the original process resumes on a fresh connection. Its old token must be rejected and its logical record must remain absent.
+- Restarts the actual PostgreSQL 17 service container after writing tenant data, waits for readiness and lease expiry, then proves persisted state survives, the new owner advances the generation, and the pre-restart token cannot write.
+
+These are deterministic single-primary restart and connection-loss tests. They do not simulate a network firewall partition between hosts, PostgreSQL standby promotion, split-brain failover, or cloud-managed database failover. Those topologies remain unsupported and multi-replica serving remains disabled until the rest of #276 is qualified.
 ## Run locally
 
 Requirements: Docker, Python 3.13+, and the PostgreSQL psql client.
@@ -56,4 +64,4 @@ The optional PostgreSQL fencing prototype workflow runs on relevant pull request
 - The prototype's artifact outbox remains an isolated model. A production outbox publisher, paired rotation/head coordination, PostgreSQL backup/restore, recovery, and failover are not implemented by this script; see #449-#451 and parent #276.
 - No change to the one-active-process-per-tenant-root default.
 
-The prototype is supporting evidence for the narrow PostgreSQL transaction contract only. It does not qualify the full production topology or remove any remaining ADR 0026 gates. PostgreSQL server restart/failover, network partition, renewal/expiry races under concurrent load, actual remote object-store semantics, and the production storage adapters are not yet qualified by this prototype. The outbox proof models the external artifact as a local staged file and validates its digest before the PostgreSQL publication transaction; it does not claim atomicity between PostgreSQL and a real filesystem or S3. A stale-generation outbox event remains pending and unpublishable in this prototype; production needs an explicit idempotent supersession/orphan-reconciliation policy for pending events and staged artifacts after owner handoff.
+The prototype is supporting evidence for the narrow PostgreSQL transaction contract only. It does not qualify the full production topology or remove any remaining ADR 0026 gates. Network firewall partition between hosts, standby promotion, split-brain prevention, managed-service failover, renewal/expiry races under sustained concurrent load, and actual remote object-store semantics are not yet qualified. The dedicated workflow now covers single-primary PostgreSQL restart and backend connection loss through the production adapter, but that is not active/active or HA qualification. The outbox proof models the external artifact as a local staged file and validates its digest before the PostgreSQL publication transaction; it does not claim atomicity between PostgreSQL and a real filesystem or S3. A stale-generation outbox event remains pending and unpublishable in this prototype; production needs an explicit idempotent supersession/orphan-reconciliation policy for pending events and staged artifacts after owner handoff.

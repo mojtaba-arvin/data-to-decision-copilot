@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/postgres_fencing_prototype.py"
+      - "scripts/postgres_restart_probe.py"
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
       - "tests/test_postgres_fenced_storage.py"
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - "scripts/postgres_fencing_prototype.py"
+      - "scripts/postgres_restart_probe.py"
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
       - "tests/test_postgres_fenced_storage.py"
@@ -70,5 +72,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4" pytest
       - name: Run PostgreSQL storage adapter integration tests
         run: python -m pytest -q tests/test_postgres_fenced_storage.py
+      - name: Restart PostgreSQL and reject pre-restart fencing token
+        run: python scripts/postgres_restart_probe.py
       - name: Run independent-process fencing proof
         run: python scripts/postgres_fencing_prototype.py
