@@ -8,6 +8,7 @@ on:
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
       - "tests/test_postgres_fenced_storage.py"
+      - "tests/test_postgres_concurrent_writers.py"
       - "pyproject.toml"
       - ".github/workflows/postgres-fencing-prototype.yml"
   push:
@@ -18,6 +19,7 @@ on:
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
       - "tests/test_postgres_fenced_storage.py"
+      - "tests/test_postgres_concurrent_writers.py"
       - "pyproject.toml"
       - ".github/workflows/postgres-fencing-prototype.yml"
   workflow_dispatch:
@@ -74,6 +76,8 @@ jobs:
         run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4" pytest
       - name: Run PostgreSQL storage adapter integration tests
         run: python -m pytest -q tests/test_postgres_fenced_storage.py
+      - name: Qualify concurrent independent-process Evidence writers
+        run: python -m pytest -q tests/test_postgres_concurrent_writers.py
       - name: Restart PostgreSQL and reject pre-restart fencing token
         run: python scripts/postgres_restart_probe.py
       - name: Run independent-process fencing proof
