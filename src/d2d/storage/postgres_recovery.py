@@ -139,6 +139,23 @@ def _tool_major(executable: str, environment: dict[str, str]) -> int:
     return int(match.group(1))
 
 
+def _postgres_utility(name: str, environment: dict[str, str]) -> str:
+    candidates: list[str] = []
+    versioned = Path("/usr/lib/postgresql/17/bin") / name
+    if versioned.is_file():
+        candidates.append(str(versioned))
+    for candidate in (shutil.which(f"{name}-17"), shutil.which(name)):
+        if candidate is not None and candidate not in candidates:
+            candidates.append(candidate)
+    for candidate in candidates:
+        try:
+            if _tool_major(candidate, environment) == 17:
+                return candidate
+        except RuntimeError:
+            continue
+    raise RuntimeError(f"PostgreSQL 17 {name} utility is required")
+
+
 def _validate_database_scope(cursor: Any, tenant_id: str) -> None:
     cursor.execute(
         "SELECT tenant_id FROM d2d_tenant_fence ORDER BY tenant_id"
@@ -227,9 +244,7 @@ def create_postgres_recovery_bundle(
         raise ValueError("PostgreSQL recovery requires a DSN-backed fenced store")
     if getattr(store, "_dsn", None) != dsn:
         raise ValueError("pg_dump DSN must exactly match the fenced store connection DSN")
-    pg_dump_major = _tool_major("pg_dump", environment)
-    if pg_dump_major != 17:
-        raise RuntimeError("PostgreSQL 17 pg_dump is required for the PostgreSQL 17 profile")
+    pg_dump = _postgres_utility("pg_dump", environment)
     token = store.renew_fence(
         token, lease_seconds=timeout_seconds + 60
     )
@@ -261,7 +276,7 @@ def create_postgres_recovery_bundle(
             # The fence-row lock blocks every cooperating tenant mutation until the
             # database dump, manifest, and immutable artifact bytes are captured.
             _run_tool(
-                "pg_dump",
+                pg_dump,
                 [
                     "--format=custom",
                     "--no-owner",
@@ -474,11 +489,9 @@ def verify_postgres_recovery_bundle(
         root = Path(temp)
         manifest = _read_bundle(bundle, root)
         environment, _ = _postgres_environment("dbname=postgres")
-        pg_restore_major = _tool_major("pg_restore", environment)
-        if pg_restore_major != 17:
-            raise RuntimeError("PostgreSQL 17 pg_restore is required for the PostgreSQL 17 profile")
+        pg_restore = _postgres_utility("pg_restore", environment)
         _run_tool(
-            "pg_restore",
+            pg_restore,
             ["--list", str(root / DATABASE_DUMP)],
             environment=environment,
             timeout=timeout_seconds,
@@ -623,9 +636,7 @@ def restore_postgres_recovery_bundle(
         root = Path(temp)
         manifest = _read_bundle(bundle, root)
         environment, database = _postgres_environment(target_dsn)
-        pg_restore_major = _tool_major("pg_restore", environment)
-        if pg_restore_major != 17:
-            raise RuntimeError("PostgreSQL 17 pg_restore is required for the PostgreSQL 17 profile")
+        pg_restore = _postgres_utility("pg_restore", environment)
         if database == manifest["source_database"]:
             raise ValueError("recovery target database must differ from the source database name")
         tenant_id = str(manifest["tenant_id"])
@@ -717,13 +728,13 @@ def restore_postgres_recovery_bundle(
                         raise ValueError("recovery artifact destination contains unexpected or conflicting bytes")
 
         _run_tool(
-            "pg_restore",
+            pg_restore,
             ["--list", str(root / DATABASE_DUMP)],
             environment=environment,
             timeout=timeout_seconds,
         )
         _run_tool(
-            "pg_restore",
+            pg_restore,
             [
                 "--clean", "--if-exists", "--no-owner", "--no-acl",
                 "--exit-on-error", f"--dbname={database}",
