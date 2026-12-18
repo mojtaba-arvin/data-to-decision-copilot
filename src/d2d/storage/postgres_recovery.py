@@ -507,6 +507,11 @@ def _completed_recovery(
 ) -> FencingToken | None:
     manifest_sha256 = hashlib.sha256(_canonical(recovery_manifest)).hexdigest()
     with store._connect() as connection:
+        exists = connection.execute(
+            "SELECT to_regclass('public.d2d_recovery_operations')"
+        ).fetchone()
+        if exists is None or exists[0] is None:
+            return None
         record = connection.execute(
             """
             SELECT tenant_id, manifest_sha256, snapshot_sha256,
@@ -570,8 +575,23 @@ def restore_postgres_recovery_bundle(
         recovery_manifest = cast(dict[str, Any], manifest["recovery_manifest"])
         artifact_store = FilesystemArtifactStore(artifact_root)
         marker_path = _recovery_marker_path(artifact_store, tenant_id)
-        bundle_sha256 = _sha256(Path(bundle))
+        try:
+            import psycopg
+        except ImportError as exc:
+            raise RuntimeError("install psycopg[binary] to use PostgreSQL recovery") from exc
+        with psycopg.connect(target_dsn) as connection:
+            count = connection.execute(
+                """
+                SELECT COUNT(*) FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                  AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+                """
+            ).fetchone()[0]
         marker = _load_recovery_marker(marker_path)
+        if int(count) and marker is None:
+            raise ValueError("PostgreSQL recovery target is non-empty without a matching recovery marker")
+        bundle_sha256 = _sha256(Path(bundle))
         if marker is not None:
             if (
                 marker["tenant_id"] != tenant_id
@@ -623,24 +643,6 @@ def restore_postgres_recovery_bundle(
                     key = path.relative_to(tenant_root).as_posix()
                     if key not in expected_artifacts or _sha256(path) != expected_artifacts[key]:
                         raise ValueError("recovery artifact destination contains unexpected or conflicting bytes")
-
-        try:
-            import psycopg
-        except ImportError as exc:
-            raise RuntimeError("install psycopg[binary] to use PostgreSQL recovery") from exc
-        with psycopg.connect(target_dsn) as connection:
-            count = connection.execute(
-                """
-                SELECT COUNT(*) FROM pg_class c
-                JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-                  AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
-                """
-            ).fetchone()[0]
-        if int(count) and marker["phase"] == "started":
-            # A marker is written before the first restore attempt. A non-empty
-            # target without a marker is never overwritten.
-            raise ValueError("PostgreSQL recovery target is non-empty without a matching recovery marker")
 
         _run_tool(
             "pg_restore",
