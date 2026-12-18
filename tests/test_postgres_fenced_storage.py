@@ -2145,7 +2145,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
         assert verified.snapshot_sha256 == report.snapshot_sha256
         assert verified.database_bytes > 0
 
-        original_run_tool = postgres_recovery_module._run_tool
+        original_run_tool = postgres_recovery_module.run_postgres_utility
         crash_after_database_restore = [False]
 
         def fail_after_database_restore(
