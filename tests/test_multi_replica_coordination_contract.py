@@ -27,3 +27,35 @@ def test_multi_replica_fencing_contract_covers_every_durable_mutation() -> None:
     assert "same transaction" in document
     assert "stale generation" in document
     assert "Do not enable active/active" in document
+
+
+def test_postgres_ha_qualification_fails_closed_without_old_primary_fencing() -> None:
+    adr = Path("docs/adr/0026-postgresql-transactional-fencing.md").read_text(
+        encoding="utf-8"
+    )
+    operations = Path("docs/operations/postgresql-ha-qualification.md").read_text(
+        encoding="utf-8"
+    )
+    promotion = Path("scripts/postgres_standby_promotion_qualification.py").read_text(
+        encoding="utf-8"
+    )
+    cross_host = Path("scripts/postgres_cross_host_partition.py").read_text(
+        encoding="utf-8"
+    )
+    workflow = Path(".github/workflows/postgres-ha-qualification.yml").read_text(
+        encoding="utf-8"
+    )
+
+    assert "Status: Accepted" in adr
+    assert "does not authorize multi-replica/active-active deployment" in adr
+    assert "pg_promote()" in operations
+    assert "old primary must be externally fenced" in operations
+    assert "old primary is still writable" in promotion
+    assert promotion.index("_assert_old_primary_fenced()") < promotion.index(
+        'SELECT pg_promote(true, 30)'
+    )
+    assert "iptables" in cross_host
+    assert "stale_rejected" in cross_host
+    assert "matrix:" in workflow
+    assert "role: [owner, takeover]" in workflow
+    assert "confirm_isolated_test_infrastructure" in workflow
