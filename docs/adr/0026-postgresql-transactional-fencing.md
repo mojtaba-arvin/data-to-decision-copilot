@@ -87,7 +87,7 @@ Tenant backup captures a consistent PostgreSQL snapshot and the immutable artifa
 
 A tenant-level restore must not restore or roll back the live control-plane fence row. It restores tenant data under a new recovery operation and reconciles the authoritative manifest before writes resume.
 
-A full authority-cluster restore must stop all application writers, restore the database, rotate the authority epoch to a fresh UUID in a protected recovery transaction, and only then allow services to start. Tokens from the pre-restore epoch are rejected even if a restored generation value is numerically lower. The restore procedure must fail closed if epoch rotation cannot be committed.
+A full authority-cluster restore must stop all application writers, restore the database and immutable artifacts, verify the exact snapshot and artifact digests, then rotate the authority epoch to a fresh UUID in a protected recovery transaction before services start. Schema v4's immutable recovery record and `PostgresFencedStore.rotate_authority_epoch()` implement the final authority transition: they compare restored journal checkpoints and archive head to the recovery manifest, supersede prior-epoch pending outbox work, and atomically increment the generation and epoch while holding the tenant fence row. Tokens from the pre-restore epoch are rejected even if a restored generation value is numerically lower. The method is not a backup transport or restore executor; those external restore and byte-verification steps remain the recovery controller's responsibility. The transition fails closed if any manifest check or authority update cannot be committed.
 
 ### 6. Operational model
 
