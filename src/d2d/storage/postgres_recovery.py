@@ -573,7 +573,8 @@ def _load_recovery_marker(path: Path) -> dict[str, Any] | None:
 
 
 def _completed_recovery(
-    store: PostgresFencedStore,
+    psycopg_module: Any,
+    dsn: str,
     *,
     tenant_id: str,
     recovery_id: UUID,
@@ -581,7 +582,7 @@ def _completed_recovery(
     snapshot_sha256: str,
 ) -> FencingToken | None:
     manifest_sha256 = hashlib.sha256(_canonical(recovery_manifest)).hexdigest()
-    with store._connect() as connection:
+    with psycopg_module.connect(dsn) as connection:
         exists = connection.execute(
             "SELECT to_regclass('public.d2d_recovery_operations')"
         ).fetchone()
@@ -657,10 +658,10 @@ def restore_postgres_recovery_bundle(
         tenant_root = artifact_store.tenant_root(tenant_id)
         marker_path = _recovery_marker_path(artifact_store, tenant_id)
         try:
-            import psycopg
+            psycopg_module = cast(Any, importlib.import_module("psycopg"))
         except ImportError as exc:
             raise RuntimeError("install psycopg[binary] to use PostgreSQL recovery") from exc
-        with psycopg.connect(target_dsn) as connection:
+        with psycopg_module.connect(target_dsn) as connection:
             server_version = int(connection.execute("SHOW server_version_num").fetchone()[0])
             if server_version // 10000 != 17:
                 raise RuntimeError("PostgreSQL 17 server is required for recovery restore")
@@ -713,7 +714,8 @@ def restore_postgres_recovery_bundle(
 
         store = PostgresFencedStore(target_dsn)
         completed = _completed_recovery(
-            store,
+            psycopg_module,
+            target_dsn,
             tenant_id=tenant_id,
             recovery_id=recovery_id,
             recovery_manifest=recovery_manifest,
@@ -781,7 +783,7 @@ def restore_postgres_recovery_bundle(
         marker["phase"] = "artifacts_restored"
         _write_recovery_marker(marker_path, marker)
 
-        with store._connect() as connection:
+        with psycopg_module.connect(target_dsn) as connection:
             result = connection.execute(
                 """
                 UPDATE d2d_tenant_fence
