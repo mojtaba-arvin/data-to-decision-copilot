@@ -65,7 +65,12 @@ from d2d.storage.postgres_migration import (
     migrate_sqlite_journals_to_postgres,
     verify_postgres_runtime_sources,
 )
-from d2d.storage.postgres_recovery import (\n    create_postgres_recovery_bundle,\n    restore_postgres_recovery_bundle,\n    verify_postgres_recovery_bundle,\n)\nfrom d2d.storage.postgres_outbox import (
+from d2d.storage.postgres_recovery import (
+    create_postgres_recovery_bundle,
+    restore_postgres_recovery_bundle,
+    verify_postgres_recovery_bundle,
+)
+from d2d.storage.postgres_outbox import (
     FilesystemArtifactStore,
     PostgresArtifactOutboxPublisher,
 )
@@ -2111,7 +2116,8 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
         )
 
         artifact_source = tmp_path / "archive-manifest.json"
-        artifact_source.write_bytes(b'{"archive":"verified","version":1}\n')
+        artifact_source.write_bytes(b'{"archive":"verified","version":1}
+')
         artifact_key = "archives/manifest.json"
         publisher = PostgresArtifactOutboxPublisher(
             source_store,
