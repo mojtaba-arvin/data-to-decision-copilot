@@ -22,8 +22,8 @@ from uuid import uuid4
 
 import duckdb
 import pytest
-import d2d.storage.postgres_recovery as postgres_recovery_module
 
+import d2d.storage.postgres_recovery as postgres_recovery_module
 from d2d.application import build_service
 from d2d.core.contracts import (
     Alternative,
