@@ -330,10 +330,22 @@ def main() -> None:
             "Set D2D_TEST_POSTGRES_DSN, D2D_HA_RUN_ID, and "
             "D2D_HA_ROLE=owner|takeover"
         )
-    _ensure_coordination_table()
     if ROLE == "owner":
+        _ensure_coordination_table()
         _owner_host()
     else:
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            with _connect() as connection:
+                exists = connection.execute(
+                    "SELECT to_regclass(%s)",
+                    (f"public.{TABLE}",),
+                ).fetchone()[0]
+            if exists is not None:
+                break
+            time.sleep(1)
+        else:
+            raise TimeoutError("owner host did not create the qualification coordination table")
         _takeover_host()
 
 
