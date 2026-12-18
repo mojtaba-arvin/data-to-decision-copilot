@@ -5,6 +5,9 @@ import asyncio
 import hashlib
 import importlib
 import multiprocessing
+import select
+import socket
+import socketserver
 import os
 import sqlite3
 import threading
@@ -13,6 +16,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import duckdb
@@ -486,6 +490,117 @@ def test_paused_process_cannot_resume_after_backend_loss_and_new_generation(
         if process.is_alive():
             process.terminate()
             process.join(timeout=5)
+
+
+class _TcpPartitionProxy(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], upstream: tuple[str, int], partitioned: threading.Event):
+        self.upstream = upstream
+        self.partitioned = partitioned
+        super().__init__(address, _TcpPartitionHandler)
+
+
+class _TcpPartitionHandler(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        upstream = socket.create_connection(self.server.upstream, timeout=5)
+        sockets = (self.request, upstream)
+        try:
+            while not self.server.partitioned.is_set():
+                readable, _, exceptional = select.select(sockets, (), sockets, 0.05)
+                if exceptional:
+                    return
+                for source in readable:
+                    payload = source.recv(65536)
+                    if not payload:
+                        return
+                    destination = upstream if source is self.request else self.request
+                    destination.sendall(payload)
+        finally:
+            upstream.close()
+
+
+def _proxy_dsn(dsn: str, port: int) -> str:
+    parsed = urlsplit(dsn)
+    auth = parsed.netloc.rsplit("@", 1)[0] if "@" in parsed.netloc else ""
+    netloc = f"{auth}@127.0.0.1:{port}" if auth else f"127.0.0.1:{port}"
+    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
+
+
+def test_tcp_partition_disconnects_paused_owner_and_rejects_reconnect(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    if DSN is None:
+        pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
+    parsed = urlsplit(DSN)
+    if parsed.hostname is None:
+        pytest.skip("PostgreSQL DSN must provide a TCP hostname for the fault proxy")
+    partitioned = threading.Event()
+    proxy = _TcpPartitionProxy((
+        "127.0.0.1", 0
+    ), (parsed.hostname, parsed.port or 5432), partitioned)
+    proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    proxy_thread.start()
+    context = multiprocessing.get_context("spawn")
+    ready = context.Queue()
+    resume = context.Event()
+    outcomes = context.Queue()
+    process = context.Process(
+        target=_paused_owner_after_connection_loss,
+        args=(_proxy_dsn(DSN, proxy.server_address[1]), token, ready, resume, outcomes),
+    )
+    process.start()
+    try:
+        backend_pid = ready.get(timeout=15)
+        partitioned.set()
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with _connect() as connection:
+                active = connection.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = %s)",
+                    (backend_pid,),
+                ).fetchone()
+            if active == (False,):
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("partition proxy did not release the PostgreSQL backend")
+        with _connect() as connection:
+            connection.execute(
+                "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+                (token.tenant_id,),
+            )
+        new_token = store.acquire_fence(
+            tenant_id=token.tenant_id, owner_id=uuid4(), lease_seconds=60
+        )
+        assert new_token.generation == token.generation + 1
+        partitioned.clear()
+        resume.set()
+        outcome, evidence_id = outcomes.get(timeout=15)
+        assert outcome == "stale_rejected"
+        process.join(timeout=15)
+        assert process.exitcode == 0
+        with _connect() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM d2d_evidence_records WHERE tenant_id = %s AND evidence_id = %s",
+                (token.tenant_id, evidence_id),
+            ).fetchone()
+        assert count == (0,)
+        fresh = make_evidence(9513)
+        assert store.append_evidence(
+            new_token, fresh.evidence_id, fresh.model_dump(mode="json")
+        ) == 1
+    finally:
+        resume.set()
+        partitioned.clear()
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+        proxy.shutdown()
+        proxy.server_close()
+        proxy_thread.join(timeout=5)
 
 def test_fenced_append_persists_all_relational_streams(
     store_and_token: StoreFixture,
