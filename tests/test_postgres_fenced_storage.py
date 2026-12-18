@@ -74,6 +74,37 @@ pytestmark = pytest.mark.skipif(not DSN, reason="D2D_TEST_POSTGRES_DSN is not co
 StoreFixture = tuple[PostgresFencedStore, FencingToken, Any]
 
 
+class _CommitAcknowledgementLoss:
+    def __init__(self, transaction: Any, state: list[bool]) -> None:
+        self._transaction = transaction
+        self._state = state
+
+    def __enter__(self) -> Any:
+        return self._transaction.__enter__()
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> Any:
+        result = self._transaction.__exit__(exc_type, exc, traceback)
+        if exc_type is None and not self._state[0]:
+            self._state[0] = True
+            raise OSError("simulated lost acknowledgement after PostgreSQL commit")
+        return result
+
+
+class _CommitAcknowledgementLossConnection:
+    def __init__(self, connection: Any, state: list[bool]) -> None:
+        self._connection = connection
+        self._state = state
+
+    def transaction(self) -> _CommitAcknowledgementLoss:
+        return _CommitAcknowledgementLoss(self._connection.transaction(), self._state)
+
+    def cursor(self) -> Any:
+        return self._connection.cursor()
+
+    def close(self) -> None:
+        self._connection.close()
+
+
 def _connect() -> Any:
     if DSN is None:
         pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
@@ -207,6 +238,27 @@ def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
     with pytest.raises(ValueError, match="different content"):
         append(token, record_id, conflicting_payload)
     assert store.count_records(token, stream) == 1
+
+
+def test_lost_commit_acknowledgement_retries_without_duplicate_mutation(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    state = [False]
+    ambiguous_store = PostgresFencedStore(
+        "",
+        connection_factory=lambda: _CommitAcknowledgementLossConnection(
+            _connect(), state
+        ),
+    )
+    payload = {"value": "committed-once"}
+    with pytest.raises(OSError, match="lost acknowledgement"):
+        ambiguous_store.append_evidence(token, "ambiguous-commit", payload)
+
+    # The first transaction committed despite the simulated lost response.
+    # Retrying the same source identity returns the original sequence.
+    assert store.append_evidence(token, "ambiguous-commit", payload) == 1
+    assert store.count_records(token, "evidence") == 1
 
 
 def test_query_history_retry_stays_idempotent_after_retention_prunes_record(
