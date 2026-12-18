@@ -226,7 +226,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2, 3, 4]:
+                if versions != [1, 2, 3, 4, 5]:
                     raise RuntimeError(
                         f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
@@ -653,7 +653,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2, 3, 4]:
+                if versions != [1, 2, 3, 4, 5]:
                     raise RuntimeError("recovery requires the current PostgreSQL schema")
 
                 cursor.execute(
@@ -1562,7 +1562,35 @@ class PostgresFencedStore:
             raise ValueError("record_id must not be empty")
         encoded, digest = _canonical_payload(payload)
         table, id_column = _STREAM_TABLES[stream]
+        idempotency_record_id = record_id
+        if stream == "query_history":
+            created_at = payload.get("created_at")
+            if not isinstance(created_at, str) or not created_at.strip():
+                raise ValueError("query-history created_at must be a non-empty string")
+            idempotency_record_id = f"{len(record_id)}:{record_id}:{created_at}"
         with self.fenced_transaction(token) as cursor:
+            # The tenant fence row serializes all writes for this tenant. Check
+            # the durable identity ledger before allocating a sequence so a
+            # retry after an ambiguous COMMIT returns the original result.
+            cursor.execute(
+                """
+                SELECT record_sha256, sequence
+                FROM d2d_write_idempotency
+                WHERE tenant_id = %s AND stream_name = %s AND record_id = %s
+                """,
+                (token.tenant_id, stream, idempotency_record_id),
+            )
+            existing = cursor.fetchone()
+            if existing is not None:
+                if str(existing[0]) == digest:
+                    return int(existing[1])
+                if stream == "query_history":
+                    raise ValueError(
+                        "query_history source identity already exists with different "
+                        "content"
+                    )
+                # Evidence and DecisionTrace retain their existing database
+                # uniqueness errors for identity reuse with different content.
             cursor.execute(
                 """
                 INSERT INTO d2d_tenant_storage_counters (tenant_id, stream_name, next_sequence)
@@ -1626,6 +1654,14 @@ class PostgresFencedStore:
                     """,
                     (token.tenant_id, sequence, record_id, encoded, digest),
                 )
+            cursor.execute(
+                """
+                INSERT INTO d2d_write_idempotency (
+                    tenant_id, stream_name, record_id, record_sha256, sequence
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                (token.tenant_id, stream, idempotency_record_id, digest, sequence),
+            )
             if max_records is not None:
                 cursor.execute(
                     """
@@ -1666,6 +1702,8 @@ def _validate_query_history_payload(
         or payload["evidence_sequence"] < 1
     ):
         raise ValueError("query-history evidence sequence must be positive")
+    if not isinstance(payload["created_at"], str) or not payload["created_at"].strip():
+        raise ValueError("query-history created_at must be a non-empty string")
 
 
 def _validate_recovery_manifest(

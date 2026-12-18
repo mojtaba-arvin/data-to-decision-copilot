@@ -74,6 +74,37 @@ pytestmark = pytest.mark.skipif(not DSN, reason="D2D_TEST_POSTGRES_DSN is not co
 StoreFixture = tuple[PostgresFencedStore, FencingToken, Any]
 
 
+class _CommitAcknowledgementLoss:
+    def __init__(self, transaction: Any, state: list[bool]) -> None:
+        self._transaction = transaction
+        self._state = state
+
+    def __enter__(self) -> Any:
+        return self._transaction.__enter__()
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> Any:
+        result = self._transaction.__exit__(exc_type, exc, traceback)
+        if exc_type is None and not self._state[0]:
+            self._state[0] = True
+            raise OSError("simulated lost acknowledgement after PostgreSQL commit")
+        return result
+
+
+class _CommitAcknowledgementLossConnection:
+    def __init__(self, connection: Any, state: list[bool]) -> None:
+        self._connection = connection
+        self._state = state
+
+    def transaction(self) -> _CommitAcknowledgementLoss:
+        return _CommitAcknowledgementLoss(self._connection.transaction(), self._state)
+
+    def cursor(self) -> Any:
+        return self._connection.cursor()
+
+    def close(self) -> None:
+        self._connection.close()
+
+
 def _connect() -> Any:
     if DSN is None:
         pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
@@ -160,9 +191,150 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
                 "SELECT version FROM d2d_schema_migrations ORDER BY version"
             ).fetchall()
         ]
-    assert versions == [1, 2, 3, 4]
+    assert versions == [1, 2, 3, 4, 5]
     assert store.get_archive_head(token).head_sha256 == GENESIS
 
+
+
+
+def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, unique_violation = store_and_token
+
+    evidence = make_evidence(9515)
+    evidence_payload = evidence.model_dump(mode="json")
+    first_sequence = store.append_evidence(
+        token, evidence.evidence_id, evidence_payload
+    )
+    assert store.append_evidence(
+        token, evidence.evidence_id, evidence_payload
+    ) == first_sequence == 1
+    conflicting_evidence = dict(evidence_payload)
+    conflicting_evidence["data_version"] = "different-source-version"
+    with pytest.raises(unique_violation):
+        store.append_evidence(token, evidence.evidence_id, conflicting_evidence)
+    assert store.count_records(token, "evidence") == 1
+
+    trace = make_trace(SQLiteEvidenceStore(tmp_path / "trace-evidence.sqlite"), 9516)
+    trace_payload = trace.model_dump(mode="json")
+    trace_sequence = store.append_decision_trace(
+        token, trace.trace_id, trace_payload
+    )
+    assert store.append_decision_trace(
+        token, trace.trace_id, trace_payload
+    ) == trace_sequence == 1
+    conflicting_trace = dict(trace_payload)
+    conflicting_trace["policy_version"] = "different-policy"
+    conflicting_trace["trace_sha256"] = canonical_payload(
+        {
+            key: value
+            for key, value in conflicting_trace.items()
+            if key != "trace_sha256"
+        }
+    )[1]
+    with pytest.raises(unique_violation):
+        store.append_decision_trace(token, trace.trace_id, conflicting_trace)
+    assert store.count_records(token, "decision_trace") == 1
+
+    history_evidence = make_evidence(9517)
+    history_sequence = store.append_evidence(
+        token,
+        history_evidence.evidence_id,
+        history_evidence.model_dump(mode="json"),
+    )
+    history_payload = {
+        "question": "count rows",
+        "evidence_id": history_evidence.evidence_id,
+        "evidence_sequence": history_sequence,
+        "schema_fingerprint": "a" * 64,
+        "planner_reference": "rules@1",
+        "created_at": "2026-12-18T00:00:00+00:00",
+    }
+    assert store.append_query_history(
+        token, history_evidence.evidence_id, history_payload
+    ) == 1
+    assert store.append_query_history(
+        token, history_evidence.evidence_id, history_payload
+    ) == 1
+    conflicting_history = dict(history_payload)
+    conflicting_history["question"] = "different question"
+    with pytest.raises(ValueError, match="different content"):
+        store.append_query_history(
+            token, history_evidence.evidence_id, conflicting_history
+        )
+    assert store.count_records(token, "query_history") == 1
+
+
+def test_lost_commit_acknowledgement_retries_without_duplicate_mutation(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    state = [False]
+    ambiguous_store = PostgresFencedStore(
+        "",
+        connection_factory=lambda: _CommitAcknowledgementLossConnection(
+            _connect(), state
+        ),
+    )
+    evidence = make_evidence(9518)
+    payload = evidence.model_dump(mode="json")
+    with pytest.raises(OSError, match="lost acknowledgement"):
+        ambiguous_store.append_evidence(token, evidence.evidence_id, payload)
+
+    # The first transaction committed despite the simulated lost response.
+    # Retrying the same source identity returns the original sequence.
+    assert store.append_evidence(token, evidence.evidence_id, payload) == 1
+    assert store.count_records(token, "evidence") == 1
+
+
+def test_query_history_retry_stays_idempotent_after_retention_prunes_record(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    first_evidence = make_evidence(9520)
+    second_evidence = make_evidence(9521)
+    first_evidence_sequence = store.append_evidence(
+        token, first_evidence.evidence_id, first_evidence.model_dump(mode="json")
+    )
+    second_evidence_sequence = store.append_evidence(
+        token, second_evidence.evidence_id, second_evidence.model_dump(mode="json")
+    )
+    first = {
+        "question": "first query",
+        "evidence_id": first_evidence.evidence_id,
+        "evidence_sequence": first_evidence_sequence,
+        "schema_fingerprint": "a" * 64,
+        "planner_reference": "rules@1",
+        "created_at": "2026-12-18T00:00:00+00:00",
+    }
+    second = {
+        "question": "second query",
+        "evidence_id": second_evidence.evidence_id,
+        "evidence_sequence": second_evidence_sequence,
+        "schema_fingerprint": "b" * 64,
+        "planner_reference": "rules@1",
+        "created_at": "2026-12-18T00:00:01+00:00",
+    }
+    assert store.append_query_history(
+        token, first_evidence.evidence_id, first, max_records=1
+    ) == 1
+    assert store.append_query_history(
+        token, second_evidence.evidence_id, second, max_records=1
+    ) == 2
+    assert store.count_records(token, "query_history") == 1
+
+    # A late retry after retention pruning must not recreate the old record.
+    assert store.append_query_history(
+        token, first_evidence.evidence_id, first, max_records=1
+    ) == 1
+    assert store.count_records(token, "query_history") == 1
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT evidence_id FROM d2d_query_history_records WHERE tenant_id = %s",
+            (token.tenant_id,),
+        ).fetchone()
+    assert row == (second_evidence.evidence_id,)
 
 
 def _recovery_manifest(token: FencingToken, snapshot_sha256: str) -> dict[str, Any]:
