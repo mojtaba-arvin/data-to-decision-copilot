@@ -504,11 +504,11 @@ class _TcpPartitionProxy(socketserver.ThreadingTCPServer):
 
 class _TcpPartitionHandler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
-        upstream = socket.create_connection(self.server.upstream, timeout=5)
-        sockets = (self.request, upstream)
+        server = cast(_TcpPartitionProxy, self.server)
+        upstream = socket.create_connection(server.upstream, timeout=5)
         try:
             while not self.server.partitioned.is_set():
-                readable, _, exceptional = select.select(sockets, (), sockets, 0.05)
+            while not server.partitioned.is_set():
                 if exceptional:
                     return
                 for source in readable:
