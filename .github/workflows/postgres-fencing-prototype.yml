@@ -5,6 +5,10 @@ on:
     paths:
       - "scripts/postgres_fencing_prototype.py"
       - "scripts/postgres_restart_probe.py"
+      - "scripts/postgres_cross_host_partition.py"
+      - "scripts/postgres_standby_promotion_qualification.py"
+      - "docs/operations/postgresql-ha-qualification.md"
+      - ".github/workflows/postgres-ha-qualification.yml"
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
       - "tests/test_postgres_fenced_storage.py"
