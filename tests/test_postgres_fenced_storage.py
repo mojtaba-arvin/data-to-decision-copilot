@@ -367,11 +367,11 @@ def test_recovery_transition_rolls_back_record_and_outbox_on_injected_crash(
         connection.execute(
             """
             CREATE OR REPLACE FUNCTION d2d_test_abort_recovery_transition()
-            RETURNS TRIGGER LANGUAGE plpgsql AS $
+            RETURNS TRIGGER LANGUAGE plpgsql AS $d2d$
             BEGIN
                 RAISE EXCEPTION 'injected recovery crash before authority commit';
             END;
-            $
+            $d2d$;
             """
         )
         connection.execute(
