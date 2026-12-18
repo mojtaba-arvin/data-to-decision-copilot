@@ -223,6 +223,8 @@ def create_postgres_recovery_bundle(
     if not 1 <= timeout_seconds <= _MAX_TOOL_TIMEOUT - 60:
         raise ValueError("backup timeout must leave a 60-second lease safety margin")
     environment, database = _postgres_environment(dsn)
+    if getattr(store, "_connection_factory", None) is not None:
+        raise ValueError("PostgreSQL recovery requires a DSN-backed fenced store")
     if getattr(store, "_dsn", None) != dsn:
         raise ValueError("pg_dump DSN must exactly match the fenced store connection DSN")
     pg_dump_major = _tool_major("pg_dump", environment)
