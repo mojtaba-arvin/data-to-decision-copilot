@@ -44,22 +44,63 @@ jobs:
         run: uv sync --locked --all-groups --extra mcp
       - name: Run repository gates through Makefile
         run: make check
-      - name: Verify the published v0.1.0 schema fixture against current code
+      - name: Verify every prior stable-release schema fixture against current code
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          fixture_dir="$RUNNER_TEMP/v0.1.0-schema-fixture"
-          mkdir -p "$fixture_dir"
-          gh release download v0.1.0 --repo "$GITHUB_REPOSITORY" \
-            --pattern "release-schema-fixtures-v0.1.0.tar.gz" \
-            --pattern "release-schema-fixtures-v0.1.0.tar.gz.sha256" \
-            --dir "$fixture_dir"
-          uv run --locked python -m d2d.release_schema_compatibility \
-            --archive "$fixture_dir/release-schema-fixtures-v0.1.0.tar.gz" \
-            --checksum "$fixture_dir/release-schema-fixtures-v0.1.0.tar.gz.sha256" \
-            --release-tag v0.1.0 \
-            --work-parent "$RUNNER_TEMP/schema-fixture-compatibility"
+          release_dir="$RUNNER_TEMP/stable-release-fixtures"
+          mkdir -p "$release_dir"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$release_dir/releases.json"
+          python - "$release_dir/releases.json" "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          releases = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          tags = []
+          for release in releases:
+              if release.get("draft") or release.get("prerelease"):
+                  continue
+              tag = release.get("tag_name")
+              if not isinstance(tag, str) or not tag:
+                  raise SystemExit("stable release has no valid tag")
+              expected = {
+                  f"release-schema-fixtures-{tag}.tar.gz",
+                  f"release-schema-fixtures-{tag}.tar.gz.sha256",
+              }
+              assets = {asset.get("name") for asset in release.get("assets", [])}
+              missing = expected - assets
+              if missing:
+                  raise SystemExit(
+                      f"stable release {tag} is missing immutable schema fixture assets: "
+                      + ", ".join(sorted(missing))
+                  )
+              tags.append(tag)
+          if not tags:
+              raise SystemExit("no published stable releases have schema compatibility fixtures")
+          output = pathlib.Path(sys.argv[2])
+          with output.open("a", encoding="utf-8") as stream:
+              stream.write("fixture_tags<<D2D_FIXTURE_TAGS\\n")
+              stream.write("\\n".join(sorted(tags)) + "\\n")
+              stream.write("D2D_FIXTURE_TAGS\\n")
+          print("Stable release fixtures to verify: " + ", ".join(sorted(tags)))
+          PY
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            fixture_dir="$release_dir/$tag"
+            mkdir -p "$fixture_dir"
+            archive="release-schema-fixtures-$tag.tar.gz"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern "$archive" \
+              --pattern "$archive.sha256" \
+              --dir "$fixture_dir"
+            uv run --locked python -m d2d.release_schema_compatibility \
+              --archive "$fixture_dir/$archive" \
+              --checksum "$fixture_dir/$archive.sha256" \
+              --release-tag "$tag" \
+              --work-parent "$RUNNER_TEMP/schema-fixture-compatibility"
+          done <<< "$FIXTURE_TAGS"
       - name: Record tested wheel and source distribution digests
         if: success()
         run: |
