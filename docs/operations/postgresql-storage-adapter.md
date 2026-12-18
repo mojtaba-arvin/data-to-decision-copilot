@@ -191,7 +191,7 @@ The tests cover repeatable schema setup, all three relational streams, sequence 
 
 The optional recovery controller now provides a database-level custom-format backup and restore path:
 
-- `create_postgres_recovery_bundle()` holds the tenant fence-row transaction while it runs PostgreSQL 17 `pg_dump`, captures the canonical recovery manifest, and copies every published artifact referenced by the tenant outbox.
+- `create_postgres_recovery_bundle()` renews the exact active owner lease to cover the configured backup timeout, then holds the tenant fence-row transaction while it runs PostgreSQL 17 `pg_dump`, captures the canonical recovery manifest, and copies every published artifact referenced by the tenant outbox. All cooperating tenant writers wait behind this fence-row lock until the snapshot and artifact capture finish.
 - The controller refuses a database containing more than one tenant authority, an unsupported schema version, a pending artifact publication, or a missing/corrupt published artifact. Use a dedicated PostgreSQL database for each tenant authority; this bundle contains the complete database, not a row-filtered multi-tenant export.
 - The bundle includes a custom-format database dump, the versioned authority manifest, and the exact immutable artifact bytes with SHA-256 and size metadata. It is published without overwriting an existing destination.
 - `verify_postgres_recovery_bundle()` rejects unsafe tar members, duplicate paths, unexpected files, manifest tampering, byte-size/digest mismatches, and unreadable PostgreSQL dumps (`pg_restore --list`).
