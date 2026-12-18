@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import psycopg
 
+from d2d.core.contracts import Evidence
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.sql_executor import QueryResult
 from d2d.storage.postgres import PostgresFencedStore, StaleOwnerError
@@ -31,7 +32,7 @@ def _is_in_recovery(dsn: str) -> bool:
         return bool(connection.execute("SELECT pg_is_in_recovery()").fetchone()[0])
 
 
-def _evidence(value: int) -> object:
+def _evidence(value: int) -> Evidence:
     return create_execution_evidence(
         sql=f"SELECT {value} AS value",
         dialect="duckdb",
