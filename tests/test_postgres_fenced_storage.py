@@ -21,7 +21,6 @@ from uuid import uuid4
 
 import duckdb
 import pytest
-from psycopg.conninfo import make_conninfo
 
 from d2d.application import build_service
 from d2d.core.contracts import (
@@ -1936,6 +1935,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
     if DSN is None:
         pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
     driver = importlib.import_module("psycopg")
+    make_conninfo = importlib.import_module("psycopg.conninfo").make_conninfo
     source_database = f"d2d_recovery_source_{uuid4().hex}"
     target_database = f"d2d_recovery_target_{uuid4().hex}"
     admin_dsn = make_conninfo(DSN, dbname="postgres")
