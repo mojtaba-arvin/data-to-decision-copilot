@@ -1818,6 +1818,15 @@ def _validate_recovery_manifest(
     return _canonical_payload(manifest)[1]
 
 
+def validate_recovery_manifest(
+    manifest: Mapping[str, Any],
+    token: FencingToken,
+    verified_snapshot_sha256: str,
+) -> str:
+    """Public recovery-manifest validator for backup and restore controllers."""
+    return _validate_recovery_manifest(manifest, token, verified_snapshot_sha256)
+
+
 def _validate_lease(lease_seconds: int) -> None:
     if not 1 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 1 and 3600")
