@@ -217,6 +217,7 @@ def create_postgres_recovery_bundle(
     if pg_dump_major != 17:
         raise RuntimeError("PostgreSQL 17 pg_dump is required for the PostgreSQL 17 profile")
 
+    database_bytes = 0
     with tempfile.TemporaryDirectory(prefix=".d2d-pg-backup-", dir=target.parent) as temp:
         staging = Path(temp)
         dump_path = staging / DATABASE_DUMP
@@ -248,6 +249,7 @@ def create_postgres_recovery_bundle(
                 environment=environment,
                 timeout=timeout_seconds,
             )
+            database_bytes = dump_path.stat().st_size
             snapshot_sha256 = _sha256(dump_path)
             recovery_manifest = _recovery_manifest_from_cursor(
                 cursor, token, snapshot_sha256
@@ -315,7 +317,7 @@ def create_postgres_recovery_bundle(
         tenant_id=token.tenant_id,
         snapshot_sha256=snapshot_sha256,
         artifacts_verified=len(artifact_entries),
-        database_bytes=dump_path.stat().st_size if dump_path.exists() else 0,
+        database_bytes=database_bytes,
     )
 
 
@@ -474,11 +476,7 @@ def restore_postgres_recovery_bundle(
             raise ValueError("PostgreSQL recovery target database is not empty")
         _run_tool(
             "pg_restore",
-            [
-                "--clean", "--if-exists", "--no-owner", "--no-acl",
-                "--exit-on-error", f"--dbname={database}",
-                str(root / DATABASE_DUMP),
-            ],
+            ["--list", str(root / DATABASE_DUMP)],
             environment=environment,
             timeout=timeout_seconds,
         )
@@ -487,6 +485,16 @@ def restore_postgres_recovery_bundle(
         tenant_root = artifact_store.root / tenant_id
         if tenant_root.exists() and any(tenant_root.iterdir()):
             raise FileExistsError("recovery artifact destination is not empty")
+        _run_tool(
+            "pg_restore",
+            [
+                "--clean", "--if-exists", "--no-owner", "--no-acl",
+                "--exit-on-error", f"--dbname={database}",
+                str(root / DATABASE_DUMP),
+            ],
+            environment=environment,
+            timeout=timeout_seconds,
+        )
         for item in manifest["artifacts"]:
             source = root / str(item["path"])
             staged = artifact_store.stage(
@@ -501,7 +509,10 @@ def restore_postgres_recovery_bundle(
                 tenant_id, str(item["artifact_key"]), str(item["sha256"])
             ):
                 raise ValueError("restored artifact failed post-publication verification")
-            staged.unlink(missing_ok=True)
+            artifact_store.cleanup_staged(
+                tenant_id, str(item["event_id"]), str(item["artifact_key"]),
+                expected_sha256=str(item["sha256"]),
+            )
 
         store = PostgresFencedStore(target_dsn)
         with store._connect() as connection:
