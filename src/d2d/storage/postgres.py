@@ -1702,9 +1702,9 @@ def _validate_recovery_manifest(
     if (
         isinstance(manifest["generation"], bool)
         or not isinstance(manifest["generation"], int)
-        or manifest["generation"] != token.generation
+        or manifest["generation"] > token.generation
     ):
-        raise ValueError("recovery manifest generation does not match the live tenant")
+        raise ValueError("recovery manifest generation is ahead of the live tenant")
     if manifest["snapshot_sha256"] != verified_snapshot_sha256:
         raise ValueError("verified snapshot digest does not match the recovery manifest")
     checkpoints_value = manifest["journal_checkpoints"]
