@@ -497,7 +497,7 @@ def restore_postgres_recovery_bundle(
         )
         for item in manifest["artifacts"]:
             source = root / str(item["path"])
-            staged = artifact_store.stage(
+            artifact_store.stage(
                 tenant_id, str(item["event_id"]), str(item["artifact_key"]),
                 source, expected_sha256=str(item["sha256"]),
             )
