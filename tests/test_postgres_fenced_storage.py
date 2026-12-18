@@ -292,33 +292,49 @@ def test_query_history_retry_stays_idempotent_after_retention_prunes_record(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
+    first_evidence = make_evidence(9520)
+    second_evidence = make_evidence(9521)
+    first_evidence_sequence = store.append_evidence(
+        token, first_evidence.evidence_id, first_evidence.model_dump(mode="json")
+    )
+    second_evidence_sequence = store.append_evidence(
+        token, second_evidence.evidence_id, second_evidence.model_dump(mode="json")
+    )
     first = {
         "question": "first query",
-        "evidence_sequence": 1,
+        "evidence_id": first_evidence.evidence_id,
+        "evidence_sequence": first_evidence_sequence,
         "schema_fingerprint": "a" * 64,
         "planner_reference": "rules@1",
         "created_at": "2026-12-18T00:00:00+00:00",
     }
     second = {
         "question": "second query",
-        "evidence_sequence": 2,
+        "evidence_id": second_evidence.evidence_id,
+        "evidence_sequence": second_evidence_sequence,
         "schema_fingerprint": "b" * 64,
         "planner_reference": "rules@1",
         "created_at": "2026-12-18T00:00:01+00:00",
     }
-    assert store.append_query_history(token, "history-first", first, max_records=1) == 1
-    assert store.append_query_history(token, "history-second", second, max_records=1) == 2
+    assert store.append_query_history(
+        token, first_evidence.evidence_id, first, max_records=1
+    ) == 1
+    assert store.append_query_history(
+        token, second_evidence.evidence_id, second, max_records=1
+    ) == 2
     assert store.count_records(token, "query_history") == 1
 
     # A late retry after retention pruning must not recreate the old record.
-    assert store.append_query_history(token, "history-first", first, max_records=1) == 1
+    assert store.append_query_history(
+        token, first_evidence.evidence_id, first, max_records=1
+    ) == 1
     assert store.count_records(token, "query_history") == 1
     with _connect() as connection:
         row = connection.execute(
             "SELECT evidence_id FROM d2d_query_history_records WHERE tenant_id = %s",
             (token.tenant_id,),
         ).fetchone()
-    assert row == ("history-second",)
+    assert row == (second_evidence.evidence_id,)
 
 
 def _recovery_manifest(token: FencingToken, snapshot_sha256: str) -> dict[str, Any]:
