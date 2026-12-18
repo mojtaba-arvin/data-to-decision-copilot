@@ -2168,7 +2168,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
             return result
 
         monkeypatch.setattr(
-            postgres_recovery_module, "_run_tool", fail_after_database_restore
+            postgres_recovery_module, "run_postgres_utility", fail_after_database_restore
         )
         with pytest.raises(RuntimeError, match="simulated crash after database restore"):
             restore_postgres_recovery_bundle(
@@ -2176,7 +2176,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
                 target_dsn=target_dsn,
                 artifact_root=target_artifacts,
             )
-        monkeypatch.setattr(postgres_recovery_module, "_run_tool", original_run_tool)
+        monkeypatch.setattr(postgres_recovery_module, "run_postgres_utility", original_run_tool)
 
         original_publish = FilesystemArtifactStore.publish
 
