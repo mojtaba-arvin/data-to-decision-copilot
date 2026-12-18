@@ -2182,7 +2182,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
         original_rotate = PostgresFencedStore.rotate_authority_epoch
 
         def fail_after_authority_commit(self: PostgresFencedStore, *args: Any, **kwargs: Any) -> FencingToken:
-            result = original_rotate(self, *args, **kwargs)
+            original_rotate(self, *args, **kwargs)
             raise RuntimeError("simulated lost recovery acknowledgement")
 
         monkeypatch.setattr(
