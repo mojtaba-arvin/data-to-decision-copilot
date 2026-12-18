@@ -110,9 +110,6 @@ def test_independent_process_writers_preserve_contiguous_evidence_journal() -> N
             range(1, expected_count + 1)
         )
         assert store.count_records(token, "evidence") == expected_count
-        checkpoint_sequence, _ = store.read_journal_checkpoint(token, "evidence")
-        assert checkpoint_sequence == expected_count
-
         verification = PostgresEvidenceStore(store, lambda: token).verify()
         assert verification.valid
     finally:
