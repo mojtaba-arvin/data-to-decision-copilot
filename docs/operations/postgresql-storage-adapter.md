@@ -157,8 +157,7 @@ artifact digests. Build a recovery manifest containing:
 - Evidence and DecisionTrace checkpoint sequence/digest pairs.
 - The authoritative archive-head digest and event ID (or the genesis head).
 
-Call `PostgresFencedStore.rotate_authority_epoch()` only from the trusted
-recovery controller after those external restore and digest-verification steps.
+After restore, keep all tenant writers stopped and acquire a fresh fenced lease in the restored database (the restored lease must be expired); the acquired generation may be newer than the generation recorded in the backup manifest, but it must remain in the same source authority epoch. Call `PostgresFencedStore.rotate_authority_epoch()` only from the trusted recovery controller after those external restore and digest-verification steps.
 The method checks the manifest against the restored PostgreSQL checkpoint and
 archive-head rows, records the immutable recovery operation, supersedes pending
 outbox work from the prior epoch, and rotates the tenant epoch and generation
