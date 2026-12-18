@@ -51,7 +51,7 @@ def test_postgres_ha_qualification_fails_closed_without_old_primary_fencing() ->
     assert "pg_promote()" in operations
     assert "sets `default_transaction_read_only=on`" in operations
     assert "old primary is still writable" in promotion
-    assert promotion.index("_fence_old_primary()") < promotion.index(
+    assert promotion.index("    _fence_old_primary()") < promotion.index(
         'SELECT pg_promote(true, 30)'
     )
     assert "iptables" in cross_host
