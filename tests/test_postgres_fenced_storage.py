@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import importlib
+import multiprocessing
 import os
 import sqlite3
 import threading
@@ -407,6 +408,82 @@ def test_recovery_transition_rolls_back_record_and_outbox_on_injected_crash(
     assert store.append_evidence(
         token, still_current.evidence_id, still_current.model_dump(mode="json")
     ) == 1
+
+
+def _paused_owner_after_connection_loss(
+    dsn: str, token: FencingToken, ready: Any, resume: Any, outcomes: Any
+) -> None:
+    store = PostgresFencedStore(dsn)
+    try:
+        with store.fenced_transaction(token) as cursor:
+            cursor.execute("SELECT pg_backend_pid()")
+            ready.put(int(cursor.fetchone()[0]))
+            if not resume.wait(timeout=30):
+                outcomes.put(("resume_timeout", None))
+                return
+    except Exception:
+        # The parent deliberately terminates this backend while the transaction is open.
+        pass
+    evidence = make_evidence(9511)
+    try:
+        store.append_evidence(
+            token, evidence.evidence_id, evidence.model_dump(mode="json")
+        )
+    except StaleOwnerError:
+        outcomes.put(("stale_rejected", evidence.evidence_id))
+    else:
+        outcomes.put(("stale_committed", evidence.evidence_id))
+
+
+def test_paused_process_cannot_resume_after_backend_loss_and_new_generation(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    context = multiprocessing.get_context("spawn")
+    ready = context.Queue()
+    resume = context.Event()
+    outcomes = context.Queue()
+    process = context.Process(
+        target=_paused_owner_after_connection_loss,
+        args=(DSN, token, ready, resume, outcomes),
+    )
+    process.start()
+    try:
+        backend_pid = ready.get(timeout=15)
+        with _connect() as connection:
+            terminated = connection.execute(
+                "SELECT pg_terminate_backend(%s)", (backend_pid,)
+            ).fetchone()
+        assert terminated == (True,)
+        with _connect() as connection:
+            connection.execute(
+                "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+                (token.tenant_id,),
+            )
+        new_token = store.acquire_fence(
+            tenant_id=token.tenant_id, owner_id=uuid4(), lease_seconds=60
+        )
+        assert new_token.generation == token.generation + 1
+        resume.set()
+        outcome, evidence_id = outcomes.get(timeout=15)
+        assert outcome == "stale_rejected"
+        process.join(timeout=15)
+        assert process.exitcode == 0
+        with _connect() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM d2d_evidence_records WHERE tenant_id = %s AND evidence_id = %s",
+                (token.tenant_id, evidence_id),
+            ).fetchone()
+        assert count == (0,)
+        fresh = make_evidence(9512)
+        assert store.append_evidence(
+            new_token, fresh.evidence_id, fresh.model_dump(mode="json")
+        ) == 1
+    finally:
+        resume.set()
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
 
 def test_fenced_append_persists_all_relational_streams(
     store_and_token: StoreFixture,
