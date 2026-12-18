@@ -51,13 +51,14 @@ jobs:
           set -euo pipefail
           release_dir="$RUNNER_TEMP/stable-release-fixtures"
           mkdir -p "$release_dir"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$release_dir/releases.json"
-          python - "$release_dir/releases.json" "$GITHUB_OUTPUT" <<'PY'
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$release_dir/releases.json"
+          python - "$release_dir/releases.json" "$release_dir/tags.txt" <<'PY'
           import json
           import pathlib
           import sys
 
-          releases = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          pages = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          releases = [release for page in pages for release in page]
           tags = []
           for release in releases:
               if release.get("draft") or release.get("prerelease"):
@@ -79,11 +80,7 @@ jobs:
               tags.append(tag)
           if not tags:
               raise SystemExit("no published stable releases have schema compatibility fixtures")
-          output = pathlib.Path(sys.argv[2])
-          with output.open("a", encoding="utf-8") as stream:
-              stream.write("fixture_tags<<D2D_FIXTURE_TAGS\\n")
-              stream.write("\\n".join(sorted(tags)) + "\\n")
-              stream.write("D2D_FIXTURE_TAGS\\n")
+          pathlib.Path(sys.argv[2]).write_text("\n".join(sorted(tags)) + "\n", encoding="utf-8")
           print("Stable release fixtures to verify: " + ", ".join(sorted(tags)))
           PY
           while IFS= read -r tag; do
@@ -100,7 +97,7 @@ jobs:
               --checksum "$fixture_dir/$archive.sha256" \
               --release-tag "$tag" \
               --work-parent "$RUNNER_TEMP/schema-fixture-compatibility"
-          done <<< "$FIXTURE_TAGS"
+          done < "$release_dir/tags.txt"
       - name: Record tested wheel and source distribution digests
         if: success()
         run: |
