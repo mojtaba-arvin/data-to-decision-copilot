@@ -1567,9 +1567,7 @@ class PostgresFencedStore:
             created_at = payload.get("created_at")
             if not isinstance(created_at, str) or not created_at.strip():
                 raise ValueError("query-history created_at must be a non-empty string")
-            idempotency_record_id = (
-                f"{len(record_id)}:{record_id}:{created_at}"
-            )
+            idempotency_record_id = f"{len(record_id)}:{record_id}:{created_at}"
         with self.fenced_transaction(token) as cursor:
             # The tenant fence row serializes all writes for this tenant. Check
             # the durable identity ledger before allocating a sequence so a
@@ -1588,7 +1586,8 @@ class PostgresFencedStore:
                     return int(existing[1])
                 if stream == "query_history":
                     raise ValueError(
-                        "query_history source identity already exists with different content"
+                        "query_history source identity already exists with different "
+                        "content"
                     )
                 # Evidence and DecisionTrace retain their existing database
                 # uniqueness errors for identity reuse with different content.
