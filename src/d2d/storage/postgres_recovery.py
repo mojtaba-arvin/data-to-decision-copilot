@@ -629,10 +629,16 @@ def restore_postgres_recovery_bundle(
                 raise ValueError("restore DSN database name did not match the connected database")
             count = connection.execute(
                 """
-                SELECT COUNT(*) FROM pg_class c
-                JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-                  AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+                SELECT
+                    (SELECT COUNT(*) FROM pg_class c
+                     JOIN pg_namespace n ON n.oid = c.relnamespace
+                     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                       AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f'))
+                    + (SELECT COUNT(*) FROM pg_namespace
+                       WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public'))
+                    + (SELECT COUNT(*) FROM pg_proc p
+                       JOIN pg_namespace n ON n.oid = p.pronamespace
+                       WHERE n.nspname NOT IN ('pg_catalog', 'information_schema'))
                 """
             ).fetchone()[0]
         marker = _load_recovery_marker(marker_path)
