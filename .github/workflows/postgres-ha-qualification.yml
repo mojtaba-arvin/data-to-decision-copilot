@@ -1,0 +1,110 @@
+name: PostgreSQL HA qualification
+run-name: PostgreSQL HA qualification / ${{ github.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_isolated_test_infrastructure:
+        description: "Confirm the configured PostgreSQL endpoints are disposable qualification infrastructure"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d2d-postgres-ha-qualification
+  cancel-in-progress: false
+
+jobs:
+  cross-host-partition:
+    name: Cross-host firewall partition / ${{ matrix.role }}
+    if: inputs.confirm_isolated_test_infrastructure
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        role: [owner, takeover]
+    runs-on: ubuntu-24.04
+    environment: postgres-ha-qualification
+    timeout-minutes: 8
+    env:
+      D2D_TEST_POSTGRES_DSN: ${{ secrets.D2D_TEST_POSTGRES_DSN }}
+      D2D_HA_RUN_ID: ${{ github.run_id }}
+      D2D_HA_ROLE: ${{ matrix.role }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Install project and PostgreSQL test dependencies
+        run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4"
+      - name: Verify isolated PostgreSQL endpoint is configured
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$D2D_TEST_POSTGRES_DSN" || {
+            echo "Configure D2D_TEST_POSTGRES_DSN in the postgres-ha-qualification environment." >&2
+            exit 1
+          }
+      - name: Run independent-host firewall partition and stale-owner proof
+        run: python scripts/postgres_cross_host_partition.py
+
+  sustained-load:
+    name: Five-minute concurrent Evidence and lease-renewal soak
+    if: inputs.confirm_isolated_test_infrastructure
+    needs: cross-host-partition
+    runs-on: ubuntu-24.04
+    environment: postgres-ha-qualification
+    timeout-minutes: 10
+    env:
+      D2D_TEST_POSTGRES_DSN: ${{ secrets.D2D_TEST_POSTGRES_DSN }}
+      D2D_TEST_POSTGRES_SOAK_SECONDS: "300"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Install project and PostgreSQL test dependencies
+        run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4" pytest
+      - name: Run five-minute independent-process soak with frequent lease renewal
+        run: python -m pytest -q tests/test_postgres_concurrent_writers.py::test_sustained_concurrent_writes_survive_repeated_lease_renewal
+
+  standby-promotion:
+    name: PostgreSQL standby promotion and old-primary fencing
+    if: inputs.confirm_isolated_test_infrastructure
+    needs: [cross-host-partition, sustained-load]
+    runs-on: ubuntu-24.04
+    environment: postgres-ha-qualification
+    timeout-minutes: 8
+    env:
+      D2D_TEST_POSTGRES_PRIMARY_DSN: ${{ secrets.D2D_TEST_POSTGRES_PRIMARY_DSN }}
+      D2D_TEST_POSTGRES_STANDBY_DSN: ${{ secrets.D2D_TEST_POSTGRES_STANDBY_DSN }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Install project and PostgreSQL test dependencies
+        run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4"
+      - name: Verify isolated primary and standby endpoints are configured
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$D2D_TEST_POSTGRES_PRIMARY_DSN"
+          test -n "$D2D_TEST_POSTGRES_STANDBY_DSN"
+      - name: Promote standby and verify old-primary fencing
+        run: python scripts/postgres_standby_promotion_qualification.py

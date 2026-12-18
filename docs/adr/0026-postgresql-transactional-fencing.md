@@ -1,6 +1,6 @@
 # ADR 0026: PostgreSQL transaction boundary for multi-replica tenant fencing
 
-- Status: Proposed
+- Status: Accepted (optional PostgreSQL-authoritative persistence architecture; multi-replica enablement remains unqualified)
 - Date: 2026-12-16
 - Related: #234, #276, #435, #393, #236, ADR 0015, ADR 0016, ADR 0025
 
@@ -138,4 +138,24 @@ A full authority-cluster restore must stop all application writers, restore the 
 - DuckDB becomes a derived analytical projection in distributed mode; read-after-write semantics must be explicit.
 - External artifact publication is eventually consistent but cannot become authoritative without a fenced PostgreSQL commit.
 - The architecture avoids a mandatory managed cloud service and places fencing at the durable transaction boundary.
-- The recommendation remains Proposed until the independent-process PostgreSQL prototype demonstrates the required serialization and recovery properties.
+- The architecture recommendation is accepted for the optional PostgreSQL-authoritative profile; implementation and topology qualification remain governed by the explicit limits below.
+
+
+## Implementation status and qualification boundary (2026-12-18)
+
+The architecture decision is accepted and the repository now contains an opt-in PostgreSQL-backed persistence profile. The implementation is not equivalent to enabling active/active service replicas.
+
+Implemented repository-owned slices include:
+
+- PostgreSQL tenant fence authority with versioned epoch/generation/owner tokens and commit-time fence-row validation.
+- Fenced Evidence, DecisionTrace, and Query History relational adapters, including durable idempotency identities for ambiguous commit retries.
+- Explicit opt-in runtime/service-builder/CLI/REST tenant-pool integration; the published 0.1.0 Engine contract and embedded DuckDB + SQLite default remain unchanged.
+- Transactional artifact-outbox intent and fenced authoritative local-filesystem archive-head publication.
+- Verified PostgreSQL backup/recovery bundles, restartable restore, and authority-epoch rotation.
+- Independent-process stale-owner, lock serialization, backend termination, same-runner TCP blackhole, connection loss/reconnect, lost-commit-acknowledgement, and bounded four-process/48-write Evidence qualification.
+
+The code-bearing implementation and exact-head evidence are recorded in #276 and #451 and their merged PR history. The current supported PostgreSQL profile remains **single-owner against one PostgreSQL primary**. The embedded DuckDB + SQLite profile remains **one active process per tenant storage root**. The optional PostgreSQL adapters do not move the embedded SQLite rotation/backup/restore family into one PostgreSQL transaction, do not make arbitrary filesystem/object-store writes atomic with PostgreSQL, and do not make the user-owned DuckDB catalog mutable.
+
+The remaining topology qualification is not satisfied by the single-primary tests above. It requires a real two-host client partition, a real streaming-standby promotion, and verified fencing of the former primary before promotion. The opt-in workflow and harness are documented in [PostgreSQL HA qualification](../operations/postgresql-ha-qualification.md). A successful `pg_promote()` call without proof that the old primary is stopped, demoted, or read-only is a failure, not split-brain prevention evidence.
+
+This ADR therefore records an accepted storage architecture and its implemented single-owner profile; it does not authorize multi-replica/active-active deployment. That capability remains disabled until #451 and every #276 gate are completed and accepted.

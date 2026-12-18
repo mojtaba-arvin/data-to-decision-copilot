@@ -1,13 +1,13 @@
 # Concrete durable mutation-path inventory
 
-- Scope: current protected-main implementation at `803ff4e7f577589074a8f8a20bc3cf65a79e484b`.
+- Scope: protected-main implementation at `9a3066dac245bc72b66c57bbd6b21ff23bb0aea9` plus the opt-in PostgreSQL implementation merged through PR #470.
 - Related: #276, #393, #435, ADR 0026.
-- Status: source inventory; no production fencing is implemented by this document.
+- Status: dual-profile source inventory. The embedded profile remains locally coordinated; the optional PostgreSQL profile has commit-time relational fencing but is not multi-replica-qualified.
 - Safety boundary: the supported topology remains one active application process per tenant storage root.
 
-This inventory distinguishes application-owned durable writes from user-owned catalog reads and maintenance operations. It records the actual transaction or publication boundary that exists today, then states what the optional PostgreSQL-authoritative mode would have to replace or coordinate. A process lock, lease check, SQLite transaction, atomic rename, or successful backup is not by itself a cross-store fencing guarantee.
+This inventory distinguishes application-owned durable writes from user-owned catalog reads and maintenance operations. The table below describes the embedded DuckDB + SQLite profile. The PostgreSQL section records the implemented opt-in relational profile and its remaining limits. A process lock, lease check, SQLite transaction, atomic rename, or successful backup is not by itself a cross-store fencing guarantee.
 
-## Current write-path inventory
+## Embedded DuckDB + SQLite write-path inventory
 
 | Family | Runtime entry point and concrete writer | Current durable boundary | Current coverage / gap |
 |---|---|---|---|
@@ -25,6 +25,25 @@ This inventory distinguishes application-owned durable writes from user-owned ca
 | Full runtime restore | `restore_runtime()` in `runtime_recovery.py` copies four verified artifacts into a new staged directory, validates schema versions, hashes, journal heads, and record counts, then publishes the directory by no-replace rename. | Filesystem staging/fsync/directory rename after independent artifact validation. | Restore creates a new destination. It does not update a live authority epoch, invalidate pre-restore owner tokens, or fence writers that resume against an old root. |
 | Local archive manifests | `create_archive_manifest()` in `journal_archive.py` writes a canonical manifest to a temporary file, fsyncs, hard-links it to the final name without replacement, and fsyncs the parent directory. Rotation also publishes segment manifests with the archive directory. | Per-manifest atomic filesystem publication. | No database transaction binds the manifest publication to a new authoritative journal head. |
 | Optional off-host archive | `S3ArchiveTransport.upload()` in `s3_archive_transport.py` uploads an immutable versioned object (single PUT or multipart completion) and returns its version ID and digest. Off-host archive workflows call this transport separately from local journal/manifest operations. | Remote object-store commit/versioning and local manifest state are separate operations. | No cross-resource transaction. A successful upload is not proof that a fenced authoritative head references that object; partial multipart cleanup is a separate failure path. |
+
+## Optional PostgreSQL-authoritative profile — implemented single-owner slice
+
+The following profile is implemented in `src/d2d/storage/postgres.py`, `postgres_adapters.py`, `postgres_outbox.py`, and `postgres_recovery.py`. It is opt-in and does not change the embedded default.
+
+| Mutation family | PostgreSQL implementation boundary | Qualification boundary |
+|---|---|---|
+| Tenant ownership | `d2d_tenant_fence` row; versioned token with epoch, generation, owner ID, and database-time lease | Single PostgreSQL primary; no tested standby failover or multi-primary authority |
+| Evidence append | `PostgresFencedStore.append_evidence()`; fence row is locked and validated in the same transaction as idempotency, sequence, record, and checkpoint writes | Independent processes share one active generation; cross-host takeover remains an external qualification |
+| DecisionTrace append | `append_decision_trace()`; fence validation and append/checkpoint state share one PostgreSQL transaction | Same single-primary boundary |
+| Query History append/prune | `append_query_history()`; fence validation, idempotency identity, insert, and configured retention prune share one PostgreSQL transaction | Same single-primary boundary |
+| Archive publication | `d2d_artifact_outbox` records immutable intent; filesystem publication is idempotent; authoritative head advance revalidates the fence and expected prior head | PostgreSQL and filesystem are not one atomic transaction; remote S3/object-store publication is not qualified |
+| Backup/recovery | PostgreSQL dump plus digest-verified immutable artifact bundle; restartable restore; authority epoch rotation under the fence row | Recovery of the PostgreSQL profile only; does not make the embedded SQLite/DuckDB bundle atomic |
+| DuckDB source catalog | User-owned catalog remains read-only | No current runtime catalog-row mutation path exists |
+| Embedded SQLite rotation/backup/restore | Existing paired-journal and runtime recovery flows remain separate from the PostgreSQL adapters | Not converted to the PostgreSQL authority boundary; embedded mode remains single-process |
+
+The repository has exact-head PostgreSQL 17 evidence for adapter integration, owner pause/resume, backend termination, same-runner TCP blackhole, connection loss/reconnect, ambiguous commit idempotency, recovery epoch rotation, outbox reconciliation, and bounded four-process/48-write Evidence concurrency. These tests establish behavior against one primary. They do not prove cross-host firewall partition, standby promotion, split-brain prevention, managed-service failover, or sustained production load.
+
+The opt-in [PostgreSQL HA qualification workflow](../../.github/workflows/postgres-ha-qualification.yml) adds two independent runner hosts for a host-local outbound firewall partition and a separate streaming-standby promotion gate. It requires disposable PostgreSQL endpoints supplied through the `postgres-ha-qualification` GitHub Actions environment. Until that workflow has run successfully against the intended topology and its exact run/configuration evidence is retained, those gates remain unchecked. The promotion harness fails if the old primary is still writable; `pg_promote()` alone is not fencing.
 
 ## Catalog boundary clarification
 
@@ -78,4 +97,4 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 6. Add independent-process pause/resume, lock-holder handoff, connection loss, PostgreSQL restart/failover, network partition, process kill, tenant restore, and full-authority epoch-rotation tests.
 7. Keep embedded DuckDB + SQLite and the one-active-process-per-tenant-root rule unchanged until all distributed acceptance gates pass.
 
-This inventory closes only the source-mapping slice of #435. It does not close the architecture, production adapter, outbox, cross-store fault-injection, topology, or recovery acceptance criteria.
+This inventory now records the implemented architecture choice and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 may be closed only after the accepted ADR, concrete source inventory, and executable stale-owner prototype evidence are linked; #451 and #276 remain open for the outstanding topology and mutation-family gates.
