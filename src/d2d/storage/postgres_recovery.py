@@ -486,7 +486,8 @@ def _load_recovery_marker(path: Path) -> dict[str, Any] | None:
         raise ValueError("recovery marker is missing or unsafe")
     value = json.loads(path.read_bytes())
     if not isinstance(value, dict) or set(value) != {
-        "version", "tenant_id", "bundle_sha256", "recovery_id", "phase"
+        "version", "tenant_id", "target_database", "bundle_sha256",
+        "recovery_id", "phase"
     }:
         raise ValueError("recovery marker fields are invalid")
     if value["version"] != 1 or value["phase"] not in {
@@ -595,6 +596,7 @@ def restore_postgres_recovery_bundle(
         if marker is not None:
             if (
                 marker["tenant_id"] != tenant_id
+                or marker["target_database"] != database
                 or marker["bundle_sha256"] != bundle_sha256
             ):
                 raise ValueError("recovery marker belongs to a different tenant or bundle")
@@ -607,6 +609,7 @@ def restore_postgres_recovery_bundle(
             marker = {
                 "version": 1,
                 "tenant_id": tenant_id,
+                "target_database": database,
                 "bundle_sha256": bundle_sha256,
                 "recovery_id": str(recovery_id),
                 "phase": "started",
