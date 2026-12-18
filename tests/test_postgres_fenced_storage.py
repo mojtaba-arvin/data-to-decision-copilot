@@ -2184,7 +2184,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
         def fail_after_artifact_publish(
             self: FilesystemArtifactStore, *args: Any, **kwargs: Any
         ) -> bool:
-            published = original_publish(self, *args, **kwargs)
+            original_publish(self, *args, **kwargs)
             raise RuntimeError("simulated crash after artifact publication")
 
         monkeypatch.setattr(
