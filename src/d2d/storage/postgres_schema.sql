@@ -1,4 +1,4 @@
--- PostgreSQL-authoritative relational storage schema, versions 1 through 4.
+-- PostgreSQL-authoritative relational storage schema, versions 1 through 5.
 -- This schema is opt-in. The embedded DuckDB + SQLite profile is unchanged.
 
 CREATE TABLE IF NOT EXISTS d2d_schema_migrations (
@@ -264,38 +264,6 @@ CREATE TABLE IF NOT EXISTS d2d_write_idempotency (
     PRIMARY KEY (tenant_id, stream_name, record_id)
 );
 
-DO $migration$
-BEGIN
-    IF EXISTS (
-        SELECT tenant_id, evidence_id
-        FROM d2d_query_history_records
-        GROUP BY tenant_id, evidence_id
-        HAVING COUNT(DISTINCT record_sha256) > 1
-    ) THEN
-        RAISE EXCEPTION 'query-history contains conflicting payloads for one evidence identity';
-    END IF;
-END;
-$migration$;
-
-INSERT INTO d2d_write_idempotency (
-    tenant_id, stream_name, record_id, record_sha256, sequence
-)
-SELECT tenant_id, 'evidence', evidence_id, record_sha256, sequence
-FROM d2d_evidence_records
-UNION ALL
-SELECT tenant_id, 'decision_trace', trace_id, record_sha256, sequence
-FROM d2d_decision_trace_records
-UNION ALL
-SELECT tenant_id, stream_name, record_id, record_sha256, sequence
-FROM (
-    SELECT DISTINCT ON (tenant_id, evidence_id)
-        tenant_id, 'query_history' AS stream_name, evidence_id AS record_id,
-        record_sha256, sequence
-    FROM d2d_query_history_records
-    ORDER BY tenant_id, evidence_id, sequence
-) AS retained_history
-ON CONFLICT (tenant_id, stream_name, record_id) DO NOTHING;
-
 CREATE OR REPLACE FUNCTION d2d_reject_write_idempotency_mutation()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -310,6 +278,46 @@ CREATE TRIGGER d2d_write_idempotency_immutable
 BEFORE UPDATE OR DELETE ON d2d_write_idempotency
 FOR EACH ROW EXECUTE FUNCTION d2d_reject_write_idempotency_mutation();
 
-INSERT INTO d2d_schema_migrations(version)
-VALUES (5)
-ON CONFLICT (version) DO NOTHING;
+DO $migration$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM d2d_schema_migrations WHERE version = 5
+    ) THEN
+        IF EXISTS (
+            SELECT tenant_id, evidence_id, payload->>'created_at'
+            FROM d2d_query_history_records
+            GROUP BY tenant_id, evidence_id, payload->>'created_at'
+            HAVING COUNT(DISTINCT record_sha256) > 1
+        ) THEN
+            RAISE EXCEPTION 'query-history contains conflicting payloads for one source identity';
+        END IF;
+
+        INSERT INTO d2d_write_idempotency (
+            tenant_id, stream_name, record_id, record_sha256, sequence
+        )
+        SELECT tenant_id, 'evidence', evidence_id, record_sha256, sequence
+        FROM d2d_evidence_records
+        UNION ALL
+        SELECT tenant_id, 'decision_trace', trace_id, record_sha256, sequence
+        FROM d2d_decision_trace_records
+        UNION ALL
+        SELECT tenant_id, 'query_history',
+            length(evidence_id)::text || ':' || evidence_id || ':' ||
+                (payload->>'created_at'),
+            record_sha256, sequence
+        FROM (
+            SELECT DISTINCT ON (
+                tenant_id, evidence_id, payload->>'created_at'
+            )
+                tenant_id, evidence_id, payload, record_sha256, sequence
+            FROM d2d_query_history_records
+            ORDER BY tenant_id, evidence_id, payload->>'created_at', sequence
+        ) AS retained_history
+        ON CONFLICT (tenant_id, stream_name, record_id) DO NOTHING;
+
+        INSERT INTO d2d_schema_migrations(version)
+        VALUES (5)
+        ON CONFLICT (version) DO NOTHING;
+    END IF;
+END;
+$migration$;
