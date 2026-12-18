@@ -26,6 +26,7 @@ from d2d.storage.postgres import (
     _validate_recovery_manifest,
 )
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
+
 BUNDLE_VERSION = 1
 MANIFEST_NAME = "manifest.json"
 DATABASE_DUMP = "database.dump"
