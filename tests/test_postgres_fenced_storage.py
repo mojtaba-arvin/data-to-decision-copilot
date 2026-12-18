@@ -200,7 +200,7 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
 def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
     store_and_token: StoreFixture, tmp_path: Path
 ) -> None:
-    store, token, _ = store_and_token
+    store, token, unique_violation = store_and_token
 
     evidence = make_evidence(9515)
     evidence_payload = evidence.model_dump(mode="json")
@@ -212,7 +212,7 @@ def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
     ) == first_sequence == 1
     conflicting_evidence = dict(evidence_payload)
     conflicting_evidence["data_version"] = "different-source-version"
-    with pytest.raises(ValueError, match="different content"):
+    with pytest.raises(unique_violation):
         store.append_evidence(token, evidence.evidence_id, conflicting_evidence)
     assert store.count_records(token, "evidence") == 1
 
@@ -233,7 +233,7 @@ def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
             if key != "trace_sha256"
         }
     )[1]
-    with pytest.raises(ValueError, match="different content"):
+    with pytest.raises(unique_violation):
         store.append_decision_trace(token, trace.trace_id, conflicting_trace)
     assert store.count_records(token, "decision_trace") == 1
 
