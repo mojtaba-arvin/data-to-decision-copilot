@@ -626,13 +626,9 @@ class PostgresFencedStore:
                     current = cursor.fetchone()
                     if current is None or current[0] != record[3]:
                         raise StaleOwnerError("recovery authority has since advanced")
-                    if (
-                        int(current[1]) == int(record[4])
-                        and current[2] == record[5]
-                        and bool(current[3])
-                    ):
+                    if int(current[1]) >= int(record[4]) and bool(current[3]):
                         return FencingToken(
-                            token.tenant_id, record[3], int(record[4]), record[5]
+                            token.tenant_id, current[0], int(current[1]), current[2]
                         )
                     expired = not bool(current[3])
             finally:
