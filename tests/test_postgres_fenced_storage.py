@@ -202,8 +202,10 @@ def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
 
     assert retry_sequence == first_sequence == 1
     assert store.count_records(token, stream) == 1
+    conflicting_payload = dict(payload)
+    conflicting_payload[next(iter(conflicting_payload))] = "different-content"
     with pytest.raises(ValueError, match="different content"):
-        append(token, record_id, {**payload, "retry_conflict": True})
+        append(token, record_id, conflicting_payload)
     assert store.count_records(token, stream) == 1
 
 
