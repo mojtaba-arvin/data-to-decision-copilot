@@ -439,6 +439,8 @@ def test_paused_process_cannot_resume_after_backend_loss_and_new_generation(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
+    if DSN is None:
+        pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
     context = multiprocessing.get_context("spawn")
     ready = context.Queue()
     resume = context.Event()
