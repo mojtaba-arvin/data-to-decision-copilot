@@ -52,7 +52,7 @@ A fence check performed only in TenantServicePool, REST middleware, or a backgro
 - [x] Implement the optional PostgreSQL schema, fenced Evidence/DecisionTrace/Query History adapters, and verified SQLite import manifest (#443, #446).
 - [x] Expose explicit runtime selection through the service builder, CLI query/schema commands, and authenticated REST tenant pool (#448).
 - [x] Implement the production filesystem outbox publisher and authoritative artifact-head compare-and-swap for single-file archive manifests (#449).
-- [ ] Coordinate backup, restore, and recovery with PostgreSQL authority (#450).
+- [ ] Complete PostgreSQL backup/restore orchestration and recovery qualification (#450). The schema-v4 immutable recovery record and atomic authority-epoch transition are implemented in PR #459; external snapshot/artifact restore, digest verification tooling, and crash-injection coverage remain.
 - [ ] Qualify failover, partition, lease-expiry, and authority-epoch rotation (#451).
 - [ ] Extend enforcement to every remaining durable mutation boundary; partial relational coverage cannot enable multi-replica mode.
 - [ ] Complete independent-process stale-owner, pause/resume, lease-expiry, authority-restart, partition, crash, and recovery tests.

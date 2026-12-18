@@ -20,7 +20,7 @@ The embedded/local profile does not import or require psycopg.
 
 `d2d.storage.PostgresFencedStore` provides:
 
-- Idempotent schema application and v1-to-v3 journal-integrity/outbox upgrade.
+- Idempotent schema application and v1-to-v4 journal-integrity/outbox/recovery upgrade.
 - One-time tenant authority initialization.
 - Lease acquisition with monotonically increasing owner generation.
 - Lease renewal for the exact current token.
@@ -143,6 +143,37 @@ migration = migrate_sqlite_journals_to_postgres(
 ```
 
 The migration manifest contains source SHA-256 digests, schema versions, checkpoint identities, and record counts, but no source paths or record contents. The same snapshot is idempotent; a changed snapshot or a different manifest cannot be imported into a non-empty tenant. Evidence, DecisionTrace, Query History, counters, checkpoints, and the migration manifest commit in one tenant-fenced PostgreSQL transaction. Any validation or insert failure rolls back the entire import.
+
+## Verified PostgreSQL authority recovery
+
+Schema v4 records each authority-recovery transition in the immutable
+`d2d_recovery_operations` table. After a PostgreSQL snapshot and its referenced
+immutable artifacts have been restored into the recovery database, stop all
+application writers and independently verify the exact snapshot SHA-256 and
+artifact digests. Build a recovery manifest containing:
+
+- Schema version 4, tenant ID, source authority epoch, and source generation.
+- The exact snapshot SHA-256.
+- Evidence and DecisionTrace checkpoint sequence/digest pairs.
+- The authoritative archive-head digest and event ID (or the genesis head).
+
+After restore, keep all tenant writers stopped and acquire a fresh fenced lease in the restored database (the restored lease must be expired); the acquired generation may be newer than the generation recorded in the backup manifest, but it must remain in the same source authority epoch. Call `PostgresFencedStore.rotate_authority_epoch()` only from the trusted recovery controller after those external restore and digest-verification steps.
+The method checks the manifest against the restored PostgreSQL checkpoint and
+archive-head rows, records the immutable recovery operation, supersedes pending
+outbox work from the prior epoch, and rotates the tenant epoch and generation
+inside one fence-row-locked transaction. Pre-restore tokens and publishers are
+then rejected. Repeating the same recovery ID and identical manifest is
+idempotent; reusing the ID for different snapshot bytes or manifest content is
+rejected.
+
+This method is the atomic authority-transition primitive, not a backup utility:
+it does not run `pg_dump`/`pg_restore`, copy external artifact bytes, or verify
+a caller's filesystem on its behalf. The recovery controller must perform and
+verify those steps before invoking it. If the restored checkpoint or archive
+head differs from the manifest, the transition fails without changing the
+authority epoch. Do not resume tenant writers until the recovery controller
+has recorded the successful transition and re-opened the service using the
+returned fencing token.
 
 ## Integration tests
 

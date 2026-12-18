@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 ConnectionFactory = Callable[[], Any]
 _STREAM_TABLES = {
@@ -226,7 +226,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2, 3]:
+                if versions != [1, 2, 3, 4]:
                     raise RuntimeError(
                         f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
@@ -566,6 +566,209 @@ class PostgresFencedStore:
             if row is None:
                 raise StaleOwnerError("tenant fence disappeared during renewal")
         return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
+
+    def rotate_authority_epoch(
+        self,
+        token: FencingToken,
+        *,
+        recovery_id: UUID,
+        manifest: Mapping[str, Any],
+        verified_snapshot_sha256: str,
+        lease_seconds: int = 30,
+    ) -> FencingToken:
+        """Atomically record a verified restore and rotate the tenant authority epoch.
+
+        The caller must stop tenant writers, restore the PostgreSQL snapshot and
+        immutable artifacts, and independently hash the exact backup before
+        calling this method. The method verifies that the restored database
+        state matches the manifest, then records the recovery and rotates the
+        fence in the same transaction. It never restores or decrements the
+        live fence as part of the backup payload.
+        """
+        _validate_lease(lease_seconds)
+        manifest_sha256 = _validate_recovery_manifest(
+            manifest, token, verified_snapshot_sha256
+        )
+
+        def existing_recovery() -> FencingToken | None:
+            connection = self._connect()
+            expired = False
+            try:
+                with connection.transaction(), connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT tenant_id, manifest_sha256, snapshot_sha256,
+                               target_epoch, target_generation, target_owner_id
+                        FROM d2d_recovery_operations
+                        WHERE recovery_id = %s
+                        """,
+                        (recovery_id,),
+                    )
+                    record = cursor.fetchone()
+                    if record is None:
+                        return None
+                    if (
+                        str(record[0]) != token.tenant_id
+                        or str(record[1]) != manifest_sha256
+                        or str(record[2]) != verified_snapshot_sha256
+                    ):
+                        raise ValueError("recovery_id was already used for a different snapshot")
+                    cursor.execute(
+                        """
+                        SELECT authority_epoch, generation, owner_id,
+                               lease_expires_at > clock_timestamp()
+                        FROM d2d_tenant_fence
+                        WHERE tenant_id = %s
+                        FOR UPDATE
+                        """,
+                        (token.tenant_id,),
+                    )
+                    current = cursor.fetchone()
+                    if current is None or current[0] != record[3]:
+                        raise StaleOwnerError("recovery authority has since advanced")
+                    if int(current[1]) >= int(record[4]) and bool(current[3]):
+                        return FencingToken(
+                            token.tenant_id, current[0], int(current[1]), current[2]
+                        )
+                    expired = not bool(current[3])
+            finally:
+                connection.close()
+            if expired:
+                return self.acquire_fence(
+                    tenant_id=token.tenant_id,
+                    owner_id=uuid4(),
+                    lease_seconds=lease_seconds,
+                )
+            raise StaleOwnerError("recovery completed but another owner holds the live lease")
+
+        already_completed = existing_recovery()
+        if already_completed is not None:
+            return already_completed
+
+        target_epoch = uuid4()
+        target_owner = uuid4()
+        try:
+            with self.fenced_transaction(token) as cursor:
+                cursor.execute(
+                    "SELECT version FROM d2d_schema_migrations ORDER BY version"
+                )
+                versions = [int(row[0]) for row in cursor.fetchall()]
+                if versions != [1, 2, 3, 4]:
+                    raise RuntimeError("recovery requires the current PostgreSQL schema")
+
+                cursor.execute(
+                    """
+                    SELECT stream_name, checkpoint_sequence, checkpoint_sha256
+                    FROM d2d_journal_checkpoints
+                    WHERE tenant_id = %s
+                    ORDER BY stream_name
+                    """,
+                    (token.tenant_id,),
+                )
+                checkpoints = {
+                    str(row[0]): {"sequence": int(row[1]), "sha256": str(row[2])}
+                    for row in cursor.fetchall()
+                }
+                if checkpoints != manifest["journal_checkpoints"]:
+                    raise ValueError("restored journal checkpoints do not match the recovery manifest")
+
+                cursor.execute(
+                    """
+                    SELECT head_sha256, head_event_id
+                    FROM d2d_archive_heads
+                    WHERE tenant_id = %s
+                    """,
+                    (token.tenant_id,),
+                )
+                archive_head = cursor.fetchone()
+                if archive_head is None:
+                    raise ValueError("restored archive head is missing")
+                actual_head = {
+                    "sha256": str(archive_head[0]),
+                    "event_id": None if archive_head[1] is None else str(archive_head[1]),
+                }
+                if actual_head != manifest["archive_head"]:
+                    raise ValueError("restored archive head does not match the recovery manifest")
+                if actual_head["event_id"] is not None:
+                    cursor.execute(
+                        """
+                        SELECT artifact_sha256, status
+                        FROM d2d_artifact_outbox
+                        WHERE tenant_id = %s AND event_id = %s
+                        """,
+                        (token.tenant_id, actual_head["event_id"]),
+                    )
+                    published = cursor.fetchone()
+                    if (
+                        published is None
+                        or str(published[0]) != actual_head["sha256"]
+                        or str(published[1]) != "published"
+                    ):
+                        raise ValueError("restored archive head has no matching published artifact intent")
+
+                cursor.execute(
+                    """
+                    INSERT INTO d2d_recovery_operations (
+                        recovery_id, tenant_id, manifest_sha256, snapshot_sha256,
+                        manifest, prior_epoch, target_epoch, prior_generation,
+                        target_generation, target_owner_id
+                    ) VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        recovery_id,
+                        token.tenant_id,
+                        manifest_sha256,
+                        verified_snapshot_sha256,
+                        json.dumps(dict(manifest), ensure_ascii=False, sort_keys=True),
+                        token.authority_epoch,
+                        target_epoch,
+                        token.generation,
+                        token.generation + 1,
+                        target_owner,
+                    ),
+                )
+                cursor.execute(
+                    """
+                    UPDATE d2d_artifact_outbox
+                    SET status = 'superseded',
+                        last_error_code = 'authority_epoch_changed',
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s AND status = 'pending'
+                    """,
+                    (token.tenant_id,),
+                )
+                cursor.execute(
+                    """
+                    UPDATE d2d_archive_heads
+                    SET pending_event_id = NULL,
+                        pending_artifact_sha256 = NULL,
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s
+                    """,
+                    (token.tenant_id,),
+                )
+                cursor.execute(
+                    """
+                    UPDATE d2d_tenant_fence
+                    SET authority_epoch = %s,
+                        generation = generation + 1,
+                        owner_id = %s,
+                        lease_expires_at = clock_timestamp() + (%s * INTERVAL '1 second'),
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s
+                    RETURNING authority_epoch, generation, owner_id
+                    """,
+                    (target_epoch, target_owner, lease_seconds, token.tenant_id),
+                )
+                updated = cursor.fetchone()
+                if updated is None:
+                    raise RuntimeError("recovery authority transition did not update the tenant")
+            return FencingToken(token.tenant_id, updated[0], int(updated[1]), updated[2])
+        except StaleOwnerError:
+            repeated = existing_recovery()
+            if repeated is not None:
+                return repeated
+            raise
 
     @contextmanager
     def fenced_transaction(self, token: FencingToken) -> Generator[Any]:
@@ -1463,6 +1666,80 @@ def _validate_query_history_payload(
         or payload["evidence_sequence"] < 1
     ):
         raise ValueError("query-history evidence sequence must be positive")
+
+
+def _validate_recovery_manifest(
+    manifest: Mapping[str, Any],
+    token: FencingToken,
+    verified_snapshot_sha256: str,
+) -> str:
+    """Validate the immutable recovery identity and return its canonical digest."""
+    if len(verified_snapshot_sha256) != 64 or any(
+        character not in "0123456789abcdef" for character in verified_snapshot_sha256
+    ):
+        raise ValueError("verified snapshot digest must be a lowercase SHA-256 digest")
+    required = {
+        "schema_version",
+        "tenant_id",
+        "authority_epoch",
+        "generation",
+        "snapshot_sha256",
+        "journal_checkpoints",
+        "archive_head",
+    }
+    if set(manifest) != required:
+        raise ValueError("recovery manifest fields do not match the versioned contract")
+    if manifest["schema_version"] != 4:
+        raise ValueError("recovery manifest schema version is unsupported")
+    if manifest["tenant_id"] != token.tenant_id:
+        raise ValueError("recovery manifest belongs to another tenant")
+    if manifest["authority_epoch"] != str(token.authority_epoch):
+        raise ValueError("recovery manifest authority epoch does not match the live tenant")
+    if (
+        isinstance(manifest["generation"], bool)
+        or not isinstance(manifest["generation"], int)
+        or manifest["generation"] > token.generation
+    ):
+        raise ValueError("recovery manifest generation is ahead of the live tenant")
+    if manifest["snapshot_sha256"] != verified_snapshot_sha256:
+        raise ValueError("verified snapshot digest does not match the recovery manifest")
+    checkpoints_value = manifest["journal_checkpoints"]
+    if not isinstance(checkpoints_value, dict):
+        raise ValueError("recovery manifest must include both journal checkpoints")
+    checkpoints = cast(dict[str, Any], checkpoints_value)
+    if set(checkpoints) != {"evidence", "decision_trace"}:
+        raise ValueError("recovery manifest must include both journal checkpoints")
+    for stream, checkpoint_value in checkpoints.items():
+        if not isinstance(checkpoint_value, dict):
+            raise ValueError(f"recovery manifest checkpoint is invalid: {stream}")
+        checkpoint = cast(dict[str, Any], checkpoint_value)
+        if set(checkpoint) != {"sequence", "sha256"}:
+            raise ValueError(f"recovery manifest checkpoint is invalid: {stream}")
+        sequence = checkpoint["sequence"]
+        digest = checkpoint["sha256"]
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
+            raise ValueError(f"recovery manifest checkpoint sequence is invalid: {stream}")
+        if not isinstance(digest, str) or len(digest) != 64 or any(
+            character not in "0123456789abcdef" for character in digest
+        ):
+            raise ValueError(f"recovery manifest checkpoint digest is invalid: {stream}")
+    archive_head_value = manifest["archive_head"]
+    if not isinstance(archive_head_value, dict):
+        raise ValueError("recovery manifest archive head is invalid")
+    archive_head = cast(dict[str, Any], archive_head_value)
+    if set(archive_head) != {"sha256", "event_id"}:
+        raise ValueError("recovery manifest archive head is invalid")
+    head_digest = archive_head["sha256"]
+    event_id = archive_head["event_id"]
+    if not isinstance(head_digest, str) or len(head_digest) != 64 or any(
+        character not in "0123456789abcdef" for character in head_digest
+    ):
+        raise ValueError("recovery manifest archive-head digest is invalid")
+    if event_id is not None and (
+        not isinstance(event_id, str) or not event_id or len(event_id) > 128
+    ):
+        raise ValueError("recovery manifest archive-head event ID is invalid")
+    return _canonical_payload(manifest)[1]
 
 
 def _validate_lease(lease_seconds: int) -> None:

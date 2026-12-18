@@ -155,9 +155,258 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
                 "SELECT version FROM d2d_schema_migrations ORDER BY version"
             ).fetchall()
         ]
-    assert versions == [1, 2, 3]
+    assert versions == [1, 2, 3, 4]
     assert store.get_archive_head(token).head_sha256 == GENESIS
 
+
+
+def _recovery_manifest(token: FencingToken, snapshot_sha256: str) -> dict[str, Any]:
+    with _connect() as connection:
+        checkpoints = {
+            str(row[0]): {"sequence": int(row[1]), "sha256": str(row[2])}
+            for row in connection.execute(
+                """
+                SELECT stream_name, checkpoint_sequence, checkpoint_sha256
+                FROM d2d_journal_checkpoints
+                WHERE tenant_id = %s ORDER BY stream_name
+                """,
+                (token.tenant_id,),
+            ).fetchall()
+        }
+        head = connection.execute(
+            """
+            SELECT head_sha256, head_event_id FROM d2d_archive_heads
+            WHERE tenant_id = %s
+            """,
+            (token.tenant_id,),
+        ).fetchone()
+    assert head is not None
+    return {
+        "schema_version": 4,
+        "tenant_id": token.tenant_id,
+        "authority_epoch": str(token.authority_epoch),
+        "generation": token.generation,
+        "snapshot_sha256": snapshot_sha256,
+        "journal_checkpoints": checkpoints,
+        "archive_head": {
+            "sha256": str(head[0]),
+            "event_id": None if head[1] is None else str(head[1]),
+        },
+    }
+
+
+def test_recovery_rotates_authority_epoch_atomically_and_is_idempotent(
+    store_and_token: StoreFixture,
+) -> None:
+    store, old_token, _ = store_and_token
+    snapshot_sha256 = "a" * 64
+    manifest = _recovery_manifest(old_token, snapshot_sha256)
+    recovery_id = uuid4()
+
+    new_token = store.rotate_authority_epoch(
+        old_token,
+        recovery_id=recovery_id,
+        manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256,
+        lease_seconds=60,
+    )
+
+    assert new_token.tenant_id == old_token.tenant_id
+    assert new_token.authority_epoch != old_token.authority_epoch
+    assert new_token.generation == old_token.generation + 1
+    with pytest.raises(StaleOwnerError):
+        store.append_evidence(old_token, "pre-recovery-write", {"value": "rejected"})
+    post_recovery_evidence = make_evidence(9501)
+    assert store.append_evidence(
+        new_token,
+        post_recovery_evidence.evidence_id,
+        post_recovery_evidence.model_dump(mode="json"),
+    ) == 1
+
+    repeated = store.rotate_authority_epoch(
+        old_token,
+        recovery_id=recovery_id,
+        manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256,
+        lease_seconds=60,
+    )
+    assert repeated == new_token
+    with _connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT COUNT(*) FROM d2d_recovery_operations
+            WHERE recovery_id = %s AND tenant_id = %s
+            """,
+            (recovery_id, old_token.tenant_id),
+        ).fetchone()
+    assert rows == (1,)
+
+
+def test_recovery_rejects_mismatched_snapshot_before_authority_change(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    manifest = _recovery_manifest(token, "b" * 64)
+    with pytest.raises(ValueError, match="does not match"):
+        store.rotate_authority_epoch(
+            token,
+            recovery_id=uuid4(),
+            manifest=manifest,
+            verified_snapshot_sha256="c" * 64,
+        )
+    current_evidence = make_evidence(9502)
+    assert store.append_evidence(
+        token, current_evidence.evidence_id, current_evidence.model_dump(mode="json")
+    ) == 1
+
+
+
+def test_recovery_accepts_fresh_lease_generation_after_snapshot_restore(
+    store_and_token: StoreFixture,
+) -> None:
+    store, snapshot_token, _ = store_and_token
+    snapshot_sha256 = "e" * 64
+    manifest = _recovery_manifest(snapshot_token, snapshot_sha256)
+    with _connect() as connection:
+        connection.execute(
+            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            (snapshot_token.tenant_id,),
+        )
+    restored_lease = store.acquire_fence(
+        tenant_id=snapshot_token.tenant_id, owner_id=uuid4(), lease_seconds=60
+    )
+    assert restored_lease.generation == snapshot_token.generation + 1
+    recovered = store.rotate_authority_epoch(
+        restored_lease,
+        recovery_id=uuid4(),
+        manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256,
+        lease_seconds=60,
+    )
+    assert recovered.authority_epoch != snapshot_token.authority_epoch
+    assert recovered.generation == restored_lease.generation + 1
+
+def test_recovery_rejects_manifest_checkpoint_drift_without_rotating_authority(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    manifest = _recovery_manifest(token, "d" * 64)
+    manifest["journal_checkpoints"]["evidence"]["sequence"] = 1
+    with pytest.raises(ValueError, match="checkpoints"):
+        store.rotate_authority_epoch(
+            token,
+            recovery_id=uuid4(),
+            manifest=manifest,
+            verified_snapshot_sha256="d" * 64,
+        )
+    current_evidence = make_evidence(9503)
+    assert store.append_evidence(
+        token, current_evidence.evidence_id, current_evidence.model_dump(mode="json")
+    ) == 1
+
+
+
+def test_recovery_supersedes_pending_outbox_and_rejects_old_publisher(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    event_id = str(uuid4())
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO d2d_artifact_outbox (
+                event_id, tenant_id, authority_epoch, generation, owner_id,
+                expected_prior_head, artifact_sha256, status, artifact_key
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', %s)
+            """,
+            (event_id, token.tenant_id, token.authority_epoch, token.generation,
+             token.owner_id, GENESIS, "f" * 64, "recovery-artifact.bin"),
+        )
+        connection.execute(
+            """
+            UPDATE d2d_archive_heads
+            SET pending_event_id = %s, pending_artifact_sha256 = %s
+            WHERE tenant_id = %s
+            """,
+            (event_id, "f" * 64, token.tenant_id),
+        )
+    snapshot_sha256 = "f" * 64
+    manifest = _recovery_manifest(token, snapshot_sha256)
+    recovered = store.rotate_authority_epoch(
+        token, recovery_id=uuid4(), manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256, lease_seconds=60,
+    )
+    assert recovered.authority_epoch != token.authority_epoch
+    with _connect() as connection:
+        outbox = connection.execute(
+            "SELECT status, last_error_code FROM d2d_artifact_outbox WHERE event_id = %s",
+            (event_id,),
+        ).fetchone()
+        head = connection.execute(
+            "SELECT pending_event_id, pending_artifact_sha256 FROM d2d_archive_heads WHERE tenant_id = %s",
+            (token.tenant_id,),
+        ).fetchone()
+    assert outbox == ("superseded", "authority_epoch_changed")
+    assert head == (None, None)
+    publisher = PostgresArtifactOutboxPublisher(
+        store, lambda: token, FilesystemArtifactStore(tmp_path / "artifacts"),
+        tenant_id=token.tenant_id,
+    )
+    with pytest.raises(StaleOwnerError):
+        publisher.reconcile_pending()
+
+
+def test_recovery_transition_rolls_back_record_and_outbox_on_injected_crash(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    snapshot_sha256 = "9" * 64
+    manifest = _recovery_manifest(token, snapshot_sha256)
+    recovery_id = uuid4()
+    with _connect() as connection:
+        connection.execute(
+            """
+            CREATE OR REPLACE FUNCTION d2d_test_abort_recovery_transition()
+            RETURNS TRIGGER LANGUAGE plpgsql AS $d2d$
+            BEGIN
+                RAISE EXCEPTION 'injected recovery crash before authority commit';
+            END;
+            $d2d$;
+            """
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER d2d_test_abort_recovery_transition
+            BEFORE UPDATE ON d2d_tenant_fence
+            FOR EACH ROW EXECUTE FUNCTION d2d_test_abort_recovery_transition()
+            """
+        )
+    try:
+        driver = importlib.import_module("psycopg")
+        with pytest.raises(driver.Error, match="injected recovery crash"):
+            store.rotate_authority_epoch(
+                token, recovery_id=recovery_id, manifest=manifest,
+                verified_snapshot_sha256=snapshot_sha256, lease_seconds=60,
+            )
+    finally:
+        with _connect() as connection:
+            connection.execute("DROP TRIGGER IF EXISTS d2d_test_abort_recovery_transition ON d2d_tenant_fence")
+            connection.execute("DROP FUNCTION IF EXISTS d2d_test_abort_recovery_transition()")
+    with _connect() as connection:
+        operation = connection.execute(
+            "SELECT COUNT(*) FROM d2d_recovery_operations WHERE recovery_id = %s",
+            (recovery_id,),
+        ).fetchone()
+        fence = connection.execute(
+            "SELECT authority_epoch, generation, owner_id FROM d2d_tenant_fence WHERE tenant_id = %s",
+            (token.tenant_id,),
+        ).fetchone()
+    assert operation == (0,)
+    assert fence == (token.authority_epoch, token.generation, token.owner_id)
+    still_current = make_evidence(9504)
+    assert store.append_evidence(
+        token, still_current.evidence_id, still_current.model_dump(mode="json")
+    ) == 1
 
 def test_fenced_append_persists_all_relational_streams(
     store_and_token: StoreFixture,
