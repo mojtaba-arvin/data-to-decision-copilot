@@ -554,7 +554,7 @@ def _completed_recovery(
         record = connection.execute(
             """
             SELECT tenant_id, manifest_sha256, snapshot_sha256,
-                   target_epoch, target_generation
+                   target_epoch, target_generation, target_owner_id
             FROM d2d_recovery_operations
             WHERE recovery_id = %s
             """,
@@ -576,13 +576,18 @@ def _completed_recovery(
             """,
             (tenant_id,),
         ).fetchone()
-    if current is None or current[0] != record[3] or int(current[1]) < int(record[4]):
+    if (
+        current is None
+        or current[0] != record[3]
+        or int(current[1]) != int(record[4])
+        or current[2] != record[5]
+    ):
         raise StaleOwnerError("completed recovery authority has since advanced")
-    if bool(current[3]):
-        return FencingToken(tenant_id, current[0], int(current[1]), current[2])
-    return store.acquire_fence(
-        tenant_id=tenant_id, owner_id=uuid4(), lease_seconds=60
-    )
+    if not bool(current[3]):
+        raise StaleOwnerError(
+            "recovery committed but its lease expired; acquire a new owner through normal startup"
+        )
+    return FencingToken(tenant_id, current[0], int(current[1]), current[2])
 
 
 def restore_postgres_recovery_bundle(
