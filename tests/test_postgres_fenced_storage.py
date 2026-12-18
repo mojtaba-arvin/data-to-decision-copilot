@@ -23,6 +23,7 @@ from uuid import uuid4
 import duckdb
 import pytest
 
+import d2d.storage.postgres_recovery as postgres_recovery_module
 from d2d.application import build_service
 from d2d.core.contracts import (
     Alternative,
@@ -68,6 +69,11 @@ from d2d.storage.postgres_migration import (
 from d2d.storage.postgres_outbox import (
     FilesystemArtifactStore,
     PostgresArtifactOutboxPublisher,
+)
+from d2d.storage.postgres_recovery import (
+    create_postgres_recovery_bundle,
+    restore_postgres_recovery_bundle,
+    verify_postgres_recovery_bundle,
 )
 
 DSN = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
@@ -2075,3 +2081,182 @@ def test_silent_tcp_blackhole_cannot_authorize_overlapping_owner(
         proxy.shutdown()
         proxy.server_close()
         proxy_thread.join(timeout=5)
+
+
+def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if DSN is None:
+        pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
+    driver = importlib.import_module("psycopg")
+    make_conninfo = importlib.import_module("psycopg.conninfo").make_conninfo
+    source_database = f"d2d_recovery_source_{uuid4().hex}"
+    target_database = f"d2d_recovery_target_{uuid4().hex}"
+    admin_dsn = make_conninfo(DSN, dbname="postgres")
+    with driver.connect(admin_dsn, autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{source_database}"')
+        admin.execute(f'CREATE DATABASE "{target_database}"')
+    source_dsn = make_conninfo(DSN, dbname=source_database)
+    target_dsn = make_conninfo(DSN, dbname=target_database)
+    source_artifacts = FilesystemArtifactStore(tmp_path / "source-artifacts")
+    target_artifacts = tmp_path / "restored-artifacts"
+    bundle = tmp_path / "tenant-recovery.tar.gz"
+    try:
+        source_store = PostgresFencedStore(source_dsn)
+        source_store.apply_schema()
+        tenant_id = f"recovery-{uuid4().hex}"
+        source_token = source_store.initialize_tenant(
+            tenant_id=tenant_id,
+            authority_epoch=uuid4(),
+            owner_id=uuid4(),
+            lease_seconds=60,
+        )
+        evidence = make_evidence(9522)
+        source_store.append_evidence(
+            source_token, evidence.evidence_id, evidence.model_dump(mode="json")
+        )
+
+        artifact_source = tmp_path / "archive-manifest.json"
+        artifact_source.write_bytes(b'{"archive":"verified","version":1}')
+        artifact_key = "archives/manifest.json"
+        publisher = PostgresArtifactOutboxPublisher(
+            source_store,
+            lambda: source_token,
+            source_artifacts,
+            tenant_id=tenant_id,
+        )
+        publisher.publish_artifact(
+            artifact_source,
+            source_artifacts.root / tenant_id / artifact_key,
+            event_id="recovery-artifact-1",
+            expected_prior_head=GENESIS,
+        )
+
+        report = create_postgres_recovery_bundle(
+            dsn=source_dsn,
+            store=source_store,
+            token=source_token,
+            artifact_store=source_artifacts,
+            output=bundle,
+        )
+        assert report.tenant_id == tenant_id
+        assert report.artifacts_verified == 1
+        verified = verify_postgres_recovery_bundle(bundle)
+        assert verified.snapshot_sha256 == report.snapshot_sha256
+        assert verified.database_bytes > 0
+
+        original_run_tool = postgres_recovery_module.run_postgres_utility
+        crash_after_database_restore = [False]
+
+        def fail_after_database_restore(
+            executable: str,
+            arguments: list[str],
+            *,
+            environment: dict[str, str],
+            timeout: int,
+        ) -> str:
+            result = original_run_tool(
+                executable, arguments, environment=environment, timeout=timeout
+            )
+            if (
+                Path(executable).name == "pg_restore"
+                and f"--dbname={target_database}" in arguments
+                and not crash_after_database_restore[0]
+            ):
+                crash_after_database_restore[0] = True
+                raise RuntimeError("simulated crash after database restore")
+            return result
+
+        monkeypatch.setattr(
+            postgres_recovery_module, "run_postgres_utility", fail_after_database_restore
+        )
+        with pytest.raises(RuntimeError, match="simulated crash after database restore"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(postgres_recovery_module, "run_postgres_utility", original_run_tool)
+
+        original_publish = FilesystemArtifactStore.publish
+
+        def fail_after_artifact_publish(
+            self: FilesystemArtifactStore, *args: Any, **kwargs: Any
+        ) -> bool:
+            original_publish(self, *args, **kwargs)
+            raise RuntimeError("simulated crash after artifact publication")
+
+        monkeypatch.setattr(
+            FilesystemArtifactStore, "publish", fail_after_artifact_publish
+        )
+        with pytest.raises(RuntimeError, match="simulated crash after artifact publication"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(FilesystemArtifactStore, "publish", original_publish)
+
+        original_rotate = PostgresFencedStore.rotate_authority_epoch
+
+        def fail_before_authority_commit(
+            self: PostgresFencedStore, *args: Any, **kwargs: Any
+        ) -> FencingToken:
+            raise RuntimeError("simulated crash before authority transition")
+
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", fail_before_authority_commit
+        )
+        with pytest.raises(RuntimeError, match="simulated crash before authority transition"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", original_rotate
+        )
+
+        def fail_after_authority_commit(
+            self: PostgresFencedStore, *args: Any, **kwargs: Any
+        ) -> FencingToken:
+            original_rotate(self, *args, **kwargs)
+            raise RuntimeError("simulated lost recovery acknowledgement")
+
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", fail_after_authority_commit
+        )
+        with pytest.raises(RuntimeError, match="simulated lost recovery acknowledgement"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", original_rotate
+        )
+
+        # The recovery row is the durable acknowledgement when the caller lost
+        # the response after the epoch transition committed.
+        restored_token = restore_postgres_recovery_bundle(
+            bundle=bundle,
+            target_dsn=target_dsn,
+            artifact_root=target_artifacts,
+        )
+        assert restored_token.tenant_id == tenant_id
+        assert restored_token.authority_epoch != source_token.authority_epoch
+        restored_store = PostgresFencedStore(target_dsn)
+        assert restored_store.count_records(restored_token, "evidence") == 1
+        assert restored_store.get_archive_head(restored_token).head_event_id == (
+            "recovery-artifact-1"
+        )
+        restored_artifacts_store = FilesystemArtifactStore(target_artifacts)
+        assert restored_artifacts_store.verify_published(
+            tenant_id,
+            artifact_key,
+            hashlib.sha256(artifact_source.read_bytes()).hexdigest(),
+        )
+    finally:
+        with driver.connect(admin_dsn, autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{source_database}" WITH (FORCE)')
+            admin.execute(f'DROP DATABASE IF EXISTS "{target_database}" WITH (FORCE)')

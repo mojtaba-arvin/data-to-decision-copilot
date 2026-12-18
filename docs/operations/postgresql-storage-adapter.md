@@ -185,3 +185,48 @@ D2D_TEST_POSTGRES_DSN='postgresql://postgres:postgres@127.0.0.1:5432/d2d_fencing
 ```
 
 The tests cover repeatable schema setup, all three relational streams, sequence rollback on failed inserts, query-history retention, stale-owner rejection, and row-lock serialization across lease transfer.
+
+
+## Verified PostgreSQL recovery bundles (#450)
+
+The optional recovery controller now provides a database-level custom-format backup and restore path:
+
+- `create_postgres_recovery_bundle()` renews the exact active owner lease to cover the configured backup timeout, then holds the tenant fence-row transaction while it runs PostgreSQL 17 `pg_dump`, captures the canonical recovery manifest, and copies every published artifact referenced by the tenant outbox. All cooperating tenant writers wait behind this fence-row lock until the snapshot and artifact capture finish.
+- The controller refuses a database containing more than one tenant authority, an unsupported schema version, a pending artifact publication, or a missing/corrupt published artifact. Use a dedicated PostgreSQL database for each tenant authority; this bundle contains the complete database, not a row-filtered multi-tenant export.
+- The bundle includes a custom-format database dump, the versioned authority manifest, and the exact immutable artifact bytes with SHA-256 and size metadata. It is published without overwriting an existing destination.
+- `verify_postgres_recovery_bundle()` rejects unsafe tar members, duplicate paths, unexpected files, manifest tampering, byte-size/digest mismatches, and unreadable PostgreSQL dumps (`pg_restore --list`).
+- `restore_postgres_recovery_bundle()` accepts only a separately provisioned empty PostgreSQL database and an empty artifact directory for the tenant. It verifies the bundle, restores with PostgreSQL 17 `pg_restore`, republishes every immutable artifact without overwriting conflicting bytes, expires only the restored tenant lease while all writers are stopped, acquires a strictly newer generation, and invokes the atomic schema-v4 authority-epoch transition. It returns the new fencing token; do not resume the service until this function returns successfully. A private, fsynced recovery marker binds the tenant, target database, exact bundle digest, and recovery ID. If the controller is interrupted during database restore, it replays the custom dump with `pg_restore --clean`; immutable artifact publication is idempotent; if the authority transaction committed but its response was lost, the immutable recovery-operation row returns the already-rotated token without replaying the restore, but only while the exact recovery owner and generation remain current. If that lease has expired or a later owner has acquired the tenant, recovery refuses to return or impersonate another owner's token; normal service startup must acquire a new owner.
+
+The recovery utilities require the PostgreSQL 17 client programs `pg_dump` and `pg_restore`, plus the optional `psycopg[binary]` dependency. Credentials are passed to PostgreSQL utilities through libpq environment variables, not process arguments.
+
+Example backup:
+
+```python
+from d2d.storage import (
+    create_postgres_recovery_bundle,
+    verify_postgres_recovery_bundle,
+)
+
+report = create_postgres_recovery_bundle(
+    dsn=postgres_dsn,
+    store=storage.store,
+    token=storage.current_token(),
+    artifact_store=artifact_store,
+    output="./backups/tenant-a-2026-12-18.tar.gz",
+)
+verify_postgres_recovery_bundle(report.path)
+```
+
+Example restore (the target database must already exist and be empty):
+
+```python
+from d2d.storage import restore_postgres_recovery_bundle
+
+new_token = restore_postgres_recovery_bundle(
+    bundle="./backups/tenant-a-2026-12-18.tar.gz",
+    target_dsn=recovery_database_dsn,
+    artifact_root="./tenant-a-artifacts",
+)
+```
+
+The PostgreSQL 17 integration round-trip injects process-failure boundaries after database restore, after artifact publication, before the authority commit, and after the authority commit acknowledgement is lost; each retry must converge on the same restored tenant and recovery ID. This qualifies the single-database backup/restore controller and its byte-integrity/epoch-transition path. It does not qualify PostgreSQL standby promotion, cross-host failover, silent partition recovery without process termination, managed-service failover, multi-tenant cluster restore, or active/active operation. Keep the one-active-process-per-tenant-root restriction until #451 and every other #276 gate pass.

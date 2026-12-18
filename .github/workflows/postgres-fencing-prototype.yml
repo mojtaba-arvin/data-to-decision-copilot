@@ -64,10 +64,12 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Install PostgreSQL client
+      - name: Install PostgreSQL 17 client utilities
         run: |
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
-          sudo apt-get install --yes postgresql-client
+          sudo apt-get install --yes postgresql-client-17
       - name: Install project and PostgreSQL test dependencies
         run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4" pytest
       - name: Run PostgreSQL storage adapter integration tests
