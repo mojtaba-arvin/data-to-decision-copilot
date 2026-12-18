@@ -27,6 +27,12 @@ The source tree contains an opt-in PostgreSQL profile. It is not the default and
 
 These capabilities are bounded to the PostgreSQL-backed relational path and its local filesystem outbox/recovery implementation. Paired embedded SQLite journal rotation and the embedded DuckDB/SQLite runtime bundle are not transformed into one PostgreSQL transaction. Remote S3/object-store publication is not qualified. The PostgreSQL profile remains single-owner; a second application owner must not be started concurrently against the same tenant.
 
+## Remaining HA qualification work
+
+The repository now provides an opt-in [PostgreSQL HA qualification workflow](../../.github/workflows/postgres-ha-qualification.yml) and [operator runbook](postgresql-ha-qualification.md). It exercises a two-runner host firewall partition, backend termination and stale reconnect, a five-minute lease-renewal soak, and PostgreSQL 17 standby promotion after the old primary is demoted read-only. These external jobs require disposable endpoints in the `postgres-ha-qualification` Actions environment. They are not evidence until the exact workflow run succeeds against the intended topology.
+
+The promotion harness's PostgreSQL read-only demotion is not physical STONITH and does not qualify every managed failover service. Production support still requires topology-specific proof that the old primary cannot accept writes. Do not enable active/active based on a passing single-primary workflow or on the existence of these qualification scripts.
+
 ## Coordination authority and fencing
 
 | Contract field | Embedded DuckDB + SQLite default | Optional PostgreSQL profile |
