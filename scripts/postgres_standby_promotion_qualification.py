@@ -49,28 +49,42 @@ def _evidence(value: int) -> Evidence:
     )
 
 
-def _assert_old_primary_fenced() -> None:
+def _fence_old_primary() -> None:
     assert PRIMARY_DSN is not None
-    try:
-        with _connect(PRIMARY_DSN) as connection:
-            in_recovery = bool(
-                connection.execute("SELECT pg_is_in_recovery()").fetchone()[0]
+    # This is an explicit test failover-controller action on a disposable
+    # cluster: make new transactions read-only, reload configuration, and
+    # terminate existing client sessions before promoting the standby.
+    with psycopg.connect(PRIMARY_DSN, connect_timeout=8, autocommit=True) as connection:
+        if bool(connection.execute("SELECT pg_is_in_recovery()").fetchone()[0]):
+            raise AssertionError("old-primary endpoint is not the writable primary")
+        connection.execute(
+            "ALTER SYSTEM SET default_transaction_read_only = 'on'"
+        )
+        reloaded = connection.execute("SELECT pg_reload_conf()").fetchone()
+        if reloaded != (True,):
+            raise AssertionError("old-primary read-only fencing configuration did not reload")
+        connection.execute(
+            """
+            SELECT pg_terminate_backend(pid)
+            FROM pg_stat_activity
+            WHERE pid <> pg_backend_pid()
+              AND backend_type = 'client backend'
+            """
+        )
+
+    with _connect(PRIMARY_DSN) as connection:
+        in_recovery = bool(
+            connection.execute("SELECT pg_is_in_recovery()").fetchone()[0]
+        )
+        read_only = bool(
+            connection.execute("SHOW transaction_read_only").fetchone()[0]
+            in ("on", "true", True)
+        )
+        if not (in_recovery or read_only):
+            raise AssertionError(
+                "old primary is still writable after fencing; "
+                "split-brain protection is not qualified"
             )
-            read_only = bool(
-                connection.execute("SHOW transaction_read_only").fetchone()[0]
-                in ("on", "true", True)
-            )
-            if not (in_recovery or read_only):
-                raise AssertionError(
-                    "old primary is still writable after standby promotion; "
-                    "split-brain protection is not qualified"
-                )
-    except psycopg.OperationalError as exc:
-        # A stopped or network-fenced old primary is acceptable. Authentication
-        # and server-side SQL errors have a SQLSTATE and are not fencing evidence.
-        if exc.sqlstate is not None:
-            raise
-        return
 
 
 def main() -> None:
@@ -118,7 +132,7 @@ def main() -> None:
         raise TimeoutError("standby did not receive the fenced write before promotion")
 
     # Fence the old primary before promotion. pg_promote() does not do this.
-    _assert_old_primary_fenced()
+    _fence_old_primary()
 
     with _connect(STANDBY_DSN) as connection:
         promoted = connection.execute("SELECT pg_promote(true, 30)").fetchone()
@@ -134,7 +148,7 @@ def main() -> None:
         raise TimeoutError("promoted standby remained in recovery")
 
     # A PostgreSQL promotion is not a fencing mechanism for the former primary.
-    _assert_old_primary_fenced()
+    _fence_old_primary()
 
     with _connect(STANDBY_DSN) as connection:
         lease_expiry = connection.execute(
