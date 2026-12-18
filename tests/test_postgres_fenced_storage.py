@@ -6,6 +6,7 @@ import hashlib
 import importlib
 import multiprocessing
 import os
+import queue
 import select
 import socket
 import socketserver
@@ -2017,7 +2018,8 @@ def test_silent_tcp_blackhole_cannot_authorize_overlapping_owner(
         blackhole.set()
         issue_query.set()
         time.sleep(0.5)
-        assert outcomes.empty(), "the blackholed PostgreSQL request unexpectedly completed"
+        with pytest.raises(queue.Empty):
+            outcomes.get(timeout=0.1)
 
         # A silent partition leaves the server transaction holding its fence row.
         # The owner is terminated before a new generation may be acquired.
