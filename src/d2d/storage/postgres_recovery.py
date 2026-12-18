@@ -328,17 +328,27 @@ def create_postgres_recovery_bundle(
         }
         envelope["manifest_sha256"] = _manifest_digest(envelope)
         (staging / MANIFEST_NAME).write_bytes(_canonical(envelope) + b"\n")
-        with tarfile.open(target.with_suffix(target.suffix + ".tmp"), "w:gz") as archive:
-            for path in sorted(staging.rglob("*")):
-                if path.is_file() and not path.is_symlink():
-                    archive.add(path, arcname=path.relative_to(staging).as_posix(), recursive=False)
-        temporary_archive = target.with_suffix(target.suffix + ".tmp")
-        if os.name == "posix":
-            os.chmod(temporary_archive, 0o600)
-        with temporary_archive.open("rb") as stream:
-            os.fsync(stream.fileno())
-        os.link(temporary_archive, target)
-        temporary_archive.unlink()
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+        )
+        os.close(descriptor)
+        temporary_archive = Path(temporary_name)
+        try:
+            with tarfile.open(temporary_archive, "w:gz") as archive:
+                for path in sorted(staging.rglob("*")):
+                    if path.is_file() and not path.is_symlink():
+                        archive.add(
+                            path,
+                            arcname=path.relative_to(staging).as_posix(),
+                            recursive=False,
+                        )
+            if os.name == "posix":
+                os.chmod(temporary_archive, 0o600)
+            with temporary_archive.open("rb") as stream:
+                os.fsync(stream.fileno())
+            os.link(temporary_archive, target)
+        finally:
+            temporary_archive.unlink(missing_ok=True)
         directory_fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         try:
             os.fsync(directory_fd)
