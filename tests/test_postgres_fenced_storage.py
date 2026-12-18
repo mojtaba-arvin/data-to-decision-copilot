@@ -2117,8 +2117,7 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
         )
 
         artifact_source = tmp_path / "archive-manifest.json"
-        artifact_source.write_bytes(b'{"archive":"verified","version":1}
-')
+        artifact_source.write_bytes(b'{"archive":"verified","version":1}')
         artifact_key = "archives/manifest.json"
         publisher = PostgresArtifactOutboxPublisher(
             source_store,
