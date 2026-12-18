@@ -22,8 +22,9 @@ The dedicated PostgreSQL workflow now also:
 
 - Runs an adapter-level independent-process test in which a writer pauses while holding the tenant fence transaction, its PostgreSQL backend is terminated, a newer generation is acquired, and the original process resumes on a fresh connection. Its old token must be rejected and its logical record must remain absent.
 - Restarts the actual PostgreSQL 17 service container after writing tenant data, waits for readiness and lease expiry, then proves persisted state survives, the new owner advances the generation, and the pre-restart token cannot write.
+- Uses a deterministic TCP fault proxy to disconnect a paused adapter process, waits for PostgreSQL to release the backend, activates a newer generation through the direct administrative connection, heals the proxy, and proves the resumed process cannot commit through a fresh connection.
 
-These are deterministic single-primary restart and connection-loss tests. They do not simulate a network firewall partition between hosts, PostgreSQL standby promotion, split-brain failover, or cloud-managed database failover. Those topologies remain unsupported and multi-replica serving remains disabled until the rest of #276 is qualified.
+These are deterministic single-primary restart and connection-disconnect/reconnect tests. The TCP proxy proves an abrupt connection-loss path, not a silent packet blackhole or firewall partition between separate hosts. The tests also do not simulate PostgreSQL standby promotion, split-brain failover, or cloud-managed database failover. Those topologies remain unsupported and multi-replica serving remains disabled until the rest of #276 is qualified.
 ## Run locally
 
 Requirements: Docker, Python 3.13+, and the PostgreSQL psql client.
