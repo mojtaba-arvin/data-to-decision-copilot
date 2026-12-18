@@ -120,3 +120,98 @@ FOR EACH ROW EXECUTE FUNCTION d2d_reject_immutable_record_mutation();
 INSERT INTO d2d_schema_migrations(version)
 VALUES (1), (2)
 ON CONFLICT (version) DO NOTHING;
+
+-- Version 3: immutable artifact identity, retry state, and authoritative archive heads.
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS artifact_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0
+    CHECK (attempt_count >= 0);
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS last_error_code TEXT;
+ALTER TABLE d2d_artifact_outbox
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp();
+
+ALTER TABLE d2d_artifact_outbox
+    DROP CONSTRAINT IF EXISTS d2d_artifact_outbox_status_check;
+ALTER TABLE d2d_artifact_outbox
+    ADD CONSTRAINT d2d_artifact_outbox_status_check
+    CHECK (status IN ('pending', 'published', 'superseded', 'failed'));
+
+CREATE INDEX IF NOT EXISTS d2d_artifact_outbox_pending_idx
+    ON d2d_artifact_outbox (tenant_id, created_at)
+    WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS d2d_artifact_outbox_artifact_key_idx
+    ON d2d_artifact_outbox (tenant_id, artifact_key);
+
+-- Legacy pending intents without an immutable artifact key cannot be guessed.
+UPDATE d2d_artifact_outbox
+SET status = 'failed',
+    last_error_code = 'artifact_key_missing',
+    updated_at = clock_timestamp()
+WHERE status = 'pending' AND artifact_key = '';
+
+CREATE TABLE IF NOT EXISTS d2d_archive_heads (
+    tenant_id TEXT PRIMARY KEY REFERENCES d2d_tenant_fence(tenant_id),
+    head_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (head_sha256 ~ '^[0-9a-f]{64}$'),
+    head_event_id TEXT REFERENCES d2d_artifact_outbox(event_id),
+    pending_event_id TEXT REFERENCES d2d_artifact_outbox(event_id),
+    pending_artifact_sha256 TEXT CHECK (
+        pending_artifact_sha256 IS NULL OR pending_artifact_sha256 ~ '^[0-9a-f]{64}$'
+    ),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK ((pending_event_id IS NULL) = (pending_artifact_sha256 IS NULL))
+);
+
+INSERT INTO d2d_archive_heads (tenant_id)
+SELECT tenant_id FROM d2d_tenant_fence
+ON CONFLICT (tenant_id) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION d2d_reject_artifact_outbox_identity_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'd2d_artifact_outbox records are retained for reconciliation';
+    END IF;
+    IF NEW.event_id IS DISTINCT FROM OLD.event_id
+       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.authority_epoch IS DISTINCT FROM OLD.authority_epoch
+       OR NEW.generation IS DISTINCT FROM OLD.generation
+       OR NEW.owner_id IS DISTINCT FROM OLD.owner_id
+       OR NEW.expected_prior_head IS DISTINCT FROM OLD.expected_prior_head
+       OR NEW.artifact_sha256 IS DISTINCT FROM OLD.artifact_sha256
+       OR NEW.artifact_key IS DISTINCT FROM OLD.artifact_key
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'd2d_artifact_outbox identity fields are immutable';
+    END IF;
+    IF OLD.status <> 'pending' AND (
+        NEW.status IS DISTINCT FROM OLD.status
+        OR NEW.attempt_count IS DISTINCT FROM OLD.attempt_count
+        OR NEW.last_error_code IS DISTINCT FROM OLD.last_error_code
+        OR NEW.updated_at IS DISTINCT FROM OLD.updated_at
+        OR NEW.published_at IS DISTINCT FROM OLD.published_at
+    ) THEN
+        RAISE EXCEPTION 'terminal artifact outbox records are immutable';
+    END IF;
+    IF NEW.attempt_count < OLD.attempt_count THEN
+        RAISE EXCEPTION 'artifact outbox attempt_count cannot decrease';
+    END IF;
+    IF OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at THEN
+        RAISE EXCEPTION 'artifact outbox published_at is immutable once set';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_artifact_outbox_identity_immutable ON d2d_artifact_outbox;
+CREATE TRIGGER d2d_artifact_outbox_identity_immutable
+BEFORE UPDATE OR DELETE ON d2d_artifact_outbox
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_artifact_outbox_identity_mutation();
+
+INSERT INTO d2d_schema_migrations(version)
+VALUES (3)
+ON CONFLICT (version) DO NOTHING;

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import stat
@@ -102,6 +103,7 @@ def test_manifest_rejects_manifest_payload_tampering(tmp_path: Path):
     )
     document = json.loads(manifest.read_text(encoding="utf-8"))
     document["records"] = 999
+    manifest.chmod(0o600)
     manifest.write_text(
         json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
@@ -232,6 +234,52 @@ def test_restore_rejects_tampered_archive_without_publishing(tmp_path: Path):
     assert not destination.exists()
 
 
+def test_manifest_can_delegate_publication_to_an_outbox_boundary(tmp_path: Path) -> None:
+    snapshot = tmp_path / "snapshot.sqlite"
+    manifest = tmp_path / "tenant-a" / "snapshot.manifest.json"
+    make_store(tmp_path / "live.sqlite").backup(snapshot)
+
+    class CapturingPublisher:
+        def __init__(self) -> None:
+            self.event_id: str | None = None
+            self.expected_prior_head: str | None = None
+
+        def validate_target_path(self, target_path: Path) -> str:
+            return target_path.name
+
+        def publish_artifact(
+            self,
+            source_path: Path,
+            target_path: Path,
+            *,
+            event_id: str,
+            expected_prior_head: str,
+        ) -> None:
+            self.event_id = event_id
+            self.expected_prior_head = expected_prior_head
+            digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+            journal_archive.publish_immutable_artifact(
+                source_path, target_path, expected_sha256=digest
+            )
+
+    publisher = CapturingPublisher()
+    report = create_archive_manifest(
+        snapshot,
+        manifest,
+        journal_kind="evidence",
+        schema_version=1,
+        verify=lambda path: SQLiteEvidenceStore(path).verify(),
+        outbox_publisher=publisher,
+        event_id="archive-event-1",
+        expected_prior_head="0" * 64,
+    )
+
+    assert report.valid
+    assert manifest.is_file()
+    assert publisher.event_id == "archive-event-1"
+    assert publisher.expected_prior_head == "0" * 64
+
+
 def test_manifest_publication_syncs_file_and_parent_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,4 +304,4 @@ def test_manifest_publication_syncs_file_and_parent_directory(
     )
 
     assert report.valid
-    assert synced_descriptors == [False, True]
+    assert synced_descriptors == [False, False, True]

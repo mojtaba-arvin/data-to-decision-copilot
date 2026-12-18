@@ -1,7 +1,7 @@
 # Optional PostgreSQL storage adapter
 
 - Status: opt-in PostgreSQL relational runtime profile; not a qualified distributed deployment.
-- Related: #276, #443, #448, ADR 0026.
+- Related: #276, #443, #446, #448, #449, ADR 0026.
 - Default topology: embedded DuckDB + SQLite, one active process per tenant storage root.
 
 ## Installation
@@ -20,7 +20,7 @@ The embedded/local profile does not import or require psycopg.
 
 `d2d.storage.PostgresFencedStore` provides:
 
-- Idempotent schema application and v1-to-v2 journal-integrity upgrade.
+- Idempotent schema application and v1-to-v3 journal-integrity/outbox upgrade.
 - One-time tenant authority initialization.
 - Lease acquisition with monotonically increasing owner generation.
 - Lease renewal for the exact current token.
@@ -40,14 +40,29 @@ The embedded DuckDB + SQLite profile remains the default. The CLI's `query` and 
 
 Evidence and trace verification checks checkpoint-linked SHA-256 chains, canonical record digests, model integrity, and trace-to-evidence links. Migration accepts full genesis-based SQLite snapshots. If the source pair has been rotated, first reconstruct the full pair with the verified paired-archive restore workflow; a non-genesis active segment without its verified archive is rejected. Query History imports metadata only and checks that its source row count fits the requested PostgreSQL retention bound.
 
-Do not enable multiple application replicas, switch a tenant's authority, or claim PostgreSQL production readiness from these adapters alone. In particular, they do not yet provide:
+Do not enable multiple application replicas, switch a tenant's authority, or claim PostgreSQL production readiness from these adapters alone. The PostgreSQL outbox now coordinates immutable single-file archive-manifest publication, but it does not yet provide:
 
-- Paired journal archive rotation and authoritative archive-head coordination in PostgreSQL.
-- Atomic coordination of journal rotation, backup, restore, and recovery state.
-- The artifact staging/publishing worker and complete outbox reconciliation lifecycle.
+- PostgreSQL coordination of paired journal rotation or multi-artifact backup/restore.
 - Authority-epoch rotation and qualified PostgreSQL failover/network-partition recovery.
+- A separately qualified S3/object-store publication adapter.
 
-No dual writes are introduced. The existing embedded profile remains unchanged and supported. External artifact publication is not part of a PostgreSQL transaction; it must use immutable staged objects and a transactional outbox with idempotent reconciliation.
+No dual writes are introduced. The existing embedded profile remains unchanged and supported. The filesystem outbox stages immutable objects outside PostgreSQL, commits the outbox intent and pending-head reservation in one fenced transaction, publishes with a digest-verified no-overwrite link, then advances the published head and acknowledges the event in a second fenced transaction. PostgreSQL and filesystem operations are not represented as one cross-resource transaction.
+
+## PostgreSQL artifact outbox (#449)
+
+Schema v3 adds `d2d_archive_heads` and extends `d2d_artifact_outbox` with an immutable artifact key, retry count, error code, and terminal states. The outbox identity fields are database-protected against mutation or deletion. A tenant has at most one pending archive-head transition. Legacy v2 pending rows without an artifact key are retained as failed with `artifact_key_missing`; the migration never guesses a filesystem path.
+
+The production filesystem publisher is exposed as `d2d.storage.postgres_outbox.PostgresArtifactOutboxPublisher` and is integrated with the existing `create_archive_manifest()` publication boundary through its optional `outbox_publisher`, `event_id`, and `expected_prior_head` arguments.
+
+Publication order:
+
+1. Verify and copy the source artifact into an owner-private, event-keyed staging directory. A crash here leaves an orphan staged file, which reconciliation reports without deleting.
+2. In one fenced PostgreSQL transaction, insert the immutable outbox intent and reserve the next archive-head transition against the expected prior digest.
+3. Publish the staged file to its immutable destination with digest verification and no-overwrite semantics. This filesystem operation is outside the PostgreSQL transaction.
+4. In a second fenced PostgreSQL transaction, advance the published archive head and mark the outbox event published atomically.
+5. On restart, `reconcile_pending()` retries pending staged objects, acknowledges an already-published object after digest verification, and durably marks missing/corrupt/conflicting objects failed. A newer generation in the same authority epoch may adopt a pending intent; a changed authority epoch supersedes it. Unreferenced staged and published files are reported, never automatically deleted.
+
+Use a dedicated owner-private artifact root per tenant. The current adapter is local-filesystem only; no S3/object-store implementation or multi-host filesystem qualification is claimed. Failed events retain an actionable `last_error_code` in PostgreSQL.
 
 ## Runtime profile selection
 
@@ -77,11 +92,11 @@ d2d serve --identity-file ./identities.json \
 
 The tenant ID is resolved from the protected resource registry after authenticated Engine context selection. Do not send tenant IDs, owner IDs, authority epochs, or generations in request bodies. Owner identity and initial authority epoch are generated server-side. The pool keeps its local process-owner lock, and the PostgreSQL lease independently rejects a second active owner. A clean shutdown stops lease renewal; the lease remains valid until expiry, so a replacement process may need to wait up to the configured lease duration before acquiring it.
 
-This profile fences only Evidence, DecisionTrace, and Query History. The DuckDB source catalog remains read-only and local; archive publication, paired rotation, backup, restore, and authority recovery are not yet coordinated by PostgreSQL. Do not use the SQLite recovery/rotation commands as PostgreSQL backup or recovery procedures.
+This profile fences Evidence, DecisionTrace, and Query History and can coordinate single-file archive-manifest publication through the PostgreSQL outbox. The DuckDB source catalog remains read-only and local; paired rotation, multi-artifact backup, restore, and authority recovery are not yet coordinated by PostgreSQL. Do not use the SQLite recovery/rotation commands as PostgreSQL backup or recovery procedures.
 
 Before switching a tenant with existing SQLite files, stop every SQLite writer and keep it stopped through the cutover, then run the verified import. At startup, if any of the three SQLite source databases or sidecars exists, all three must exist and their current snapshot digests must match the sole verified migration manifest stored for that tenant in PostgreSQL. Missing manifests, partial source sets, or any post-import SQLite write make startup fail closed. The startup check is not a substitute for quiescing legacy writers while the service is running. A new tenant with no SQLite source files may initialize an empty PostgreSQL profile. After a verified import, all three source files may be moved or removed together once separately archived.
 
-Multi-replica/active-active remains disabled pending #276 and follow-up gates #449-#451. The standalone MCP host is intentionally unsupported until it has a trusted tenant-pool lifecycle.
+Multi-replica/active-active remains disabled pending #276 and follow-up gates #450-#451. The standalone MCP host is intentionally unsupported until it has a trusted tenant-pool lifecycle.
 
 ## Runtime injection
 

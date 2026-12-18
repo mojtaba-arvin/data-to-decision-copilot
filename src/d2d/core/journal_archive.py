@@ -47,6 +47,19 @@ class VerificationResult(Protocol):
     def records_checked(self) -> int: ...
 
 
+class ArtifactOutboxPublisher(Protocol):
+    def validate_target_path(self, target_path: Path) -> str: ...
+
+    def publish_artifact(
+        self,
+        source_path: Path,
+        target_path: Path,
+        *,
+        event_id: str,
+        expected_prior_head: str,
+    ) -> None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ArchiveManifestReport:
     """Result of validating an archive manifest and its SQLite snapshot."""
@@ -73,6 +86,70 @@ def _file_sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _seal_immutable_file(path: Path) -> None:
+    os.chmod(path, 0o400)
+    file_fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(file_fd)
+    finally:
+        os.close(file_fd)
+
+
+def _fsync_directory(path: Path) -> None:
+    directory_fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def publish_immutable_artifact(
+    source_path: str | Path,
+    target_path: str | Path,
+    *,
+    expected_sha256: str,
+) -> bool:
+    """Atomically publish a verified immutable file without replacing existing bytes.
+
+    Returns True when a new link is created and False when the exact artifact was
+    already published. A different file at the destination is never overwritten.
+    """
+    supplied_source = Path(source_path)
+    supplied_target = Path(target_path)
+    if supplied_source.is_symlink() or supplied_target.is_symlink():
+        raise ValueError("immutable artifact paths must not be symlinks")
+    source = supplied_source.resolve()
+    target = supplied_target.resolve()
+    if source == target or not source.is_file():
+        raise ValueError("immutable artifact source must be a distinct regular file")
+    if len(expected_sha256) != 64 or any(
+        character not in "0123456789abcdef" for character in expected_sha256
+    ):
+        raise ValueError("expected_sha256 must be a lowercase SHA-256 digest")
+    if _file_sha256(source) != expected_sha256:
+        raise ValueError("immutable artifact source digest mismatch")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        if target.is_symlink() or not target.is_file() or _file_sha256(target) != expected_sha256:
+            raise FileExistsError("immutable artifact destination contains different content")
+        _seal_immutable_file(target)
+        _fsync_directory(target.parent)
+        return False
+    try:
+        os.link(source, target)
+    except FileExistsError as exc:
+        if target.is_symlink() or not target.is_file() or _file_sha256(target) != expected_sha256:
+            raise FileExistsError(
+                "immutable artifact destination contains different content"
+            ) from exc
+        _seal_immutable_file(target)
+        _fsync_directory(target.parent)
+        return False
+    _seal_immutable_file(target)
+    _fsync_directory(target.parent)
+    return True
 
 
 def _inspect_snapshot(
@@ -142,19 +219,34 @@ def create_archive_manifest(
     journal_kind: JournalKind,
     schema_version: int,
     verify: Callable[[Path], VerificationResult],
+    outbox_publisher: ArtifactOutboxPublisher | None = None,
+    event_id: str | None = None,
+    expected_prior_head: str | None = None,
 ) -> ArchiveManifestReport:
     """Create a canonical sidecar manifest for an already-created journal snapshot.
 
     The SQLite file is never modified. The manifest is published atomically without
-    overwriting an existing destination. The caller is responsible for creating the
-    snapshot through SQLite's online backup API before calling this function.
+    overwriting an existing destination. When an outbox publisher is supplied, its
+    durable intent and authoritative head transition govern publication. The caller
+    is responsible for creating the snapshot through SQLite's online backup API.
     """
-    database = Path(database_path).resolve()
-    target = Path(manifest_path).resolve()
+    supplied_database = Path(database_path)
+    supplied_target = Path(manifest_path)
+    if supplied_database.is_symlink() or supplied_target.is_symlink():
+        raise ValueError("archive snapshot and manifest paths must not be symlinks")
+    database = supplied_database.resolve()
+    target = supplied_target.resolve()
+    if outbox_publisher is not None:
+        outbox_publisher.validate_target_path(supplied_target)
     if database == target:
         raise ValueError("manifest destination must differ from the database")
-    if target.exists():
-        raise FileExistsError(f"archive manifest already exists: {target}")
+    if outbox_publisher is None:
+        if event_id is not None or expected_prior_head is not None:
+            raise ValueError("outbox event metadata requires an outbox publisher")
+        if target.exists():
+            raise FileExistsError(f"archive manifest already exists: {target}")
+    elif not event_id or not expected_prior_head:
+        raise ValueError("outbox publication requires event_id and expected_prior_head")
     if journal_kind not in _TABLES:
         raise ValueError("unsupported journal kind")
     if schema_version < 1:
@@ -185,14 +277,18 @@ def create_archive_manifest(
             stream.write(_canonical(document) + b"\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.link(temporary, target)
+        if outbox_publisher is None:
+            publish_immutable_artifact(
+                temporary, target, expected_sha256=_file_sha256(temporary)
+            )
+        else:
+            outbox_publisher.publish_artifact(
+                temporary,
+                supplied_target,
+                event_id=cast(str, event_id),
+                expected_prior_head=cast(str, expected_prior_head),
+            )
         temporary.unlink()
-        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-        directory_fd = os.open(target.parent, directory_flags)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
     finally:
         temporary.unlink(missing_ok=True)
 

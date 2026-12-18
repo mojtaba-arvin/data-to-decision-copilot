@@ -74,6 +74,73 @@ class StaleOwnerError(RuntimeError):
     """Raised when a token no longer owns the tenant at the database commit boundary."""
 
 
+class ArtifactHeadConflictError(RuntimeError):
+    """Raised when an artifact intent cannot reserve the expected authoritative head."""
+
+
+@dataclass(frozen=True, slots=True)
+class PostgresArtifactOutboxIntent:
+    event_id: str
+    tenant_id: str
+    authority_epoch: UUID
+    generation: int
+    owner_id: UUID
+    expected_prior_head: str
+    artifact_sha256: str
+    artifact_key: str
+    status: str
+    attempt_count: int
+    last_error_code: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PostgresArchiveHead:
+    tenant_id: str
+    head_sha256: str
+    head_event_id: str | None
+    pending_event_id: str | None
+    pending_artifact_sha256: str | None
+
+
+_ARTIFACT_FAILURE_CODES = frozenset(
+    {
+        "artifact_missing",
+        "artifact_key_missing",
+        "artifact_digest_mismatch",
+        "artifact_path_conflict",
+        "artifact_io_error",
+        "head_conflict",
+    }
+)
+
+
+def _validate_artifact_identity(
+    event_id: str, expected_prior_head: str, artifact_sha256: str, artifact_key: str
+) -> None:
+    if not event_id or len(event_id) > 128 or any(
+        character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+        for character in event_id
+    ):
+        raise ValueError("artifact event_id is invalid")
+    if len(expected_prior_head) != 64 or any(
+        character not in "0123456789abcdef" for character in expected_prior_head
+    ):
+        raise ValueError("expected_prior_head must be a lowercase SHA-256 digest")
+    if len(artifact_sha256) != 64 or any(
+        character not in "0123456789abcdef" for character in artifact_sha256
+    ):
+        raise ValueError("artifact_sha256 must be a lowercase SHA-256 digest")
+    if (
+        not artifact_key
+        or len(artifact_key) > 512
+        or artifact_key.startswith("/")
+        or "\\" in artifact_key
+        or "\x00" in artifact_key
+        or any(part in {"", ".", ".."} for part in artifact_key.split("/"))
+    ):
+        raise ValueError("artifact_key must be a safe relative POSIX path")
+
+
 def _canonical_payload(payload: Mapping[str, Any]) -> tuple[str, str]:
     encoded = json.dumps(
         payload,
@@ -159,7 +226,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2]:
+                if versions != [1, 2, 3]:
                     raise RuntimeError(
                         f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
@@ -375,6 +442,10 @@ class PostgresFencedStore:
                 if row is None:
                     raise RuntimeError("tenant authority initialization returned no row")
                 self._initialize_tenant_stream_metadata(cursor, tenant_id)
+                cursor.execute(
+                    "INSERT INTO d2d_archive_heads (tenant_id) VALUES (%s) ON CONFLICT (tenant_id) DO NOTHING",
+                    (tenant_id,),
+                )
             return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
         finally:
             connection.close()
@@ -410,6 +481,10 @@ class PostgresFencedStore:
                 row = cursor.fetchone()
                 if row is not None:
                     self._initialize_tenant_stream_metadata(cursor, tenant_id)
+                cursor.execute(
+                    "INSERT INTO d2d_archive_heads (tenant_id) VALUES (%s) ON CONFLICT (tenant_id) DO NOTHING",
+                    (tenant_id,),
+                )
             if row is not None:
                 return FencingToken(str(row[0]), row[1], int(row[2]), row[3])
         finally:
@@ -590,6 +665,357 @@ class PostgresFencedStore:
         if manifest.get("source_sha256") != source_sha256:
             raise RuntimeError("PostgreSQL SQLite migration manifest identity is invalid")
         return manifest
+
+    def get_archive_head(self, token: FencingToken) -> PostgresArchiveHead:
+        """Read the published and pending artifact heads under the current tenant fence."""
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT tenant_id, head_sha256, head_event_id,
+                       pending_event_id, pending_artifact_sha256
+                FROM d2d_archive_heads
+                WHERE tenant_id = %s
+                """,
+                (token.tenant_id,),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            raise RuntimeError("PostgreSQL tenant archive head is not initialized")
+        return PostgresArchiveHead(
+            tenant_id=str(row[0]),
+            head_sha256=str(row[1]),
+            head_event_id=None if row[2] is None else str(row[2]),
+            pending_event_id=None if row[3] is None else str(row[3]),
+            pending_artifact_sha256=None if row[4] is None else str(row[4]),
+        )
+
+    def stage_artifact_intent(
+        self,
+        token: FencingToken,
+        *,
+        event_id: str,
+        expected_prior_head: str,
+        artifact_sha256: str,
+        artifact_key: str,
+    ) -> bool:
+        """Atomically persist an outbox intent and reserve the next archive-head transition."""
+        _validate_artifact_identity(
+            event_id, expected_prior_head, artifact_sha256, artifact_key
+        )
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT tenant_id, authority_epoch, generation, owner_id,
+                       expected_prior_head, artifact_sha256, artifact_key, status
+                FROM d2d_artifact_outbox
+                WHERE event_id = %s
+                FOR UPDATE
+                """,
+                (event_id,),
+            )
+            existing = cursor.fetchone()
+            if existing is not None:
+                same_identity = (
+                    str(existing[0]) == token.tenant_id
+                    and existing[1] == token.authority_epoch
+                    and str(existing[4]) == expected_prior_head
+                    and str(existing[5]) == artifact_sha256
+                    and str(existing[6]) == artifact_key
+                )
+                if same_identity and str(existing[7]) in {"pending", "published"}:
+                    return False
+                raise ValueError("artifact event_id is already bound to different or terminal content")
+
+            cursor.execute(
+                """
+                SELECT event_id, artifact_sha256
+                FROM d2d_artifact_outbox
+                WHERE tenant_id = %s AND artifact_key = %s
+                  AND status IN ('pending', 'published')
+                LIMIT 1
+                """,
+                (token.tenant_id, artifact_key),
+            )
+            path_owner = cursor.fetchone()
+            if path_owner is not None:
+                raise ValueError("artifact_key is already bound to another outbox event")
+
+            cursor.execute(
+                """
+                SELECT head_sha256, pending_event_id
+                FROM d2d_archive_heads
+                WHERE tenant_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id,),
+            )
+            head = cursor.fetchone()
+            if head is None:
+                raise RuntimeError("PostgreSQL tenant archive head is not initialized")
+            if head[1] is not None:
+                raise ArtifactHeadConflictError("another artifact head transition is pending")
+            if str(head[0]) != expected_prior_head:
+                raise ArtifactHeadConflictError("expected prior artifact head does not match")
+
+            cursor.execute(
+                """
+                INSERT INTO d2d_artifact_outbox (
+                    event_id, tenant_id, authority_epoch, generation, owner_id,
+                    expected_prior_head, artifact_sha256, artifact_key, status
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'pending')
+                """,
+                (
+                    event_id,
+                    token.tenant_id,
+                    token.authority_epoch,
+                    token.generation,
+                    token.owner_id,
+                    expected_prior_head,
+                    artifact_sha256,
+                    artifact_key,
+                ),
+            )
+            cursor.execute(
+                """
+                UPDATE d2d_archive_heads
+                SET pending_event_id = %s,
+                    pending_artifact_sha256 = %s,
+                    updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND head_sha256 = %s
+                  AND pending_event_id IS NULL
+                """,
+                (event_id, artifact_sha256, token.tenant_id, expected_prior_head),
+            )
+            if cursor.rowcount != 1:
+                raise ArtifactHeadConflictError("artifact head reservation lost its compare-and-swap")
+        return True
+
+    def list_artifact_outbox(
+        self, token: FencingToken, *, pending_only: bool = False
+    ) -> tuple[PostgresArtifactOutboxIntent, ...]:
+        """List this tenant's durable outbox records under the current fence."""
+        with self.fenced_transaction(token) as cursor:
+            query = """
+                SELECT event_id, tenant_id, authority_epoch, generation, owner_id,
+                       expected_prior_head, artifact_sha256, artifact_key, status,
+                       attempt_count, last_error_code
+                FROM d2d_artifact_outbox
+                WHERE tenant_id = %s
+            """
+            if pending_only:
+                query += " AND status = 'pending'"
+            query += " ORDER BY created_at, event_id"
+            cursor.execute(query, (token.tenant_id,))
+            rows = cursor.fetchall()
+        return tuple(
+            PostgresArtifactOutboxIntent(
+                event_id=str(row[0]),
+                tenant_id=str(row[1]),
+                authority_epoch=row[2],
+                generation=int(row[3]),
+                owner_id=row[4],
+                expected_prior_head=str(row[5]),
+                artifact_sha256=str(row[6]),
+                artifact_key=str(row[7]),
+                status=str(row[8]),
+                attempt_count=int(row[9]),
+                last_error_code=None if row[10] is None else str(row[10]),
+            )
+            for row in rows
+        )
+
+    def record_artifact_attempt(
+        self, token: FencingToken, *, event_id: str, error_code: str
+    ) -> bool:
+        """Record a retryable publication error without discarding its durable intent."""
+        if error_code not in _ARTIFACT_FAILURE_CODES:
+            raise ValueError("unsupported artifact outbox error code")
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                UPDATE d2d_artifact_outbox
+                SET attempt_count = attempt_count + 1,
+                    last_error_code = %s,
+                    updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND event_id = %s AND status = 'pending'
+                """,
+                (error_code, token.tenant_id, event_id),
+            )
+            return cursor.rowcount == 1
+
+    def fail_artifact_intent(
+        self, token: FencingToken, *, event_id: str, error_code: str
+    ) -> bool:
+        """Fail a permanently unavailable artifact while preserving the previous published head."""
+        if error_code not in _ARTIFACT_FAILURE_CODES:
+            raise ValueError("unsupported artifact outbox error code")
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT artifact_sha256, status
+                FROM d2d_artifact_outbox
+                WHERE tenant_id = %s AND event_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id, event_id),
+            )
+            event = cursor.fetchone()
+            if event is None:
+                raise KeyError("artifact outbox event does not exist")
+            if str(event[1]) != "pending":
+                return False
+            cursor.execute(
+                """
+                SELECT pending_event_id
+                FROM d2d_archive_heads
+                WHERE tenant_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id,),
+            )
+            head = cursor.fetchone()
+            if head is None:
+                raise RuntimeError("PostgreSQL tenant archive head is not initialized")
+            status = "failed" if head[0] == event_id else "superseded"
+            recorded_error = error_code if status == "failed" else "head_conflict"
+            cursor.execute(
+                """
+                UPDATE d2d_artifact_outbox
+                SET status = %s, attempt_count = attempt_count + 1,
+                    last_error_code = %s, updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND event_id = %s AND status = 'pending'
+                """,
+                (status, recorded_error, token.tenant_id, event_id),
+            )
+            if status == "failed":
+                cursor.execute(
+                    """
+                    UPDATE d2d_archive_heads
+                    SET pending_event_id = NULL,
+                        pending_artifact_sha256 = NULL,
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s AND pending_event_id = %s
+                    """,
+                    (token.tenant_id, event_id),
+                )
+            return True
+
+    def publish_artifact_head(self, token: FencingToken, *, event_id: str) -> bool:
+        """Atomically advance the published archive head and acknowledge its outbox event."""
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT authority_epoch, expected_prior_head, artifact_sha256, status
+                FROM d2d_artifact_outbox
+                WHERE tenant_id = %s AND event_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id, event_id),
+            )
+            event = cursor.fetchone()
+            if event is None:
+                raise KeyError("artifact outbox event does not exist")
+            event_epoch = event[0]
+            expected_prior_head, artifact_sha256, status = (
+                str(event[1]),
+                str(event[2]),
+                str(event[3]),
+            )
+            cursor.execute(
+                """
+                SELECT head_sha256, head_event_id, pending_event_id,
+                       pending_artifact_sha256
+                FROM d2d_archive_heads
+                WHERE tenant_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id,),
+            )
+            head = cursor.fetchone()
+            if head is None:
+                raise RuntimeError("PostgreSQL tenant archive head is not initialized")
+            if status == "published":
+                if str(head[0]) == artifact_sha256 and head[1] == event_id:
+                    return False
+                raise RuntimeError("published artifact outbox event disagrees with archive head")
+            if status != "pending":
+                return False
+            if event_epoch != token.authority_epoch:
+                cursor.execute(
+                    """
+                    UPDATE d2d_artifact_outbox
+                    SET status = 'superseded', attempt_count = attempt_count + 1,
+                        last_error_code = 'head_conflict',
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s AND event_id = %s AND status = 'pending'
+                    """,
+                    (token.tenant_id, event_id),
+                )
+                if head[2] == event_id:
+                    cursor.execute(
+                        """
+                        UPDATE d2d_archive_heads
+                        SET pending_event_id = NULL,
+                            pending_artifact_sha256 = NULL,
+                            updated_at = clock_timestamp()
+                        WHERE tenant_id = %s AND pending_event_id = %s
+                        """,
+                        (token.tenant_id, event_id),
+                    )
+                return False
+            if (
+                str(head[0]) != expected_prior_head
+                or head[2] != event_id
+                or str(head[3]) != artifact_sha256
+            ):
+                cursor.execute(
+                    """
+                    UPDATE d2d_artifact_outbox
+                    SET status = 'superseded', attempt_count = attempt_count + 1,
+                        last_error_code = 'head_conflict',
+                        updated_at = clock_timestamp()
+                    WHERE tenant_id = %s AND event_id = %s AND status = 'pending'
+                    """,
+                    (token.tenant_id, event_id),
+                )
+                if head[2] == event_id:
+                    cursor.execute(
+                        """
+                        UPDATE d2d_archive_heads
+                        SET pending_event_id = NULL,
+                            pending_artifact_sha256 = NULL,
+                            updated_at = clock_timestamp()
+                        WHERE tenant_id = %s AND pending_event_id = %s
+                        """,
+                        (token.tenant_id, event_id),
+                    )
+                return False
+
+            cursor.execute(
+                """
+                UPDATE d2d_archive_heads
+                SET head_sha256 = %s, head_event_id = %s,
+                    pending_event_id = NULL, pending_artifact_sha256 = NULL,
+                    updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND pending_event_id = %s
+                """,
+                (artifact_sha256, event_id, token.tenant_id, event_id),
+            )
+            if cursor.rowcount != 1:
+                raise ArtifactHeadConflictError("artifact head changed before publication acknowledgement")
+            cursor.execute(
+                """
+                UPDATE d2d_artifact_outbox
+                SET status = 'published', published_at = clock_timestamp(),
+                    attempt_count = attempt_count + 1, last_error_code = NULL,
+                    updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND event_id = %s AND status = 'pending'
+                """,
+                (token.tenant_id, event_id),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("artifact outbox acknowledgement lost its pending event")
+        return True
 
     def import_journal_bundle(
         self,
