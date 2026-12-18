@@ -441,7 +441,7 @@ def _read_bundle(bundle: str | Path, destination: Path) -> dict[str, Any]:
     artifacts_value = manifest["artifacts"]
     if not isinstance(artifacts_value, list):
         raise ValueError("recovery artifact manifest must be a list")
-    artifacts = cast(list[dict[str, Any]], artifacts_value)
+    artifacts = cast(list[Any], artifacts_value)
     for item_value in artifacts:
         if not isinstance(item_value, dict):
             raise ValueError("recovery artifact manifest entry is invalid")
