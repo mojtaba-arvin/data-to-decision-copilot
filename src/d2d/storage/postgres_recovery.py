@@ -7,6 +7,7 @@ then restores only into a separately provisioned empty database.
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -23,7 +24,7 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     StaleOwnerError,
-    _validate_recovery_manifest,
+    validate_recovery_manifest,
 )
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
 
@@ -64,10 +65,10 @@ def _manifest_digest(value: dict[str, Any]) -> str:
 
 def _postgres_environment(dsn: str) -> tuple[dict[str, str], str]:
     try:
-        from psycopg.conninfo import conninfo_to_dict
+        conninfo_module = cast(Any, importlib.import_module("psycopg.conninfo"))
     except ImportError as exc:
         raise RuntimeError("install psycopg[binary] to use PostgreSQL recovery") from exc
-    values = conninfo_to_dict(dsn)
+    values = cast(dict[str, str | None], conninfo_module.conninfo_to_dict(dsn))
     database = values.pop("dbname", None)
     if not isinstance(database, str) or not database:
         raise ValueError("PostgreSQL recovery requires an explicit database name")
@@ -104,7 +105,7 @@ def _postgres_environment(dsn: str) -> tuple[dict[str, str], str]:
     return environment, database
 
 
-def _run_tool(
+def run_postgres_utility(
     executable: str, arguments: list[str], *, environment: dict[str, str], timeout: int
 ) -> str:
     if not 1 <= timeout <= _MAX_TOOL_TIMEOUT:
@@ -131,7 +132,7 @@ def _run_tool(
 
 
 def _tool_major(executable: str, environment: dict[str, str]) -> int:
-    output = _run_tool(executable, ["--version"], environment=environment, timeout=30)
+    output = run_postgres_utility(executable, ["--version"], environment=environment, timeout=30)
     match = re.search(r"\b(\d+)\.\d+(?:\.\d+)?\b", output)
     if match is None:
         raise RuntimeError(f"could not parse {executable} version")
@@ -218,7 +219,7 @@ def _recovery_manifest_from_cursor(
             "event_id": None if head[1] is None else str(head[1]),
         },
     }
-    _validate_recovery_manifest(manifest, token, snapshot_sha256)
+    validate_recovery_manifest(manifest, token, snapshot_sha256)
     return manifest
 
 
@@ -642,7 +643,7 @@ def restore_postgres_recovery_bundle(
         snapshot_sha256 = str(manifest["database_dump"]["sha256"])
         recovery_manifest = cast(dict[str, Any], manifest["recovery_manifest"])
         artifact_store = FilesystemArtifactStore(artifact_root)
-        tenant_root = artifact_store._tenant_root(tenant_id)
+        tenant_root = artifact_store.tenant_root(tenant_id)
         marker_path = _recovery_marker_path(artifact_store, tenant_id)
         try:
             import psycopg
