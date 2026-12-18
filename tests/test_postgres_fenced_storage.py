@@ -216,7 +216,7 @@ def test_recovery_rotates_authority_epoch_atomically_and_is_idempotent(
     assert new_token.generation == old_token.generation + 1
     with pytest.raises(StaleOwnerError):
         store.append_evidence(old_token, "pre-recovery-write", {"value": "rejected"})
-        post_recovery_evidence = make_evidence(9501)
+    post_recovery_evidence = make_evidence(9501)
     assert store.append_evidence(
         new_token,
         post_recovery_evidence.evidence_id,
@@ -254,7 +254,7 @@ def test_recovery_rejects_mismatched_snapshot_before_authority_change(
             manifest=manifest,
             verified_snapshot_sha256="c" * 64,
         )
-        current_evidence = make_evidence(9502)
+    current_evidence = make_evidence(9502)
     assert store.append_evidence(
         token, current_evidence.evidence_id, current_evidence.model_dump(mode="json")
     ) == 1
@@ -273,7 +273,7 @@ def test_recovery_rejects_manifest_checkpoint_drift_without_rotating_authority(
             manifest=manifest,
             verified_snapshot_sha256="d" * 64,
         )
-        current_evidence = make_evidence(9503)
+    current_evidence = make_evidence(9503)
     assert store.append_evidence(
         token, current_evidence.evidence_id, current_evidence.model_dump(mode="json")
     ) == 1
