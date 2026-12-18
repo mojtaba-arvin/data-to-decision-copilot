@@ -16,7 +16,6 @@ import pytest
 
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.sql_executor import QueryResult
-from d2d.core.sql_executor import QueryResult
 from d2d.storage.postgres import FencingToken, PostgresFencedStore
 from d2d.storage.postgres_adapters import PostgresEvidenceStore, PostgresLeaseKeeper
 
