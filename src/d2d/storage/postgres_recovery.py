@@ -225,6 +225,12 @@ def create_postgres_recovery_bundle(
         artifacts_dir = staging / "artifacts"
         artifacts_dir.mkdir(mode=0o700)
         with store.fenced_transaction(token) as cursor:
+            cursor.execute("SHOW server_version_num")
+            if int(cursor.fetchone()[0]) // 10000 != 17:
+                raise RuntimeError("PostgreSQL 17 server is required for recovery bundles")
+            cursor.execute("SELECT current_database()")
+            if str(cursor.fetchone()[0]) != database:
+                raise ValueError("pg_dump database does not match the fenced store database")
             _validate_database_scope(cursor, token.tenant_id)
             cursor.execute(
                 """
@@ -592,6 +598,12 @@ def restore_postgres_recovery_bundle(
         except ImportError as exc:
             raise RuntimeError("install psycopg[binary] to use PostgreSQL recovery") from exc
         with psycopg.connect(target_dsn) as connection:
+            server_version = int(connection.execute("SHOW server_version_num").fetchone()[0])
+            if server_version // 10000 != 17:
+                raise RuntimeError("PostgreSQL 17 server is required for recovery restore")
+            current_database = connection.execute("SELECT current_database()").fetchone()[0]
+            if str(current_database) != database:
+                raise ValueError("restore DSN database name did not match the connected database")
             count = connection.execute(
                 """
                 SELECT COUNT(*) FROM pg_class c
