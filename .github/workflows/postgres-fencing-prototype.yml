@@ -19,6 +19,7 @@ on:
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
       - "tests/test_postgres_fenced_storage.py"
+      - "tests/test_postgres_concurrent_writers.py"
       - "pyproject.toml"
       - ".github/workflows/postgres-fencing-prototype.yml"
   workflow_dispatch:
