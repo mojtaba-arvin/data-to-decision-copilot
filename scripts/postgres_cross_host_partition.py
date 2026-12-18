@@ -214,6 +214,9 @@ def _owner_host() -> None:
         # The second runner observes owner_ready, waits for the firewall drop,
         # terminates this backend, and activates the next generation.
         time.sleep(20)
+        for address in reversed(installed):
+            _firewall_rule("-D", address, port)
+        installed.clear()
 
         deadline = time.monotonic() + 150
         while time.monotonic() < deadline:
