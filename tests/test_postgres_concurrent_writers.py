@@ -183,13 +183,16 @@ def test_sustained_concurrent_writes_survive_repeated_lease_renewal() -> None:
     try:
         for process in processes:
             process.start()
-        deadline = time.monotonic() + 30
+        soak_seconds = int(os.getenv("D2D_TEST_POSTGRES_SOAK_SECONDS", "30"))
+        if not 30 <= soak_seconds <= 900:
+            raise ValueError("D2D_TEST_POSTGRES_SOAK_SECONDS must be between 30 and 900")
+        deadline = time.monotonic() + soak_seconds
         renewals_observed = 0
         while time.monotonic() < deadline:
             keeper.current_token()
             renewals_observed += 1
             time.sleep(0.25)
-        assert renewals_observed >= 100
+        assert renewals_observed >= soak_seconds * 4
     finally:
         stop.set()
         for process in processes:
