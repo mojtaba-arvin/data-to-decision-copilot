@@ -87,6 +87,28 @@ def _fence_old_primary() -> None:
             )
 
 
+def _assert_old_primary_fenced() -> None:
+    assert PRIMARY_DSN is not None
+    try:
+        with _connect(PRIMARY_DSN) as connection:
+            in_recovery = bool(
+                connection.execute("SELECT pg_is_in_recovery()").fetchone()[0]
+            )
+            read_only = bool(
+                connection.execute("SHOW transaction_read_only").fetchone()[0]
+                in ("on", "true", True)
+            )
+            if not (in_recovery or read_only):
+                raise AssertionError(
+                    "old primary became writable after standby promotion"
+                )
+    except psycopg.OperationalError as exc:
+        if exc.sqlstate is not None:
+            raise
+        # A stopped or network-fenced old primary is also an acceptable result.
+        return
+
+
 def main() -> None:
     if not PRIMARY_DSN or not STANDBY_DSN:
         raise SystemExit(
@@ -148,7 +170,7 @@ def main() -> None:
         raise TimeoutError("promoted standby remained in recovery")
 
     # A PostgreSQL promotion is not a fencing mechanism for the former primary.
-    _fence_old_primary()
+    _assert_old_primary_fenced()
 
     with _connect(STANDBY_DSN) as connection:
         lease_expiry = connection.execute(
