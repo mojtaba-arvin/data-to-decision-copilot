@@ -94,8 +94,9 @@ def _postgres_environment(dsn: str) -> tuple[dict[str, str], str]:
             + ", ".join(sorted(unsupported))
         )
     environment = os.environ.copy()
-    for env_key in mapping.values():
-        environment.pop(env_key, None)
+    for env_key in tuple(environment):
+        if env_key.startswith("PG"):
+            environment.pop(env_key)
     for key, env_key in mapping.items():
         value = values.get(key)
         if value is not None:
