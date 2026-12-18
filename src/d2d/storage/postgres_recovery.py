@@ -212,6 +212,8 @@ def create_postgres_recovery_bundle(
         raise FileExistsError("recovery bundle destination already exists")
     target.parent.mkdir(parents=True, exist_ok=True)
     environment, database = _postgres_environment(dsn)
+    if getattr(store, "_dsn", None) != dsn:
+        raise ValueError("pg_dump DSN must exactly match the fenced store connection DSN")
     pg_dump_major = _tool_major("pg_dump", environment)
     if pg_dump_major != 17:
         raise RuntimeError("PostgreSQL 17 pg_dump is required for the PostgreSQL 17 profile")
@@ -286,6 +288,7 @@ def create_postgres_recovery_bundle(
         envelope: dict[str, Any] = {
             "bundle_version": BUNDLE_VERSION,
             "tenant_id": token.tenant_id,
+            "source_database": database,
             "database_dump": {
                 "file": DATABASE_DUMP,
                 "bytes": dump_path.stat().st_size,
@@ -358,8 +361,8 @@ def _read_bundle(bundle: str | Path, destination: Path) -> dict[str, Any]:
         raise ValueError("recovery bundle manifest must be an object")
     manifest = cast(dict[str, Any], manifest_value)
     if set(manifest) != {
-        "bundle_version", "tenant_id", "database_dump", "artifacts",
-        "recovery_manifest", "manifest_sha256",
+        "bundle_version", "tenant_id", "source_database", "database_dump",
+        "artifacts", "recovery_manifest", "manifest_sha256",
     }:
         raise ValueError("recovery bundle manifest fields are invalid")
     if manifest["bundle_version"] != BUNDLE_VERSION:
@@ -577,6 +580,8 @@ def restore_postgres_recovery_bundle(
         pg_restore_major = _tool_major("pg_restore", environment)
         if pg_restore_major != 17:
             raise RuntimeError("PostgreSQL 17 pg_restore is required for the PostgreSQL 17 profile")
+        if database == manifest["source_database"]:
+            raise ValueError("recovery target database must differ from the source database name")
         tenant_id = str(manifest["tenant_id"])
         snapshot_sha256 = str(manifest["database_dump"]["sha256"])
         recovery_manifest = cast(dict[str, Any], manifest["recovery_manifest"])
