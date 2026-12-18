@@ -2179,9 +2179,48 @@ def test_postgres_recovery_bundle_round_trips_database_and_artifact_bytes(
             )
         monkeypatch.setattr(postgres_recovery_module, "_run_tool", original_run_tool)
 
+        original_publish = FilesystemArtifactStore.publish
+
+        def fail_after_artifact_publish(
+            self: FilesystemArtifactStore, *args: Any, **kwargs: Any
+        ) -> bool:
+            published = original_publish(self, *args, **kwargs)
+            raise RuntimeError("simulated crash after artifact publication")
+
+        monkeypatch.setattr(
+            FilesystemArtifactStore, "publish", fail_after_artifact_publish
+        )
+        with pytest.raises(RuntimeError, match="simulated crash after artifact publication"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(FilesystemArtifactStore, "publish", original_publish)
+
         original_rotate = PostgresFencedStore.rotate_authority_epoch
 
-        def fail_after_authority_commit(self: PostgresFencedStore, *args: Any, **kwargs: Any) -> FencingToken:
+        def fail_before_authority_commit(
+            self: PostgresFencedStore, *args: Any, **kwargs: Any
+        ) -> FencingToken:
+            raise RuntimeError("simulated crash before authority transition")
+
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", fail_before_authority_commit
+        )
+        with pytest.raises(RuntimeError, match="simulated crash before authority transition"):
+            restore_postgres_recovery_bundle(
+                bundle=bundle,
+                target_dsn=target_dsn,
+                artifact_root=target_artifacts,
+            )
+        monkeypatch.setattr(
+            PostgresFencedStore, "rotate_authority_epoch", original_rotate
+        )
+
+        def fail_after_authority_commit(
+            self: PostgresFencedStore, *args: Any, **kwargs: Any
+        ) -> FencingToken:
             original_rotate(self, *args, **kwargs)
             raise RuntimeError("simulated lost recovery acknowledgement")
 
