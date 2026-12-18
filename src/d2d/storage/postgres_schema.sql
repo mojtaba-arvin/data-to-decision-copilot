@@ -1,4 +1,4 @@
--- PostgreSQL-authoritative relational storage schema, versions 1 and 2.
+-- PostgreSQL-authoritative relational storage schema, versions 1 through 4.
 -- This schema is opt-in. The embedded DuckDB + SQLite profile is unchanged.
 
 CREATE TABLE IF NOT EXISTS d2d_schema_migrations (
@@ -214,4 +214,40 @@ FOR EACH ROW EXECUTE FUNCTION d2d_reject_artifact_outbox_identity_mutation();
 
 INSERT INTO d2d_schema_migrations(version)
 VALUES (3)
+ON CONFLICT (version) DO NOTHING;
+
+-- Version 4: immutable recovery records and authority-epoch transitions.
+CREATE TABLE IF NOT EXISTS d2d_recovery_operations (
+    recovery_id UUID PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    manifest_sha256 TEXT NOT NULL CHECK (manifest_sha256 ~ '^[0-9a-f]{64}$'),
+    snapshot_sha256 TEXT NOT NULL CHECK (snapshot_sha256 ~ '^[0-9a-f]{64}$'),
+    manifest JSONB NOT NULL,
+    prior_epoch UUID NOT NULL,
+    target_epoch UUID NOT NULL,
+    prior_generation BIGINT NOT NULL CHECK (prior_generation > 0),
+    target_generation BIGINT NOT NULL CHECK (target_generation > prior_generation),
+    target_owner_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE INDEX IF NOT EXISTS d2d_recovery_operations_tenant_created_idx
+    ON d2d_recovery_operations (tenant_id, created_at DESC);
+
+CREATE OR REPLACE FUNCTION d2d_reject_recovery_operation_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    RAISE EXCEPTION 'd2d_recovery_operations are immutable';
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_recovery_operations_immutable ON d2d_recovery_operations;
+CREATE TRIGGER d2d_recovery_operations_immutable
+BEFORE UPDATE OR DELETE ON d2d_recovery_operations
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_recovery_operation_mutation();
+
+INSERT INTO d2d_schema_migrations(version)
+VALUES (4)
 ON CONFLICT (version) DO NOTHING;
