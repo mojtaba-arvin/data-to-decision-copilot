@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import stat
 import tempfile
-import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
