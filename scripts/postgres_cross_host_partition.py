@@ -13,7 +13,6 @@ import os
 import socket
 import subprocess
 import time
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -177,12 +176,21 @@ def _owner_host() -> None:
     outcomes = context.Queue()
     worker = context.Process(
         target=_paused_owner,
-        args=(DSN, token, ready, resume, outcomes, int(RUN_ID[-6:], 16) if all(c in "0123456789abcdefABCDEF" for c in RUN_ID[-6:]) else 451),
+        args=(
+            DSN,
+            token,
+            ready,
+            resume,
+            outcomes,
+            int(RUN_ID[-6:], 16)
+            if all(c in "0123456789abcdefABCDEF" for c in RUN_ID[-6:])
+            else 451,
+        ),
     )
     worker.start()
-    addresses, port = _firewall_addresses()
     installed: list[str] = []
     try:
+        addresses, port = _firewall_addresses()
         backend_pid = ready.get(timeout=30)
         with _connect() as connection:
             connection.execute(
@@ -206,42 +214,49 @@ def _owner_host() -> None:
         # The second runner observes owner_ready, waits for the firewall drop,
         # terminates this backend, and activates the next generation.
         time.sleep(20)
+
+        deadline = time.monotonic() + 150
+        while time.monotonic() < deadline:
+            row = _read_run()
+            if row and row[3] == "takeover_complete":
+                break
+            time.sleep(1)
+        else:
+            raise TimeoutError("takeover host did not advance the fencing generation")
+
+        resume.set()
+        outcome = outcomes.get(timeout=30)
+        if outcome[0] != "stale_rejected":
+            raise AssertionError(f"stale owner was not rejected after reconnect: {outcome}")
+        evidence_id = outcome[1]
+        _set_status("stale_rejected", evidence_id=evidence_id)
+        worker.join(timeout=30)
+        if worker.is_alive() or worker.exitcode != 0:
+            raise AssertionError("paused owner worker did not exit cleanly")
+
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            row = _read_run()
+            if row and row[3] == "verified":
+                break
+            time.sleep(1)
+        else:
+            raise TimeoutError("takeover host did not verify stale-write absence")
+        with _connect() as connection:
+            connection.execute(f"DELETE FROM {TABLE} WHERE run_id = %s", (RUN_ID,))
+        print(
+            "PASS: independent runner hosts; firewall partition; backend termination; "
+            "monotonic takeover; stale reconnect rejected."
+        )
     finally:
         for address in reversed(installed):
             _firewall_rule("-D", address, port)
         resume.set()
-
-    deadline = time.monotonic() + 150
-    while time.monotonic() < deadline:
-        row = _read_run()
-        if row and row[3] == "takeover_complete":
-            break
-        time.sleep(1)
-    else:
-        resume.set()
-        raise TimeoutError("takeover host did not advance the fencing generation")
-
-    resume.set()
-    outcome = outcomes.get(timeout=30)
-    if outcome[0] != "stale_rejected":
-        raise AssertionError(f"stale owner was not rejected after reconnect: {outcome}")
-    evidence_id = outcome[1]
-    _set_status("stale_rejected", evidence_id=evidence_id)
-    worker.join(timeout=30)
-    if worker.is_alive() or worker.exitcode != 0:
-        raise AssertionError("paused owner worker did not exit cleanly")
-
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        row = _read_run()
-        if row and row[3] == "verified":
-            break
-        time.sleep(1)
-    else:
-        raise TimeoutError("takeover host did not verify stale-write absence")
-    with _connect() as connection:
-        connection.execute(f"DELETE FROM {TABLE} WHERE run_id = %s", (RUN_ID,))
-    print("PASS: independent runner hosts; firewall partition; backend termination; monotonic takeover; stale reconnect rejected.")
+        if worker.is_alive():
+            worker.terminate()
+            worker.join(timeout=10)
+        ready.close()
+        outcomes.close()
 
 
 def _takeover_host() -> None:
