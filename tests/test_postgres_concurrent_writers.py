@@ -193,24 +193,32 @@ def test_sustained_concurrent_writes_survive_repeated_lease_renewal() -> None:
             renewals_observed += 1
             time.sleep(0.25)
         assert renewals_observed >= soak_seconds * 4
-    finally:
+
         stop.set()
         for process in processes:
             process.join(timeout=45)
             if process.is_alive():
                 process.kill()
                 process.join(timeout=5)
-        final_token = keeper.current_token()
-        keeper.close()
-    assert all(process.exitcode == 0 for process in processes)
+        assert all(process.exitcode == 0 for process in processes)
 
-    batches = [outcomes.get(timeout=10) for _ in processes]
-    assert all(error is None for _, _, error in batches), batches
-    assert {worker for worker, _, _ in batches} == set(range(worker_count))
-    assert sum(count for _, count, _ in batches) >= worker_count
-    records = store.list_records(final_token, "evidence")
-    assert len(records) == sum(count for _, count, _ in batches)
-    assert [record[0] for record in records] == list(range(1, len(records) + 1))
-    assert store.count_records(final_token, "evidence") == len(records)
-    verification = PostgresEvidenceStore(store, lambda: final_token).verify()
-    assert verification.valid
+        final_token = keeper.current_token()
+        batches = [outcomes.get(timeout=10) for _ in processes]
+        assert all(error is None for _, _, error in batches), batches
+        assert {worker for worker, _, _ in batches} == set(range(worker_count))
+        assert sum(count for _, count, _ in batches) >= worker_count
+        records = store.list_records(final_token, "evidence")
+        assert len(records) == sum(count for _, count, _ in batches)
+        assert [record[0] for record in records] == list(range(1, len(records) + 1))
+        assert store.count_records(final_token, "evidence") == len(records)
+        verification = PostgresEvidenceStore(store, keeper.current_token).verify()
+        assert verification.valid
+    finally:
+        stop.set()
+        for process in processes:
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=5)
+        keeper.close()
+        outcomes.close()
+        outcomes.join_thread()
