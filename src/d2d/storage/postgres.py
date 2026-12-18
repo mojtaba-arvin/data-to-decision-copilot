@@ -1708,17 +1708,17 @@ def _validate_recovery_manifest(
     if manifest["snapshot_sha256"] != verified_snapshot_sha256:
         raise ValueError("verified snapshot digest does not match the recovery manifest")
     checkpoints_value = manifest["journal_checkpoints"]
-    if not isinstance(checkpoints_value, dict) or set(checkpoints_value) != {
-        "evidence", "decision_trace"
-    }:
+    if not isinstance(checkpoints_value, dict):
         raise ValueError("recovery manifest must include both journal checkpoints")
     checkpoints = cast(dict[str, Any], checkpoints_value)
+    if set(checkpoints) != {"evidence", "decision_trace"}:
+        raise ValueError("recovery manifest must include both journal checkpoints")
     for stream, checkpoint_value in checkpoints.items():
-        if not isinstance(checkpoint_value, dict) or set(checkpoint_value) != {
-            "sequence", "sha256"
-        }:
+        if not isinstance(checkpoint_value, dict):
             raise ValueError(f"recovery manifest checkpoint is invalid: {stream}")
         checkpoint = cast(dict[str, Any], checkpoint_value)
+        if set(checkpoint) != {"sequence", "sha256"}:
+            raise ValueError(f"recovery manifest checkpoint is invalid: {stream}")
         sequence = checkpoint["sequence"]
         digest = checkpoint["sha256"]
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
@@ -1728,11 +1728,11 @@ def _validate_recovery_manifest(
         ):
             raise ValueError(f"recovery manifest checkpoint digest is invalid: {stream}")
     archive_head_value = manifest["archive_head"]
-    if not isinstance(archive_head_value, dict) or set(archive_head_value) != {
-        "sha256", "event_id"
-    }:
+    if not isinstance(archive_head_value, dict):
         raise ValueError("recovery manifest archive head is invalid")
     archive_head = cast(dict[str, Any], archive_head_value)
+    if set(archive_head) != {"sha256", "event_id"}:
+        raise ValueError("recovery manifest archive head is invalid")
     head_digest = archive_head["sha256"]
     event_id = archive_head["event_id"]
     if not isinstance(head_digest, str) or len(head_digest) != 64 or any(
