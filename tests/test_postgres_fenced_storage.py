@@ -260,6 +260,32 @@ def test_recovery_rejects_mismatched_snapshot_before_authority_change(
     ) == 1
 
 
+
+def test_recovery_accepts_fresh_lease_generation_after_snapshot_restore(
+    store_and_token: StoreFixture,
+) -> None:
+    store, snapshot_token, _ = store_and_token
+    snapshot_sha256 = "e" * 64
+    manifest = _recovery_manifest(snapshot_token, snapshot_sha256)
+    with _connect() as connection:
+        connection.execute(
+            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            (snapshot_token.tenant_id,),
+        )
+    restored_lease = store.acquire_fence(
+        tenant_id=snapshot_token.tenant_id, owner_id=uuid4(), lease_seconds=60
+    )
+    assert restored_lease.generation == snapshot_token.generation + 1
+    recovered = store.rotate_authority_epoch(
+        restored_lease,
+        recovery_id=uuid4(),
+        manifest=manifest,
+        verified_snapshot_sha256=snapshot_sha256,
+        lease_seconds=60,
+    )
+    assert recovered.authority_epoch != snapshot_token.authority_epoch
+    assert recovered.generation == restored_lease.generation + 1
+
 def test_recovery_rejects_manifest_checkpoint_drift_without_rotating_authority(
     store_and_token: StoreFixture,
 ) -> None:
