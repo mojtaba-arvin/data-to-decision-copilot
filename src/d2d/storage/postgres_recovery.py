@@ -19,13 +19,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from d2d.storage.postgres_outbox import FilesystemArtifactStore
 from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     StaleOwnerError,
     _validate_recovery_manifest,
 )
+from d2d.storage.postgres_outbox import FilesystemArtifactStore
 
 
 BUNDLE_VERSION = 1
