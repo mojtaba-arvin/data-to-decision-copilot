@@ -6,6 +6,7 @@ import hashlib
 import os
 import stat
 import tempfile
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -435,14 +436,11 @@ class PostgresArtifactOutboxPublisher:
             if event is not None and event.status == "failed":
                 raise ArtifactPublicationError("artifact intent failed and requires operator attention")
             raise ArtifactPublicationError("artifact intent is pending reconciliation")
-        try:
+        with contextlib.suppress(OSError):
             self.artifact_store.cleanup_staged(
                 self.tenant_id, event_id, artifact_key,
                 expected_sha256=artifact_sha256,
             )
-        except OSError:
-            # Publication is already committed; reconciliation will report retained staging.
-            pass
 
     def reconcile_pending(self) -> OutboxReconciliationReport:
         """Retry durable pending intents and report staged/published objects without intents."""
@@ -565,15 +563,13 @@ class PostgresArtifactOutboxPublisher:
                 ):
                     corrupt_published.append(event.event_id)
                     continue
-                try:
+                with contextlib.suppress(OSError):
                     self.artifact_store.cleanup_staged(
                         self.tenant_id,
                         event.event_id,
                         event.artifact_key,
                         expected_sha256=event.artifact_sha256,
                     )
-                except OSError:
-                    pass
         known_artifact_keys = {
             event.artifact_key for event in refreshed_events
             if event.status in {"pending", "published"}
