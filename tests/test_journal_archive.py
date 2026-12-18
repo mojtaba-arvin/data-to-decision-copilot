@@ -103,6 +103,7 @@ def test_manifest_rejects_manifest_payload_tampering(tmp_path: Path):
     )
     document = json.loads(manifest.read_text(encoding="utf-8"))
     document["records"] = 999
+    manifest.chmod(0o600)
     manifest.write_text(
         json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
