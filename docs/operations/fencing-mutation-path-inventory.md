@@ -124,6 +124,7 @@ The automated inventory guard enumerates every Python module in `src/d2d/storage
 
 ### Enumerated mutation entry points
 
+- `create_postgres_storage_adapters()` — applies the PostgreSQL schema and acquires the initial tenant fence generation before exposing token-bound adapters; schema initialization and lease acquisition are distinct operations, and all subsequent durable adapter writes still validate the current token in their mutation transaction.
 - `PostgresFencedStore.initialize_tenant()`
 - `PostgresFencedStore.initialize_or_acquire_fence()`
 - `PostgresFencedStore.acquire_fence()`
