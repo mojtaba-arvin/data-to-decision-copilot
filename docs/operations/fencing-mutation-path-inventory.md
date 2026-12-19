@@ -88,15 +88,24 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 - DuckDB file locking during backup: establishes a quiescence check for the current process layout; it does not provide an owner-generation token.
 - Atomic filesystem rename/link and immutable S3 version IDs: protect publication integrity/identity, not the authority to publish after ownership loss.
 
-## Required next implementation increments
+## Completed implementation increments on protected main
 
-1. The source-module and mutation-entry-point drift guard is implemented in PR #476; keep it passing and extend its classification whenever a new storage module or mutation-named entry point is introduced.
-2. Implement the optional PostgreSQL authoritative schema/adapter and token-aware mutation transaction only after the port boundary is defined; the prototype in `scripts/postgres_fencing_prototype.py` is not a production adapter.
-3. Move Evidence, DecisionTrace, and Query History authoritative writes plus their checkpoints/retention state into the same PostgreSQL transaction as fence validation. Do not retain unfenced SQLite fallbacks in distributed mode.
-4. Represent rotation, backup, restore, and remote artifact publication with generation-bound authoritative manifests and a transactional outbox. Test each crash point, duplicate delivery, orphan, stale publisher, and manifest-head compare-and-swap.
-5. Decide the DuckDB projection contract explicitly: user catalog remains read-only; any derived projection needs a watermark and a rebuild/reconciliation path.
-6. Add independent-process pause/resume, lock-holder handoff, connection loss, PostgreSQL restart/failover, network partition, process kill, tenant restore, and full-authority epoch-rotation tests.
-7. Keep embedded DuckDB + SQLite and the one-active-process-per-tenant-root rule unchanged until all distributed acceptance gates pass.
+1. The optional PostgreSQL authority schema and commit-time fenced Evidence, DecisionTrace, and Query History adapters are implemented and integrated behind the explicit PostgreSQL profile.
+2. The local-filesystem artifact outbox, idempotent publication, and fenced authoritative archive-head transition are implemented. PostgreSQL backup/recovery bundles, restartable restore, and authority-epoch rotation are implemented.
+3. The user-owned DuckDB catalog is confirmed read-only in the serving runtime. No application-owned catalog-row mutation path currently exists; a future derived projection must have an explicit watermark/rebuild contract.
+4. Independent-process stale-owner rejection, transaction serialization, restart/connection-loss behavior, ambiguous-commit idempotency, same-runner blackhole handling, and bounded multi-process Evidence writes are covered by merged PostgreSQL 17 tests. The six-process five-minute single-primary soak is merged in PR #475.
+5. The inventory source-module and mutation-entry-point drift guard is added in PR #476.
+
+These increments establish the optional PostgreSQL single-owner implementation. They do not establish multi-replica/active-active support, and they do not make PostgreSQL, embedded SQLite, DuckDB, and filesystem/object-store writes one cross-resource transaction.
+
+## Remaining implementation and qualification gates
+
+1. **Embedded mutation-family boundary:** paired SQLite journal rotation/checkpoint, embedded backup/restore, and embedded runtime recovery remain separate from the PostgreSQL authority. Before multi-replica mode, either move each supported operation behind generation-bound PostgreSQL authoritative state/outbox semantics or reject it explicitly in the distributed profile. Add crash-point, stale-owner, recovery, and idempotency tests for each enabled operation.
+2. **Remote artifact destinations:** the current outbox qualification is for the local filesystem. Define and test generation-bound manifest/head semantics, retry, orphan handling, and stale-publisher rejection for any remote object store (including S3) that is advertised for the distributed profile; otherwise keep that destination unsupported in this topology.
+3. **External topology qualification:** run #451's two-runner cross-host partition, remote lease-renewal soak, and standby-promotion/old-primary-fencing workflow only against explicitly confirmed disposable PostgreSQL endpoints. Managed-service failover and physical fencing require evidence for each specifically supported service/topology.
+4. **Multiple-owner safety:** prove split-brain prevention and simultaneous distinct owner/replica behavior, including takeover and stale reconnect, under the exact supported network and database topology.
+5. **Exact deployment acceptance:** retain the topology/storage support matrix, PostgreSQL version/configuration, exact image digest, and acceptance evidence for each topology that will be advertised. Do not generalize one test topology to all managed PostgreSQL services.
+6. Keep the embedded DuckDB + SQLite default single-process and the optional PostgreSQL profile single-owner until every applicable implementation and qualification gate passes. Do not enable active/active from local-container or single-primary evidence alone.
 
 This inventory records the accepted architecture and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 is closed following acceptance of ADR 0026, the concrete source inventory, and executable stale-owner prototype evidence. #451 and #276 remain open for the outstanding topology and mutation-family gates.
 
