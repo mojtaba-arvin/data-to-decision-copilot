@@ -90,7 +90,7 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 
 ## Required next implementation increments
 
-1. Freeze this inventory against the exact release/source tree and add a test or static guard that catches new persistence entry points without an explicit classification.
+1. The source-module and mutation-entry-point drift guard is implemented in PR #476; keep it passing and extend its classification whenever a new storage module or mutation-named entry point is introduced.
 2. Implement the optional PostgreSQL authoritative schema/adapter and token-aware mutation transaction only after the port boundary is defined; the prototype in `scripts/postgres_fencing_prototype.py` is not a production adapter.
 3. Move Evidence, DecisionTrace, and Query History authoritative writes plus their checkpoints/retention state into the same PostgreSQL transaction as fence validation. Do not retain unfenced SQLite fallbacks in distributed mode.
 4. Represent rotation, backup, restore, and remote artifact publication with generation-bound authoritative manifests and a transactional outbox. Test each crash point, duplicate delivery, orphan, stale publisher, and manifest-head compare-and-swap.
@@ -98,7 +98,7 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 6. Add independent-process pause/resume, lock-holder handoff, connection loss, PostgreSQL restart/failover, network partition, process kill, tenant restore, and full-authority epoch-rotation tests.
 7. Keep embedded DuckDB + SQLite and the one-active-process-per-tenant-root rule unchanged until all distributed acceptance gates pass.
 
-This inventory now records the implemented architecture choice and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 may be closed only after the accepted ADR, concrete source inventory, and executable stale-owner prototype evidence are linked; #451 and #276 remain open for the outstanding topology and mutation-family gates.
+This inventory records the accepted architecture and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 is closed following acceptance of ADR 0026, the concrete source inventory, and executable stale-owner prototype evidence. #451 and #276 remain open for the outstanding topology and mutation-family gates.
 
 
 ## Source inventory guard
