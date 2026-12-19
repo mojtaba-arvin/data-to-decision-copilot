@@ -1,6 +1,6 @@
 # Concrete durable mutation-path inventory
 
-- Scope: protected-main implementation at `9a3066dac245bc72b66c57bbd6b21ff23bb0aea9` plus the opt-in PostgreSQL implementation merged through PR #470.
+- Scope: protected-main runtime implementation at `9720175fdd6d7801baaa1f64a233a436fbd3eb87`, including the opt-in PostgreSQL implementation merged through PRs #443–#475. The inventory guard itself is added separately by this change.
 - Related: #276, #393, #435, ADR 0026.
 - Status: dual-profile source inventory. The embedded profile remains locally coordinated; the optional PostgreSQL profile has commit-time relational fencing but is not multi-replica-qualified.
 - Safety boundary: the supported topology remains one active application process per tenant storage root.
@@ -28,7 +28,7 @@ This inventory distinguishes application-owned durable writes from user-owned ca
 
 ## Optional PostgreSQL-authoritative profile — implemented single-owner slice
 
-The following profile is implemented in `src/d2d/storage/postgres.py`, `postgres_adapters.py`, `postgres_outbox.py`, and `postgres_recovery.py`. It is opt-in and does not change the embedded default.
+The following profile is implemented in `src/d2d/storage/postgres.py`, `src/d2d/storage/postgres_adapters.py`, `src/d2d/storage/postgres_migration.py`, `src/d2d/storage/postgres_outbox.py`, and `src/d2d/storage/postgres_recovery.py`. It is opt-in and does not change the embedded default.
 
 | Mutation family | PostgreSQL implementation boundary | Qualification boundary |
 |---|---|---|
@@ -37,7 +37,8 @@ The following profile is implemented in `src/d2d/storage/postgres.py`, `postgres
 | DecisionTrace append | `append_decision_trace()`; fence validation and append/checkpoint state share one PostgreSQL transaction | Same single-primary boundary |
 | Query History append/prune | `append_query_history()`; fence validation, idempotency identity, insert, and configured retention prune share one PostgreSQL transaction | Same single-primary boundary |
 | Archive publication | `d2d_artifact_outbox` records immutable intent; filesystem publication is idempotent; authoritative head advance revalidates the fence and expected prior head | PostgreSQL and filesystem are not one atomic transaction; remote S3/object-store publication is not qualified |
-| Backup/recovery | PostgreSQL dump plus digest-verified immutable artifact bundle; restartable restore; authority epoch rotation under the fence row | Recovery of the PostgreSQL profile only; does not make the embedded SQLite/DuckDB bundle atomic |
+| Backup/recovery | PostgreSQL dump plus digest-verified immutable artifact bundle; restartable restore; authority epoch rotation under the fence row. Entry points include `create_postgres_recovery_bundle()` and `restore_postgres_recovery_bundle()` in `src/d2d/storage/postgres_recovery.py`. | Recovery of the PostgreSQL profile only; does not make the embedded SQLite/DuckDB bundle atomic |
+| SQLite-to-PostgreSQL migration | `migrate_sqlite_journals_to_postgres()` verifies immutable Evidence, DecisionTrace, and Query History snapshots, imports them through `PostgresFencedStore.import_journal_bundle()`, verifies destination journals, and records the source manifest. `verify_postgres_runtime_sources()` rejects local SQLite changes after import. | Offline migration only; source snapshots are not modified, and startup refuses an incomplete or changed source set. |
 | DuckDB source catalog | User-owned catalog remains read-only | No current runtime catalog-row mutation path exists |
 | Embedded SQLite rotation/backup/restore | Existing paired-journal and runtime recovery flows remain separate from the PostgreSQL adapters | Not converted to the PostgreSQL authority boundary; embedded mode remains single-process |
 
@@ -98,3 +99,43 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 7. Keep embedded DuckDB + SQLite and the one-active-process-per-tenant-root rule unchanged until all distributed acceptance gates pass.
 
 This inventory now records the implemented architecture choice and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 may be closed only after the accepted ADR, concrete source inventory, and executable stale-owner prototype evidence are linked; #451 and #276 remain open for the outstanding topology and mutation-family gates.
+
+
+## Source inventory guard
+
+The automated inventory guard enumerates every Python module in `src/d2d/storage/` (excluding only `__init__.py`) and requires each module path to appear in this document. It also parses top-level functions and class methods whose names identify durable mutation operations; every discovered entry point must be listed below. A new storage module or mutation-named entry point therefore fails the test until its persistence boundary and qualification limits are classified here.
+
+### Enumerated storage modules
+
+- `src/d2d/storage/postgres.py`
+- `src/d2d/storage/postgres_adapters.py`
+- `src/d2d/storage/postgres_migration.py`
+- `src/d2d/storage/postgres_outbox.py`
+- `src/d2d/storage/postgres_recovery.py`
+
+### Enumerated mutation entry points
+
+- `PostgresFencedStore.initialize_tenant()`
+- `PostgresFencedStore.initialize_or_acquire_fence()`
+- `PostgresFencedStore.acquire_fence()`
+- `PostgresFencedStore.renew_fence()`
+- `PostgresFencedStore.rotate_authority_epoch()`
+- `PostgresFencedStore.append_evidence()`
+- `PostgresFencedStore.append_decision_trace()`
+- `PostgresFencedStore.append_query_history()`
+- `PostgresFencedStore.stage_artifact_intent()`
+- `PostgresFencedStore.record_artifact_attempt()`
+- `PostgresFencedStore.fail_artifact_intent()`
+- `PostgresFencedStore.publish_artifact_head()`
+- `PostgresFencedStore.import_journal_bundle()`
+- `PostgresEvidenceStore.append()`
+- `PostgresDecisionTraceStore.append()`
+- `PostgresQueryHistoryStore.append()`
+- `FilesystemArtifactStore.stage()`
+- `FilesystemArtifactStore.publish()`
+- `FilesystemArtifactStore.cleanup_staged()`
+- `PostgresArtifactOutboxPublisher.publish_artifact()`
+- `PostgresArtifactOutboxPublisher.reconcile_pending()`
+- `create_postgres_recovery_bundle()`
+- `restore_postgres_recovery_bundle()`
+- `migrate_sqlite_journals_to_postgres()`
