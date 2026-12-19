@@ -1,6 +1,6 @@
 # Concrete durable mutation-path inventory
 
-- Scope: protected-main implementation at `9a3066dac245bc72b66c57bbd6b21ff23bb0aea9` plus the opt-in PostgreSQL implementation merged through PR #470.
+- Scope: protected-main runtime implementation at `9720175fdd6d7801baaa1f64a233a436fbd3eb87`, including the opt-in PostgreSQL implementation merged through PRs #443–#475. The inventory guard itself is added separately by this change.
 - Related: #276, #393, #435, ADR 0026.
 - Status: dual-profile source inventory. The embedded profile remains locally coordinated; the optional PostgreSQL profile has commit-time relational fencing but is not multi-replica-qualified.
 - Safety boundary: the supported topology remains one active application process per tenant storage root.
@@ -28,7 +28,7 @@ This inventory distinguishes application-owned durable writes from user-owned ca
 
 ## Optional PostgreSQL-authoritative profile — implemented single-owner slice
 
-The following profile is implemented in `src/d2d/storage/postgres.py`, `postgres_adapters.py`, `postgres_outbox.py`, and `postgres_recovery.py`. It is opt-in and does not change the embedded default.
+The following profile is implemented in `src/d2d/storage/postgres.py`, `src/d2d/storage/postgres_adapters.py`, `src/d2d/storage/postgres_migration.py`, `src/d2d/storage/postgres_outbox.py`, and `src/d2d/storage/postgres_recovery.py`. It is opt-in and does not change the embedded default.
 
 | Mutation family | PostgreSQL implementation boundary | Qualification boundary |
 |---|---|---|
@@ -37,7 +37,8 @@ The following profile is implemented in `src/d2d/storage/postgres.py`, `postgres
 | DecisionTrace append | `append_decision_trace()`; fence validation and append/checkpoint state share one PostgreSQL transaction | Same single-primary boundary |
 | Query History append/prune | `append_query_history()`; fence validation, idempotency identity, insert, and configured retention prune share one PostgreSQL transaction | Same single-primary boundary |
 | Archive publication | `d2d_artifact_outbox` records immutable intent; filesystem publication is idempotent; authoritative head advance revalidates the fence and expected prior head | PostgreSQL and filesystem are not one atomic transaction; remote S3/object-store publication is not qualified |
-| Backup/recovery | PostgreSQL dump plus digest-verified immutable artifact bundle; restartable restore; authority epoch rotation under the fence row | Recovery of the PostgreSQL profile only; does not make the embedded SQLite/DuckDB bundle atomic |
+| Backup/recovery | PostgreSQL dump plus digest-verified immutable artifact bundle; restartable restore; authority epoch rotation under the fence row. Entry points include `create_postgres_recovery_bundle()` and `restore_postgres_recovery_bundle()` in `src/d2d/storage/postgres_recovery.py`. | Recovery of the PostgreSQL profile only; does not make the embedded SQLite/DuckDB bundle atomic |
+| SQLite-to-PostgreSQL migration | `migrate_sqlite_journals_to_postgres()` verifies immutable Evidence, DecisionTrace, and Query History snapshots, imports them through `PostgresFencedStore.import_journal_bundle()`, verifies destination journals, and records the source manifest. `verify_postgres_runtime_sources()` rejects local SQLite changes after import. | Offline migration only; source snapshots are not modified, and startup refuses an incomplete or changed source set. |
 | DuckDB source catalog | User-owned catalog remains read-only | No current runtime catalog-row mutation path exists |
 | Embedded SQLite rotation/backup/restore | Existing paired-journal and runtime recovery flows remain separate from the PostgreSQL adapters | Not converted to the PostgreSQL authority boundary; embedded mode remains single-process |
 
@@ -87,14 +88,64 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 - DuckDB file locking during backup: establishes a quiescence check for the current process layout; it does not provide an owner-generation token.
 - Atomic filesystem rename/link and immutable S3 version IDs: protect publication integrity/identity, not the authority to publish after ownership loss.
 
-## Required next implementation increments
+## Completed implementation increments on protected main
 
-1. Freeze this inventory against the exact release/source tree and add a test or static guard that catches new persistence entry points without an explicit classification.
-2. Implement the optional PostgreSQL authoritative schema/adapter and token-aware mutation transaction only after the port boundary is defined; the prototype in `scripts/postgres_fencing_prototype.py` is not a production adapter.
-3. Move Evidence, DecisionTrace, and Query History authoritative writes plus their checkpoints/retention state into the same PostgreSQL transaction as fence validation. Do not retain unfenced SQLite fallbacks in distributed mode.
-4. Represent rotation, backup, restore, and remote artifact publication with generation-bound authoritative manifests and a transactional outbox. Test each crash point, duplicate delivery, orphan, stale publisher, and manifest-head compare-and-swap.
-5. Decide the DuckDB projection contract explicitly: user catalog remains read-only; any derived projection needs a watermark and a rebuild/reconciliation path.
-6. Add independent-process pause/resume, lock-holder handoff, connection loss, PostgreSQL restart/failover, network partition, process kill, tenant restore, and full-authority epoch-rotation tests.
-7. Keep embedded DuckDB + SQLite and the one-active-process-per-tenant-root rule unchanged until all distributed acceptance gates pass.
+1. The optional PostgreSQL authority schema and commit-time fenced Evidence, DecisionTrace, and Query History adapters are implemented and integrated behind the explicit PostgreSQL profile.
+2. The local-filesystem artifact outbox, idempotent publication, and fenced authoritative archive-head transition are implemented. PostgreSQL backup/recovery bundles, restartable restore, and authority-epoch rotation are implemented.
+3. The user-owned DuckDB catalog is confirmed read-only in the serving runtime. No application-owned catalog-row mutation path currently exists; a future derived projection must have an explicit watermark/rebuild contract.
+4. Independent-process stale-owner rejection, transaction serialization, restart/connection-loss behavior, ambiguous-commit idempotency, same-runner blackhole handling, and bounded multi-process Evidence writes are covered by merged PostgreSQL 17 tests. The six-process five-minute single-primary soak is merged in PR #475.
+5. The inventory source-module and mutation-entry-point drift guard is added in PR #476.
 
-This inventory now records the implemented architecture choice and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 may be closed only after the accepted ADR, concrete source inventory, and executable stale-owner prototype evidence are linked; #451 and #276 remain open for the outstanding topology and mutation-family gates.
+These increments establish the optional PostgreSQL single-owner implementation. They do not establish multi-replica/active-active support, and they do not make PostgreSQL, embedded SQLite, DuckDB, and filesystem/object-store writes one cross-resource transaction.
+
+## Remaining implementation and qualification gates
+
+1. **Embedded mutation-family boundary:** paired SQLite journal rotation/checkpoint, embedded backup/restore, and embedded runtime recovery remain separate from the PostgreSQL authority. Before multi-replica mode, either move each supported operation behind generation-bound PostgreSQL authoritative state/outbox semantics or reject it explicitly in the distributed profile. Add crash-point, stale-owner, recovery, and idempotency tests for each enabled operation.
+2. **Remote artifact destinations:** the current outbox qualification is for the local filesystem. Define and test generation-bound manifest/head semantics, retry, orphan handling, and stale-publisher rejection for any remote object store (including S3) that is advertised for the distributed profile; otherwise keep that destination unsupported in this topology.
+3. **External topology qualification:** run #451's two-runner cross-host partition, remote lease-renewal soak, and standby-promotion/old-primary-fencing workflow only against explicitly confirmed disposable PostgreSQL endpoints. Managed-service failover and physical fencing require evidence for each specifically supported service/topology.
+4. **Multiple-owner safety:** prove split-brain prevention and simultaneous distinct owner/replica behavior, including takeover and stale reconnect, under the exact supported network and database topology.
+5. **Exact deployment acceptance:** retain the topology/storage support matrix, PostgreSQL version/configuration, exact image digest, and acceptance evidence for each topology that will be advertised. Do not generalize one test topology to all managed PostgreSQL services.
+6. Keep the embedded DuckDB + SQLite default single-process and the optional PostgreSQL profile single-owner until every applicable implementation and qualification gate passes. Do not enable active/active from local-container or single-primary evidence alone.
+
+This inventory records the accepted architecture and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 is closed following acceptance of ADR 0026, the concrete source inventory, and executable stale-owner prototype evidence. #451 and #276 remain open for the outstanding topology and mutation-family gates.
+
+
+## Source inventory guard
+
+The automated inventory guard enumerates every Python module in `src/d2d/storage/` (excluding only `__init__.py`) and requires each module path to appear in this document. It also parses top-level functions and class methods whose names identify durable mutation operations; every discovered entry point must be listed below. A new storage module or mutation-named entry point therefore fails the test until its persistence boundary and qualification limits are classified here.
+
+### Enumerated storage modules
+
+- `src/d2d/storage/postgres.py`
+- `src/d2d/storage/postgres_adapters.py`
+- `src/d2d/storage/postgres_migration.py`
+- `src/d2d/storage/postgres_outbox.py`
+- `src/d2d/storage/postgres_recovery.py`
+
+### Enumerated mutation entry points
+
+- `create_postgres_storage_adapters()` — applies the PostgreSQL schema and acquires the initial tenant fence generation before exposing token-bound adapters; schema initialization and lease acquisition are distinct operations, and all subsequent durable adapter writes still validate the current token in their mutation transaction.
+- `PostgresFencedStore.initialize_tenant()`
+- `PostgresFencedStore.initialize_or_acquire_fence()`
+- `PostgresFencedStore.acquire_fence()`
+- `PostgresFencedStore.renew_fence()`
+- `PostgresFencedStore.rotate_authority_epoch()`
+- `PostgresFencedStore.append_evidence()`
+- `PostgresFencedStore.append_decision_trace()`
+- `PostgresFencedStore.append_query_history()`
+- `PostgresFencedStore.stage_artifact_intent()`
+- `PostgresFencedStore.record_artifact_attempt()`
+- `PostgresFencedStore.fail_artifact_intent()`
+- `PostgresFencedStore.publish_artifact_head()`
+- `PostgresFencedStore.import_journal_bundle()`
+- `PostgresEvidenceStore.append()`
+- `PostgresDecisionTraceStore.append()`
+- `PostgresQueryHistoryStore.append()`
+- `FilesystemArtifactStore.stage()`
+- `FilesystemArtifactStore.publish()`
+- `FilesystemArtifactStore.cleanup_staged()`
+- `PostgresArtifactOutboxPublisher.publish_artifact()`
+- `PostgresArtifactOutboxPublisher.reconcile_pending()`
+- `create_postgres_recovery_bundle()`
+- `restore_postgres_recovery_bundle()`
+- `migrate_sqlite_journals_to_postgres()`
