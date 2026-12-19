@@ -41,6 +41,10 @@ def _storage_modules() -> list[Path]:
     )
 
 
+def _is_mutation_entry_point(name: str) -> bool:
+    return name in MUTATION_NAMES or name.startswith(MUTATION_PREFIXES)
+
+
 def _mutation_entry_points(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     entries: set[str] = set()
@@ -48,17 +52,11 @@ def _mutation_entry_points(path: Path) -> set[str]:
         if isinstance(node, ast.ClassDef):
             for member in node.body:
                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
-                    (
-                    member.name in MUTATION_NAMES
-                    or member.name.startswith(MUTATION_PREFIXES)
-                )
+                    _is_mutation_entry_point(member.name)
                 ):
                     entries.add(f"{node.name}.{member.name}")
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
-            (
-                node.name in MUTATION_NAMES
-                or node.name.startswith(MUTATION_PREFIXES)
-            )
+            _is_mutation_entry_point(node.name)
         ):
             entries.add(node.name)
     return entries
