@@ -109,7 +109,17 @@ def _assert_old_primary_fenced() -> None:
         return
 
 
+def _require_disposable_ha_confirmation() -> None:
+    if os.environ.get("D2D_CONFIRM_DISPOSABLE_POSTGRES_HA") != "true":
+        raise SystemExit(
+            "Refusing destructive PostgreSQL HA qualification: set "
+            "D2D_CONFIRM_DISPOSABLE_POSTGRES_HA=true only for disposable "
+            "qualification infrastructure."
+        )
+
+
 def main() -> None:
+    _require_disposable_ha_confirmation()
     if not PRIMARY_DSN or not STANDBY_DSN:
         raise SystemExit(
             "Set D2D_TEST_POSTGRES_PRIMARY_DSN and D2D_TEST_POSTGRES_STANDBY_DSN"

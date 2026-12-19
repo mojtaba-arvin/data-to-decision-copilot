@@ -324,7 +324,17 @@ def _takeover_host() -> None:
     print("PASS: takeover host advanced generation and verified no stale mutation committed.")
 
 
+def _require_disposable_ha_confirmation() -> None:
+    if os.environ.get("D2D_CONFIRM_DISPOSABLE_POSTGRES_HA") != "true":
+        raise SystemExit(
+            "Refusing destructive PostgreSQL HA qualification: set "
+            "D2D_CONFIRM_DISPOSABLE_POSTGRES_HA=true only for disposable "
+            "qualification infrastructure."
+        )
+
+
 def main() -> None:
+    _require_disposable_ha_confirmation()
     if not DSN or not RUN_ID or ROLE not in {"owner", "takeover"}:
         raise SystemExit(
             "Set D2D_TEST_POSTGRES_DSN, D2D_HA_RUN_ID, and "
