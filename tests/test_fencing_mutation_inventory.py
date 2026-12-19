@@ -8,6 +8,7 @@ STORAGE_DIRECTORY = REPOSITORY_ROOT / "src" / "d2d" / "storage"
 INVENTORY_PATH = (
     REPOSITORY_ROOT / "docs" / "operations" / "fencing-mutation-path-inventory.md"
 )
+MUTATION_NAMES = ("append", "publish", "stage")
 MUTATION_PREFIXES = (
     "append_",
     "acquire_",
@@ -47,11 +48,17 @@ def _mutation_entry_points(path: Path) -> set[str]:
         if isinstance(node, ast.ClassDef):
             for member in node.body:
                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
-                    member.name.startswith(MUTATION_PREFIXES)
+                    (
+                    member.name in MUTATION_NAMES
+                    or member.name.startswith(MUTATION_PREFIXES)
+                )
                 ):
                     entries.add(f"{node.name}.{member.name}")
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
-            node.name.startswith(MUTATION_PREFIXES)
+            (
+                node.name in MUTATION_NAMES
+                or node.name.startswith(MUTATION_PREFIXES)
+            )
         ):
             entries.add(node.name)
     return entries
