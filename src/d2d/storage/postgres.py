@@ -1846,7 +1846,9 @@ class PostgresFencedStore:
                 str(intent[6]) != verified_evidence_sha256
                 or str(intent[7]) != verified_trace_sha256
             ):
-                raise ValueError("verified paired artifact digests do not match the reserved intent")
+                raise ValueError(
+                    "verified paired artifact digests do not match the reserved intent"
+                )
             if str(head[0]) != str(intent[1]) or head[1] != rotation_id:
                 raise ArtifactHeadConflictError("paired archive head changed before publication")
             cursor.execute(
