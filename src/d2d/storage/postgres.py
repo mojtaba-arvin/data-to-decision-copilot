@@ -1620,11 +1620,15 @@ class PostgresFencedStore:
     ) -> bool:
         """Reserve both journal artifacts and checkpoint boundaries in one fenced transaction."""
         _validate_artifact_identity(
-            rotation_id, expected_prior_head_sha256, evidence_artifact_sha256,
+            rotation_id,
+            expected_prior_head_sha256,
+            evidence_artifact_sha256,
             evidence_artifact_key,
         )
         _validate_artifact_identity(
-            rotation_id + "-trace", expected_prior_head_sha256, trace_artifact_sha256,
+            rotation_id + "-trace",
+            expected_prior_head_sha256,
+            trace_artifact_sha256,
             trace_artifact_key,
         )
         if (
@@ -1696,12 +1700,16 @@ class PostgresFencedStore:
                 evidence_target_checkpoint[0] == evidence_prior[0]
                 and evidence_target_checkpoint[1] != evidence_prior[1]
             ):
-                raise ArtifactHeadConflictError("Evidence rotation checkpoint regresses or conflicts")
+                raise ArtifactHeadConflictError(
+                "Evidence rotation checkpoint regresses or conflicts"
+            )
             if trace_target_checkpoint[0] < trace_prior[0] or (
                 trace_target_checkpoint[0] == trace_prior[0]
                 and trace_target_checkpoint[1] != trace_prior[1]
             ):
-                raise ArtifactHeadConflictError("DecisionTrace rotation checkpoint regresses or conflicts")
+                raise ArtifactHeadConflictError(
+                "DecisionTrace rotation checkpoint regresses or conflicts"
+            )
 
             cursor.execute(
                 """
@@ -1760,7 +1768,9 @@ class PostgresFencedStore:
                 (rotation_id, token.tenant_id, expected_prior_head_sha256),
             )
             if cursor.rowcount != 1:
-                raise ArtifactHeadConflictError("paired rotation reservation lost its compare-and-swap")
+                raise ArtifactHeadConflictError(
+                    "paired rotation reservation lost its compare-and-swap"
+                )
         return True
 
     def publish_paired_rotation_head(
@@ -1852,7 +1862,9 @@ class PostgresFencedStore:
                 ),
             )
             if cursor.rowcount != 1:
-                raise ArtifactHeadConflictError("paired archive head compare-and-swap failed")
+                raise ArtifactHeadConflictError(
+                    "paired archive head compare-and-swap failed"
+                )
             cursor.execute(
                 """
                 UPDATE d2d_paired_rotation_intents
