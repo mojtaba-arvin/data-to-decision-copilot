@@ -378,6 +378,60 @@ CREATE TABLE IF NOT EXISTS d2d_paired_rotation_heads (
     CHECK ((pending_rotation_id IS NULL) OR (last_rotation_id IS NULL OR pending_rotation_id <> last_rotation_id))
 );
 
+CREATE OR REPLACE FUNCTION d2d_reject_paired_rotation_intent_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'paired rotation intents are retained for reconciliation';
+    END IF;
+    IF NEW.rotation_id IS DISTINCT FROM OLD.rotation_id
+       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.authority_epoch IS DISTINCT FROM OLD.authority_epoch
+       OR NEW.generation IS DISTINCT FROM OLD.generation
+       OR NEW.owner_id IS DISTINCT FROM OLD.owner_id
+       OR NEW.expected_prior_head_sha256 IS DISTINCT FROM OLD.expected_prior_head_sha256
+       OR NEW.evidence_prior_sequence IS DISTINCT FROM OLD.evidence_prior_sequence
+       OR NEW.evidence_prior_sha256 IS DISTINCT FROM OLD.evidence_prior_sha256
+       OR NEW.trace_prior_sequence IS DISTINCT FROM OLD.trace_prior_sequence
+       OR NEW.trace_prior_sha256 IS DISTINCT FROM OLD.trace_prior_sha256
+       OR NEW.evidence_target_sequence IS DISTINCT FROM OLD.evidence_target_sequence
+       OR NEW.evidence_target_sha256 IS DISTINCT FROM OLD.evidence_target_sha256
+       OR NEW.trace_target_sequence IS DISTINCT FROM OLD.trace_target_sequence
+       OR NEW.trace_target_sha256 IS DISTINCT FROM OLD.trace_target_sha256
+       OR NEW.evidence_artifact_sha256 IS DISTINCT FROM OLD.evidence_artifact_sha256
+       OR NEW.evidence_artifact_key IS DISTINCT FROM OLD.evidence_artifact_key
+       OR NEW.trace_artifact_sha256 IS DISTINCT FROM OLD.trace_artifact_sha256
+       OR NEW.trace_artifact_key IS DISTINCT FROM OLD.trace_artifact_key
+       OR NEW.pair_manifest_sha256 IS DISTINCT FROM OLD.pair_manifest_sha256
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'paired rotation intent identity fields are immutable';
+    END IF;
+    IF OLD.status <> 'pending' AND (
+        NEW.status IS DISTINCT FROM OLD.status
+        OR NEW.attempt_count IS DISTINCT FROM OLD.attempt_count
+        OR NEW.last_error_code IS DISTINCT FROM OLD.last_error_code
+        OR NEW.updated_at IS DISTINCT FROM OLD.updated_at
+        OR NEW.published_at IS DISTINCT FROM OLD.published_at
+    ) THEN
+        RAISE EXCEPTION 'terminal paired rotation intents are immutable';
+    END IF;
+    IF NEW.attempt_count < OLD.attempt_count THEN
+        RAISE EXCEPTION 'paired rotation attempt_count cannot decrease';
+    END IF;
+    IF OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at THEN
+        RAISE EXCEPTION 'paired rotation published_at is immutable once set';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_paired_rotation_intent_immutable ON d2d_paired_rotation_intents;
+CREATE TRIGGER d2d_paired_rotation_intent_immutable
+BEFORE UPDATE OR DELETE ON d2d_paired_rotation_intents
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_paired_rotation_intent_mutation();
+
 INSERT INTO d2d_paired_rotation_heads (tenant_id)
 SELECT tenant_id FROM d2d_tenant_fence
 ON CONFLICT (tenant_id) DO NOTHING;
