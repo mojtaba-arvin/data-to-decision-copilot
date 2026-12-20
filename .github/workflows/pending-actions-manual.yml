@@ -49,7 +49,7 @@ jobs:
         run: |
           {
             printf '%s\n' '### Pending work index'
-            printf '%s\n' '- Storage: the open Issue labeled `bootstrap:state`'
+            printf '%s\n' "- Storage: the open Issue labeled \`bootstrap:state\`"
             printf '%s\n' "- Manual refresh request: $REQUEST_ID"
             printf '%s\n' '- The state Issue is machine-maintained and is not an event trigger.'
           } >> "$GITHUB_STEP_SUMMARY"

@@ -22,6 +22,7 @@ MAX_PAGES = 5
 MAX_BODY_BYTES = 60_000
 ISSUE_BRANCH = re.compile(r"(?:^|/)issue-([1-9][0-9]*)-")
 SCHEMA_VERSION = 2
+TRACKING_ONLY_MARKER = "<!-- bootstrap-tracking-only-coordinator:v1 -->"
 
 
 def canonical_issue_branch(issue_number: int) -> str:
@@ -166,13 +167,23 @@ def build_snapshot(
     if reference_time.tzinfo is None or reference_time.utcoffset() is None:
         raise SnapshotError("Snapshot generation time must include a timezone")
 
+    tracking_only_issue_numbers = {
+        issue.get("number") for issue in issues
+        if isinstance(issue.get("number"), int)
+        and TRACKING_ONLY_MARKER in (issue.get("body") or "")
+    }
     branch_by_issue: dict[int, list[dict[str, Any]]] = {}
+    unlinked_branches: list[dict[str, Any]] = []
     for ref in refs:
         branch = ref.get("name")
         match = ISSUE_BRANCH.search(branch) if isinstance(branch, str) else None
         oid = ((ref.get("target") or {}).get("oid"))
-        if match and isinstance(oid, str):
-            branch_by_issue.setdefault(int(match.group(1)), []).append({"name": branch, "sha": oid, "last_activity_at": (ref.get("target") or {}).get("committedDate")})
+        issue_number = int(match.group(1)) if match else None
+        branch_record = {"name": branch, "sha": oid, "last_activity_at": (ref.get("target") or {}).get("committedDate")}
+        if match and isinstance(oid, str) and issue_number in tracking_only_issue_numbers:
+            unlinked_branches.append(branch_record)
+        elif match and isinstance(oid, str):
+            branch_by_issue.setdefault(issue_number, []).append(branch_record)
 
     linked_by_issue: dict[int, list[int]] = {}
     normalized_prs = []
@@ -189,6 +200,8 @@ def build_snapshot(
         }
         branch_match = ISSUE_BRANCH.search(branch)
         branch_issue = int(branch_match.group(1)) if branch_match else None
+        if branch_issue in tracking_only_issue_numbers:
+            branch_issue = None
         linked = sorted(closing_links | ({branch_issue} if branch_issue is not None else set()))
         updated_at = pr.get("updatedAt")
         if not isinstance(updated_at, str):
@@ -304,6 +317,7 @@ def build_snapshot(
         "coverage": {key: coverage[key] for key in sorted(coverage)},
         "open_pull_requests": normalized_prs,
         "active_issues": active_issues,
+        "unlinked_branches": sorted(unlinked_branches, key=lambda item: item["name"]),
     }
 
 

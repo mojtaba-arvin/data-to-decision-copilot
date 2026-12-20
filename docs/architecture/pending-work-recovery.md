@@ -205,3 +205,8 @@ A repository with a valid schema-v2 manifest uses the updater, not first-time ad
 | Auto-merge setting read-back differs | Fail; do not report success |
 
 The implementation is accepted only when policy tests pass, workflow YAML parses, the snapshot generator's unit tests pass, the consumer manifest digests match all four managed artifacts, and the reviewed PR contains the complete change set.
+
+
+## Tracking-only coordinator Issues
+
+An Issue that coordinates child work without owning an execution branch may opt out of branch-name inference by including the exact body marker `<!-- bootstrap-tracking-only-coordinator:v1 -->`. The pending-work snapshot must not associate `issue-N-` branch refs or PR head names with that Issue solely by naming convention. Matching refs remain visible in the snapshot's `unlinked_branches` collection. Explicit GitHub PR closing-issue references remain authoritative and are never suppressed by this marker. Ordinary implementation Issues retain the existing branch-name matching behavior. The marker is an opt-out from heuristic ownership, not a deletion authorization or a change to Gateway branch-deletion checks.

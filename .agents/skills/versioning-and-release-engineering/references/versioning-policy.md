@@ -1,6 +1,6 @@
 # Component versioning and compatibility policy
 
-**Policy version:** 1.0.0  
+**Policy version:** 1.0.0
 
 Current release facts belong in dated release notes, the immutable GitHub Release, and the machine-readable component matrix; this policy defines version and compatibility semantics rather than duplicating a moving release record.
 
