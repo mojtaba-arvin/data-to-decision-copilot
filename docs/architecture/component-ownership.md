@@ -27,7 +27,7 @@ The Gateway Skill lock resolves its source repository through `.github/agent-gat
 1. Select an immutable Bootstrap source commit.
 2. The owner or authorized agent invokes the configured Gateway's `template_update_preview` and, after a READY result, `template_update_apply` as specified in [template maintenance](template-maintenance.md). The destination's `template-update.yml` is a read-only deprecation shim and does not invoke the updater.
 3. The updater considers only paths whose destination manifest owner is `bootstrap-managed`.
-4. It preserves repository-owned, owner-managed, and externally managed component paths byte-for-byte; local drift on a Bootstrap-managed path remains a blocking conflict.
+4. It preserves repository-owned, owner-managed, and externally managed component paths byte-for-byte. Drift on a Bootstrap-managed path remains blocking unless that destination manifest entry declares a supported, versioned reconciliation rule with a SHA-256-verified base in the exact pinned Bootstrap source commit; only disjoint edits may merge, and overlapping edits remain blocking.
 5. It creates a normal destination PR. The updater itself does not merge or enable per-PR Auto-merge and never writes the default branch. After exact PR read-back, the invoking agent may separately enable Auto-merge under the shared policy.
 
 ### Gateway Skill update

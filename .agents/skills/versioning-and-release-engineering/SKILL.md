@@ -145,6 +145,8 @@ GitHub Repository Bootstrap is distributed as source: its version tag and GitHub
 
 Use the repository's documented, authorized release workflow or Gateway operation. Do not invent a parallel publisher or bypass repository governance.
 
+For GitHub Repository Bootstrap, the normal publication path is one Gateway GH-008 `rest.releases.publish_from_workflow` request after the release PR is merged. That one request creates/verifies the immutable tag, waits for the exact tag-bound `.github/workflows/release-distribution.yml` run, verifies the `bootstrap-VERSION-distribution` artifact, uploads and checksums all assets, and publishes/read-backs the Release. Gateway derives the idempotency key. Do not split this into separate tag, workflow-dispatch, draft-release, or per-asset requests. Reuse the same Gateway request identity for a safe retry.
+
 For each required destination:
 1. publish from the immutable release commit/tag, not a moving branch;
 2. for a GitHub Release, set `name` exactly equal to `tag_name` (no product-name prefix, suffix, or decoration); validate the intended JSON payload with `make release-metadata-validate RELEASE_JSON=/path/to/release.json` before the publication operation;

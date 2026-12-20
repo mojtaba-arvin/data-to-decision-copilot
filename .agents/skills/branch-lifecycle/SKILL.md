@@ -27,7 +27,7 @@ Do not load merely to rename a branch or inspect one known ref when no lifecycle
 ## Required inputs and inventory
 ## Atomic Issue work claims
 
-For new Issue-backed execution, use exactly `work/issue-N-execution`; this stable ref is derived only from the Issue number, not title, agent, or session. Check the exact ref and open PR head/base before creating anything. GitHub's create-ref operation is the atomic claim: only one concurrent create can succeed. If creation loses with an already-exists/conflict response, resolve the exact ref again and reuse it; never overwrite the ref or choose a different branch name. Before PR creation, query the exact head/base pair; on a conflict, read back and reuse one matching open PR, and stop if the result is missing, multiple, or ambiguous. Existing legacy `issue-N-` branches remain eligible for reuse, but multiple matching branches/PRs are ambiguous. A stale or orphaned record is not deletion authorization.
+For new Issue-backed execution, claim exactly one deterministic Issue-linked ref using the target repository's own branch-naming policy. Before choosing its name, inspect the target's `AGENTS.md`, branch-naming policy, contribution rules, and any executable branch-name validator. The target's explicit policy and executable validator are hard constraints and take precedence over every example or fallback in this Skill. `work/issue-N-execution` is canonical for this Bootstrap repository only, and for consumers only when they explicitly adopt that pattern; it is not a universal consumer branch name. If a target requires a pattern such as `<type>/issue-N-<slug>`, use the exact accepted form. Never weaken or bypass the target validator, create a second ref to evade a conflict, or guess a branch name. Check the exact ref and open PR head/base before creating anything. GitHub's create-ref operation is the atomic claim: only one concurrent create can succeed. If creation loses with an already-exists/conflict response, resolve the exact ref again and reuse it; never overwrite the ref or choose a different branch name. Before PR creation, query the exact head/base pair; on a conflict, read back and reuse one matching open PR, and stop if the result is missing, multiple, or ambiguous. Existing legacy `issue-N-` branches remain eligible for reuse, but multiple matching branches/PRs are ambiguous. A stale or orphaned record is not deletion authorization.
 
 
 1. Read repository metadata, visibility, relevant instructions, and the exact default-branch SHA.
@@ -244,3 +244,22 @@ Check agent-customizations/skills/branch-lifecycle.md; if present, load it under
 ### Machine-maintained pending-work indexes
 
 Do not close or edit the Bootstrap pending-work index merely to unblock branch deletion. The pinned Gateway GH-005 executor ignores an open Issue only when it is authored by `github-actions[bot]` and carries the exact `bootstrap:state` or `gateway:state` label. The excluded count is recorded as sanitized preflight evidence. Human-authored Issues and bot Issues without those exact labels remain blockers and must be resolved normally. See the [Gateway GH-005 state-index policy](https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/docs/security/gh005-batch-authorization.md#machine-maintained-state-indexes).
+
+
+## Owner standing authorization and no-prompt continuation
+
+For repositories covered by the configured Gateway `owner-branch-lifecycle-authorization:v1`, do not ask for per-branch delete approval, batch authorization, repeated non-atomic-risk acknowledgement, or confirmation to continue routine branch lifecycle work. Gateway creates any internal GH-005 authorization records and binds them to exact live refs/SHAs. The authorization is scoped by Gateway to the authenticated owner and exact target repository owner; Bootstrap adoption alone does not grant coverage.
+
+Continue autonomously: merge wanted work through reviewed PRs after required checks; repair conflicts and failing CI; close superseded PRs; and request guarded deletion for terminal refs with no active dependency. Port useful unique changes before cleanup. Never silently discard ambiguous content. A failed preflight blocks only that branch action; continue all independent branches, PRs, and roadmap tasks. Default/protected refs, required checks/reviews, privacy boundaries, exact-SHA revalidation, and repository-local stronger controls remain mandatory. The GH-005 race is acknowledged once at policy enrollment and remains non-atomic.
+
+If policy coverage is absent or revoked, continue non-destructive work and record the precise missing capability; do not prompt for an acknowledgement that should be centrally managed.
+
+## Gateway request immutability and replacement
+
+A Gateway request Issue is an immutable transport envelope once it has been admitted. A Preview run, queue marker, admission record, or any result that records the request digest means the request identity is fixed.
+
+- Before submission, validate the complete heads/... ref, exact branch name, full 40-character expected SHA, exact default-branch SHA, disposition, and disposition-specific lifecycle evidence. The lifecycle_evidence text must literally contain the branch name and expected SHA; generic statements are insufficient.
+- After admission, never edit the Issue body, request ID, target, or params and never reuse the Issue to replace a request. A changed body produces an identity/digest mismatch; /gateway retry is not a repair for an immutable admission mismatch.
+- To correct an admitted request, create a new Gateway Request Issue with a new unique request_id and corrected complete evidence. Link the replacement from the old Issue, then close the superseded Issue with the appropriate reason.
+- Correct an Issue in place only when Gateway evidence explicitly confirms that no immutable admission record was created and the request remains pre-admission. If uncertain, fail closed and create a replacement Issue.
+- Before resubmitting a deletion, resolve the exact target ref. If it is already absent, do not recreate it or dispatch another delete; record the read-back and close the stale request.

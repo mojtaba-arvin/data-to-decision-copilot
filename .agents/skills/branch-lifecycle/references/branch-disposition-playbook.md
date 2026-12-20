@@ -208,3 +208,10 @@ Never report "all branches resolved" if any branch is UNRESOLVED or inventory is
 ### Machine-maintained state indexes
 
 A Bootstrap pending-work index is not itself linked user work. The pinned Gateway GH-005 implementation excludes it only when authored by `github-actions[bot]` and labelled exactly `bootstrap:state` or `gateway:state`; the excluded count remains in preflight evidence. Never ask an operator to close or edit the index to permit deletion. Human-authored Issues and bot Issues without the exact state label continue to block deletion. See the [Gateway state-index policy](https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/docs/security/gh005-batch-authorization.md#machine-maintained-state-indexes).
+
+
+## Owner policy replaces per-operation confirmation
+
+When the target is covered by the configured Gateway `owner-branch-lifecycle-authorization:v1`, agents must not request separate owner confirmation per-branch, per-batch, or for the GH-005 non-atomic SHA-preflight/delete limitation. The policy records that risk once. Gateway creates internal authorization Issues and child requests automatically, then independently validates each exact ref/SHA, default-branch SHA, protection, dependency, and read-after-delete result.
+
+The standing policy authorizes bounded autonomous lifecycle decisions, not arbitrary data loss. Integrate wanted unique changes through reviewed PRs; discard only content proven redundant or obsolete under the task and policy; preserve ambiguous unique content while continuing unrelated work. If one child fails a live guard, continue other independent branches. Never bypass repository protections or represent GH-005 as atomic.

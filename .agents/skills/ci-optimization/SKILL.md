@@ -64,6 +64,22 @@ Keep the following invariants:
 
 Treat each expensive build output as a distinct lifecycle: identify its complete transitive byte-affecting input closure, build once, publish only through the protected path, and pass immutable artifact identity (digest/SHA) to downstream validation. Separate baked inputs from runtime-fetched inputs; do not rebuild an image for a runtime-only change when a bounded preflight against the correct immutable image proves the needed behavior. Keep unrelated/docs/workflow-only changes out of publication unless they affect artifact bytes or the producer contract. Never consume a mutable tag as the identity under test.
 
+### Event-driven merge gates (avoid runner-holding waits)
+
+When CI completion should trigger PR merge evaluation, use a completion-driven design rather than starting a runner that polls for other workflows.
+
+1. Trigger the evaluator with `workflow_run` for the exact required workflow names and `types: [completed]`; match workflow `name:` values, not filenames.
+2. Treat each completion as a wake-up signal. Inspect all applicable runs for the same repository, PR number, head SHA, base SHA, and expected event. Results for another PR, SHA, base, or event are irrelevant.
+3. If another required workflow is missing or pending, exit promptly. Its later completion triggers a fresh evaluation. Failed, cancelled, skipped, or missing checks are never success.
+4. Immediately before merge, re-resolve and revalidate the PR's open/not-draft state, repository and actor admission, exact head/base, required checks, dependencies, and mergeability. Invoke the repository's canonical fail-closed merge procedure; do not duplicate or weaken its policy in workflow YAML.
+5. The canonical procedure must be idempotent for duplicate/out-of-order events and serialize or atomically guard by exact PR/head/base identity. A unique `github.run_id` identifies one run but does not serialize different workflow-run events for the same PR. Do not rely on it as a cross-run lock.
+6. Make post-merge guards compatible with the new event: correlate the successful authorized-merge workflow run to the merged PR using exact head branch and SHA, verify the squash/linear merge commit and its ancestry on the default branch, and reject unmatched or stale runs.
+7. Do not use polling loops, sleep/retry runner waits, direct default-branch pushes, raw merge API fallbacks, or protection bypasses to escape a broken gate.
+
+Regression coverage must include out-of-order and duplicate completions; missing, pending, failed, cancelled, and skipped checks; docs-only and code changes; stale head/base; unrelated PRs/events; already-merged idempotency; and exact post-merge PR/SHA/ancestry resolution. Verify actual `workflow_run` startup and terminal conclusion after the change reaches the default branch. PR CI success alone does not prove that the merge gate starts.
+
+If a workflow-run gate fails before creating jobs, inspect the event, workflow syntax, concurrency expression, permissions, and repository policy as a separate startup failure. Do not call it runner starvation or change an expression based only on a hypothesis. Keep the PR and Issue open until a fresh authorized gate run proves the repaired path.
+
 ### 4. Optimize layer 2 — language and build systems
 
 Load [language and build adapters](references/language-build-adapters.md) only after inspecting the target's actual languages, package managers, toolchains, workspace structure, and dependency graph. Select only applicable adapter sections.
@@ -121,4 +137,17 @@ Before target-specific implementation, check for `agent-customizations/skills/ci
 - [Layer-2 language and build adapters](references/language-build-adapters.md)
 - [Cache security and correctness](references/cache-security-and-correctness.md)
 - [Actionlint concurrency-queue compatibility](references/actionlint-concurrency-queue.md)
+- Event-driven merge-gate design is specified in the workflow scheduling section above.
 - [Evidence-backed learning log](references/learning-log.md)
+
+### Bootstrap-managed closed-PR run cleanup
+
+Existing-repository adoption installs `.github/workflows/bootstrap-cancel-closed-pr-runs.yml` as a Bootstrap-managed capability. It runs only when a pull request closes and cancels queued/running `pull_request` workflow runs whose GitHub run metadata explicitly associates them with that exact PR number. It paginates the run list, excludes its own run, and does not cancel runs for other PRs or non-PR events.
+
+This cleanup is a safety net, not a substitute for workflow-level concurrency. During repository-specific optimization:
+- Give each idempotent PR validation workflow a stable concurrency group keyed to the PR number (or exact logical work identity when independently verified) and enable cancellation of superseded runs.
+- Keep independent PRs in independent groups; never use one global group that serializes or cancels unrelated PRs.
+- Remove redundant feature-branch `push` validation only when the PR path remains authoritative and required checks still run for every relevant change.
+- Separate fast policy/unit validation from expensive integration/E2E validation. Route the expensive job only for source/configuration paths that can affect it; documentation-only changes must not launch unrelated integration environments.
+- Keep unknown, mixed, renamed, deleted, or unclassified changes on a conservative validation path. Do not trade away required checks to reduce run counts.
+- Verify the exact required check names and the candidate SHA after changing triggers or job conditions.
