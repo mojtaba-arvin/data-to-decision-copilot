@@ -220,7 +220,11 @@ def test_paired_journal_checkpoints_are_read_under_one_fenced_snapshot(
 
     with _connect() as connection:
         connection.execute(
-            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            """
+            UPDATE d2d_tenant_fence
+            SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+            WHERE tenant_id = %s
+            """,
             (token.tenant_id,),
         )
 
