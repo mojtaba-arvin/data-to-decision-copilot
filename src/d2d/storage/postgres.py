@@ -729,7 +729,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2, 3, 4, 5]:
+                if versions != [1, 2, 3, 4, 5, 6]:
                     raise RuntimeError("recovery requires the current PostgreSQL schema")
 
                 cursor.execute(
