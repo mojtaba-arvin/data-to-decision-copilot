@@ -107,6 +107,10 @@ These increments establish the optional PostgreSQL single-owner implementation. 
 5. **Exact deployment acceptance:** retain the topology/storage support matrix, PostgreSQL version/configuration, exact image digest, and acceptance evidence for each topology that will be advertised. Do not generalize one test topology to all managed PostgreSQL services.
 6. Keep the embedded DuckDB + SQLite default single-process and the optional PostgreSQL profile single-owner until every applicable implementation and qualification gate passes. Do not enable active/active from local-container or single-primary evidence alone.
 
+## Next repository-owned implementation slice
+
+Issue [#479](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/479) isolates the first remaining software-only mutation-family increment: PostgreSQL-authoritative paired Evidence/DecisionTrace rotation, checkpoint transition, and outbox reconciliation. It is intentionally separate from #451's external two-host/standby qualification and does not require live AWS, paid services, customer data, or operator credentials. The embedded DuckDB + SQLite profile remains unchanged and single-process; the PostgreSQL profile remains single-owner until every #276 implementation and topology gate is complete.
+
 This inventory records the accepted architecture and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 is closed following acceptance of ADR 0026, the concrete source inventory, and executable stale-owner prototype evidence. #451 and #276 remain open for the outstanding topology and mutation-family gates.
 
 
