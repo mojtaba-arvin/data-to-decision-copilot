@@ -204,6 +204,34 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
 
 
 
+def test_paired_journal_checkpoints_are_read_under_one_fenced_snapshot(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+
+    assert store.read_paired_journal_checkpoints(token) == {
+        "decision_trace": (0, GENESIS),
+        "evidence": (0, GENESIS),
+    }
+
+    with _connect() as connection:
+        connection.execute(
+            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            (token.tenant_id,),
+        )
+
+    replacement = store.acquire_fence(
+        tenant_id=token.tenant_id, owner_id=uuid4(), lease_seconds=60
+    )
+    with pytest.raises(StaleOwnerError):
+        store.read_paired_journal_checkpoints(token)
+    assert store.read_paired_journal_checkpoints(replacement) == {
+        "decision_trace": (0, GENESIS),
+        "evidence": (0, GENESIS),
+    }
+
+
+
 def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
     store_and_token: StoreFixture, tmp_path: Path
 ) -> None:
