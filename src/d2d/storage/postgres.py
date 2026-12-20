@@ -101,6 +101,35 @@ class PostgresArchiveHead:
     pending_event_id: str | None
     pending_artifact_sha256: str | None
 
+@dataclass(frozen=True, slots=True)
+class PostgresPairedRotationHead:
+    tenant_id: str
+    paired_head_sha256: str
+    evidence_checkpoint: tuple[int, str]
+    trace_checkpoint: tuple[int, str]
+    last_rotation_id: str | None
+    pending_rotation_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PostgresPairedRotationIntent:
+    rotation_id: str
+    tenant_id: str
+    authority_epoch: UUID
+    generation: int
+    owner_id: UUID
+    expected_prior_head_sha256: str
+    evidence_prior_checkpoint: tuple[int, str]
+    trace_prior_checkpoint: tuple[int, str]
+    evidence_target_checkpoint: tuple[int, str]
+    trace_target_checkpoint: tuple[int, str]
+    evidence_artifact_sha256: str
+    evidence_artifact_key: str
+    trace_artifact_sha256: str
+    trace_artifact_key: str
+    pair_manifest_sha256: str
+    status: str
+
 
 _ARTIFACT_FAILURE_CODES = frozenset(
     {
@@ -226,7 +255,7 @@ class PostgresFencedStore:
                     "SELECT version FROM d2d_schema_migrations ORDER BY version"
                 )
                 versions = [int(row[0]) for row in cursor.fetchall()]
-                if versions != [1, 2, 3, 4, 5]:
+                if versions != [1, 2, 3, 4, 5, 6]:
                     raise RuntimeError(
                         f"unsupported PostgreSQL storage schema versions: {versions}"
                     )
@@ -410,6 +439,10 @@ class PostgresFencedStore:
                 """,
                 (tenant_id, stream, GENESIS),
             )
+        cursor.execute(
+            "INSERT INTO d2d_paired_rotation_heads (tenant_id) VALUES (%s) ON CONFLICT (tenant_id) DO NOTHING",
+            (tenant_id,),
+        )
 
     def initialize_tenant(
         self,
@@ -1542,6 +1575,297 @@ class PostgresFencedStore:
         if set(checkpoints) != {"evidence", "decision_trace"}:
             raise RuntimeError("both authoritative journal checkpoints are required")
         return checkpoints
+
+    def get_paired_rotation_head(
+        self, token: FencingToken
+    ) -> PostgresPairedRotationHead:
+        """Read the last published paired-rotation checkpoint and pending reservation."""
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT tenant_id, paired_head_sha256,
+                       evidence_checkpoint_sequence, evidence_checkpoint_sha256,
+                       trace_checkpoint_sequence, trace_checkpoint_sha256,
+                       last_rotation_id, pending_rotation_id
+                FROM d2d_paired_rotation_heads
+                WHERE tenant_id = %s
+                """,
+                (token.tenant_id,),
+            )
+            row = cursor.fetchone()
+        if row is None:
+            raise RuntimeError("PostgreSQL paired-rotation head is not initialized")
+        return PostgresPairedRotationHead(
+            tenant_id=str(row[0]),
+            paired_head_sha256=str(row[1]),
+            evidence_checkpoint=(int(row[2]), str(row[3])),
+            trace_checkpoint=(int(row[4]), str(row[5])),
+            last_rotation_id=None if row[6] is None else str(row[6]),
+            pending_rotation_id=None if row[7] is None else str(row[7]),
+        )
+
+    def stage_paired_rotation_intent(
+        self,
+        token: FencingToken,
+        *,
+        rotation_id: str,
+        expected_prior_head_sha256: str,
+        evidence_target_checkpoint: tuple[int, str],
+        trace_target_checkpoint: tuple[int, str],
+        evidence_artifact_sha256: str,
+        evidence_artifact_key: str,
+        trace_artifact_sha256: str,
+        trace_artifact_key: str,
+        pair_manifest_sha256: str,
+    ) -> bool:
+        """Reserve both journal artifacts and checkpoint boundaries in one fenced transaction."""
+        _validate_artifact_identity(
+            rotation_id, expected_prior_head_sha256, evidence_artifact_sha256,
+            evidence_artifact_key,
+        )
+        _validate_artifact_identity(
+            rotation_id + "-trace", expected_prior_head_sha256, trace_artifact_sha256,
+            trace_artifact_key,
+        )
+        if (
+            len(pair_manifest_sha256) != 64
+            or any(character not in "0123456789abcdef" for character in pair_manifest_sha256)
+            or evidence_artifact_key == trace_artifact_key
+        ):
+            raise ValueError("paired rotation manifest digest or artifact identity is invalid")
+        for sequence, digest in (evidence_target_checkpoint, trace_target_checkpoint):
+            if sequence < 0 or len(digest) != 64 or any(
+                character not in "0123456789abcdef" for character in digest
+            ):
+                raise ValueError("paired rotation checkpoint is invalid")
+
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT tenant_id, authority_epoch, expected_prior_head_sha256,
+                       evidence_target_sequence, evidence_target_sha256,
+                       trace_target_sequence, trace_target_sha256,
+                       evidence_artifact_sha256, evidence_artifact_key,
+                       trace_artifact_sha256, trace_artifact_key,
+                       pair_manifest_sha256, status
+                FROM d2d_paired_rotation_intents
+                WHERE rotation_id = %s
+                FOR UPDATE
+                """,
+                (rotation_id,),
+            )
+            existing = cursor.fetchone()
+            if existing is not None:
+                same_identity = (
+                    str(existing[0]) == token.tenant_id
+                    and existing[1] == token.authority_epoch
+                    and str(existing[2]) == expected_prior_head_sha256
+                    and (int(existing[3]), str(existing[4])) == evidence_target_checkpoint
+                    and (int(existing[5]), str(existing[6])) == trace_target_checkpoint
+                    and str(existing[7]) == evidence_artifact_sha256
+                    and str(existing[8]) == evidence_artifact_key
+                    and str(existing[9]) == trace_artifact_sha256
+                    and str(existing[10]) == trace_artifact_key
+                    and str(existing[11]) == pair_manifest_sha256
+                )
+                if same_identity and str(existing[12]) in {"pending", "published"}:
+                    return False
+                raise ValueError("rotation_id is already bound to different or terminal content")
+
+            cursor.execute(
+                """
+                SELECT paired_head_sha256, evidence_checkpoint_sequence,
+                       evidence_checkpoint_sha256, trace_checkpoint_sequence,
+                       trace_checkpoint_sha256, pending_rotation_id
+                FROM d2d_paired_rotation_heads
+                WHERE tenant_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id,),
+            )
+            head = cursor.fetchone()
+            if head is None:
+                raise RuntimeError("PostgreSQL paired-rotation head is not initialized")
+            if head[5] is not None:
+                raise ArtifactHeadConflictError("another paired rotation is pending")
+            if str(head[0]) != expected_prior_head_sha256:
+                raise ArtifactHeadConflictError("expected prior paired head does not match")
+            evidence_prior = (int(head[1]), str(head[2]))
+            trace_prior = (int(head[3]), str(head[4]))
+            if evidence_target_checkpoint[0] < evidence_prior[0] or (
+                evidence_target_checkpoint[0] == evidence_prior[0]
+                and evidence_target_checkpoint[1] != evidence_prior[1]
+            ):
+                raise ArtifactHeadConflictError("Evidence rotation checkpoint regresses or conflicts")
+            if trace_target_checkpoint[0] < trace_prior[0] or (
+                trace_target_checkpoint[0] == trace_prior[0]
+                and trace_target_checkpoint[1] != trace_prior[1]
+            ):
+                raise ArtifactHeadConflictError("DecisionTrace rotation checkpoint regresses or conflicts")
+
+            cursor.execute(
+                """
+                SELECT stream_name, checkpoint_sequence, checkpoint_sha256
+                FROM d2d_journal_checkpoints
+                WHERE tenant_id = %s
+                  AND stream_name IN ('evidence', 'decision_trace')
+                ORDER BY stream_name
+                """,
+                (token.tenant_id,),
+            )
+            current = {
+                str(row[0]): (int(row[1]), str(row[2])) for row in cursor.fetchall()
+            }
+            if current.get("evidence") != evidence_target_checkpoint or current.get(
+                "decision_trace"
+            ) != trace_target_checkpoint:
+                raise ArtifactHeadConflictError(
+                    "paired rotation snapshot does not match the current fenced journal checkpoints"
+                )
+
+            cursor.execute(
+                """
+                INSERT INTO d2d_paired_rotation_intents (
+                    rotation_id, tenant_id, authority_epoch, generation, owner_id,
+                    expected_prior_head_sha256,
+                    evidence_prior_sequence, evidence_prior_sha256,
+                    trace_prior_sequence, trace_prior_sha256,
+                    evidence_target_sequence, evidence_target_sha256,
+                    trace_target_sequence, trace_target_sha256,
+                    evidence_artifact_sha256, evidence_artifact_key,
+                    trace_artifact_sha256, trace_artifact_key,
+                    pair_manifest_sha256, status
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending'
+                )
+                """,
+                (
+                    rotation_id, token.tenant_id, token.authority_epoch,
+                    token.generation, token.owner_id, expected_prior_head_sha256,
+                    evidence_prior[0], evidence_prior[1], trace_prior[0], trace_prior[1],
+                    evidence_target_checkpoint[0], evidence_target_checkpoint[1],
+                    trace_target_checkpoint[0], trace_target_checkpoint[1],
+                    evidence_artifact_sha256, evidence_artifact_key,
+                    trace_artifact_sha256, trace_artifact_key, pair_manifest_sha256,
+                ),
+            )
+            cursor.execute(
+                """
+                UPDATE d2d_paired_rotation_heads
+                SET pending_rotation_id = %s, updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND paired_head_sha256 = %s
+                  AND pending_rotation_id IS NULL
+                """,
+                (rotation_id, token.tenant_id, expected_prior_head_sha256),
+            )
+            if cursor.rowcount != 1:
+                raise ArtifactHeadConflictError("paired rotation reservation lost its compare-and-swap")
+        return True
+
+    def publish_paired_rotation_head(
+        self,
+        token: FencingToken,
+        *,
+        rotation_id: str,
+        verified_evidence_sha256: str,
+        verified_trace_sha256: str,
+    ) -> bool:
+        """Atomically publish both verified artifacts and advance both archive checkpoints."""
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT authority_epoch, expected_prior_head_sha256,
+                       evidence_target_sequence, evidence_target_sha256,
+                       trace_target_sequence, trace_target_sha256,
+                       evidence_artifact_sha256, trace_artifact_sha256,
+                       pair_manifest_sha256, status
+                FROM d2d_paired_rotation_intents
+                WHERE tenant_id = %s AND rotation_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id, rotation_id),
+            )
+            intent = cursor.fetchone()
+            if intent is None:
+                raise KeyError("paired rotation intent does not exist")
+            cursor.execute(
+                """
+                SELECT paired_head_sha256, pending_rotation_id, last_rotation_id
+                FROM d2d_paired_rotation_heads
+                WHERE tenant_id = %s
+                FOR UPDATE
+                """,
+                (token.tenant_id,),
+            )
+            head = cursor.fetchone()
+            if head is None:
+                raise RuntimeError("PostgreSQL paired-rotation head is not initialized")
+            if str(intent[9]) == "published":
+                if head[2] == rotation_id and str(head[0]) == str(intent[8]):
+                    return False
+                raise RuntimeError("published paired rotation disagrees with authoritative head")
+            if str(intent[9]) != "pending":
+                return False
+            if intent[0] != token.authority_epoch:
+                cursor.execute(
+                    """
+                    UPDATE d2d_paired_rotation_intents
+                    SET status = 'superseded', attempt_count = attempt_count + 1,
+                        last_error_code = 'stale_authority', updated_at = clock_timestamp()
+                    WHERE tenant_id = %s AND rotation_id = %s AND status = 'pending'
+                    """,
+                    (token.tenant_id, rotation_id),
+                )
+                if head[1] == rotation_id:
+                    cursor.execute(
+                        """
+                        UPDATE d2d_paired_rotation_heads
+                        SET pending_rotation_id = NULL, updated_at = clock_timestamp()
+                        WHERE tenant_id = %s AND pending_rotation_id = %s
+                        """,
+                        (token.tenant_id, rotation_id),
+                    )
+                return False
+            if (
+                str(intent[6]) != verified_evidence_sha256
+                or str(intent[7]) != verified_trace_sha256
+            ):
+                raise ValueError("verified paired artifact digests do not match the reserved intent")
+            if str(head[0]) != str(intent[1]) or head[1] != rotation_id:
+                raise ArtifactHeadConflictError("paired archive head changed before publication")
+            cursor.execute(
+                """
+                UPDATE d2d_paired_rotation_heads
+                SET paired_head_sha256 = %s,
+                    evidence_checkpoint_sequence = %s,
+                    evidence_checkpoint_sha256 = %s,
+                    trace_checkpoint_sequence = %s,
+                    trace_checkpoint_sha256 = %s,
+                    last_rotation_id = %s, pending_rotation_id = NULL,
+                    updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND pending_rotation_id = %s
+                """,
+                (
+                    intent[8], intent[2], intent[3], intent[4], intent[5],
+                    rotation_id, token.tenant_id, rotation_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise ArtifactHeadConflictError("paired archive head compare-and-swap failed")
+            cursor.execute(
+                """
+                UPDATE d2d_paired_rotation_intents
+                SET status = 'published', published_at = clock_timestamp(),
+                    attempt_count = attempt_count + 1, last_error_code = NULL,
+                    updated_at = clock_timestamp()
+                WHERE tenant_id = %s AND rotation_id = %s AND status = 'pending'
+                """,
+                (token.tenant_id, rotation_id),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("paired rotation acknowledgement lost its pending intent")
+        return True
 
     def read_journal_checkpoint(
         self, token: FencingToken, stream: str
