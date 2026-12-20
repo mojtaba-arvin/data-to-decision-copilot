@@ -358,6 +358,22 @@ def test_paired_rotation_reservation_rejects_stale_owner(
         )
     assert store.get_paired_rotation_head(replacement).pending_rotation_id == intent["rotation_id"]
 
+    # A new owner may not publish bytes reserved by a previous owner. The old
+    # reservation is superseded and must be staged again under the new token.
+    assert not store.publish_paired_rotation_head(
+        replacement,
+        rotation_id=intent["rotation_id"],
+        verified_evidence_sha256="a" * 64,
+        verified_trace_sha256="b" * 64,
+    )
+    assert store.get_paired_rotation_head(replacement).pending_rotation_id is None
+    with _connect() as connection:
+        status = connection.execute(
+            "SELECT status, last_error_code FROM d2d_paired_rotation_intents WHERE rotation_id = %s",
+            (intent["rotation_id"],),
+        ).fetchone()
+    assert tuple(status) == ("superseded", "stale_reservation_owner")
+
 
 def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
     store_and_token: StoreFixture, tmp_path: Path
