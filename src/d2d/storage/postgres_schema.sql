@@ -321,3 +321,67 @@ BEGIN
     END IF;
 END;
 $migration$;
+
+
+-- Version 6: one fenced reservation and authoritative checkpoint pair for journal rotation.
+CREATE TABLE IF NOT EXISTS d2d_paired_rotation_intents (
+    rotation_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    authority_epoch UUID NOT NULL,
+    generation BIGINT NOT NULL CHECK (generation > 0),
+    owner_id UUID NOT NULL,
+    expected_prior_head_sha256 TEXT NOT NULL CHECK (expected_prior_head_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_prior_sequence BIGINT NOT NULL CHECK (evidence_prior_sequence >= 0),
+    evidence_prior_sha256 TEXT NOT NULL CHECK (evidence_prior_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_prior_sequence BIGINT NOT NULL CHECK (trace_prior_sequence >= 0),
+    trace_prior_sha256 TEXT NOT NULL CHECK (trace_prior_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_target_sequence BIGINT NOT NULL CHECK (evidence_target_sequence >= evidence_prior_sequence),
+    evidence_target_sha256 TEXT NOT NULL CHECK (evidence_target_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_target_sequence BIGINT NOT NULL CHECK (trace_target_sequence >= trace_prior_sequence),
+    trace_target_sha256 TEXT NOT NULL CHECK (trace_target_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_artifact_sha256 TEXT NOT NULL CHECK (evidence_artifact_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_artifact_key TEXT NOT NULL,
+    trace_artifact_sha256 TEXT NOT NULL CHECK (trace_artifact_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_artifact_key TEXT NOT NULL,
+    pair_manifest_sha256 TEXT NOT NULL CHECK (pair_manifest_sha256 ~ '^[0-9a-f]{64}$'),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'published', 'failed', 'superseded')),
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    last_error_code TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    published_at TIMESTAMPTZ,
+    CHECK (evidence_artifact_key <> trace_artifact_key),
+    UNIQUE (tenant_id, evidence_artifact_key),
+    UNIQUE (tenant_id, trace_artifact_key)
+);
+
+CREATE INDEX IF NOT EXISTS d2d_paired_rotation_pending_idx
+    ON d2d_paired_rotation_intents (tenant_id, created_at)
+    WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS d2d_paired_rotation_heads (
+    tenant_id TEXT PRIMARY KEY REFERENCES d2d_tenant_fence(tenant_id),
+    paired_head_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (paired_head_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_checkpoint_sequence BIGINT NOT NULL DEFAULT 0 CHECK (evidence_checkpoint_sequence >= 0),
+    evidence_checkpoint_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (evidence_checkpoint_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_checkpoint_sequence BIGINT NOT NULL DEFAULT 0 CHECK (trace_checkpoint_sequence >= 0),
+    trace_checkpoint_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (trace_checkpoint_sha256 ~ '^[0-9a-f]{64}$'),
+    last_rotation_id TEXT REFERENCES d2d_paired_rotation_intents(rotation_id),
+    pending_rotation_id TEXT REFERENCES d2d_paired_rotation_intents(rotation_id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK ((pending_rotation_id IS NULL) OR (last_rotation_id IS NULL OR pending_rotation_id <> last_rotation_id))
+);
+
+INSERT INTO d2d_paired_rotation_heads (tenant_id)
+SELECT tenant_id FROM d2d_tenant_fence
+ON CONFLICT (tenant_id) DO NOTHING;
+
+INSERT INTO d2d_schema_migrations(version)
+VALUES (6)
+ON CONFLICT (version) DO NOTHING;
