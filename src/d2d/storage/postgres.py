@@ -1832,7 +1832,7 @@ class PostgresFencedStore:
                     """
                     UPDATE d2d_paired_rotation_intents
                     SET status = 'superseded', attempt_count = attempt_count + 1,
-                        last_error_code = 'stale_authority', updated_at = clock_timestamp()
+                        last_error_code = 'stale_reservation_owner', updated_at = clock_timestamp()
                     WHERE tenant_id = %s AND rotation_id = %s AND status = 'pending'
                     """,
                     (token.tenant_id, rotation_id),
