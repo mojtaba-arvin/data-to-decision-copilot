@@ -44,7 +44,7 @@ def test_destructive_qualification_refuses_to_connect_without_exact_acknowledgem
     def stub_connect(*args: object, **kwargs: object) -> None:
         calls.append((args, kwargs))
 
-    psycopg_stub.connect = stub_connect
+    psycopg_stub.__dict__["connect"] = stub_connect
     monkeypatch.setitem(sys.modules, "psycopg", psycopg_stub)
     monkeypatch.delenv("D2D_CONFIRM_DISPOSABLE_POSTGRES_HA", raising=False)
     for key, value in environment.items():
