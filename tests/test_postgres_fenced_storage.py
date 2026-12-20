@@ -252,8 +252,30 @@ def test_paired_rotation_reservation_and_publication_advance_both_checkpoints_at
         "pair_manifest_sha256": "c" * 64,
     }
 
-    assert store.stage_paired_rotation_intent(token, **intent)
-    assert not store.stage_paired_rotation_intent(token, **intent)
+    assert store.stage_paired_rotation_intent(
+        token,
+        rotation_id=intent["rotation_id"],
+        expected_prior_head_sha256=intent["expected_prior_head_sha256"],
+        evidence_target_checkpoint=intent["evidence_target_checkpoint"],
+        trace_target_checkpoint=intent["trace_target_checkpoint"],
+        evidence_artifact_sha256=intent["evidence_artifact_sha256"],
+        evidence_artifact_key=intent["evidence_artifact_key"],
+        trace_artifact_sha256=intent["trace_artifact_sha256"],
+        trace_artifact_key=intent["trace_artifact_key"],
+        pair_manifest_sha256=intent["pair_manifest_sha256"],
+    )
+    assert not store.stage_paired_rotation_intent(
+        token,
+        rotation_id=intent["rotation_id"],
+        expected_prior_head_sha256=intent["expected_prior_head_sha256"],
+        evidence_target_checkpoint=intent["evidence_target_checkpoint"],
+        trace_target_checkpoint=intent["trace_target_checkpoint"],
+        evidence_artifact_sha256=intent["evidence_artifact_sha256"],
+        evidence_artifact_key=intent["evidence_artifact_key"],
+        trace_artifact_sha256=intent["trace_artifact_sha256"],
+        trace_artifact_key=intent["trace_artifact_key"],
+        pair_manifest_sha256=intent["pair_manifest_sha256"],
+    )
     pending = store.get_paired_rotation_head(token)
     assert pending.paired_head_sha256 == GENESIS
     assert pending.pending_rotation_id == intent["rotation_id"]
@@ -302,7 +324,18 @@ def test_paired_rotation_reservation_rejects_stale_owner(
         "trace_artifact_key": "rotation-2/decision-trace.json",
         "pair_manifest_sha256": "c" * 64,
     }
-    assert store.stage_paired_rotation_intent(token, **intent)
+    assert store.stage_paired_rotation_intent(
+        token,
+        rotation_id=intent["rotation_id"],
+        expected_prior_head_sha256=intent["expected_prior_head_sha256"],
+        evidence_target_checkpoint=intent["evidence_target_checkpoint"],
+        trace_target_checkpoint=intent["trace_target_checkpoint"],
+        evidence_artifact_sha256=intent["evidence_artifact_sha256"],
+        evidence_artifact_key=intent["evidence_artifact_key"],
+        trace_artifact_sha256=intent["trace_artifact_sha256"],
+        trace_artifact_key=intent["trace_artifact_key"],
+        pair_manifest_sha256=intent["pair_manifest_sha256"],
+    )
 
     with _connect() as connection:
         connection.execute(
