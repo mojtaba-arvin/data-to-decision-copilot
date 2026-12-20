@@ -1515,6 +1515,34 @@ class PostgresFencedStore:
             records.append((int(row[0]), str(row[1]), payload, str(row[3])))
         return records
 
+    def read_paired_journal_checkpoints(
+        self, token: FencingToken
+    ) -> dict[str, tuple[int, str]]:
+        """Read both authoritative journal checkpoints under one fence-row lock.
+
+        The pair is returned from one PostgreSQL transaction so callers cannot
+        observe Evidence and DecisionTrace checkpoint values from different
+        authority generations or interleave a cooperating tenant mutation.
+        """
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT stream_name, checkpoint_sequence, checkpoint_sha256
+                FROM d2d_journal_checkpoints
+                WHERE tenant_id = %s
+                  AND stream_name IN ('evidence', 'decision_trace')
+                ORDER BY stream_name
+                """,
+                (token.tenant_id,),
+            )
+            rows = cursor.fetchall()
+        checkpoints = {
+            str(row[0]): (int(row[1]), str(row[2])) for row in rows
+        }
+        if set(checkpoints) != {"evidence", "decision_trace"}:
+            raise RuntimeError("both authoritative journal checkpoints are required")
+        return checkpoints
+
     def read_journal_checkpoint(
         self, token: FencingToken, stream: str
     ) -> tuple[int, str]:
