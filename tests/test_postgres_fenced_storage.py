@@ -198,7 +198,7 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
                 "SELECT version FROM d2d_schema_migrations ORDER BY version"
             ).fetchall()
         ]
-    assert versions == [1, 2, 3, 4, 5]
+    assert versions == [1, 2, 3, 4, 5, 6]
     assert store.get_archive_head(token).head_sha256 == GENESIS
     paired_head = store.get_paired_rotation_head(token)
     assert paired_head.paired_head_sha256 == GENESIS
@@ -240,7 +240,7 @@ def test_paired_rotation_reservation_and_publication_advance_both_checkpoints_at
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
-    intent = {
+    intent: dict[str, Any] = {
         "rotation_id": f"rotation-{uuid4().hex}",
         "expected_prior_head_sha256": GENESIS,
         "evidence_target_checkpoint": (0, GENESIS),
@@ -313,7 +313,7 @@ def test_paired_rotation_reservation_rejects_stale_owner(
     store_and_token: StoreFixture,
 ) -> None:
     store, token, _ = store_and_token
-    intent = {
+    intent: dict[str, Any] = {
         "rotation_id": f"rotation-{uuid4().hex}",
         "expected_prior_head_sha256": GENESIS,
         "evidence_target_checkpoint": (0, GENESIS),
