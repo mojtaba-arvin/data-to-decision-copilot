@@ -168,8 +168,8 @@ def _validate_database_scope(cursor: Any, tenant_id: str) -> None:
         )
     cursor.execute("SELECT version FROM d2d_schema_migrations ORDER BY version")
     versions = [int(row[0]) for row in cursor.fetchall()]
-    if versions != [1, 2, 3, 4, 5]:
-        raise ValueError("PostgreSQL recovery requires schema migrations v1 through v5")
+    if versions != [1, 2, 3, 4, 5, 6]:
+        raise ValueError("PostgreSQL recovery requires schema migrations v1 through v6")
     cursor.execute(
         "SELECT COUNT(*) FROM d2d_artifact_outbox "
         "WHERE tenant_id = %s AND status = 'pending'",

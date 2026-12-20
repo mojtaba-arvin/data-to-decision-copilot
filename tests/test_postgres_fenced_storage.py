@@ -198,8 +198,12 @@ def test_schema_is_repeatable_and_initial_authority_cannot_be_reset(
                 "SELECT version FROM d2d_schema_migrations ORDER BY version"
             ).fetchall()
         ]
-    assert versions == [1, 2, 3, 4, 5]
+    assert versions == [1, 2, 3, 4, 5, 6]
     assert store.get_archive_head(token).head_sha256 == GENESIS
+    paired_head = store.get_paired_rotation_head(token)
+    assert paired_head.paired_head_sha256 == GENESIS
+    assert paired_head.evidence_checkpoint == (0, GENESIS)
+    assert paired_head.trace_checkpoint == (0, GENESIS)
 
 
 
@@ -216,7 +220,11 @@ def test_paired_journal_checkpoints_are_read_under_one_fenced_snapshot(
 
     with _connect() as connection:
         connection.execute(
-            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            """
+            UPDATE d2d_tenant_fence
+            SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+            WHERE tenant_id = %s
+            """,
             (token.tenant_id,),
         )
 
@@ -230,6 +238,125 @@ def test_paired_journal_checkpoints_are_read_under_one_fenced_snapshot(
         "evidence": (0, GENESIS),
     }
 
+
+
+def test_paired_rotation_reservation_and_publication_advance_both_checkpoints_atomically(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    intent: dict[str, Any] = {
+        "rotation_id": f"rotation-{uuid4().hex}",
+        "expected_prior_head_sha256": GENESIS,
+        "evidence_target_checkpoint": (0, GENESIS),
+        "trace_target_checkpoint": (0, GENESIS),
+        "evidence_artifact_sha256": "a" * 64,
+        "evidence_artifact_key": "rotation-1/evidence.json",
+        "trace_artifact_sha256": "b" * 64,
+        "trace_artifact_key": "rotation-1/decision-trace.json",
+        "pair_manifest_sha256": "c" * 64,
+    }
+
+    assert store.stage_paired_rotation_intent(
+        token,
+        rotation_id=intent["rotation_id"],
+        expected_prior_head_sha256=intent["expected_prior_head_sha256"],
+        evidence_target_checkpoint=intent["evidence_target_checkpoint"],
+        trace_target_checkpoint=intent["trace_target_checkpoint"],
+        evidence_artifact_sha256=intent["evidence_artifact_sha256"],
+        evidence_artifact_key=intent["evidence_artifact_key"],
+        trace_artifact_sha256=intent["trace_artifact_sha256"],
+        trace_artifact_key=intent["trace_artifact_key"],
+        pair_manifest_sha256=intent["pair_manifest_sha256"],
+    )
+    assert not store.stage_paired_rotation_intent(
+        token,
+        rotation_id=intent["rotation_id"],
+        expected_prior_head_sha256=intent["expected_prior_head_sha256"],
+        evidence_target_checkpoint=intent["evidence_target_checkpoint"],
+        trace_target_checkpoint=intent["trace_target_checkpoint"],
+        evidence_artifact_sha256=intent["evidence_artifact_sha256"],
+        evidence_artifact_key=intent["evidence_artifact_key"],
+        trace_artifact_sha256=intent["trace_artifact_sha256"],
+        trace_artifact_key=intent["trace_artifact_key"],
+        pair_manifest_sha256=intent["pair_manifest_sha256"],
+    )
+    pending = store.get_paired_rotation_head(token)
+    assert pending.paired_head_sha256 == GENESIS
+    assert pending.pending_rotation_id == intent["rotation_id"]
+    assert pending.evidence_checkpoint == (0, GENESIS)
+    assert pending.trace_checkpoint == (0, GENESIS)
+
+    with pytest.raises(ValueError, match="verified paired artifact digests"):
+        store.publish_paired_rotation_head(
+            token,
+            rotation_id=intent["rotation_id"],
+            verified_evidence_sha256="a" * 64,
+            verified_trace_sha256="d" * 64,
+        )
+    assert store.publish_paired_rotation_head(
+        token,
+        rotation_id=intent["rotation_id"],
+        verified_evidence_sha256="a" * 64,
+        verified_trace_sha256="b" * 64,
+    )
+    assert not store.publish_paired_rotation_head(
+        token,
+        rotation_id=intent["rotation_id"],
+        verified_evidence_sha256="a" * 64,
+        verified_trace_sha256="b" * 64,
+    )
+    published = store.get_paired_rotation_head(token)
+    assert published.paired_head_sha256 == "c" * 64
+    assert published.last_rotation_id == intent["rotation_id"]
+    assert published.pending_rotation_id is None
+    assert published.evidence_checkpoint == (0, GENESIS)
+    assert published.trace_checkpoint == (0, GENESIS)
+
+
+def test_paired_rotation_reservation_rejects_stale_owner(
+    store_and_token: StoreFixture,
+) -> None:
+    store, token, _ = store_and_token
+    intent: dict[str, Any] = {
+        "rotation_id": f"rotation-{uuid4().hex}",
+        "expected_prior_head_sha256": GENESIS,
+        "evidence_target_checkpoint": (0, GENESIS),
+        "trace_target_checkpoint": (0, GENESIS),
+        "evidence_artifact_sha256": "a" * 64,
+        "evidence_artifact_key": "rotation-2/evidence.json",
+        "trace_artifact_sha256": "b" * 64,
+        "trace_artifact_key": "rotation-2/decision-trace.json",
+        "pair_manifest_sha256": "c" * 64,
+    }
+    assert store.stage_paired_rotation_intent(
+        token,
+        rotation_id=intent["rotation_id"],
+        expected_prior_head_sha256=intent["expected_prior_head_sha256"],
+        evidence_target_checkpoint=intent["evidence_target_checkpoint"],
+        trace_target_checkpoint=intent["trace_target_checkpoint"],
+        evidence_artifact_sha256=intent["evidence_artifact_sha256"],
+        evidence_artifact_key=intent["evidence_artifact_key"],
+        trace_artifact_sha256=intent["trace_artifact_sha256"],
+        trace_artifact_key=intent["trace_artifact_key"],
+        pair_manifest_sha256=intent["pair_manifest_sha256"],
+    )
+
+    with _connect() as connection:
+        connection.execute(
+            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            (token.tenant_id,),
+        )
+    replacement = store.acquire_fence(
+        tenant_id=token.tenant_id, owner_id=uuid4(), lease_seconds=60
+    )
+    with pytest.raises(StaleOwnerError):
+        store.publish_paired_rotation_head(
+            token,
+            rotation_id=intent["rotation_id"],
+            verified_evidence_sha256="a" * 64,
+            verified_trace_sha256="b" * 64,
+        )
+    assert store.get_paired_rotation_head(replacement).pending_rotation_id == intent["rotation_id"]
 
 
 def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(

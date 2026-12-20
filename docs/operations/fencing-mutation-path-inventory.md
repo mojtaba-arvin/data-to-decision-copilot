@@ -138,6 +138,8 @@ The automated inventory guard enumerates every Python module in `src/d2d/storage
 - `PostgresFencedStore.append_decision_trace()`
 - `PostgresFencedStore.append_query_history()`
 - `PostgresFencedStore.stage_artifact_intent()`
+- `PostgresFencedStore.stage_paired_rotation_intent()`
+- `PostgresFencedStore.publish_paired_rotation_head()`
 - `PostgresFencedStore.record_artifact_attempt()`
 - `PostgresFencedStore.fail_artifact_intent()`
 - `PostgresFencedStore.publish_artifact_head()`

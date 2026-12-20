@@ -321,3 +321,121 @@ BEGIN
     END IF;
 END;
 $migration$;
+
+
+-- Version 6: one fenced reservation and authoritative checkpoint pair for journal rotation.
+CREATE TABLE IF NOT EXISTS d2d_paired_rotation_intents (
+    rotation_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES d2d_tenant_fence(tenant_id),
+    authority_epoch UUID NOT NULL,
+    generation BIGINT NOT NULL CHECK (generation > 0),
+    owner_id UUID NOT NULL,
+    expected_prior_head_sha256 TEXT NOT NULL CHECK (expected_prior_head_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_prior_sequence BIGINT NOT NULL CHECK (evidence_prior_sequence >= 0),
+    evidence_prior_sha256 TEXT NOT NULL CHECK (evidence_prior_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_prior_sequence BIGINT NOT NULL CHECK (trace_prior_sequence >= 0),
+    trace_prior_sha256 TEXT NOT NULL CHECK (trace_prior_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_target_sequence BIGINT NOT NULL CHECK (evidence_target_sequence >= evidence_prior_sequence),
+    evidence_target_sha256 TEXT NOT NULL CHECK (evidence_target_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_target_sequence BIGINT NOT NULL CHECK (trace_target_sequence >= trace_prior_sequence),
+    trace_target_sha256 TEXT NOT NULL CHECK (trace_target_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_artifact_sha256 TEXT NOT NULL CHECK (evidence_artifact_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_artifact_key TEXT NOT NULL,
+    trace_artifact_sha256 TEXT NOT NULL CHECK (trace_artifact_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_artifact_key TEXT NOT NULL,
+    pair_manifest_sha256 TEXT NOT NULL CHECK (pair_manifest_sha256 ~ '^[0-9a-f]{64}$'),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'published', 'failed', 'superseded')),
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    last_error_code TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    published_at TIMESTAMPTZ,
+    CHECK (evidence_artifact_key <> trace_artifact_key),
+    UNIQUE (tenant_id, evidence_artifact_key),
+    UNIQUE (tenant_id, trace_artifact_key)
+);
+
+CREATE INDEX IF NOT EXISTS d2d_paired_rotation_pending_idx
+    ON d2d_paired_rotation_intents (tenant_id, created_at)
+    WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS d2d_paired_rotation_heads (
+    tenant_id TEXT PRIMARY KEY REFERENCES d2d_tenant_fence(tenant_id),
+    paired_head_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (paired_head_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence_checkpoint_sequence BIGINT NOT NULL DEFAULT 0 CHECK (evidence_checkpoint_sequence >= 0),
+    evidence_checkpoint_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (evidence_checkpoint_sha256 ~ '^[0-9a-f]{64}$'),
+    trace_checkpoint_sequence BIGINT NOT NULL DEFAULT 0 CHECK (trace_checkpoint_sequence >= 0),
+    trace_checkpoint_sha256 TEXT NOT NULL DEFAULT
+        '0000000000000000000000000000000000000000000000000000000000000000'
+        CHECK (trace_checkpoint_sha256 ~ '^[0-9a-f]{64}$'),
+    last_rotation_id TEXT REFERENCES d2d_paired_rotation_intents(rotation_id),
+    pending_rotation_id TEXT REFERENCES d2d_paired_rotation_intents(rotation_id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK ((pending_rotation_id IS NULL) OR (last_rotation_id IS NULL OR pending_rotation_id <> last_rotation_id))
+);
+
+CREATE OR REPLACE FUNCTION d2d_reject_paired_rotation_intent_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'paired rotation intents are retained for reconciliation';
+    END IF;
+    IF NEW.rotation_id IS DISTINCT FROM OLD.rotation_id
+       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.authority_epoch IS DISTINCT FROM OLD.authority_epoch
+       OR NEW.generation IS DISTINCT FROM OLD.generation
+       OR NEW.owner_id IS DISTINCT FROM OLD.owner_id
+       OR NEW.expected_prior_head_sha256 IS DISTINCT FROM OLD.expected_prior_head_sha256
+       OR NEW.evidence_prior_sequence IS DISTINCT FROM OLD.evidence_prior_sequence
+       OR NEW.evidence_prior_sha256 IS DISTINCT FROM OLD.evidence_prior_sha256
+       OR NEW.trace_prior_sequence IS DISTINCT FROM OLD.trace_prior_sequence
+       OR NEW.trace_prior_sha256 IS DISTINCT FROM OLD.trace_prior_sha256
+       OR NEW.evidence_target_sequence IS DISTINCT FROM OLD.evidence_target_sequence
+       OR NEW.evidence_target_sha256 IS DISTINCT FROM OLD.evidence_target_sha256
+       OR NEW.trace_target_sequence IS DISTINCT FROM OLD.trace_target_sequence
+       OR NEW.trace_target_sha256 IS DISTINCT FROM OLD.trace_target_sha256
+       OR NEW.evidence_artifact_sha256 IS DISTINCT FROM OLD.evidence_artifact_sha256
+       OR NEW.evidence_artifact_key IS DISTINCT FROM OLD.evidence_artifact_key
+       OR NEW.trace_artifact_sha256 IS DISTINCT FROM OLD.trace_artifact_sha256
+       OR NEW.trace_artifact_key IS DISTINCT FROM OLD.trace_artifact_key
+       OR NEW.pair_manifest_sha256 IS DISTINCT FROM OLD.pair_manifest_sha256
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'paired rotation intent identity fields are immutable';
+    END IF;
+    IF OLD.status <> 'pending' AND (
+        NEW.status IS DISTINCT FROM OLD.status
+        OR NEW.attempt_count IS DISTINCT FROM OLD.attempt_count
+        OR NEW.last_error_code IS DISTINCT FROM OLD.last_error_code
+        OR NEW.updated_at IS DISTINCT FROM OLD.updated_at
+        OR NEW.published_at IS DISTINCT FROM OLD.published_at
+    ) THEN
+        RAISE EXCEPTION 'terminal paired rotation intents are immutable';
+    END IF;
+    IF NEW.attempt_count < OLD.attempt_count THEN
+        RAISE EXCEPTION 'paired rotation attempt_count cannot decrease';
+    END IF;
+    IF OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at THEN
+        RAISE EXCEPTION 'paired rotation published_at is immutable once set';
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS d2d_paired_rotation_intent_immutable ON d2d_paired_rotation_intents;
+CREATE TRIGGER d2d_paired_rotation_intent_immutable
+BEFORE UPDATE OR DELETE ON d2d_paired_rotation_intents
+FOR EACH ROW EXECUTE FUNCTION d2d_reject_paired_rotation_intent_mutation();
+
+INSERT INTO d2d_paired_rotation_heads (tenant_id)
+SELECT tenant_id FROM d2d_tenant_fence
+ON CONFLICT (tenant_id) DO NOTHING;
+
+INSERT INTO d2d_schema_migrations(version)
+VALUES (6)
+ON CONFLICT (version) DO NOTHING;
