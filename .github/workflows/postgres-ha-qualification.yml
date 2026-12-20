@@ -33,6 +33,7 @@ jobs:
       D2D_TEST_POSTGRES_DSN: ${{ secrets.D2D_TEST_POSTGRES_DSN }}
       D2D_HA_RUN_ID: ${{ github.run_id }}
       D2D_HA_ROLE: ${{ matrix.role }}
+      D2D_CONFIRM_DISPOSABLE_POSTGRES_HA: ${{ inputs.confirm_isolated_test_infrastructure }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -89,6 +90,7 @@ jobs:
     env:
       D2D_TEST_POSTGRES_PRIMARY_DSN: ${{ secrets.D2D_TEST_POSTGRES_PRIMARY_DSN }}
       D2D_TEST_POSTGRES_STANDBY_DSN: ${{ secrets.D2D_TEST_POSTGRES_STANDBY_DSN }}
+      D2D_CONFIRM_DISPOSABLE_POSTGRES_HA: ${{ inputs.confirm_isolated_test_infrastructure }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
