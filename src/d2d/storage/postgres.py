@@ -1790,7 +1790,8 @@ class PostgresFencedStore:
         with self.fenced_transaction(token) as cursor:
             cursor.execute(
                 """
-                SELECT authority_epoch, expected_prior_head_sha256,
+                SELECT authority_epoch, generation, owner_id,
+                       expected_prior_head_sha256,
                        evidence_target_sequence, evidence_target_sha256,
                        trace_target_sequence, trace_target_sha256,
                        evidence_artifact_sha256, trace_artifact_sha256,
@@ -1816,13 +1817,17 @@ class PostgresFencedStore:
             head = cursor.fetchone()
             if head is None:
                 raise RuntimeError("PostgreSQL paired-rotation head is not initialized")
-            if str(intent[9]) == "published":
-                if head[2] == rotation_id and str(head[0]) == str(intent[8]):
+            if str(intent[11]) == "published":
+                if head[2] == rotation_id and str(head[0]) == str(intent[10]):
                     return False
                 raise RuntimeError("published paired rotation disagrees with authoritative head")
-            if str(intent[9]) != "pending":
+            if str(intent[11]) != "pending":
                 return False
-            if intent[0] != token.authority_epoch:
+            if (
+                intent[0] != token.authority_epoch
+                or int(intent[1]) != token.generation
+                or intent[2] != token.owner_id
+            ):
                 cursor.execute(
                     """
                     UPDATE d2d_paired_rotation_intents
@@ -1843,13 +1848,13 @@ class PostgresFencedStore:
                     )
                 return False
             if (
-                str(intent[6]) != verified_evidence_sha256
-                or str(intent[7]) != verified_trace_sha256
+                str(intent[8]) != verified_evidence_sha256
+                or str(intent[9]) != verified_trace_sha256
             ):
                 raise ValueError(
                     "verified paired artifact digests do not match the reserved intent"
                 )
-            if str(head[0]) != str(intent[1]) or head[1] != rotation_id:
+            if str(head[0]) != str(intent[3]) or head[1] != rotation_id:
                 raise ArtifactHeadConflictError("paired archive head changed before publication")
             cursor.execute(
                 """
@@ -1864,7 +1869,7 @@ class PostgresFencedStore:
                 WHERE tenant_id = %s AND pending_rotation_id = %s
                 """,
                 (
-                    intent[8], intent[2], intent[3], intent[4], intent[5],
+                    intent[10], intent[4], intent[5], intent[6], intent[7],
                     rotation_id, token.tenant_id, rotation_id,
                 ),
             )
