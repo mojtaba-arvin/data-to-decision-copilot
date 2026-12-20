@@ -101,6 +101,7 @@ class PostgresArchiveHead:
     pending_event_id: str | None
     pending_artifact_sha256: str | None
 
+
 @dataclass(frozen=True, slots=True)
 class PostgresPairedRotationHead:
     tenant_id: str
@@ -440,7 +441,11 @@ class PostgresFencedStore:
                 (tenant_id, stream, GENESIS),
             )
         cursor.execute(
-            "INSERT INTO d2d_paired_rotation_heads (tenant_id) VALUES (%s) ON CONFLICT (tenant_id) DO NOTHING",
+            """
+            INSERT INTO d2d_paired_rotation_heads (tenant_id)
+            VALUES (%s)
+            ON CONFLICT (tenant_id) DO NOTHING
+            """,
             (tenant_id,),
         )
 
@@ -1701,15 +1706,15 @@ class PostgresFencedStore:
                 and evidence_target_checkpoint[1] != evidence_prior[1]
             ):
                 raise ArtifactHeadConflictError(
-                "Evidence rotation checkpoint regresses or conflicts"
-            )
+                    "Evidence rotation checkpoint regresses or conflicts"
+                )
             if trace_target_checkpoint[0] < trace_prior[0] or (
                 trace_target_checkpoint[0] == trace_prior[0]
                 and trace_target_checkpoint[1] != trace_prior[1]
             ):
                 raise ArtifactHeadConflictError(
-                "DecisionTrace rotation checkpoint regresses or conflicts"
-            )
+                    "DecisionTrace rotation checkpoint regresses or conflicts"
+                )
 
             cursor.execute(
                 """
