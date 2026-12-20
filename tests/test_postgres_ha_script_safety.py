@@ -63,4 +63,3 @@ def test_destructive_qualification_refuses_to_connect_without_exact_acknowledgem
         module.main()
 
     assert calls == []
-}
