@@ -11,8 +11,8 @@ on:
       - ".github/workflows/postgres-ha-qualification.yml"
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
-      - "tests/test_postgres_fenced_storage.py
-      - "tests/test_postgres_paired_rotation.py""
+      - "tests/test_postgres_fenced_storage.py"
+      - "tests/test_postgres_paired_rotation.py"
       - "tests/test_postgres_concurrent_writers.py"
       - "pyproject.toml"
       - ".github/workflows/postgres-fencing-prototype.yml"
@@ -23,8 +23,8 @@ on:
       - "scripts/postgres_restart_probe.py"
       - "docs/operations/postgresql-fencing-prototype.md"
       - "src/d2d/storage/**"
-      - "tests/test_postgres_fenced_storage.py
-      - "tests/test_postgres_paired_rotation.py""
+      - "tests/test_postgres_fenced_storage.py"
+      - "tests/test_postgres_paired_rotation.py"
       - "tests/test_postgres_concurrent_writers.py"
       - "pyproject.toml"
       - ".github/workflows/postgres-fencing-prototype.yml"
@@ -82,7 +82,6 @@ jobs:
         run: python -m pip install --disable-pip-version-check -e . "psycopg[binary]>=3.2,<4" pytest
       - name: Run PostgreSQL storage adapter integration tests
         run: python -m pytest -q tests/test_postgres_fenced_storage.py tests/test_postgres_paired_rotation.py
-      - "tests/test_postgres_paired_rotation.py"
       - name: Qualify concurrent independent-process Evidence writers under a five-minute lease-renewal soak
         env:
           D2D_TEST_POSTGRES_SOAK_SECONDS: "300"
