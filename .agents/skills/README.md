@@ -90,6 +90,10 @@ The canonical policies and end-to-end release procedure are in [versioning polic
 |---|---|---|
 | [Bootstrap Adoption](bootstrap-adoption/SKILL.md) | Add Bootstrap-managed capabilities to an existing repository through read-only Preview and a reviewed PR. | New template creation, schema-v2 routine updates, or standalone Skill installation. |
 
+## Repository-owned domain Skills
+
+Consumers may maintain repository-specific domain Skills alongside the canonical Bootstrap library. Keep their package paths marked `repository-owned` in the destination manifest and list them in this section. Bootstrap updates must preserve their content and metadata; they must not be copied, renamed, deleted, or reclassified as Bootstrap-managed.
+
 ## Mandatory task-start recovery
 
 Before every new task and every repository switch, use GitHub Connector to find the one open Issue labeled `bootstrap:state` in the exact repository and fetch its body. Validate the reserved title, v2 marker, repository identity, schema, and collection coverage; match the task by Issue, branch, or PR identity and resume matching work instead of creating duplicates.
