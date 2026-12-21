@@ -4,6 +4,8 @@
 
 The sole normative decision procedure is the public [Issue Lifecycle Policy](../../../../policies/engineering-baseline/v1/ISSUE-LIFECYCLE.md). Apply the target repository's stronger local governance first. This Skill reference is an invocation aid only; it does not define a second taxonomy, access policy, completion boundary, dependency rule, or blocker standard.
 
+The policy's "mandatory acceptance gate" rule remains authoritative; this reference ensures that the rule is evaluated in the decision sequence without defining a second acceptance policy.
+
 ## Required sequence
 
 1. Inspect the exact target repository, local governance, open and relevant closed backlog, related PRs, and current implementation evidence before any backlog mutation.
