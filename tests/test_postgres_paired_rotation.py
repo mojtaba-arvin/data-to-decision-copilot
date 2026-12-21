@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from d2d.storage.postgres import FencingToken
+from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import PostgresPairedRotationPublisher
 
@@ -149,3 +150,55 @@ def test_paired_rotation_rejects_sources_that_are_not_regular_files(
     with pytest.raises(ValueError, match="regular file"):
         _publish(publisher, artifacts.root, source, source)
     assert store.intent is None
+
+
+def test_paired_rotation_publisher_advances_real_postgres_head(
+    tmp_path: Path,
+) -> None:
+    dsn = os.getenv("D2D_TEST_POSTGRES_DSN") or os.getenv("DATABASE_URL")
+    if not dsn:
+        pytest.skip("D2D_TEST_POSTGRES_DSN is not configured")
+
+    tenant_id = f"paired-{uuid4().hex}"
+    store = PostgresFencedStore(dsn)
+    store.apply_schema()
+    token = store.initialize_tenant(
+        tenant_id=tenant_id,
+        authority_epoch=uuid4(),
+        owner_id=uuid4(),
+        lease_seconds=120,
+    )
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    tenant_root = artifacts.tenant_root(tenant_id)
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"postgres-backed evidence segment")
+    trace.write_bytes(b"postgres-backed decision trace segment")
+    manifest_digest = hashlib.sha256(b"paired-rotation-manifest-v1").hexdigest()
+    rotation_id = f"rotation-{uuid4().hex}"
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id=tenant_id
+    )
+
+    assert publisher.publish_pair(
+        rotation_id=rotation_id,
+        expected_prior_head_sha256=GENESIS,
+        evidence_source=evidence,
+        evidence_target=tenant_root / "evidence" / "segment.bin",
+        evidence_target_checkpoint=(1, hashlib.sha256(evidence.read_bytes()).hexdigest()),
+        trace_source=trace,
+        trace_target=tenant_root / "trace" / "segment.bin",
+        trace_target_checkpoint=(1, hashlib.sha256(trace.read_bytes()).hexdigest()),
+        pair_manifest_sha256=manifest_digest,
+    )
+
+    head = store.get_paired_rotation_head(token)
+    assert head.last_rotation_id == rotation_id
+    assert head.paired_head_sha256 == manifest_digest
+    assert artifacts.verify_published(
+        tenant_id, "evidence/segment.bin", hashlib.sha256(evidence.read_bytes()).hexdigest()
+    )
+    assert artifacts.verify_published(
+        tenant_id, "trace/segment.bin", hashlib.sha256(trace.read_bytes()).hexdigest()
+    )
+
