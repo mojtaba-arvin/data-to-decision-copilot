@@ -7,8 +7,8 @@ PostgreSQL paired-rotation head is the only authority that makes a pair visible.
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 from collections.abc import Callable
+from pathlib import Path
 
 from d2d.storage.postgres import FencingToken, PostgresFencedStore
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
