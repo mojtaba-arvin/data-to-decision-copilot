@@ -168,6 +168,13 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         owner_id=uuid4(),
         lease_seconds=120,
     )
+    store.append_evidence(
+        token, f"evidence-{uuid4().hex}", {"kind": "integration-test-evidence"}
+    )
+    store.append_decision_trace(
+        token, f"trace-{uuid4().hex}", {"kind": "integration-test-trace"}
+    )
+    checkpoints = store.read_paired_journal_checkpoints(token)
     artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
     tenant_root = artifacts.tenant_root(tenant_id)
     evidence = tmp_path / "evidence.bin"
@@ -185,10 +192,10 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         expected_prior_head_sha256=GENESIS,
         evidence_source=evidence,
         evidence_target=tenant_root / "evidence" / "segment.bin",
-        evidence_target_checkpoint=(1, hashlib.sha256(evidence.read_bytes()).hexdigest()),
+        evidence_target_checkpoint=checkpoints["evidence"],
         trace_source=trace,
         trace_target=tenant_root / "trace" / "segment.bin",
-        trace_target_checkpoint=(1, hashlib.sha256(trace.read_bytes()).hexdigest()),
+        trace_target_checkpoint=checkpoints["decision_trace"],
         pair_manifest_sha256=manifest_digest,
     )
 
