@@ -2,14 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore
+from d2d.storage.postgres import GENESIS, FencingToken
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import PostgresPairedRotationPublisher
+
+
+@dataclass(frozen=True)
+class _Head:
+    last_rotation_id: str | None
+    paired_head_sha256: str
 
 
 class _Store:
@@ -48,16 +55,12 @@ class _Store:
         self.paired_head_sha256 = str(self.intent["pair_manifest_sha256"])
         return True
 
-    def get_paired_rotation_head(self, token: FencingToken):
+    def get_paired_rotation_head(self, token: FencingToken) -> _Head:
         assert token == self.token
-        return type(
-            "Head",
-            (),
-            {
-                "last_rotation_id": self.last_rotation_id,
-                "paired_head_sha256": self.paired_head_sha256,
-            },
-        )()
+        return _Head(
+            last_rotation_id=self.last_rotation_id,
+            paired_head_sha256=self.paired_head_sha256,
+        )
 
 
 def _sha(path: Path) -> str:
