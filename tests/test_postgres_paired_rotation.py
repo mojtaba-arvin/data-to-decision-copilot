@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from d2d.storage.postgres import GENESIS, FencingToken
+from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import PostgresPairedRotationPublisher
 
