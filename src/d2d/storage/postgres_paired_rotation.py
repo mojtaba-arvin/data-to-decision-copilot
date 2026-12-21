@@ -16,8 +16,11 @@ from d2d.storage.postgres_outbox import FilesystemArtifactStore
 
 
 class _PairedRotationHead(Protocol):
-    last_rotation_id: str | None
-    paired_head_sha256: str
+    @property
+    def last_rotation_id(self) -> str | None: ...
+
+    @property
+    def paired_head_sha256(self) -> str: ...
 
 
 class _PairedRotationStore(Protocol):
