@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from d2d.storage.postgres import FencingToken, PostgresFencedStore
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
