@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from d2d.storage.postgres import FencingToken
+from d2d.storage.postgres_outbox import FilesystemArtifactStore
+from d2d.storage.postgres_paired_rotation import PostgresPairedRotationPublisher
+
+
+class _Store:
+    def __init__(self, token: FencingToken, *, fail_first_ack: bool = False) -> None:
+        self.token = token
+        self.fail_first_ack = fail_first_ack
+        self.intent: dict[str, object] | None = None
+        self.last_rotation_id: str | None = None
+        self.paired_head_sha256 = "0" * 64
+        self.ack_attempts = 0
+
+    def stage_paired_rotation_intent(self, token: FencingToken, **values: object) -> bool:
+        assert token == self.token
+        if self.intent is not None:
+            assert self.intent == values
+            return False
+        self.intent = values
+        return True
+
+    def publish_paired_rotation_head(
+        self,
+        token: FencingToken,
+        *,
+        rotation_id: str,
+        verified_evidence_sha256: str,
+        verified_trace_sha256: str,
+    ) -> bool:
+        assert token == self.token
+        assert self.intent is not None
+        assert self.intent["evidence_artifact_sha256"] == verified_evidence_sha256
+        assert self.intent["trace_artifact_sha256"] == verified_trace_sha256
+        self.ack_attempts += 1
+        if self.fail_first_ack and self.ack_attempts == 1:
+            raise OSError("simulated lost acknowledgement")
+        self.last_rotation_id = rotation_id
+        self.paired_head_sha256 = str(self.intent["pair_manifest_sha256"])
+        return True
+
+    def get_paired_rotation_head(self, token: FencingToken):
+        assert token == self.token
+        return type(
+            "Head",
+            (),
+            {
+                "last_rotation_id": self.last_rotation_id,
+                "paired_head_sha256": self.paired_head_sha256,
+            },
+        )()
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _publish(
+    publisher: PostgresPairedRotationPublisher,
+    root: Path,
+    evidence: Path,
+    trace: Path,
+    *,
+    rotation_id: str = "rotation-1",
+) -> bool:
+    return publisher.publish_pair(
+        rotation_id=rotation_id,
+        expected_prior_head_sha256="0" * 64,
+        evidence_source=evidence,
+        evidence_target=root / "tenant-a" / "evidence" / "segment.bin",
+        evidence_target_checkpoint=(3, "1" * 64),
+        trace_source=trace,
+        trace_target=root / "tenant-a" / "trace" / "segment.bin",
+        trace_target_checkpoint=(2, "2" * 64),
+        pair_manifest_sha256="3" * 64,
+    )
+
+
+def test_paired_rotation_publishes_both_artifacts_before_advancing_head(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    assert _publish(publisher, artifacts.root, evidence, trace)
+    assert artifacts.verify_published(
+        "tenant-a", "evidence/segment.bin", _sha(evidence)
+    )
+    assert artifacts.verify_published("tenant-a", "trace/segment.bin", _sha(trace))
+    assert store.last_rotation_id == "rotation-1"
+    assert store.paired_head_sha256 == "3" * 64
+
+
+def test_paired_rotation_retry_recovers_after_first_publication_and_lost_ack(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token, fail_first_ack=True)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    with pytest.raises(OSError, match="lost acknowledgement"):
+        _publish(publisher, artifacts.root, evidence, trace)
+
+    assert artifacts.verify_published(
+        "tenant-a", "evidence/segment.bin", _sha(evidence)
+    )
+    assert artifacts.verify_published("tenant-a", "trace/segment.bin", _sha(trace))
+
+    assert _publish(publisher, artifacts.root, evidence, trace)
+    assert store.ack_attempts == 2
+    assert store.last_rotation_id == "rotation-1"
+    assert store.paired_head_sha256 == "3" * 64
+
+
+def test_paired_rotation_rejects_sources_that_are_not_regular_files(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    source = tmp_path / "missing.bin"
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    with pytest.raises(ValueError, match="regular file"):
+        _publish(publisher, artifacts.root, source, source)
+    assert store.intent is None
