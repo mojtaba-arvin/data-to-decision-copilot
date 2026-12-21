@@ -9,9 +9,44 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
-from d2d.storage.postgres import FencingToken, PostgresFencedStore
+from d2d.storage.postgres import FencingToken
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
+
+
+class _PairedRotationHead(Protocol):
+    last_rotation_id: str | None
+    paired_head_sha256: str
+
+
+class _PairedRotationStore(Protocol):
+    def stage_paired_rotation_intent(
+        self,
+        token: FencingToken,
+        *,
+        rotation_id: str,
+        expected_prior_head_sha256: str,
+        evidence_target_checkpoint: tuple[int, str],
+        trace_target_checkpoint: tuple[int, str],
+        evidence_artifact_sha256: str,
+        evidence_artifact_key: str,
+        trace_artifact_sha256: str,
+        trace_artifact_key: str,
+        pair_manifest_sha256: str,
+    ) -> bool: ...
+
+    def publish_paired_rotation_head(
+        self,
+        token: FencingToken,
+        *,
+        rotation_id: str,
+        verified_evidence_sha256: str,
+        verified_trace_sha256: str,
+    ) -> bool: ...
+
+    def get_paired_rotation_head(self, token: FencingToken) -> _PairedRotationHead: ...
+
 
 
 def _digest(path: Path) -> str:
@@ -29,7 +64,7 @@ class PostgresPairedRotationPublisher:
 
     def __init__(
         self,
-        store: PostgresFencedStore,
+        store: _PairedRotationStore,
         token_provider: Callable[[], FencingToken],
         artifact_store: FilesystemArtifactStore,
         *,
