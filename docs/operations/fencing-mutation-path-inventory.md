@@ -155,3 +155,14 @@ The automated inventory guard enumerates every Python module in `src/d2d/storage
 - `create_postgres_recovery_bundle()`
 - `restore_postgres_recovery_bundle()`
 - `migrate_sqlite_journals_to_postgres()`
+
+
+### Paired journal publisher increment (PR #486)
+
+- `src/d2d/storage/postgres_paired_rotation.py` — opt-in paired Evidence/DecisionTrace artifact publisher. It validates tenant identity on the fencing token, stages a durable paired intent through the PostgreSQL store, publishes each immutable filesystem artifact idempotently, verifies both published digests, and only then requests the fenced PostgreSQL paired-head transition. The PostgreSQL head is authoritative; filesystem publication and the PostgreSQL commit are not one transaction. A crash or lost acknowledgement is recovered by retrying the same rotation identity and verifying/reusing immutable bytes. This publisher is not yet wired into the embedded journal coordinator and does not change the embedded default.
+- `PostgresPairedRotationPublisher.publish_pair()` — orchestrates staging, both immutable publications, digest verification, and authoritative-head acknowledgement; stale-owner rejection is enforced by the store's token-validated PostgreSQL mutation methods.
+- `_PairedRotationStore.stage_paired_rotation_intent()` — protocol boundary for reserving both journal checkpoint targets, prior-head expectation, artifact identities/digests, and pair-manifest digest under the current tenant fence.
+- `_PairedRotationStore.publish_paired_rotation_head()` — protocol boundary for advancing the authoritative paired head only after both published artifact digests have been verified and the current fence/prior-head reservation is accepted.
+- `_PairedRotationStore.get_paired_rotation_head()` — reads the authoritative paired head to verify that the requested rotation became current before staged material is cleaned up.
+
+The paired publisher's exact-head tests cover successful paired publication, retry after both filesystem publications but before database acknowledgement, rejection of missing/non-regular source files, and a real PostgreSQL integration path. This increment does not yet provide end-to-end coordinator/recovery integration, all crash-point reconciliation states, remote object-store publication, or multi-replica qualification; #479 remains open for those remaining criteria.
