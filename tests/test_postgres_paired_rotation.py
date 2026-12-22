@@ -10,6 +10,8 @@ from uuid import uuid4
 
 import pytest
 
+import d2d.storage.postgres_adapters as postgres_adapters
+
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace import create_decision_trace
 from d2d.core.evidence import create_execution_evidence
@@ -142,6 +144,62 @@ def _publish(
         trace_target_checkpoint=(2, "2" * 64),
         pair_manifest_sha256=None,
     )
+
+
+def test_postgres_adapter_startup_reconciles_and_verifies_paired_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+
+    class _Store:
+        def apply_schema(self) -> None:
+            return None
+
+        def initialize_or_acquire_fence(self, **kwargs: Any) -> FencingToken:
+            return token
+
+        def list_pending_paired_rotation_intents(
+            self, supplied_token: FencingToken
+        ) -> list[Any]:
+            assert supplied_token == token
+            return []
+
+        def get_paired_rotation_head(self, supplied_token: FencingToken) -> _Head:
+            assert supplied_token == token
+            return _Head(
+                last_rotation_id=None,
+                paired_head_sha256="0" * 64,
+                evidence_checkpoint=(0, GENESIS),
+                trace_checkpoint=(0, GENESIS),
+            )
+
+    class _LeaseKeeper:
+        def __init__(
+            self, store: object, initial_token: FencingToken, *, lease_seconds: int
+        ) -> None:
+            assert initial_token == token
+            assert lease_seconds == 30
+            self.closed = False
+
+        def current_token(self) -> FencingToken:
+            return token
+
+        def close(self) -> None:
+            self.closed = True
+
+    store = _Store()
+    monkeypatch.setattr(postgres_adapters, "PostgresFencedStore", lambda dsn: store)
+    monkeypatch.setattr(postgres_adapters, "PostgresLeaseKeeper", _LeaseKeeper)
+
+    adapters = postgres_adapters.create_postgres_storage_adapters(
+        "postgresql://test.invalid/d2d",
+        tenant_id="tenant-a",
+        artifact_root=tmp_path / "artifacts",
+    )
+
+    assert adapters.paired_rotation_publisher is not None
+    assert adapters.verify_paired_rotation_head().last_rotation_id is None
+    adapters.close()
 
 
 def test_verify_authoritative_paired_head_accepts_genesis(tmp_path: Path) -> None:
