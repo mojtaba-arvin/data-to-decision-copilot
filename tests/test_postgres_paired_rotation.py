@@ -292,6 +292,9 @@ def test_paired_rotation_reconciles_pending_pair_after_process_restart(
     assert not artifacts.staged_path(
         "tenant-a", "rotation-1", "trace/segment.bin"
     ).exists()
+    assert not artifacts.staged_path(
+        "tenant-a", "rotation-1", "rotation-manifests/rotation-1.json"
+    ).exists()
     assert artifacts.verify_published(
         "tenant-a",
         "rotation-manifests/rotation-1.json",
