@@ -505,7 +505,7 @@ def build_service(
                 max_history_records=history_max_records,
                 lease_seconds=postgres_lease_seconds,
                 artifact_root=(
-                    journal_archive_dir
+                    Path(journal_archive_dir) / "postgres-artifacts"
                     if journal_archive_dir is not None
                     else Path(evidence_path).with_name("postgres-artifacts")
                 ),
