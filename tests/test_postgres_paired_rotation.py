@@ -418,6 +418,12 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     trace_record = store.list_journal_records(token, "decision_trace")[-1]
     evidence_target_checkpoint = (evidence_record[0], evidence_record[5])
     trace_target_checkpoint = (trace_record[0], trace_record[5])
+    evidence_snapshot = store.read_journal_snapshot(token, "evidence")
+    trace_snapshot = store.read_journal_snapshot(token, "decision_trace")
+    assert evidence_snapshot[0:2] == (0, GENESIS)
+    assert trace_snapshot[0:2] == (0, GENESIS)
+    assert len(evidence_snapshot[2]) == 1
+    assert len(trace_snapshot[2]) == 1
     artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
     tenant_root = artifacts.tenant_root(tenant_id)
     evidence = tmp_path / "evidence.bin"
@@ -526,6 +532,18 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         trace_target_checkpoint[1],
         [],
     )
+    store.append_evidence(token, "evidence-2", {"kind": "evidence", "value": 2})
+    store.append_decision_trace(token, "trace-2", {"kind": "trace", "value": 2})
+    next_evidence = store.read_journal_snapshot(token, "evidence")
+    next_trace = store.read_journal_snapshot(token, "decision_trace")
+    assert next_evidence[0:2] == evidence_target_checkpoint
+    assert len(next_evidence[2]) == 1
+    assert next_evidence[2][0][0] == evidence_target_checkpoint[0] + 1
+    assert next_evidence[2][0][4] == evidence_target_checkpoint[1]
+    assert next_trace[0:2] == trace_target_checkpoint
+    assert len(next_trace[2]) == 1
+    assert next_trace[2][0][0] == trace_target_checkpoint[0] + 1
+    assert next_trace[2][0][4] == trace_target_checkpoint[1]
     assert artifacts.verify_published(
         tenant_id, "evidence/segment.bin", hashlib.sha256(evidence.read_bytes()).hexdigest()
     )
