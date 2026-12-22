@@ -12,7 +12,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, TypeAlias, cast
+from typing import Any, Protocol, cast
 from uuid import uuid4
 
 from d2d.storage.postgres import (
@@ -20,8 +20,8 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresPairedRotationIntent,
     StaleOwnerError,
-    journal_entry_digest,
     canonical_payload,
+    journal_entry_digest,
 )
 from d2d.storage.postgres_outbox import (
     ArtifactFileConflictError,
@@ -29,9 +29,9 @@ from d2d.storage.postgres_outbox import (
 )
 
 
-JournalRecord: TypeAlias = tuple[int, str, dict[str, Any], str, str, str]
-JournalTail: TypeAlias = tuple[int, str, list[JournalRecord]]
-PairedJournalSnapshot: TypeAlias = dict[str, JournalTail]
+type JournalRecord = tuple[int, str, dict[str, Any], str, str, str]
+type JournalTail = tuple[int, str, list[JournalRecord]]
+type PairedJournalSnapshot = dict[str, JournalTail]
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +103,7 @@ class _PairedRotationStore(Protocol):
         self, token: FencingToken
     ) -> PairedJournalSnapshot: ...
 
-    def get_paired_rotation_head(self, token: FencingToken) -> _PairedRotationHead: ...
+    def get_paired_rotation_head(self, token: FencingToken) -> PairedRotationHead: ...
 
 
 
