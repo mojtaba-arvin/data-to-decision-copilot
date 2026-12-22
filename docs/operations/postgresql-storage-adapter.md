@@ -230,3 +230,27 @@ new_token = restore_postgres_recovery_bundle(
 ```
 
 The PostgreSQL 17 integration round-trip injects process-failure boundaries after database restore, after artifact publication, before the authority commit, and after the authority commit acknowledgement is lost; each retry must converge on the same restored tenant and recovery ID. This qualifies the single-database backup/restore controller and its byte-integrity/epoch-transition path. It does not qualify PostgreSQL standby promotion, cross-host failover, silent partition recovery without process termination, managed-service failover, multi-tenant cluster restore, or active/active operation. Keep the one-active-process-per-tenant-root restriction until #451 and every other #276 gate pass.
+
+
+## Paired journal artifact integrity at startup
+
+When the PostgreSQL profile is selected, `build_service()` supplies the tenant's
+journal archive directory (or a private `postgres-artifacts` directory beside
+the configured Evidence path) to `create_postgres_storage_adapters()`. Startup
+reconciliation resumes durable paired-rotation intents under the current tenant
+fence before the service is exposed. Startup then verifies that the authoritative
+paired head is internally consistent and, when a rotation exists, that its
+digest-bound manifest and both immutable journal artifacts exist and match the
+head's Evidence and DecisionTrace checkpoints.
+
+An unresolved pending intent, failed/corrupt reconciliation, missing or corrupt
+manifest, or missing/mismatched journal artifact fails startup closed. Orphan
+staged events remain non-authoritative and are reported by reconciliation; they
+are not silently promoted or deleted. A tenant with no completed rotation must
+have a genesis paired head and genesis checkpoints.
+
+This startup gate verifies the latest authoritative pair. It does not yet
+connect the existing embedded SQLite rotation command to PostgreSQL snapshot
+creation or enable multi-replica/active-active serving. The embedded
+DuckDB + SQLite profile is unchanged, and the PostgreSQL profile remains
+single-owner pending the remaining #479 lifecycle integration and #276 gates.
