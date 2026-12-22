@@ -1596,6 +1596,88 @@ class PostgresFencedStore:
             raise RuntimeError("both authoritative journal checkpoints are required")
         return checkpoints
 
+    def read_paired_journal_snapshot(
+        self, token: FencingToken
+    ) -> dict[str, tuple[int, str, list[tuple[int, str, dict[str, Any], str, str, str]]]]:
+        """Read both checkpoints and unarchived journal tails in one fenced transaction.
+
+        The tenant fence row remains locked while both streams are read. A
+        paired-rotation publisher therefore receives one coherent Evidence /
+        DecisionTrace boundary instead of combining two independently timed
+        snapshots.
+        """
+        raw_snapshots: dict[str, tuple[int, str, list[tuple[Any, ...]]]] = {}
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT stream_name, checkpoint_sequence, checkpoint_sha256
+                FROM d2d_journal_checkpoints
+                WHERE tenant_id = %s
+                  AND stream_name IN ('evidence', 'decision_trace')
+                ORDER BY stream_name
+                """,
+                (token.tenant_id,),
+            )
+            checkpoints = {
+                str(row[0]): (int(row[1]), str(row[2]))
+                for row in cursor.fetchall()
+            }
+            if set(checkpoints) != {"evidence", "decision_trace"}:
+                raise RuntimeError("both authoritative journal checkpoints are required")
+
+            for stream in ("evidence", "decision_trace"):
+                table, id_column = _JOURNAL_STREAMS[stream]
+                checkpoint_sequence, checkpoint_sha256 = checkpoints[stream]
+                cursor.execute(
+                    f"""
+                    SELECT sequence, {id_column}, payload, record_sha256,
+                           previous_sha256, entry_sha256
+                    FROM {table}
+                    WHERE tenant_id = %s AND sequence > %s
+                    ORDER BY sequence
+                    """,
+                    (token.tenant_id, checkpoint_sequence),
+                )
+                raw_snapshots[stream] = (
+                    checkpoint_sequence,
+                    checkpoint_sha256,
+                    cursor.fetchall(),
+                )
+
+        snapshots: dict[
+            str,
+            tuple[int, str, list[tuple[int, str, dict[str, Any], str, str, str]]],
+        ] = {}
+        for stream, (checkpoint_sequence, checkpoint_sha256, rows) in raw_snapshots.items():
+            records: list[tuple[int, str, dict[str, Any], str, str, str]] = []
+            for row in rows:
+                payload_value = row[2]
+                if isinstance(payload_value, dict):
+                    payload = cast(dict[str, Any], payload_value)
+                else:
+                    decoded = json.loads(cast(str, payload_value))
+                    if not isinstance(decoded, dict):
+                        raise RuntimeError(
+                            "stored PostgreSQL record payload is not an object"
+                        )
+                    payload = cast(dict[str, Any], decoded)
+                records.append(
+                    (
+                        int(row[0]),
+                        str(row[1]),
+                        payload,
+                        str(row[3]),
+                        str(row[4]),
+                        str(row[5]),
+                    )
+                )
+            snapshots[stream] = (
+                checkpoint_sequence,
+                checkpoint_sha256,
+                records,
+            )
+        return snapshots
+
     def get_paired_rotation_head(
         self, token: FencingToken
     ) -> PostgresPairedRotationHead:
