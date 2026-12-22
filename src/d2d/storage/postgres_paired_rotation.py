@@ -8,11 +8,28 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from d2d.storage.postgres import FencingToken
-from d2d.storage.postgres_outbox import FilesystemArtifactStore
+from d2d.storage.postgres import (
+    ArtifactHeadConflictError,
+    FencingToken,
+    PostgresPairedRotationIntent,
+    StaleOwnerError,
+)
+from d2d.storage.postgres_outbox import (
+    ArtifactFileConflictError,
+    FilesystemArtifactStore,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PairedRotationReconciliationReport:
+    published_rotation_ids: tuple[str, ...]
+    superseded_rotation_ids: tuple[str, ...]
+    pending_rotation_ids: tuple[str, ...]
+    failed_rotation_ids: tuple[str, ...]
 
 
 class _PairedRotationHead(Protocol):
@@ -24,6 +41,10 @@ class _PairedRotationHead(Protocol):
 
 
 class _PairedRotationStore(Protocol):
+    def list_pending_paired_rotation_intents(
+        self, token: FencingToken
+    ) -> list[PostgresPairedRotationIntent]: ...
+
     def stage_paired_rotation_intent(
         self,
         token: FencingToken,
@@ -173,3 +194,126 @@ class PostgresPairedRotationPublisher:
             expected_sha256=trace_digest,
         )
         return advanced
+
+    def _ensure_published(
+        self, rotation_id: str, artifact_key: str, expected_sha256: str
+    ) -> None:
+        published = self.artifact_store.published_path(
+            self.tenant_id, artifact_key
+        )
+        staged = self.artifact_store.staged_path(
+            self.tenant_id, rotation_id, artifact_key
+        )
+        if published.exists() or published.is_symlink():
+            if not self.artifact_store.verify_published(
+                self.tenant_id, artifact_key, expected_sha256
+            ):
+                raise ArtifactFileConflictError(
+                    "published paired artifact is unsafe or has conflicting bytes"
+                )
+            return
+        if staged.exists() or staged.is_symlink():
+            if not self.artifact_store.verify_staged(
+                self.tenant_id, rotation_id, artifact_key, expected_sha256
+            ):
+                raise ArtifactFileConflictError(
+                    "staged paired artifact is unsafe or has conflicting bytes"
+                )
+            self.artifact_store.publish(
+                self.tenant_id,
+                rotation_id,
+                artifact_key,
+                expected_sha256=expected_sha256,
+            )
+            if not self.artifact_store.verify_published(
+                self.tenant_id, artifact_key, expected_sha256
+            ):
+                raise ArtifactFileConflictError(
+                    "published paired artifact failed digest verification"
+                )
+            return
+        raise FileNotFoundError("paired rotation has neither a staged nor published artifact")
+
+    def reconcile_pending(self) -> PairedRotationReconciliationReport:
+        """Resume durable pair intents after restart using the current fenced owner.
+
+        Only complete, digest-verified pairs can advance the PostgreSQL head.
+        Stale reservations are superseded by the store transaction; missing or
+        conflicting bytes never become authoritative.
+        """
+        token = self._token()
+        published: list[str] = []
+        superseded: list[str] = []
+        pending: list[str] = []
+        failed: list[str] = []
+
+        intents = self.store.list_pending_paired_rotation_intents(token)
+        for intent in intents:
+            if (
+                intent.authority_epoch != token.authority_epoch
+                or intent.generation != token.generation
+                or intent.owner_id != token.owner_id
+            ):
+                # The store validates the replacement token, then atomically
+                # marks this old reservation superseded and releases its head.
+                self.store.publish_paired_rotation_head(
+                    token,
+                    rotation_id=intent.rotation_id,
+                    verified_evidence_sha256=intent.evidence_artifact_sha256,
+                    verified_trace_sha256=intent.trace_artifact_sha256,
+                )
+                superseded.append(intent.rotation_id)
+                continue
+
+            try:
+                self._ensure_published(
+                    intent.rotation_id,
+                    intent.evidence_artifact_key,
+                    intent.evidence_artifact_sha256,
+                )
+                self._ensure_published(
+                    intent.rotation_id,
+                    intent.trace_artifact_key,
+                    intent.trace_artifact_sha256,
+                )
+                self.store.publish_paired_rotation_head(
+                    token,
+                    rotation_id=intent.rotation_id,
+                    verified_evidence_sha256=intent.evidence_artifact_sha256,
+                    verified_trace_sha256=intent.trace_artifact_sha256,
+                )
+                head = self.store.get_paired_rotation_head(token)
+                if (
+                    head.last_rotation_id == intent.rotation_id
+                    and head.paired_head_sha256 == intent.pair_manifest_sha256
+                ):
+                    published.append(intent.rotation_id)
+                    self.artifact_store.cleanup_staged(
+                        self.tenant_id,
+                        intent.rotation_id,
+                        intent.evidence_artifact_key,
+                        expected_sha256=intent.evidence_artifact_sha256,
+                    )
+                    self.artifact_store.cleanup_staged(
+                        self.tenant_id,
+                        intent.rotation_id,
+                        intent.trace_artifact_key,
+                        expected_sha256=intent.trace_artifact_sha256,
+                    )
+                else:
+                    superseded.append(intent.rotation_id)
+            except StaleOwnerError:
+                raise
+            except FileNotFoundError:
+                pending.append(intent.rotation_id)
+            except (ArtifactFileConflictError, ValueError):
+                failed.append(intent.rotation_id)
+            except (ArtifactHeadConflictError, OSError):
+                pending.append(intent.rotation_id)
+
+        return PairedRotationReconciliationReport(
+            published_rotation_ids=tuple(sorted(set(published))),
+            superseded_rotation_ids=tuple(sorted(set(superseded))),
+            pending_rotation_ids=tuple(sorted(set(pending))),
+            failed_rotation_ids=tuple(sorted(set(failed))),
+        )
