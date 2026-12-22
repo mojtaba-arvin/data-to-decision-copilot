@@ -244,8 +244,27 @@ def test_paired_journal_snapshot_reads_both_tails_under_one_fenced_snapshot(
 ) -> None:
     store, token, _ = store_and_token
     local_evidence = SQLiteEvidenceStore(tmp_path / "trace-evidence.sqlite")
-    trace = make_trace(local_evidence, 43)
-    evidence = trace.evidence[0]
+    evidence = make_evidence(43)
+    local_evidence.append(evidence)
+    decision = Decision(
+        action="Review replenishment",
+        rationale="Observed stock is below the configured threshold.",
+        evidence_ids=(evidence.evidence_id,),
+        confidence=Confidence.MEDIUM,
+    )
+    claim = DecisionClaim(
+        claim_id="claim-43",
+        statement="Observed stock is below the configured threshold.",
+        evidence_ids=(evidence.evidence_id,),
+    )
+    trace = create_decision_trace(
+        question="Which items need replenishment review?",
+        decision=decision,
+        claims=(claim,),
+        planner_version="planner-1.2.0",
+        policy_version="inventory-policy-3",
+        evidence_store=local_evidence,
+    )
 
     store.append_evidence(
         token, evidence.evidence_id, evidence.model_dump(mode="json")
