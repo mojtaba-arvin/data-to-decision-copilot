@@ -446,7 +446,7 @@ class PostgresStorageAdapters:
     def current_token(self) -> FencingToken:
         return self.lease_keeper.current_token()
 
-    def verify_paired_rotation_head(self) -> PostgresPairedRotationHead:
+    def verify_paired_rotation_head(self) -> object:
         """Verify the authoritative PostgreSQL head and its immutable artifacts."""
         if self.paired_rotation_publisher is None:
             raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
