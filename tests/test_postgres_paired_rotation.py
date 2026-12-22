@@ -202,7 +202,7 @@ def test_postgres_adapter_startup_reconciles_and_verifies_paired_head(
 
     store = _Store()
 
-    def fake_store_factory(dsn: str) -> _Store:
+    def fake_store_factory(dsn: str) -> Any:
         assert dsn == "postgresql://test.invalid/d2d"
         return store
 
