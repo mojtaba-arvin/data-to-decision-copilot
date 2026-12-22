@@ -11,7 +11,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 from d2d.storage.postgres import (
     ArtifactHeadConflictError,
@@ -233,45 +233,41 @@ class PostgresPairedRotationPublisher:
                 raise ArtifactFileConflictError(
                     "authoritative paired-rotation manifest has an invalid shape"
                 )
-            existing_artifacts = existing_manifest.get("artifacts")
-            if (
-                not isinstance(existing_artifacts, dict)
-                or not isinstance(existing_artifacts.get("evidence"), dict)
-                or not isinstance(existing_artifacts.get("decision_trace"), dict)
-            ):
+            existing_manifest = cast(dict[str, Any], existing_manifest)
+            raw_artifacts = existing_manifest.get("artifacts")
+            if not isinstance(raw_artifacts, dict):
                 raise ArtifactFileConflictError(
                     "authoritative paired-rotation manifest has invalid artifacts"
                 )
-            expected_artifacts = {
-                "evidence": {
-                    "artifact_key": evidence_key,
-                    "sha256": evidence_digest,
-                    "target_checkpoint": {
-                        "sequence": evidence_target_checkpoint[0],
-                        "sha256": evidence_target_checkpoint[1],
-                    },
-                },
-                "decision_trace": {
-                    "artifact_key": trace_key,
-                    "sha256": trace_digest,
-                    "target_checkpoint": {
-                        "sequence": trace_target_checkpoint[0],
-                        "sha256": trace_target_checkpoint[1],
-                    },
-                },
-            }
+            existing_artifacts = cast(dict[str, Any], raw_artifacts)
+            raw_evidence = existing_artifacts.get("evidence")
+            raw_trace = existing_artifacts.get("decision_trace")
+            if not isinstance(raw_evidence, dict) or not isinstance(raw_trace, dict):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation manifest has invalid artifacts"
+                )
+            evidence_manifest = cast(dict[str, Any], raw_evidence)
+            trace_manifest = cast(dict[str, Any], raw_trace)
             if (
                 existing_manifest.get("schema_version") != 1
                 or existing_manifest.get("tenant_id") != self.tenant_id
                 or existing_manifest.get("rotation_id") != rotation_id
                 or existing_manifest.get("expected_prior_head_sha256")
                 != expected_prior_head_sha256
-                or any(
-                    existing_artifacts.get(name, {}).get(key)
-                    != value
-                    for name, fields in expected_artifacts.items()
-                    for key, value in fields.items()
-                )
+                or evidence_manifest.get("artifact_key") != evidence_key
+                or evidence_manifest.get("sha256") != evidence_digest
+                or evidence_manifest.get("target_checkpoint")
+                != {
+                    "sequence": evidence_target_checkpoint[0],
+                    "sha256": evidence_target_checkpoint[1],
+                }
+                or trace_manifest.get("artifact_key") != trace_key
+                or trace_manifest.get("sha256") != trace_digest
+                or trace_manifest.get("target_checkpoint")
+                != {
+                    "sequence": trace_target_checkpoint[0],
+                    "sha256": trace_target_checkpoint[1],
+                }
             ):
                 raise ArtifactFileConflictError(
                     "rotation id was retried with different manifest inputs"
