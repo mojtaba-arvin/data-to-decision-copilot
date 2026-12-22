@@ -287,7 +287,6 @@ class PostgresPairedRotationPublisher:
                 or not isinstance(artifact_digest, str)
                 or len(artifact_digest) != 64
                 or any(character not in "0123456789abcdef" for character in artifact_digest)
-                or not isinstance(target_checkpoint, dict)
                 or type(target_checkpoint.get("sequence")) is not int
                 or target_checkpoint.get("sequence") != checkpoint[0]
                 or target_checkpoint.get("sha256") != checkpoint[1]
