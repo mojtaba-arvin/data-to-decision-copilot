@@ -245,8 +245,7 @@ def test_paired_journal_snapshot_reads_both_tails_under_one_fenced_snapshot(
     store, token, _ = store_and_token
     local_evidence = SQLiteEvidenceStore(tmp_path / "trace-evidence.sqlite")
     trace = make_trace(local_evidence, 43)
-    evidence = local_evidence.get(trace.evidence_ids[0])
-    assert evidence is not None
+    evidence = trace.evidence[0]
 
     store.append_evidence(
         token, evidence.evidence_id, evidence.model_dump(mode="json")
