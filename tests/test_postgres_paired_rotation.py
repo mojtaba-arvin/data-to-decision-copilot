@@ -264,6 +264,7 @@ def test_paired_rotation_reconciles_pending_pair_after_process_restart(
     with pytest.raises(OSError, match="simulated crash"):
         _publish(publisher, artifacts.root, evidence, trace)
 
+    assert store.last_rotation_id is None
     if fail_at == 3:
         # The manifest can be rebuilt from the committed, fenced DB intent.
         artifacts.staged_path(
@@ -288,6 +289,53 @@ def test_paired_rotation_reconciles_pending_pair_after_process_restart(
         "rotation-manifests/rotation-1.json",
         store.paired_head_sha256,
     )
+
+
+def test_paired_rotation_reconciliation_rejects_corrupt_manifest(
+    tmp_path: Path,
+) -> None:
+    class FailManifestPublishStore(FilesystemArtifactStore):
+        def publish(
+            self,
+            tenant_id: str,
+            event_id: str,
+            artifact_key: str,
+            *,
+            expected_sha256: str,
+        ) -> bool:
+            if artifact_key.startswith("rotation-manifests/"):
+                raise OSError("simulated interruption before manifest publication")
+            return super().publish(
+                tenant_id,
+                event_id,
+                artifact_key,
+                expected_sha256=expected_sha256,
+            )
+
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FailManifestPublishStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    with pytest.raises(OSError, match="before manifest publication"):
+        _publish(publisher, artifacts.root, evidence, trace)
+    assert store.last_rotation_id is None
+
+    manifest_path = artifacts.published_path(
+        "tenant-a", "rotation-manifests/rotation-1.json"
+    )
+    manifest_path.write_bytes(b"conflicting manifest bytes")
+    report = publisher.reconcile_pending()
+
+    assert report.failed_rotation_ids == ("rotation-1",)
+    assert report.published_rotation_ids == ()
+    assert store.last_rotation_id is None
 
 
 def test_paired_rotation_retry_after_authoritative_commit_is_idempotent(
