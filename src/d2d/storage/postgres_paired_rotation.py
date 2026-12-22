@@ -40,12 +40,14 @@ class _PairedRotationHead(Protocol):
     @property
     def paired_head_sha256(self) -> str: ...
 
+    @property
+    def evidence_checkpoint(self) -> tuple[int, str]: ...
+
+    @property
+    def trace_checkpoint(self) -> tuple[int, str]: ...
+
 
 class _PairedRotationStore(Protocol):
-    def read_paired_journal_checkpoints(
-        self, token: FencingToken
-    ) -> dict[str, tuple[int, str]]: ...
-
     def list_pending_paired_rotation_intents(
         self, token: FencingToken
     ) -> list[PostgresPairedRotationIntent]: ...
@@ -296,9 +298,8 @@ class PostgresPairedRotationPublisher:
             )
             return False
 
-        prior_checkpoints = self.store.read_paired_journal_checkpoints(token)
-        evidence_prior_checkpoint = prior_checkpoints["evidence"]
-        trace_prior_checkpoint = prior_checkpoints["decision_trace"]
+        evidence_prior_checkpoint = current_head.evidence_checkpoint
+        trace_prior_checkpoint = current_head.trace_checkpoint
         manifest_key = f"rotation-manifests/{rotation_id}.json"
         manifest_bytes = paired_rotation_manifest_bytes(
             tenant_id=self.tenant_id,
