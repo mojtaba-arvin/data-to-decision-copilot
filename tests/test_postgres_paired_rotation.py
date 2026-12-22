@@ -26,6 +26,8 @@ from d2d.storage.postgres_paired_rotation import (
 class _Head:
     last_rotation_id: str | None
     paired_head_sha256: str
+    evidence_checkpoint: tuple[int, str]
+    trace_checkpoint: tuple[int, str]
 
 
 class _Store:
@@ -35,18 +37,11 @@ class _Store:
         self.intent: dict[str, Any] | None = None
         self.last_rotation_id: str | None = None
         self.paired_head_sha256 = "0" * 64
+        self.evidence_checkpoint = (0, GENESIS)
+        self.trace_checkpoint = (0, GENESIS)
+        self.prior_evidence_checkpoint = (0, GENESIS)
+        self.prior_trace_checkpoint = (0, GENESIS)
         self.ack_attempts = 0
-
-    def read_paired_journal_checkpoints(
-        self, token: FencingToken
-    ) -> dict[str, tuple[int, str]]:
-        assert token == self.token
-        if self.intent is not None and self.last_rotation_id == self.intent["rotation_id"]:
-            return {
-                "evidence": self.intent["evidence_target_checkpoint"],
-                "decision_trace": self.intent["trace_target_checkpoint"],
-            }
-        return {"evidence": (0, GENESIS), "decision_trace": (0, GENESIS)}
 
     def list_pending_paired_rotation_intents(
         self, token: FencingToken
@@ -63,8 +58,8 @@ class _Store:
                 generation=token.generation,
                 owner_id=token.owner_id,
                 expected_prior_head_sha256=str(values["expected_prior_head_sha256"]),
-                evidence_prior_checkpoint=(0, GENESIS),
-                trace_prior_checkpoint=(0, GENESIS),
+                evidence_prior_checkpoint=self.prior_evidence_checkpoint,
+                trace_prior_checkpoint=self.prior_trace_checkpoint,
                 evidence_target_checkpoint=values["evidence_target_checkpoint"],
                 trace_target_checkpoint=values["trace_target_checkpoint"],
                 evidence_artifact_sha256=str(values["evidence_artifact_sha256"]),
@@ -81,6 +76,8 @@ class _Store:
         if self.intent is not None:
             assert self.intent == values
             return False
+        self.prior_evidence_checkpoint = self.evidence_checkpoint
+        self.prior_trace_checkpoint = self.trace_checkpoint
         self.intent = values
         return True
 
@@ -101,6 +98,8 @@ class _Store:
             raise OSError("simulated lost acknowledgement")
         self.last_rotation_id = rotation_id
         self.paired_head_sha256 = str(self.intent["pair_manifest_sha256"])
+        self.evidence_checkpoint = self.intent["evidence_target_checkpoint"]
+        self.trace_checkpoint = self.intent["trace_target_checkpoint"]
         return True
 
     def get_paired_rotation_head(self, token: FencingToken) -> _Head:
@@ -108,6 +107,8 @@ class _Store:
         return _Head(
             last_rotation_id=self.last_rotation_id,
             paired_head_sha256=self.paired_head_sha256,
+            evidence_checkpoint=self.evidence_checkpoint,
+            trace_checkpoint=self.trace_checkpoint,
         )
 
 
