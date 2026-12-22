@@ -173,6 +173,101 @@ class PostgresPairedRotationPublisher:
         self.artifact_store = artifact_store
         self.tenant_id = tenant_id
 
+    def verify_authoritative_head(self) -> _PairedRotationHead:
+        """Fail closed unless the PostgreSQL head and all immutable pair artifacts agree.
+
+        PostgreSQL is authoritative. A manifest or segment file that is not
+        digest-bound to the current fenced head is never treated as committed
+        journal state.
+        """
+        token = self._token()
+        head = self.store.get_paired_rotation_head(token)
+        genesis = "0" * 64
+        if getattr(head, "pending_rotation_id", None) is not None:
+            raise RuntimeError("paired journal rotation has an unresolved pending intent")
+        if head.last_rotation_id is None:
+            if (
+                head.paired_head_sha256 != genesis
+                or head.evidence_checkpoint != (0, genesis)
+                or head.trace_checkpoint != (0, genesis)
+            ):
+                raise RuntimeError("unrotated PostgreSQL paired head is not at genesis")
+            return head
+
+        manifest_key = f"rotation-manifests/{head.last_rotation_id}.json"
+        manifest_digest = head.paired_head_sha256
+        if (
+            len(manifest_digest) != 64
+            or any(character not in "0123456789abcdef" for character in manifest_digest)
+            or not self.artifact_store.verify_published(
+                self.tenant_id, manifest_key, manifest_digest
+            )
+        ):
+            raise ArtifactFileConflictError(
+                "authoritative paired-rotation manifest is missing or corrupt"
+            )
+        manifest_path = self.artifact_store.published_path(
+            self.tenant_id, manifest_key
+        )
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise ArtifactFileConflictError(
+                "authoritative paired-rotation manifest is not a regular file"
+            )
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ArtifactFileConflictError(
+                "authoritative paired-rotation manifest cannot be decoded"
+            ) from exc
+        if not isinstance(manifest, dict):
+            raise ArtifactFileConflictError(
+                "authoritative paired-rotation manifest has an invalid shape"
+            )
+        artifacts = manifest.get("artifacts")
+        prior_head = manifest.get("expected_prior_head_sha256")
+        if (
+            manifest.get("schema_version") != 1
+            or manifest.get("tenant_id") != self.tenant_id
+            or manifest.get("rotation_id") != head.last_rotation_id
+            or not isinstance(prior_head, str)
+            or len(prior_head) != 64
+            or any(character not in "0123456789abcdef" for character in prior_head)
+            or not isinstance(artifacts, dict)
+        ):
+            raise ArtifactFileConflictError(
+                "authoritative paired-rotation manifest metadata is inconsistent"
+            )
+
+        for name, checkpoint in (
+            ("evidence", head.evidence_checkpoint),
+            ("decision_trace", head.trace_checkpoint),
+        ):
+            artifact = artifacts.get(name)
+            if not isinstance(artifact, dict):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation manifest is missing a journal artifact"
+                )
+            artifact_key = artifact.get("artifact_key")
+            artifact_digest = artifact.get("sha256")
+            target_checkpoint = artifact.get("target_checkpoint")
+            if (
+                not isinstance(artifact_key, str)
+                or not isinstance(artifact_digest, str)
+                or len(artifact_digest) != 64
+                or any(character not in "0123456789abcdef" for character in artifact_digest)
+                or not isinstance(target_checkpoint, dict)
+                or type(target_checkpoint.get("sequence")) is not int
+                or target_checkpoint.get("sequence") != checkpoint[0]
+                or target_checkpoint.get("sha256") != checkpoint[1]
+                or not self.artifact_store.verify_published(
+                    self.tenant_id, artifact_key, artifact_digest
+                )
+            ):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation artifact or checkpoint is missing, corrupt, or inconsistent"
+                )
+        return head
+
     def _token(self) -> FencingToken:
         token = self.token_provider()
         if token.tenant_id != self.tenant_id:
