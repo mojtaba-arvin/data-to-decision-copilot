@@ -1,4 +1,5 @@
 name: PostgreSQL fencing prototype
+run-name: PostgreSQL fencing / ${{ inputs.gateway_request_id }}
 
 on:
   pull_request:
@@ -29,6 +30,11 @@ on:
       - "pyproject.toml"
       - ".github/workflows/postgres-fencing-prototype.yml"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: "Correlation ID injected by the central Gateway"
+        type: string
+        required: true
 
 permissions:
   contents: read
