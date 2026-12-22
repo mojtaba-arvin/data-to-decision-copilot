@@ -504,6 +504,11 @@ def build_service(
                 tenant_id=postgres_tenant_id or "",
                 max_history_records=history_max_records,
                 lease_seconds=postgres_lease_seconds,
+                artifact_root=(
+                    journal_archive_dir
+                    if journal_archive_dir is not None
+                    else Path(evidence_path).with_name("postgres-artifacts")
+                ),
             )
             from d2d.storage.postgres_migration import verify_postgres_runtime_sources
 
