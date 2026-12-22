@@ -189,7 +189,6 @@ def test_paired_rotation_rejects_sources_that_are_not_regular_files(
     assert store.intent is None
 
 
-
 def test_paired_rotation_reconciles_pending_pair_after_process_restart(
     tmp_path: Path,
 ) -> None:
@@ -301,8 +300,12 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     pending = store.list_pending_paired_rotation_intents(token)
     assert len(pending) == 1
     assert pending[0].rotation_id == rotation_id
-    assert pending[0].evidence_target_checkpoint == checkpoints["evidence"]
-    assert pending[0].trace_target_checkpoint == checkpoints["decision_trace"]
+    assert (
+        pending[0].evidence_target_checkpoint == checkpoints["evidence"]
+    )
+    assert (
+        pending[0].trace_target_checkpoint == checkpoints["decision_trace"]
+    )
     assert pending[0].evidence_artifact_sha256 == evidence_digest
     assert pending[0].trace_artifact_sha256 == trace_digest
 
