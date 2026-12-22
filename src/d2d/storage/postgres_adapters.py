@@ -19,7 +19,6 @@ from d2d.query_history import QueryHistoryItem
 from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
-    PostgresPairedRotationHead,
     StaleOwnerError,
 )
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
