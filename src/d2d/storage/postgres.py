@@ -304,8 +304,15 @@ class PostgresFencedStore:
                     (tenant_id,),
                 )
                 rows = cursor.fetchall()
-                expected_sequence = checkpoint_sequence + 1
-                previous_hash = checkpoint_hash
+                if rows and checkpoint_sequence > int(rows[-1][0]):
+                    raise RuntimeError(
+                        f"{stream} checkpoint is ahead of stored records for tenant {tenant_id}"
+                    )
+                verify_retained_prefix = bool(
+                    rows and int(rows[0][0]) == 1 and checkpoint_sequence > 0
+                )
+                expected_sequence = 1 if verify_retained_prefix else checkpoint_sequence + 1
+                previous_hash = GENESIS if verify_retained_prefix else checkpoint_hash
                 for row in rows:
                     sequence = int(row[0])
                     record_id = str(row[1])
@@ -360,6 +367,14 @@ class PostgresFencedStore:
                             f"{stream} journal hash chain mismatch for tenant {tenant_id}"
                         )
                     previous_hash = expected_entry
+                    if (
+                        verify_retained_prefix
+                        and sequence == checkpoint_sequence
+                        and expected_entry != checkpoint_hash
+                    ):
+                        raise RuntimeError(
+                            f"{stream} checkpoint does not match retained prefix for tenant {tenant_id}"
+                        )
                     expected_sequence += 1
                 last_sequence = expected_sequence - 1
                 cursor.execute(
