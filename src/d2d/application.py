@@ -59,6 +59,7 @@ class CopilotService:
         event_sink: EventSink | None = None,
         close_source: bool = True,
         close_history_store: bool = True,
+        postgres_storage: PostgresStorageAdapters | None = None,
     ) -> None:
         self._source = source
         self._source_id = source_id
@@ -70,6 +71,7 @@ class CopilotService:
         self._event_sink = event_sink or LoggingEventSink(self._clock)
         self._close_source = close_source
         self._close_history_store = close_history_store
+        self._postgres_storage = postgres_storage
         self._runtime = QueryPlanningRuntime(
             source_id=source_id,
             data_source=source,
@@ -310,6 +312,14 @@ class CopilotService:
         ready = all(value == "ok" for value in checks.values())
         return {"status": "ready" if ready else "not_ready", "checks": checks}
 
+    def rotate_paired_journals(self) -> object:
+        """Run one fenced PostgreSQL journal rotation as an explicit maintenance action."""
+        if self._postgres_storage is None:
+            raise RuntimeError(
+                "paired PostgreSQL journal rotation requires storage_backend='postgres'"
+            )
+        return self._postgres_storage.rotate_paired_journals()
+
     def close(self) -> None:
         """Close the owned DuckDB catalog connection."""
         if self._close_source and isinstance(self._source, DuckDBConnector):
@@ -391,6 +401,7 @@ def build_service_with_adapters(
     event_sink: EventSink | None = None,
     close_source: bool = False,
     close_history_store: bool = False,
+    postgres_storage: PostgresStorageAdapters | None = None,
 ) -> CopilotService:
     """Assemble the orchestration service from explicit structural adapters.
 
@@ -412,6 +423,7 @@ def build_service_with_adapters(
         event_sink=event_sink,
         close_source=close_source,
         close_history_store=close_history_store,
+        postgres_storage=postgres_storage,
     )
 
 
@@ -531,6 +543,7 @@ def build_service(
                 event_sink=event_sink,
                 close_source=True,
                 close_history_store=True,
+                postgres_storage=postgres_storage,
             )
 
         evidence_exists = Path(evidence_path).is_file()
