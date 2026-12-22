@@ -412,6 +412,7 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
                 "tenant_id": tenant_id,
                 "max_history_records": max_history_records,
                 "lease_seconds": lease_seconds,
+                "artifact_root": kwargs.get("artifact_root"),
             }
         )
         return cast(PostgresStorageAdapters, storage)
@@ -438,6 +439,7 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
         "tenant_id": "tenant-a",
         "max_history_records": 20,
         "lease_seconds": 45,
+        "artifact_root": tmp_path / "postgres-artifacts",
     }
     assert not evidence_path.exists()
     assert not history_path.exists()
