@@ -22,11 +22,12 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     PostgresPairedRotationIntent,
-    _entry_digest,
+    journal_entry_digest,
     canonical_payload,
 )
 from d2d.storage.postgres_outbox import ArtifactFileConflictError, FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import (
+    PairedJournalSnapshot,
     PostgresPairedRotationCoordinator,
     PostgresPairedRotationPublisher,
     paired_rotation_manifest_bytes,
@@ -53,14 +54,14 @@ class _Store:
         self.prior_evidence_checkpoint = (0, GENESIS)
         self.prior_trace_checkpoint = (0, GENESIS)
         self.ack_attempts = 0
-        self.snapshot = {
+        self.snapshot: PairedJournalSnapshot = {
             "evidence": (0, GENESIS, []),
             "decision_trace": (0, GENESIS, []),
         }
 
     def read_paired_journal_snapshot(
         self, token: FencingToken
-    ) -> dict[str, tuple[int, str, list[tuple[int, str, dict[str, Any], str, str, str]]]]:
+    ) -> PairedJournalSnapshot:
         assert token == self.token
         return self.snapshot
 
@@ -200,7 +201,9 @@ def test_postgres_adapter_startup_reconciles_and_verifies_paired_head(
             self.closed = True
 
     store = _Store()
-    monkeypatch.setattr(postgres_adapters, "PostgresFencedStore", lambda dsn: store)
+    monkeypatch.setattr(
+        postgres_adapters, "PostgresFencedStore", lambda dsn: store
+    )
     monkeypatch.setattr(postgres_adapters, "PostgresLeaseKeeper", _LeaseKeeper)
 
     adapters = postgres_adapters.create_postgres_storage_adapters(
@@ -221,7 +224,7 @@ def test_postgres_rotation_coordinator_publishes_one_coherent_pair(
     store = _Store(token)
     payload = {"evidence_id": "ev-1", "result": {"rows": [[1]]}}
     record_sha256 = canonical_payload(payload)[1]
-    entry_sha256 = _entry_digest(
+    entry_sha256 = journal_entry_digest(
         "evidence", 1, "ev-1", record_sha256, GENESIS
     )
     store.snapshot = {
