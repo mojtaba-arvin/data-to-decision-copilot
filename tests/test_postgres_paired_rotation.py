@@ -22,8 +22,8 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     PostgresPairedRotationIntent,
-    journal_entry_digest,
     canonical_payload,
+    journal_entry_digest,
 )
 from d2d.storage.postgres_outbox import ArtifactFileConflictError, FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import (
@@ -229,7 +229,7 @@ def test_postgres_rotation_coordinator_publishes_one_coherent_pair(
     store = _Store(token)
     payload = {"evidence_id": "ev-1", "result": {"rows": [[1]]}}
     record_sha256 = canonical_payload(payload)[1]
-    entry_sha256 = journal_entry_digest(
+    entry_sha256 = journaljournal_entry_digest(
         "evidence", 1, "ev-1", record_sha256, GENESIS
     )
     store.snapshot = {
