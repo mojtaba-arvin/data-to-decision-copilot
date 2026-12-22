@@ -70,6 +70,10 @@ from d2d.storage.postgres_outbox import (
     FilesystemArtifactStore,
     PostgresArtifactOutboxPublisher,
 )
+from d2d.storage.postgres_paired_rotation import (
+    PostgresPairedRotationCoordinator,
+    PostgresPairedRotationPublisher,
+)
 from d2d.storage.postgres_recovery import (
     create_postgres_recovery_bundle,
     restore_postgres_recovery_bundle,
@@ -434,6 +438,167 @@ def test_paired_rotation_reservation_rejects_stale_owner(
             (intent["rotation_id"],),
         ).fetchone()
     assert tuple(status) == ("superseded", "stale_reservation_owner")
+
+
+def test_postgres_paired_rotation_coordinator_advances_both_journals_atomically(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    evidence_store = PostgresEvidenceStore(store, lambda: token)
+    trace_store = PostgresDecisionTraceStore(store, lambda: token)
+    evidence_store.append(make_evidence(8101))
+    trace_store.append(make_trace(evidence_store, 8102))
+    artifacts = FilesystemArtifactStore(tmp_path / "paired-artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id=token.tenant_id
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id=token.tenant_id
+    )
+
+    report = coordinator.rotate()
+
+    head = store.get_paired_rotation_head(token)
+    snapshot = store.read_paired_journal_snapshot(token)
+    assert report.rotated is True
+    assert report.rotation_id == head.last_rotation_id
+    assert head.pending_rotation_id is None
+    assert head.evidence_checkpoint == report.evidence_checkpoint
+    assert head.trace_checkpoint == report.trace_checkpoint
+    assert snapshot["evidence"][:2] == head.evidence_checkpoint
+    assert snapshot["decision_trace"][:2] == head.trace_checkpoint
+    assert snapshot["evidence"][2] == []
+    assert snapshot["decision_trace"][2] == []
+    assert evidence_store.verify().valid
+    assert trace_store.verify().valid
+    assert publisher.verify_authoritative_head().last_rotation_id == report.rotation_id
+
+    repeated = coordinator.rotate()
+    assert repeated.rotated is False
+    assert repeated.rotation_id is None
+    assert store.get_paired_rotation_head(token).last_rotation_id == report.rotation_id
+
+
+def test_postgres_paired_rotation_recovers_after_first_artifact_publication(
+    store_and_token: StoreFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, token, _ = store_and_token
+    evidence_store = PostgresEvidenceStore(store, lambda: token)
+    trace_store = PostgresDecisionTraceStore(store, lambda: token)
+    evidence_store.append(make_evidence(8201))
+    trace_store.append(make_trace(evidence_store, 8202))
+    artifacts = FilesystemArtifactStore(tmp_path / "paired-artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id=token.tenant_id
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id=token.tenant_id
+    )
+    original_publish = artifacts.publish
+    publish_calls = 0
+
+    def fail_after_first_publication(*args: Any, **kwargs: Any) -> Any:
+        nonlocal publish_calls
+        publish_calls += 1
+        if publish_calls == 2:
+            raise OSError("simulated process crash after first paired artifact")
+        return original_publish(*args, **kwargs)
+
+    monkeypatch.setattr(artifacts, "publish", fail_after_first_publication)
+    with pytest.raises(OSError, match="simulated process crash"):
+        coordinator.rotate()
+
+    pending_head = store.get_paired_rotation_head(token)
+    assert pending_head.pending_rotation_id is not None
+    pending = store.list_pending_paired_rotation_intents(token)
+    assert len(pending) == 1
+    assert artifacts.verify_published(
+        token.tenant_id,
+        pending[0].evidence_artifact_key,
+        pending[0].evidence_artifact_sha256,
+    )
+    assert not artifacts.verify_published(
+        token.tenant_id,
+        pending[0].trace_artifact_key,
+        pending[0].trace_artifact_sha256,
+    )
+
+    monkeypatch.setattr(artifacts, "publish", original_publish)
+    restarted_publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id=token.tenant_id
+    )
+    recovery = restarted_publisher.reconcile_pending()
+    recovered_head = store.get_paired_rotation_head(token)
+    assert pending[0].rotation_id in recovery.published_rotation_ids
+    assert recovered_head.pending_rotation_id is None
+    assert recovered_head.last_rotation_id == pending[0].rotation_id
+    assert restarted_publisher.verify_authoritative_head().last_rotation_id == pending[0].rotation_id
+    assert evidence_store.verify().valid
+    assert trace_store.verify().valid
+
+
+def test_postgres_paired_rotation_restarts_under_new_owner_after_stale_reservation(
+    store_and_token: StoreFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, old_token, _ = store_and_token
+    evidence_store = PostgresEvidenceStore(store, lambda: old_token)
+    trace_store = PostgresDecisionTraceStore(store, lambda: old_token)
+    evidence_store.append(make_evidence(8301))
+    trace_store.append(make_trace(evidence_store, 8302))
+    artifacts = FilesystemArtifactStore(tmp_path / "paired-artifacts")
+    old_publisher = PostgresPairedRotationPublisher(
+        store, lambda: old_token, artifacts, tenant_id=old_token.tenant_id
+    )
+    old_coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: old_token, artifacts, old_publisher, tenant_id=old_token.tenant_id
+    )
+    original_publish = artifacts.publish
+
+    def fail_before_first_publication(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("simulated owner crash before artifact publication")
+
+    monkeypatch.setattr(artifacts, "publish", fail_before_first_publication)
+    with pytest.raises(OSError, match="simulated owner crash"):
+        old_coordinator.rotate()
+    pending = store.list_pending_paired_rotation_intents(old_token)
+    assert len(pending) == 1
+    old_rotation_id = pending[0].rotation_id
+
+    with _connect() as connection:
+        connection.execute(
+            "UPDATE d2d_tenant_fence SET lease_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE tenant_id = %s",
+            (old_token.tenant_id,),
+        )
+    new_token = store.acquire_fence(
+        tenant_id=old_token.tenant_id, owner_id=uuid4(), lease_seconds=60
+    )
+    monkeypatch.setattr(artifacts, "publish", original_publish)
+    new_evidence_store = PostgresEvidenceStore(store, lambda: new_token)
+    new_trace_store = PostgresDecisionTraceStore(store, lambda: new_token)
+    new_publisher = PostgresPairedRotationPublisher(
+        store, lambda: new_token, artifacts, tenant_id=new_token.tenant_id
+    )
+    new_coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: new_token, artifacts, new_publisher, tenant_id=new_token.tenant_id
+    )
+
+    report = new_coordinator.rotate()
+
+    head = store.get_paired_rotation_head(new_token)
+    assert old_rotation_id in report.reconciliation.superseded_rotation_ids
+    assert report.rotated is True
+    assert report.rotation_id != old_rotation_id
+    assert head.pending_rotation_id is None
+    assert head.last_rotation_id == report.rotation_id
+    assert new_publisher.verify_authoritative_head().last_rotation_id == report.rotation_id
+    with pytest.raises(StaleOwnerError):
+        old_publisher.verify_authoritative_head()
+    assert new_evidence_store.verify().valid
+    assert new_trace_store.verify().valid
 
 
 def test_ambiguous_commit_retry_is_idempotent_and_rejects_identity_reuse(
