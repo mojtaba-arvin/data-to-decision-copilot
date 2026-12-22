@@ -1774,12 +1774,36 @@ class PostgresFencedStore:
             current = {
                 str(row[0]): (int(row[1]), str(row[2])) for row in cursor.fetchall()
             }
-            if current.get("evidence") != evidence_target_checkpoint or current.get(
-                "decision_trace"
-            ) != trace_target_checkpoint:
+            if (
+                current.get("evidence") != evidence_prior
+                or current.get("decision_trace") != trace_prior
+            ):
                 raise ArtifactHeadConflictError(
-                    "paired rotation snapshot does not match the current fenced journal checkpoints"
+                    "journal checkpoints no longer match the expected paired archive head"
                 )
+            for stream, target, prior in (
+                ("evidence", evidence_target_checkpoint, evidence_prior),
+                ("decision_trace", trace_target_checkpoint, trace_prior),
+            ):
+                table, _ = _JOURNAL_STREAMS[stream]
+                cursor.execute(
+                    f"""
+                    SELECT sequence, entry_sha256
+                    FROM {table}
+                    WHERE tenant_id = %s
+                    ORDER BY sequence DESC
+                    LIMIT 1
+                    """,
+                    (token.tenant_id,),
+                )
+                latest = cursor.fetchone()
+                current_head = (
+                    (int(latest[0]), str(latest[1])) if latest is not None else prior
+                )
+                if current_head != target:
+                    raise ArtifactHeadConflictError(
+                        f"{stream} rotation snapshot does not match the current journal head"
+                    )
 
             cursor.execute(
                 """
@@ -1840,7 +1864,9 @@ class PostgresFencedStore:
                        evidence_target_sequence, evidence_target_sha256,
                        trace_target_sequence, trace_target_sha256,
                        evidence_artifact_sha256, trace_artifact_sha256,
-                       pair_manifest_sha256, status
+                       pair_manifest_sha256, status,
+                       evidence_prior_sequence, evidence_prior_sha256,
+                       trace_prior_sequence, trace_prior_sha256
                 FROM d2d_paired_rotation_intents
                 WHERE tenant_id = %s AND rotation_id = %s
                 FOR UPDATE
@@ -1922,6 +1948,42 @@ class PostgresFencedStore:
                 raise ArtifactHeadConflictError(
                     "paired archive head compare-and-swap failed"
                 )
+            for stream, target_sequence, target_sha256, prior_sequence, prior_sha256 in (
+                (
+                    "evidence",
+                    int(intent[4]),
+                    str(intent[5]),
+                    int(intent[12]),
+                    str(intent[13]),
+                ),
+                (
+                    "decision_trace",
+                    int(intent[6]),
+                    str(intent[7]),
+                    int(intent[14]),
+                    str(intent[15]),
+                ),
+            ):
+                cursor.execute(
+                    """
+                    UPDATE d2d_journal_checkpoints
+                    SET checkpoint_sequence = %s, checkpoint_sha256 = %s
+                    WHERE tenant_id = %s AND stream_name = %s
+                      AND checkpoint_sequence = %s AND checkpoint_sha256 = %s
+                    """,
+                    (
+                        target_sequence,
+                        target_sha256,
+                        token.tenant_id,
+                        stream,
+                        prior_sequence,
+                        prior_sha256,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    raise ArtifactHeadConflictError(
+                        f"{stream} checkpoint compare-and-swap failed"
+                    )
             cursor.execute(
                 """
                 UPDATE d2d_paired_rotation_intents
@@ -1990,6 +2052,56 @@ class PostgresFencedStore:
                 )
             )
         return records
+
+    def read_journal_snapshot(
+        self, token: FencingToken, stream: str
+    ) -> tuple[int, str, list[tuple[int, str, dict[str, Any], str, str, str]]]:
+        """Read one checkpoint and its unarchived journal tail in one fenced snapshot."""
+        if stream not in _JOURNAL_STREAMS:
+            raise ValueError(f"unsupported journal stream: {stream}")
+        table, id_column = _JOURNAL_STREAMS[stream]
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT checkpoint_sequence, checkpoint_sha256
+                FROM d2d_journal_checkpoints
+                WHERE tenant_id = %s AND stream_name = %s
+                """,
+                (token.tenant_id, stream),
+            )
+            checkpoint_row = cursor.fetchone()
+            if checkpoint_row is None:
+                raise RuntimeError(f"missing {stream} journal checkpoint")
+            checkpoint_sequence = int(checkpoint_row[0])
+            checkpoint_sha256 = str(checkpoint_row[1])
+            cursor.execute(
+                f"""
+                SELECT sequence, {id_column}, payload, record_sha256,
+                       previous_sha256, entry_sha256
+                FROM {table}
+                WHERE tenant_id = %s AND sequence > %s
+                ORDER BY sequence
+                """,
+                (token.tenant_id, checkpoint_sequence),
+            )
+            rows = cursor.fetchall()
+        records: list[tuple[int, str, dict[str, Any], str, str, str]] = []
+        for row in rows:
+            payload_value = row[2]
+            if isinstance(payload_value, dict):
+                payload = cast(dict[str, Any], payload_value)
+            else:
+                decoded = json.loads(cast(str, payload_value))
+                if not isinstance(decoded, dict):
+                    raise RuntimeError("stored PostgreSQL record payload is not an object")
+                payload = cast(dict[str, Any], decoded)
+            records.append(
+                (
+                    int(row[0]), str(row[1]), payload, str(row[3]),
+                    str(row[4]), str(row[5]),
+                )
+            )
+        return checkpoint_sequence, checkpoint_sha256, records
 
     def count_records(self, token: FencingToken, stream: str) -> int:
         """Count records without exposing another tenant's rows."""
