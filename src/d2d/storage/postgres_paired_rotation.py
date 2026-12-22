@@ -12,7 +12,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, TypeAlias, cast
 from uuid import uuid4
 
 from d2d.storage.postgres import (
@@ -20,13 +20,18 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresPairedRotationIntent,
     StaleOwnerError,
-    _entry_digest,
+    journal_entry_digest,
     canonical_payload,
 )
 from d2d.storage.postgres_outbox import (
     ArtifactFileConflictError,
     FilesystemArtifactStore,
 )
+
+
+JournalRecord: TypeAlias = tuple[int, str, dict[str, Any], str, str, str]
+JournalTail: TypeAlias = tuple[int, str, list[JournalRecord]]
+PairedJournalSnapshot: TypeAlias = dict[str, JournalTail]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +56,7 @@ class PostgresPairedRotationReport:
     reconciliation: PairedRotationReconciliationReport
 
 
-class _PairedRotationHead(Protocol):
+class PairedRotationHead(Protocol):
     @property
     def last_rotation_id(self) -> str | None: ...
 
@@ -96,7 +101,7 @@ class _PairedRotationStore(Protocol):
 
     def read_paired_journal_snapshot(
         self, token: FencingToken
-    ) -> dict[str, tuple[int, str, list[tuple[int, str, dict[str, Any], str, str, str]]]]: ...
+    ) -> PairedJournalSnapshot: ...
 
     def get_paired_rotation_head(self, token: FencingToken) -> _PairedRotationHead: ...
 
@@ -243,6 +248,7 @@ class PostgresPairedRotationPublisher:
             raise ArtifactFileConflictError(
                 "authoritative paired-rotation manifest has an invalid shape"
             )
+        manifest = cast(dict[str, Any], manifest)
         artifacts = manifest.get("artifacts")
         prior_head = manifest.get("expected_prior_head_sha256")
         if (
@@ -257,6 +263,7 @@ class PostgresPairedRotationPublisher:
             raise ArtifactFileConflictError(
                 "authoritative paired-rotation manifest metadata is inconsistent"
             )
+        artifacts = cast(dict[str, Any], artifacts)
 
         for name, checkpoint in (
             ("evidence", head.evidence_checkpoint),
@@ -267,9 +274,15 @@ class PostgresPairedRotationPublisher:
                 raise ArtifactFileConflictError(
                     "authoritative paired-rotation manifest is missing a journal artifact"
                 )
+            artifact = cast(dict[str, Any], artifact)
             artifact_key = artifact.get("artifact_key")
             artifact_digest = artifact.get("sha256")
             target_checkpoint = artifact.get("target_checkpoint")
+            if not isinstance(target_checkpoint, dict):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation artifact checkpoint has an invalid shape"
+                )
+            target_checkpoint = cast(dict[str, Any], target_checkpoint)
             if (
                 not isinstance(artifact_key, str)
                 or not isinstance(artifact_digest, str)
@@ -698,9 +711,7 @@ class PostgresPairedRotationPublisher:
 
 def _serialize_snapshot_tail(
     stream: str,
-    snapshot: tuple[
-        int, str, list[tuple[int, str, dict[str, Any], str, str, str]]
-    ],
+    snapshot: JournalTail,
 ) -> tuple[bytes, tuple[int, str]]:
     """Validate and canonically encode one unarchived PostgreSQL journal tail."""
     checkpoint_sequence, checkpoint_sha256, records = snapshot
@@ -721,7 +732,7 @@ def _serialize_snapshot_tail(
             raise RuntimeError(f"{stream} journal snapshot has a broken hash chain")
         if canonical_payload(payload)[1] != record_sha256:
             raise RuntimeError(f"{stream} journal snapshot record digest is invalid")
-        expected_entry_sha256 = _entry_digest(
+        expected_entry_sha256 = journal_entry_digest(
             stream,
             record_sequence,
             record_id,
@@ -795,7 +806,7 @@ class PostgresPairedRotationCoordinator:
         token = self.token_provider()
         if token.tenant_id != self.tenant_id:
             raise ValueError("paired rotation token belongs to another tenant")
-        snapshots = self.store.read_paired_journal_snapshot(token)
+        snapshots: PairedJournalSnapshot = self.store.read_paired_journal_snapshot(token)
         if set(snapshots) != {"evidence", "decision_trace"}:
             raise RuntimeError("paired PostgreSQL snapshot must contain both journal streams")
         evidence_snapshot = snapshots["evidence"]
