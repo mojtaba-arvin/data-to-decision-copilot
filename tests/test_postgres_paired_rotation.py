@@ -203,6 +203,7 @@ def test_paired_rotation_retry_recovers_after_first_publication_and_lost_ack(
     assert _publish(publisher, artifacts.root, evidence, trace)
     assert store.ack_attempts == 2
     assert store.last_rotation_id == "rotation-1"
+    assert store.intent is not None
     assert store.paired_head_sha256 == store.intent["pair_manifest_sha256"]
 
 
@@ -277,6 +278,7 @@ def test_paired_rotation_reconciles_pending_pair_after_process_restart(
     assert report.pending_rotation_ids == ()
     assert report.failed_rotation_ids == ()
     assert store.last_rotation_id == "rotation-1"
+    assert store.intent is not None
     assert store.paired_head_sha256 == store.intent["pair_manifest_sha256"]
     assert not artifacts.staged_path(
         "tenant-a", "rotation-1", "evidence/segment.bin"
