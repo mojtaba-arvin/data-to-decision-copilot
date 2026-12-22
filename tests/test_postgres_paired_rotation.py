@@ -377,6 +377,7 @@ def test_verify_authoritative_paired_head_rejects_corrupt_manifest(
     manifest = artifacts.published_path(
         "tenant-a", "rotation-manifests/rotation-1.json"
     )
+    manifest.chmod(0o600)
     manifest.write_text("{}", encoding="utf-8")
 
     with pytest.raises(ArtifactFileConflictError, match="manifest is missing or corrupt"):
