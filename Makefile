@@ -50,12 +50,12 @@ test:
 	  $(UV) sync --locked --all-groups --extra mcp && make test-all; \
 	else \
 	  bootstrap_uv="$(UV_BOOTSTRAP_DIR)/bin/uv"; \
-	  if [ ! -x "$bootstrap_uv" ]; then \
+	  if [ ! -x "$$bootstrap_uv" ]; then \
 	    mkdir -p "$(dir $(UV_BOOTSTRAP_DIR))"; \
 	    $(PYTHON) -m venv "$(UV_BOOTSTRAP_DIR)"; \
 	    "$(UV_BOOTSTRAP_DIR)/bin/python" -m pip install --disable-pip-version-check "uv==$(UV_BOOTSTRAP_VERSION)"; \
 	  fi; \
-	  "$bootstrap_uv" sync --locked --all-groups --extra mcp && make UV="$bootstrap_uv" test-all; \
+	  "$$bootstrap_uv" sync --locked --all-groups --extra mcp && make UV="$$bootstrap_uv" test-all; \
 	fi
 
 build:
