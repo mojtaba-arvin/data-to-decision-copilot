@@ -51,6 +51,19 @@ def _entry_digest(
     return _canonical_payload(payload)[1]
 
 
+def journal_entry_digest(
+    stream: str,
+    sequence: int,
+    record_id: str,
+    record_sha256: str,
+    previous_sha256: str,
+) -> str:
+    """Return the public SHA-256 chain digest for one persisted journal entry."""
+    return _entry_digest(
+        stream, sequence, record_id, record_sha256, previous_sha256
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class FencingToken:
     """Server-issued authority token; callers must never construct one from client input."""
