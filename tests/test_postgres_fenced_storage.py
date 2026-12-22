@@ -239,6 +239,49 @@ def test_paired_journal_checkpoints_are_read_under_one_fenced_snapshot(
     }
 
 
+def test_paired_journal_snapshot_reads_both_tails_under_one_fenced_snapshot(
+    store_and_token: StoreFixture, tmp_path: Path
+) -> None:
+    store, token, _ = store_and_token
+    local_evidence = SQLiteEvidenceStore(tmp_path / "trace-evidence.sqlite")
+    trace = make_trace(local_evidence, 43)
+    evidence = local_evidence.get(trace.evidence_ids[0])
+    assert evidence is not None
+
+    store.append_evidence(
+        token, evidence.evidence_id, evidence.model_dump(mode="json")
+    )
+    store.append_decision_trace(
+        token, trace.trace_id, trace.model_dump(mode="json")
+    )
+
+    snapshot = store.read_paired_journal_snapshot(token)
+    assert snapshot["evidence"][:2] == (0, GENESIS)
+    assert snapshot["decision_trace"][:2] == (0, GENESIS)
+    assert len(snapshot["evidence"][2]) == 1
+    assert len(snapshot["decision_trace"][2]) == 1
+    assert snapshot["evidence"][2][0][0:2] == (1, evidence.evidence_id)
+    assert snapshot["decision_trace"][2][0][0:2] == (1, trace.trace_id)
+
+    with _connect() as connection:
+        connection.execute(
+            """
+            UPDATE d2d_tenant_fence
+            SET lease_expires_at = clock_timestamp() - INTERVAL '1 second'
+            WHERE tenant_id = %s
+            """,
+            (token.tenant_id,),
+        )
+    replacement = store.acquire_fence(
+        tenant_id=token.tenant_id, owner_id=uuid4(), lease_seconds=60
+    )
+    with pytest.raises(StaleOwnerError):
+        store.read_paired_journal_snapshot(token)
+    recovered = store.read_paired_journal_snapshot(replacement)
+    assert recovered["evidence"][2][0][1] == evidence.evidence_id
+    assert recovered["decision_trace"][2][0][1] == trace.trace_id
+
+
 
 def test_paired_rotation_reservation_and_publication_advance_both_checkpoints_atomically(
     store_and_token: StoreFixture,
