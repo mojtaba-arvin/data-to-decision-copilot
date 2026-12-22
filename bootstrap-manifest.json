@@ -85,9 +85,9 @@
     "components": {
       "github-repository-bootstrap": {
         "repository": "mojtaba-arvin/github-repository-bootstrap",
-        "version": "0.2.7",
+        "version": "0.2.11",
         "channel": "stable",
-        "commit": "73e176bd89e9c6360dbf396d7230e7016e0aac31",
+        "commit": "9aa3abcc471951965655fdf8c7ce7956b0830350",
         "contracts": {
           "manifest_schemas": [
             2
@@ -575,64 +575,9 @@
   "applied_state": {
     "status": "APPLIED",
     "source_repository": "mojtaba-arvin/github-repository-bootstrap",
-    "source_commit": "7004bd60698fdb575a26720dfd09a1871d97d3a5",
-    "destination_base_sha": "d342eb81cd8a623e94a5dcfaa6fb80eae8398315",
-    "operations": [
-      {
-        "path": ".agents/skills/README.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "7b3c7616a4cc14d80dc3f8283dcb6298caa92db4589d1b0415fb1e95f5d4c361"
-      },
-      {
-        "path": ".agents/skills/issue-creation-decision/references/decision-model.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "5bf4311b0e03fa5e718e5743cd35cb8fb1fe9ec2fc6a7bf80a082620b9de5f95"
-      },
-      {
-        "path": ".github/workflows/agent-task.yml",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "25319b6df48d8eaf2a8b383cb56409eafe2504ed71ff41f1ff63ee67b17d8be3"
-      },
-      {
-        "path": ".github/workflows/pending-actions.yml",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "d11dfd9bcf334c2b912d6e3e4f16c6664f70ee3ddd280bf30521a6bafc282b28"
-      },
-      {
-        "path": "bootstrap-manifest.schema.json",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "3d46b205e350d23931a3574f40aaa521e0617c70a28bdb718598557400b0dda4"
-      },
-      {
-        "path": "docs/architecture/adoption-execution-contract.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "c45faad54fbff9a29dce8bcb57ce1b5ef4a24996d44fdd646a7f7d5c4a411bf9"
-      },
-      {
-        "path": "docs/architecture/bootstrap-adoption-architecture.md",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "eca1049b081305434c8c3418a5cec183b0bbc97619f8bbb5b36ca942f57465d9"
-      },
-      {
-        "path": "scripts/github-repository-bootstrap/pending_actions.py",
-        "action": "replace",
-        "status": "applied",
-        "expected_sha256": "997ad00faa2a8406fdd74196bbaf27c91371681171d69514c03aa5f02c6ed226"
-      },
-      {
-        "path": "scripts/github-repository-bootstrap/task_owner_authorization.py",
-        "action": "create",
-        "status": "applied",
-        "expected_sha256": "0ab1f296d4556d77609117f499efcddb9cbe8f6869a75c343fb76722420bc6b0"
-      }
-    ]
+    "source_commit": "d6a3224b288fbc5ee1afef74d691b22894589c59",
+    "destination_base_sha": "2cc72035e7dbb4199e084bc6fdc7e50d1c97f2f8",
+    "operations": []
   },
   "migration_state": {
     "history": []
