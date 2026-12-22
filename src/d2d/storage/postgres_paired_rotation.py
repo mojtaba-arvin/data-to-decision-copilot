@@ -7,6 +7,7 @@ PostgreSQL paired-rotation head is the only authority that makes a pair visible.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +42,10 @@ class _PairedRotationHead(Protocol):
 
 
 class _PairedRotationStore(Protocol):
+    def read_paired_journal_checkpoints(
+        self, token: FencingToken
+    ) -> dict[str, tuple[int, str]]: ...
+
     def list_pending_paired_rotation_intents(
         self, token: FencingToken
     ) -> list[PostgresPairedRotationIntent]: ...
@@ -57,7 +62,7 @@ class _PairedRotationStore(Protocol):
         evidence_artifact_key: str,
         trace_artifact_sha256: str,
         trace_artifact_key: str,
-        pair_manifest_sha256: str,
+        pair_manifest_sha256: str | None = None,
     ) -> bool: ...
 
     def publish_paired_rotation_head(
@@ -81,6 +86,59 @@ def _digest(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             value.update(chunk)
     return value.hexdigest()
+
+
+def paired_rotation_manifest_bytes(
+    *,
+    tenant_id: str,
+    rotation_id: str,
+    expected_prior_head_sha256: str,
+    evidence_prior_checkpoint: tuple[int, str],
+    evidence_target_checkpoint: tuple[int, str],
+    evidence_artifact_sha256: str,
+    evidence_artifact_key: str,
+    trace_prior_checkpoint: tuple[int, str],
+    trace_target_checkpoint: tuple[int, str],
+    trace_artifact_sha256: str,
+    trace_artifact_key: str,
+) -> bytes:
+    """Serialize the immutable, versioned manifest for one journal pair."""
+    def checkpoint(value: tuple[int, str]) -> dict[str, int | str]:
+        sequence, digest = value
+        if sequence < 0 or len(digest) != 64 or any(
+            character not in "0123456789abcdef" for character in digest
+        ):
+            raise ValueError("paired rotation checkpoint is invalid")
+        return {"sequence": sequence, "sha256": digest}
+
+    payload = {
+        "schema_version": 1,
+        "tenant_id": tenant_id,
+        "rotation_id": rotation_id,
+        "expected_prior_head_sha256": expected_prior_head_sha256,
+        "artifacts": {
+            "evidence": {
+                "artifact_key": evidence_artifact_key,
+                "sha256": evidence_artifact_sha256,
+                "prior_checkpoint": checkpoint(evidence_prior_checkpoint),
+                "target_checkpoint": checkpoint(evidence_target_checkpoint),
+            },
+            "decision_trace": {
+                "artifact_key": trace_artifact_key,
+                "sha256": trace_artifact_sha256,
+                "prior_checkpoint": checkpoint(trace_prior_checkpoint),
+                "target_checkpoint": checkpoint(trace_target_checkpoint),
+            },
+        },
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return encoded.encode("utf-8")
 
 
 class PostgresPairedRotationPublisher:
@@ -135,6 +193,26 @@ class PostgresPairedRotationPublisher:
         )
         evidence_digest = _digest(evidence_source)
         trace_digest = _digest(trace_source)
+        prior_checkpoints = self.store.read_paired_journal_checkpoints(token)
+        evidence_prior_checkpoint = prior_checkpoints["evidence"]
+        trace_prior_checkpoint = prior_checkpoints["decision_trace"]
+        manifest_key = f"rotation-manifests/{rotation_id}.json"
+        manifest_bytes = paired_rotation_manifest_bytes(
+            tenant_id=self.tenant_id,
+            rotation_id=rotation_id,
+            expected_prior_head_sha256=expected_prior_head_sha256,
+            evidence_prior_checkpoint=evidence_prior_checkpoint,
+            evidence_target_checkpoint=evidence_target_checkpoint,
+            evidence_artifact_sha256=evidence_digest,
+            evidence_artifact_key=evidence_key,
+            trace_prior_checkpoint=trace_prior_checkpoint,
+            trace_target_checkpoint=trace_target_checkpoint,
+            trace_artifact_sha256=trace_digest,
+            trace_artifact_key=trace_key,
+        )
+        manifest_digest = hashlib.sha256(manifest_bytes).hexdigest()
+        if pair_manifest_sha256 is not None and pair_manifest_sha256 != manifest_digest:
+            raise ValueError("paired rotation manifest digest does not match its canonical content")
 
         self.artifact_store.stage(
             self.tenant_id, rotation_id, evidence_key, evidence_source,
@@ -143,6 +221,13 @@ class PostgresPairedRotationPublisher:
         self.artifact_store.stage(
             self.tenant_id, rotation_id, trace_key, trace_source,
             expected_sha256=trace_digest,
+        )
+        self.artifact_store.stage_bytes(
+            self.tenant_id,
+            rotation_id,
+            manifest_key,
+            manifest_bytes,
+            expected_sha256=manifest_digest,
         )
 
         self.store.stage_paired_rotation_intent(
@@ -155,7 +240,7 @@ class PostgresPairedRotationPublisher:
             evidence_artifact_key=evidence_key,
             trace_artifact_sha256=trace_digest,
             trace_artifact_key=trace_key,
-            pair_manifest_sha256=pair_manifest_sha256,
+            pair_manifest_sha256=manifest_digest,
         )
 
         self.artifact_store.publish(
@@ -166,12 +251,18 @@ class PostgresPairedRotationPublisher:
             self.tenant_id, rotation_id, trace_key,
             expected_sha256=trace_digest,
         )
+        self.artifact_store.publish(
+            self.tenant_id, rotation_id, manifest_key,
+            expected_sha256=manifest_digest,
+        )
         if not self.artifact_store.verify_published(
             self.tenant_id, evidence_key, evidence_digest
         ) or not self.artifact_store.verify_published(
             self.tenant_id, trace_key, trace_digest
+        ) or not self.artifact_store.verify_published(
+            self.tenant_id, manifest_key, manifest_digest
         ):
-            raise RuntimeError("paired rotation artifacts failed post-publication verification")
+            raise RuntimeError("paired rotation artifacts and manifest failed post-publication verification")
 
         advanced = self.store.publish_paired_rotation_head(
             token,
@@ -181,7 +272,7 @@ class PostgresPairedRotationPublisher:
         )
         head = self.store.get_paired_rotation_head(token)
         if head.last_rotation_id != rotation_id or (
-            head.paired_head_sha256 != pair_manifest_sha256
+            head.paired_head_sha256 != manifest_digest
         ):
             raise RuntimeError("paired rotation is not the authoritative published head")
 
@@ -192,6 +283,10 @@ class PostgresPairedRotationPublisher:
         self.artifact_store.cleanup_staged(
             self.tenant_id, rotation_id, trace_key,
             expected_sha256=trace_digest,
+        )
+        self.artifact_store.cleanup_staged(
+            self.tenant_id, rotation_id, manifest_key,
+            expected_sha256=manifest_digest,
         )
         return advanced
 
@@ -236,6 +331,56 @@ class PostgresPairedRotationPublisher:
             "paired rotation has neither a staged nor published artifact"
         )
 
+    def _ensure_manifest_published(self, intent: PostgresPairedRotationIntent) -> None:
+        manifest_key = f"rotation-manifests/{intent.rotation_id}.json"
+        manifest_bytes = paired_rotation_manifest_bytes(
+            tenant_id=intent.tenant_id,
+            rotation_id=intent.rotation_id,
+            expected_prior_head_sha256=intent.expected_prior_head_sha256,
+            evidence_prior_checkpoint=intent.evidence_prior_checkpoint,
+            evidence_target_checkpoint=intent.evidence_target_checkpoint,
+            evidence_artifact_sha256=intent.evidence_artifact_sha256,
+            evidence_artifact_key=intent.evidence_artifact_key,
+            trace_prior_checkpoint=intent.trace_prior_checkpoint,
+            trace_target_checkpoint=intent.trace_target_checkpoint,
+            trace_artifact_sha256=intent.trace_artifact_sha256,
+            trace_artifact_key=intent.trace_artifact_key,
+        )
+        if hashlib.sha256(manifest_bytes).hexdigest() != intent.pair_manifest_sha256:
+            raise ValueError("pending paired-rotation manifest digest is inconsistent")
+
+        published = self.artifact_store.published_path(intent.tenant_id, manifest_key)
+        if published.exists() or published.is_symlink():
+            if not self.artifact_store.verify_published(
+                intent.tenant_id, manifest_key, intent.pair_manifest_sha256
+            ):
+                raise ArtifactFileConflictError(
+                    "published paired-rotation manifest is unsafe or conflicting"
+                )
+            return
+
+        # The manifest is fully derivable from the fenced database intent. If
+        # its staging file was lost, rebuild only these canonical bytes.
+        self.artifact_store.stage_bytes(
+            intent.tenant_id,
+            intent.rotation_id,
+            manifest_key,
+            manifest_bytes,
+            expected_sha256=intent.pair_manifest_sha256,
+        )
+        self.artifact_store.publish(
+            intent.tenant_id,
+            intent.rotation_id,
+            manifest_key,
+            expected_sha256=intent.pair_manifest_sha256,
+        )
+        if not self.artifact_store.verify_published(
+            intent.tenant_id, manifest_key, intent.pair_manifest_sha256
+        ):
+            raise ArtifactFileConflictError(
+                "published paired-rotation manifest failed digest verification"
+            )
+
     def reconcile_pending(self) -> PairedRotationReconciliationReport:
         """Resume durable pair intents after restart using the current fenced owner.
 
@@ -278,6 +423,7 @@ class PostgresPairedRotationPublisher:
                     intent.trace_artifact_key,
                     intent.trace_artifact_sha256,
                 )
+                self._ensure_manifest_published(intent)
                 self.store.publish_paired_rotation_head(
                     token,
                     rotation_id=intent.rotation_id,
