@@ -392,6 +392,9 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
         def current_token(self) -> object:
             return object()
 
+        def rotate_paired_journals(self) -> object:
+            return {"rotated": True}
+
         def close(self) -> None:
             self.history_store.close()
 
@@ -444,6 +447,8 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
     assert not evidence_path.exists()
     assert not history_path.exists()
     assert not trace_path.exists()
+
+    assert service.rotate_paired_journals() == {"rotated": True}
 
     service.close()
     assert storage.history_store.closed
