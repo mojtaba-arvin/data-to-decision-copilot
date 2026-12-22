@@ -185,7 +185,7 @@ class FilesystemArtifactStore:
         if _sha256_file(source) != expected_sha256:
             raise ValueError("artifact source digest mismatch")
         target = self._staged_path(tenant_id, event_id, artifact_key)
-        if target.exists():
+        if target.exists() or target.is_symlink():
             if target.is_symlink() or not target.is_file():
                 raise ArtifactFileConflictError("staged artifact path is not a regular file")
             if _sha256_file(target) != expected_sha256:
