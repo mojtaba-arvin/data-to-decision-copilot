@@ -1609,6 +1609,51 @@ class PostgresFencedStore:
             pending_rotation_id=None if row[7] is None else str(row[7]),
         )
 
+    def list_pending_paired_rotation_intents(
+        self, token: FencingToken
+    ) -> list[PostgresPairedRotationIntent]:
+        """List durable pending pair intents under the current tenant fence."""
+        with self.fenced_transaction(token) as cursor:
+            cursor.execute(
+                """
+                SELECT rotation_id, tenant_id, authority_epoch, generation, owner_id,
+                       expected_prior_head_sha256,
+                       evidence_prior_sequence, evidence_prior_sha256,
+                       trace_prior_sequence, trace_prior_sha256,
+                       evidence_target_sequence, evidence_target_sha256,
+                       trace_target_sequence, trace_target_sha256,
+                       evidence_artifact_sha256, evidence_artifact_key,
+                       trace_artifact_sha256, trace_artifact_key,
+                       pair_manifest_sha256, status
+                FROM d2d_paired_rotation_intents
+                WHERE tenant_id = %s AND status = 'pending'
+                ORDER BY created_at, rotation_id
+                """,
+                (token.tenant_id,),
+            )
+            rows = cursor.fetchall()
+        return [
+            PostgresPairedRotationIntent(
+                rotation_id=str(row[0]),
+                tenant_id=str(row[1]),
+                authority_epoch=UUID(str(row[2])),
+                generation=int(row[3]),
+                owner_id=UUID(str(row[4])),
+                expected_prior_head_sha256=str(row[5]),
+                evidence_prior_checkpoint=(int(row[6]), str(row[7])),
+                trace_prior_checkpoint=(int(row[8]), str(row[9])),
+                evidence_target_checkpoint=(int(row[10]), str(row[11])),
+                trace_target_checkpoint=(int(row[12]), str(row[13])),
+                evidence_artifact_sha256=str(row[14]),
+                evidence_artifact_key=str(row[15]),
+                trace_artifact_sha256=str(row[16]),
+                trace_artifact_key=str(row[17]),
+                pair_manifest_sha256=str(row[18]),
+                status=str(row[19]),
+            )
+            for row in rows
+        ]
+
     def stage_paired_rotation_intent(
         self,
         token: FencingToken,
