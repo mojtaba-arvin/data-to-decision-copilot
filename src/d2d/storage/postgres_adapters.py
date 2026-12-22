@@ -5,6 +5,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
 from uuid import UUID, uuid4
@@ -15,6 +16,8 @@ from d2d.core.decision_trace_store import TraceStoreVerificationReport
 from d2d.core.evidence_store import VerificationReport, validate_evidence
 from d2d.protocols import AdapterCapabilities, EvidenceReader
 from d2d.query_history import QueryHistoryItem
+from d2d.storage.postgres_outbox import FilesystemArtifactStore
+from d2d.storage.postgres_paired_rotation import PostgresPairedRotationPublisher
 from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
@@ -434,9 +437,22 @@ class PostgresStorageAdapters:
     trace_store: PostgresDecisionTraceStore
     history_store: PostgresQueryHistoryStore
     lease_keeper: PostgresLeaseKeeper
+    paired_rotation_publisher: PostgresPairedRotationPublisher | None = None
 
     def current_token(self) -> FencingToken:
         return self.lease_keeper.current_token()
+
+    def verify_paired_rotation_head(self) -> object:
+        """Verify the authoritative PostgreSQL head and its immutable artifacts."""
+        if self.paired_rotation_publisher is None:
+            raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
+        return self.paired_rotation_publisher.verify_authoritative_head()
+
+    def reconcile_paired_rotations(self) -> object:
+        """Resume pending paired artifact publication under the current fence."""
+        if self.paired_rotation_publisher is None:
+            raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
+        return self.paired_rotation_publisher.reconcile_pending()
 
     def close(self) -> None:
         self.history_store.close()
@@ -450,6 +466,7 @@ def create_postgres_storage_adapters(
     lease_seconds: int = 30,
     owner_id: UUID | None = None,
     authority_epoch: UUID | None = None,
+    artifact_root: str | Path | None = None,
 ) -> PostgresStorageAdapters:
     """Initialize/acquire one tenant and return protocol adapters with lease renewal."""
     if max_history_records is not None and max_history_records < 1:
@@ -466,15 +483,39 @@ def create_postgres_storage_adapters(
         store, token, lease_seconds=lease_seconds
     )
     token_provider = lease_keeper.current_token
-    return PostgresStorageAdapters(
-        store=store,
-        evidence_store=PostgresEvidenceStore(store, token_provider),
-        trace_store=PostgresDecisionTraceStore(store, token_provider),
-        history_store=PostgresQueryHistoryStore(
-            store,
-            token_provider,
-            max_records=max_history_records,
-            close_callback=lease_keeper.close,
-        ),
-        lease_keeper=lease_keeper,
-    )
+    paired_rotation_publisher: PostgresPairedRotationPublisher | None = None
+    try:
+        if artifact_root is not None:
+            paired_rotation_publisher = PostgresPairedRotationPublisher(
+                store,
+                token_provider,
+                FilesystemArtifactStore(Path(artifact_root)),
+                tenant_id=tenant_id,
+            )
+            reconciliation = paired_rotation_publisher.reconcile_pending()
+            if (
+                reconciliation.pending_rotation_ids
+                or reconciliation.failed_rotation_ids
+                or reconciliation.corrupt_rotation_ids
+            ):
+                raise RuntimeError(
+                    "PostgreSQL paired journal rotation recovery is incomplete; "
+                    "refusing to start with unresolved or corrupt authoritative state"
+                )
+            paired_rotation_publisher.verify_authoritative_head()
+        return PostgresStorageAdapters(
+            store=store,
+            evidence_store=PostgresEvidenceStore(store, token_provider),
+            trace_store=PostgresDecisionTraceStore(store, token_provider),
+            history_store=PostgresQueryHistoryStore(
+                store,
+                token_provider,
+                max_records=max_history_records,
+                close_callback=lease_keeper.close,
+            ),
+            lease_keeper=lease_keeper,
+            paired_rotation_publisher=paired_rotation_publisher,
+        )
+    except BaseException:
+        lease_keeper.close()
+        raise
