@@ -229,7 +229,7 @@ def test_postgres_rotation_coordinator_publishes_one_coherent_pair(
     store = _Store(token)
     payload = {"evidence_id": "ev-1", "result": {"rows": [[1]]}}
     record_sha256 = canonical_payload(payload)[1]
-    entry_sha256 = journaljournal_entry_digest(
+    entry_sha256 = journal_entry_digest(
         "evidence", 1, "ev-1", record_sha256, GENESIS
     )
     store.snapshot = {
@@ -305,7 +305,7 @@ def test_postgres_rotation_coordinator_rejects_broken_snapshot_chain(
     store = _Store(token)
     payload = {"evidence_id": "ev-1"}
     record_sha256 = canonical_payload(payload)[1]
-    entry_sha256 = _entry_digest(
+    entry_sha256 = journal_entry_digest(
         "evidence", 1, "ev-1", record_sha256, "f" * 64
     )
     store.snapshot = {
