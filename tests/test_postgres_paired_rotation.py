@@ -156,6 +156,7 @@ def test_paired_rotation_publishes_both_artifacts_before_advancing_head(
     )
     assert artifacts.verify_published("tenant-a", "trace/segment.bin", _sha(trace))
     assert store.last_rotation_id == "rotation-1"
+    assert store.intent is not None
     assert store.paired_head_sha256 == store.intent["pair_manifest_sha256"]
 
 
