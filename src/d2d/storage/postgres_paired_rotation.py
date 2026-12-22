@@ -192,7 +192,7 @@ class PostgresPairedRotationPublisher:
 
         A crash during any artifact publication is safe: retrying with the
         same rotation identity verifies/reuses immutable bytes, then advances
-        the authoritative paired head only after both files are present.
+        the authoritative paired head only after all three artifacts are present.
         """
         token = self._token()
         evidence_key = self.artifact_store.artifact_key_for_target(
