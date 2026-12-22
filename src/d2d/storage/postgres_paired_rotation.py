@@ -103,6 +103,16 @@ def paired_rotation_manifest_bytes(
     trace_artifact_key: str,
 ) -> bytes:
     """Serialize the immutable, versioned manifest for one journal pair."""
+    for digest in (
+        expected_prior_head_sha256,
+        evidence_artifact_sha256,
+        trace_artifact_sha256,
+    ):
+        if len(digest) != 64 or any(
+            character not in "0123456789abcdef" for character in digest
+        ):
+            raise ValueError("paired rotation artifact digest is invalid")
+
     def checkpoint(value: tuple[int, str]) -> dict[str, int | str]:
         sequence, digest = value
         if sequence < 0 or len(digest) != 64 or any(
@@ -221,6 +231,15 @@ class PostgresPairedRotationPublisher:
                 raise ArtifactFileConflictError(
                     "authoritative paired-rotation manifest has an invalid shape"
                 )
+            existing_artifacts = existing_manifest.get("artifacts")
+            if (
+                not isinstance(existing_artifacts, dict)
+                or not isinstance(existing_artifacts.get("evidence"), dict)
+                or not isinstance(existing_artifacts.get("decision_trace"), dict)
+            ):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation manifest has invalid artifacts"
+                )
             expected_artifacts = {
                 "evidence": {
                     "artifact_key": evidence_key,
@@ -246,7 +265,7 @@ class PostgresPairedRotationPublisher:
                 or existing_manifest.get("expected_prior_head_sha256")
                 != expected_prior_head_sha256
                 or any(
-                    existing_manifest.get("artifacts", {}).get(name, {}).get(key)
+                    existing_artifacts.get(name, {}).get(key)
                     != value
                     for name, fields in expected_artifacts.items()
                     for key, value in fields.items()
@@ -263,6 +282,18 @@ class PostgresPairedRotationPublisher:
                 raise ArtifactFileConflictError(
                     "authoritative paired-rotation artifact is missing or corrupt"
                 )
+            self.artifact_store.cleanup_staged(
+                self.tenant_id, rotation_id, evidence_key,
+                expected_sha256=evidence_digest,
+            )
+            self.artifact_store.cleanup_staged(
+                self.tenant_id, rotation_id, trace_key,
+                expected_sha256=trace_digest,
+            )
+            self.artifact_store.cleanup_staged(
+                self.tenant_id, rotation_id, manifest_key,
+                expected_sha256=current_head.paired_head_sha256,
+            )
             return False
 
         prior_checkpoints = self.store.read_paired_journal_checkpoints(token)
