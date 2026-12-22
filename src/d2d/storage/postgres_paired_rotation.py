@@ -28,7 +28,6 @@ from d2d.storage.postgres_outbox import (
     FilesystemArtifactStore,
 )
 
-
 type JournalRecord = tuple[int, str, dict[str, Any], str, str, str]
 type JournalTail = tuple[int, str, list[JournalRecord]]
 type PairedJournalSnapshot = dict[str, JournalTail]
