@@ -201,8 +201,13 @@ def test_postgres_adapter_startup_reconciles_and_verifies_paired_head(
             self.closed = True
 
     store = _Store()
+
+    def fake_store_factory(dsn: str) -> _Store:
+        assert dsn == "postgresql://test.invalid/d2d"
+        return store
+
     monkeypatch.setattr(
-        postgres_adapters, "PostgresFencedStore", lambda dsn: store
+        postgres_adapters, "PostgresFencedStore", fake_store_factory
     )
     monkeypatch.setattr(postgres_adapters, "PostgresLeaseKeeper", _LeaseKeeper)
 
