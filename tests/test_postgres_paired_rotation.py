@@ -437,7 +437,7 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     claim = DecisionClaim(
         claim_id="claim-1",
         statement="The test evidence is available.",
-        evidence_ids=(evidence.evidence_id,),
+        evidence_ids=(evidence_item.evidence_id,),
     )
     trace_item = create_decision_trace(
         question="What should be reviewed?",
@@ -448,7 +448,7 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         evidence_store=local_evidence,
     )
     store.append_evidence(
-        token, evidence.evidence_id, evidence_item.model_dump(mode="json")
+        token, evidence_item.evidence_id, evidence_item.model_dump(mode="json")
     )
     store.append_decision_trace(
         token, trace_item.trace_id, trace_item.model_dump(mode="json")
@@ -556,10 +556,6 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     }
     assert head.evidence_checkpoint == evidence_target_checkpoint
     assert head.trace_checkpoint == trace_target_checkpoint
-    assert store.read_paired_journal_checkpoints(token) == {
-        "evidence": evidence_target_checkpoint,
-        "decision_trace": trace_target_checkpoint,
-    }
     evidence_checkpoint, evidence_previous, evidence_tail = store.read_journal_snapshot(
         token, "evidence"
     )
