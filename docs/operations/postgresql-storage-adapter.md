@@ -254,3 +254,30 @@ connect the existing embedded SQLite rotation command to PostgreSQL snapshot
 creation or enable multi-replica/active-active serving. The embedded
 DuckDB + SQLite profile is unchanged, and the PostgreSQL profile remains
 single-owner pending the remaining #479 lifecycle integration and #276 gates.
+
+
+## PostgreSQL-native paired rotation
+
+The PostgreSQL profile exposes an explicit maintenance operation on the
+application service:
+
+```python
+report = service.rotate_paired_journals()
+```
+
+The operation first reconciles earlier intents and verifies the current
+authoritative head. It then reads both unarchived journal tails and their
+checkpoints in one fenced PostgreSQL transaction, validates every record and
+entry hash, and writes deterministic JSONL segment artifacts for both streams.
+An empty partner tail is represented by an empty immutable artifact so the
+Evidence and DecisionTrace pair always shares one rotation identity and
+checkpoint boundary. The publisher stages the pair and canonical manifest,
+verifies all three immutable files, and advances both checkpoints and the
+paired head in one PostgreSQL fence transaction.
+
+If another writer changes the head/checkpoints after the snapshot, the
+compare-and-swap reservation rejects the stale snapshot. A retry reconciles any
+durable pending intent before creating a new pair. The operation never calls
+the embedded SQLite rotation coordinator and never replaces or deletes active
+SQLite files. PostgreSQL journal rows are retained; archive-prefix pruning and
+multi-replica/active-active serving remain disabled.
