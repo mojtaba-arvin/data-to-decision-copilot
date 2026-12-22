@@ -47,7 +47,7 @@ test-all: test-unit test-integration
 # Bootstrap a pinned uv into a private cache when the runner does not provide it.
 test:
 	@if command -v "$(UV)" >/dev/null 2>&1; then \
-	  $(UV) sync --locked --all-groups --extra mcp && $(MAKE) test-all; \
+	  $(UV) sync --locked --all-groups --extra mcp && make test-all; \
 	else \
 	  bootstrap_uv="$(UV_BOOTSTRAP_DIR)/bin/uv"; \
 	  if [ ! -x "$bootstrap_uv" ]; then \
@@ -55,7 +55,7 @@ test:
 	    $(PYTHON) -m venv "$(UV_BOOTSTRAP_DIR)"; \
 	    "$(UV_BOOTSTRAP_DIR)/bin/python" -m pip install --disable-pip-version-check "uv==$(UV_BOOTSTRAP_VERSION)"; \
 	  fi; \
-	  "$bootstrap_uv" sync --locked --all-groups --extra mcp && $(MAKE) UV="$bootstrap_uv" test-all; \
+	  "$bootstrap_uv" sync --locked --all-groups --extra mcp && make UV="$bootstrap_uv" test-all; \
 	fi
 
 build:
