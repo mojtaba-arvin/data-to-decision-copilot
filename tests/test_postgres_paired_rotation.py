@@ -413,7 +413,7 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         "decision_trace": (0, GENESIS),
     }
     local_evidence = SQLiteEvidenceStore(tmp_path / "source-evidence.sqlite")
-    evidence = create_execution_evidence(
+    evidence_item = create_execution_evidence(
         sql="SELECT 1 AS value",
         dialect="postgresql",
         result=QueryResult(
@@ -427,11 +427,11 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         schema_fingerprint="d" * 64,
         execution_ms=1.0,
     )
-    local_evidence.append(evidence)
+    local_evidence.append(evidence_item)
     decision = Decision(
         action="Review the result",
         rationale="The test evidence is available.",
-        evidence_ids=(evidence.evidence_id,),
+        evidence_ids=(evidence_item.evidence_id,),
         confidence=Confidence.MEDIUM,
     )
     claim = DecisionClaim(
@@ -439,7 +439,7 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         statement="The test evidence is available.",
         evidence_ids=(evidence.evidence_id,),
     )
-    trace = create_decision_trace(
+    trace_item = create_decision_trace(
         question="What should be reviewed?",
         decision=decision,
         claims=(claim,),
@@ -448,10 +448,10 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         evidence_store=local_evidence,
     )
     store.append_evidence(
-        token, evidence.evidence_id, evidence.model_dump(mode="json")
+        token, evidence.evidence_id, evidence_item.model_dump(mode="json")
     )
     store.append_decision_trace(
-        token, trace.trace_id, trace.model_dump(mode="json")
+        token, trace_item.trace_id, trace_item.model_dump(mode="json")
     )
     evidence_record = store.list_journal_records(token, "evidence")[-1]
     trace_record = store.list_journal_records(token, "decision_trace")[-1]
@@ -465,10 +465,10 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     assert len(trace_snapshot[2]) == 1
     artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
     tenant_root = artifacts.tenant_root(tenant_id)
-    evidence = tmp_path / "evidence.bin"
-    trace = tmp_path / "trace.bin"
-    evidence.write_bytes(b"postgres-backed evidence segment")
-    trace.write_bytes(b"postgres-backed decision trace segment")
+    evidence_source = tmp_path / "evidence.bin"
+    trace_source = tmp_path / "trace.bin"
+    evidence_source.write_bytes(b"postgres-backed evidence segment")
+    trace_source.write_bytes(b"postgres-backed decision trace segment")
     rotation_id = f"rotation-{uuid4().hex}"
     publisher = PostgresPairedRotationPublisher(
         store, lambda: token, artifacts, tenant_id=tenant_id
@@ -480,8 +480,8 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     trace_key = artifacts.artifact_key_for_target(
         tenant_id, tenant_root / "trace" / "segment.bin"
     )
-    evidence_digest = _sha(evidence)
-    trace_digest = _sha(trace)
+    evidence_digest = _sha(evidence_source)
+    trace_digest = _sha(trace_source)
     manifest_digest = hashlib.sha256(
         paired_rotation_manifest_bytes(
             tenant_id=tenant_id,
@@ -537,10 +537,10 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     assert publisher.publish_pair(
         rotation_id=rotation_id,
         expected_prior_head_sha256=prior_head.paired_head_sha256,
-        evidence_source=evidence,
+        evidence_source=evidence_source,
         evidence_target=tenant_root / "evidence" / "segment.bin",
         evidence_target_checkpoint=evidence_target_checkpoint,
-        trace_source=trace,
+        trace_source=trace_source,
         trace_target=tenant_root / "trace" / "segment.bin",
         trace_target_checkpoint=trace_target_checkpoint,
         pair_manifest_sha256=manifest_digest,
