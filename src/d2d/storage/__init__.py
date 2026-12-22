@@ -9,6 +9,12 @@ from d2d.storage.postgres_adapters import (
     PostgresStorageAdapters,
     create_postgres_storage_adapters,
 )
+from d2d.storage.postgres_paired_rotation import (
+    PairedRotationReconciliationReport,
+    PostgresPairedRotationCoordinator,
+    PostgresPairedRotationPublisher,
+    PostgresPairedRotationReport,
+)
 from d2d.storage.postgres_migration import (
     PostgresMigrationReport,
     migrate_sqlite_journals_to_postgres,
@@ -26,7 +32,11 @@ __all__ = [
     "PostgresEvidenceStore",
     "PostgresFencedStore",
     "PostgresLeaseKeeper",
+    "PairedRotationReconciliationReport",
     "PostgresMigrationReport",
+    "PostgresPairedRotationCoordinator",
+    "PostgresPairedRotationPublisher",
+    "PostgresPairedRotationReport",
     "PostgresQueryHistoryStore",
     "PostgresRecoveryBundleReport",
     "PostgresStorageAdapters",
