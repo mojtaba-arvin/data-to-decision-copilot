@@ -253,14 +253,20 @@ def test_postgres_rotation_coordinator_publishes_one_coherent_pair(
     trace_key = (
         f"journal-segments/decision-trace/rotation-{report.rotation_id}.jsonl"
     )
-    assert artifacts.verify_published(
-        "tenant-a",
-        evidence_key,
-        hashlib.sha256(
-            artifacts.published_path("tenant-a", evidence_key).read_bytes()
-        ).hexdigest(),
+    evidence_path = artifacts.published_path("tenant-a", evidence_key)
+    trace_path = artifacts.published_path("tenant-a", trace_key)
+    manifest_path = artifacts.published_path(
+        "tenant-a", f"rotation-manifests/{report.rotation_id}.json"
     )
-    assert artifacts.published_path("tenant-a", trace_key).read_bytes() == b""
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert json.loads(evidence_path.read_text(encoding="utf-8"))["entry_sha256"] == entry_sha256
+    assert manifest["artifacts"]["evidence"]["sha256"] == hashlib.sha256(
+        evidence_path.read_bytes()
+    ).hexdigest()
+    assert manifest["artifacts"]["decision_trace"]["sha256"] == hashlib.sha256(
+        trace_path.read_bytes()
+    ).hexdigest()
+    assert trace_path.read_bytes() == b""
 
 
 def test_postgres_rotation_coordinator_returns_noop_for_empty_tails(
