@@ -510,6 +510,11 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     head = store.get_paired_rotation_head(token)
     assert head.last_rotation_id == rotation_id
     assert head.paired_head_sha256 == manifest_digest
+    store.apply_schema()
+    assert store.read_paired_journal_checkpoints(token) == {
+        "evidence": evidence_target_checkpoint,
+        "decision_trace": trace_target_checkpoint,
+    }
     assert head.evidence_checkpoint == evidence_target_checkpoint
     assert head.trace_checkpoint == trace_target_checkpoint
     assert store.read_paired_journal_checkpoints(token) == {
