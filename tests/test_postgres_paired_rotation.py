@@ -12,6 +12,7 @@ import pytest
 
 from d2d.storage.postgres import (
     GENESIS,
+    ArtifactHeadConflictError,
     FencingToken,
     PostgresFencedStore,
     PostgresPairedRotationIntent,
@@ -405,11 +406,18 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         owner_id=uuid4(),
         lease_seconds=120,
     )
+    prior_head = store.get_paired_rotation_head(token)
     checkpoints = store.read_paired_journal_checkpoints(token)
     assert checkpoints == {
         "evidence": (0, GENESIS),
         "decision_trace": (0, GENESIS),
     }
+    store.append_evidence(token, "evidence-1", {"kind": "evidence", "value": 1})
+    store.append_decision_trace(token, "trace-1", {"kind": "trace", "value": 1})
+    evidence_record = store.list_journal_records(token, "evidence")[-1]
+    trace_record = store.list_journal_records(token, "decision_trace")[-1]
+    evidence_target_checkpoint = (evidence_record[0], evidence_record[5])
+    trace_target_checkpoint = (trace_record[0], trace_record[5])
     artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
     tenant_root = artifacts.tenant_root(tenant_id)
     evidence = tmp_path / "evidence.bin"
@@ -429,28 +437,40 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     )
     evidence_digest = _sha(evidence)
     trace_digest = _sha(trace)
-    prior_head = store.get_paired_rotation_head(token)
     manifest_digest = hashlib.sha256(
         paired_rotation_manifest_bytes(
             tenant_id=tenant_id,
             rotation_id=rotation_id,
-            expected_prior_head_sha256=GENESIS,
+            expected_prior_head_sha256=prior_head.paired_head_sha256,
             evidence_prior_checkpoint=prior_head.evidence_checkpoint,
-            evidence_target_checkpoint=checkpoints["evidence"],
+            evidence_target_checkpoint=evidence_target_checkpoint,
             evidence_artifact_sha256=evidence_digest,
             evidence_artifact_key=evidence_key,
             trace_prior_checkpoint=prior_head.trace_checkpoint,
-            trace_target_checkpoint=checkpoints["decision_trace"],
+            trace_target_checkpoint=trace_target_checkpoint,
             trace_artifact_sha256=trace_digest,
             trace_artifact_key=trace_key,
         )
     ).hexdigest()
+    with pytest.raises(ArtifactHeadConflictError, match="current journal head"):
+        store.stage_paired_rotation_intent(
+            token,
+            rotation_id=rotation_id,
+            expected_prior_head_sha256=prior_head.paired_head_sha256,
+            evidence_target_checkpoint=prior_head.evidence_checkpoint,
+            trace_target_checkpoint=prior_head.trace_checkpoint,
+            evidence_artifact_sha256=evidence_digest,
+            evidence_artifact_key=evidence_key,
+            trace_artifact_sha256=trace_digest,
+            trace_artifact_key=trace_key,
+            pair_manifest_sha256=manifest_digest,
+        )
     store.stage_paired_rotation_intent(
         token,
         rotation_id=rotation_id,
-        expected_prior_head_sha256=GENESIS,
-        evidence_target_checkpoint=checkpoints["evidence"],
-        trace_target_checkpoint=checkpoints["decision_trace"],
+        expected_prior_head_sha256=prior_head.paired_head_sha256,
+        evidence_target_checkpoint=evidence_target_checkpoint,
+        trace_target_checkpoint=trace_target_checkpoint,
         evidence_artifact_sha256=evidence_digest,
         evidence_artifact_key=evidence_key,
         trace_artifact_sha256=trace_digest,
@@ -461,29 +481,51 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     assert len(pending) == 1
     assert pending[0].rotation_id == rotation_id
     assert (
-        pending[0].evidence_target_checkpoint == checkpoints["evidence"]
+        pending[0].evidence_target_checkpoint == evidence_target_checkpoint
     )
     assert (
-        pending[0].trace_target_checkpoint == checkpoints["decision_trace"]
+        pending[0].trace_target_checkpoint == trace_target_checkpoint
     )
     assert pending[0].evidence_artifact_sha256 == evidence_digest
     assert pending[0].trace_artifact_sha256 == trace_digest
 
     assert publisher.publish_pair(
         rotation_id=rotation_id,
-        expected_prior_head_sha256=GENESIS,
+        expected_prior_head_sha256=prior_head.paired_head_sha256,
         evidence_source=evidence,
         evidence_target=tenant_root / "evidence" / "segment.bin",
-        evidence_target_checkpoint=checkpoints["evidence"],
+        evidence_target_checkpoint=evidence_target_checkpoint,
         trace_source=trace,
         trace_target=tenant_root / "trace" / "segment.bin",
-        trace_target_checkpoint=checkpoints["decision_trace"],
+        trace_target_checkpoint=trace_target_checkpoint,
         pair_manifest_sha256=manifest_digest,
     )
 
     head = store.get_paired_rotation_head(token)
     assert head.last_rotation_id == rotation_id
     assert head.paired_head_sha256 == manifest_digest
+    assert head.evidence_checkpoint == evidence_target_checkpoint
+    assert head.trace_checkpoint == trace_target_checkpoint
+    assert store.read_paired_journal_checkpoints(token) == {
+        "evidence": evidence_target_checkpoint,
+        "decision_trace": trace_target_checkpoint,
+    }
+    evidence_checkpoint, evidence_previous, evidence_tail = store.read_journal_snapshot(
+        token, "evidence"
+    )
+    trace_checkpoint, trace_previous, trace_tail = store.read_journal_snapshot(
+        token, "decision_trace"
+    )
+    assert (evidence_checkpoint, evidence_previous, evidence_tail) == (
+        evidence_target_checkpoint[0],
+        evidence_target_checkpoint[1],
+        [],
+    )
+    assert (trace_checkpoint, trace_previous, trace_tail) == (
+        trace_target_checkpoint[0],
+        trace_target_checkpoint[1],
+        [],
+    )
     assert artifacts.verify_published(
         tenant_id, "evidence/segment.bin", hashlib.sha256(evidence.read_bytes()).hexdigest()
     )
