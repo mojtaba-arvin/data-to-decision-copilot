@@ -222,11 +222,11 @@ class FilesystemArtifactStore:
         *,
         expected_sha256: str,
     ) -> Path:
-        """Stage immutable bytes with the same digest and no-overwrite guarantees as files."""
+        """Stage immutable bytes with digest and no-overwrite guarantees."""
         if hashlib.sha256(content).hexdigest() != expected_sha256:
             raise ValueError("artifact content digest mismatch")
         target = self._staged_path(tenant_id, event_id, artifact_key)
-        if target.exists():
+        if target.exists() or target.is_symlink():
             if target.is_symlink() or not target.is_file():
                 raise ArtifactFileConflictError("staged artifact path is not a regular file")
             if _sha256_file(target) != expected_sha256:
