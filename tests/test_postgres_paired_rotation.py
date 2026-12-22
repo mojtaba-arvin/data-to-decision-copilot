@@ -23,7 +23,7 @@ from d2d.storage.postgres import (
     PostgresFencedStore,
     PostgresPairedRotationIntent,
 )
-from d2d.storage.postgres_outbox import FilesystemArtifactStore
+from d2d.storage.postgres_outbox import ArtifactFileConflictError, FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import (
     PostgresPairedRotationPublisher,
     paired_rotation_manifest_bytes,
