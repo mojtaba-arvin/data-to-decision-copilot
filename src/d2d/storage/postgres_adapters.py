@@ -16,12 +16,16 @@ from d2d.core.decision_trace_store import TraceStoreVerificationReport
 from d2d.core.evidence_store import VerificationReport, validate_evidence
 from d2d.protocols import AdapterCapabilities, EvidenceReader
 from d2d.query_history import QueryHistoryItem
-from d2d.storage.postgres_outbox import FilesystemArtifactStore
-from d2d.storage.postgres_paired_rotation import PostgresPairedRotationPublisher
 from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
+    PostgresPairedRotationHead,
     StaleOwnerError,
+)
+from d2d.storage.postgres_outbox import FilesystemArtifactStore
+from d2d.storage.postgres_paired_rotation import (
+    PairedRotationReconciliationReport,
+    PostgresPairedRotationPublisher,
 )
 
 TokenProvider = Callable[[], FencingToken]
@@ -442,13 +446,13 @@ class PostgresStorageAdapters:
     def current_token(self) -> FencingToken:
         return self.lease_keeper.current_token()
 
-    def verify_paired_rotation_head(self) -> object:
+    def verify_paired_rotation_head(self) -> PostgresPairedRotationHead:
         """Verify the authoritative PostgreSQL head and its immutable artifacts."""
         if self.paired_rotation_publisher is None:
             raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
         return self.paired_rotation_publisher.verify_authoritative_head()
 
-    def reconcile_paired_rotations(self) -> object:
+    def reconcile_paired_rotations(self) -> PairedRotationReconciliationReport:
         """Resume pending paired artifact publication under the current fence."""
         if self.paired_rotation_publisher is None:
             raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
