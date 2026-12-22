@@ -144,6 +144,90 @@ def _publish(
     )
 
 
+def test_verify_authoritative_paired_head_accepts_genesis(tmp_path: Path) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    head = publisher.verify_authoritative_head()
+
+    assert head.last_rotation_id is None
+    assert head.paired_head_sha256 == "0" * 64
+    assert head.evidence_checkpoint == (0, GENESIS)
+    assert head.trace_checkpoint == (0, GENESIS)
+
+
+def test_verify_authoritative_paired_head_checks_manifest_and_artifacts(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    _publish(publisher, artifacts.root, evidence, trace)
+
+    head = publisher.verify_authoritative_head()
+
+    assert head.last_rotation_id == "rotation-1"
+    assert head.paired_head_sha256 == store.paired_head_sha256
+
+
+def test_verify_authoritative_paired_head_rejects_corrupt_manifest(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    _publish(publisher, artifacts.root, evidence, trace)
+    manifest = artifacts.published_path(
+        "tenant-a", "rotation-manifests/rotation-1.json"
+    )
+    manifest.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ArtifactFileConflictError, match="manifest is missing or corrupt"):
+        publisher.verify_authoritative_head()
+
+
+def test_verify_authoritative_paired_head_rejects_missing_journal_artifact(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    _publish(publisher, artifacts.root, evidence, trace)
+    artifacts.published_path("tenant-a", "evidence/segment.bin").unlink()
+
+    with pytest.raises(
+        ArtifactFileConflictError,
+        match="artifact or checkpoint is missing, corrupt, or inconsistent",
+    ):
+        publisher.verify_authoritative_head()
+
+
 def test_paired_rotation_publishes_both_artifacts_before_advancing_head(
     tmp_path: Path,
 ) -> None:
