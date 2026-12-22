@@ -420,7 +420,7 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     local_evidence = SQLiteEvidenceStore(tmp_path / "source-evidence.sqlite")
     evidence_item = create_execution_evidence(
         sql="SELECT 1 AS value",
-        dialect="postgresql",
+        dialect="postgres",
         result=QueryResult(
             columns=("value",),
             rows=((1,),),
@@ -579,7 +579,7 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     )
     next_evidence_item = create_execution_evidence(
         sql="SELECT 2 AS value",
-        dialect="postgresql",
+        dialect="postgres",
         result=QueryResult(
             columns=("value",),
             rows=((2,),),
