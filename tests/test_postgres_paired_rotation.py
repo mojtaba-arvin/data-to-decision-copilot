@@ -278,6 +278,34 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         store, lambda: token, artifacts, tenant_id=tenant_id
     )
 
+    evidence_key = artifacts.artifact_key_for_target(
+        tenant_id, tenant_root / "evidence" / "segment.bin"
+    )
+    trace_key = artifacts.artifact_key_for_target(
+        tenant_id, tenant_root / "trace" / "segment.bin"
+    )
+    evidence_digest = _sha(evidence)
+    trace_digest = _sha(trace)
+    store.stage_paired_rotation_intent(
+        token,
+        rotation_id=rotation_id,
+        expected_prior_head_sha256=GENESIS,
+        evidence_target_checkpoint=checkpoints["evidence"],
+        trace_target_checkpoint=checkpoints["decision_trace"],
+        evidence_artifact_sha256=evidence_digest,
+        evidence_artifact_key=evidence_key,
+        trace_artifact_sha256=trace_digest,
+        trace_artifact_key=trace_key,
+        pair_manifest_sha256=manifest_digest,
+    )
+    pending = store.list_pending_paired_rotation_intents(token)
+    assert len(pending) == 1
+    assert pending[0].rotation_id == rotation_id
+    assert pending[0].evidence_target_checkpoint == checkpoints["evidence"]
+    assert pending[0].trace_target_checkpoint == checkpoints["decision_trace"]
+    assert pending[0].evidence_artifact_sha256 == evidence_digest
+    assert pending[0].trace_artifact_sha256 == trace_digest
+
     assert publisher.publish_pair(
         rotation_id=rotation_id,
         expected_prior_head_sha256=GENESIS,
