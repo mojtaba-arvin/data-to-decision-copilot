@@ -62,7 +62,7 @@ class _PairedRotationStore(Protocol):
         evidence_artifact_key: str,
         trace_artifact_sha256: str,
         trace_artifact_key: str,
-        pair_manifest_sha256: str | None = None,
+        pair_manifest_sha256: str,
     ) -> bool: ...
 
     def publish_paired_rotation_head(
@@ -176,7 +176,7 @@ class PostgresPairedRotationPublisher:
         trace_source: Path,
         trace_target: Path,
         trace_target_checkpoint: tuple[int, str],
-        pair_manifest_sha256: str,
+        pair_manifest_sha256: str | None = None,
     ) -> bool:
         """Idempotently stage, publish, verify, and atomically acknowledge a pair.
 
@@ -217,6 +217,10 @@ class PostgresPairedRotationPublisher:
                 raise ArtifactFileConflictError(
                     "authoritative paired-rotation manifest cannot be decoded"
                 ) from exc
+            if not isinstance(existing_manifest, dict):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation manifest has an invalid shape"
+                )
             expected_artifacts = {
                 "evidence": {
                     "artifact_key": evidence_key,
