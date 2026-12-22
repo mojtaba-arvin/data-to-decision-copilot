@@ -190,7 +190,7 @@ class PostgresPairedRotationPublisher:
     ) -> bool:
         """Idempotently stage, publish, verify, and atomically acknowledge a pair.
 
-        A crash after either filesystem publication is safe: retrying with the
+        A crash during any artifact publication is safe: retrying with the
         same rotation identity verifies/reuses immutable bytes, then advances
         the authoritative paired head only after both files are present.
         """
