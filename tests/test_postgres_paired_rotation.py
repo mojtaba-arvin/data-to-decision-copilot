@@ -11,7 +11,6 @@ from uuid import uuid4
 import pytest
 
 import d2d.storage.postgres_adapters as postgres_adapters
-
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace import create_decision_trace
 from d2d.core.evidence import create_execution_evidence
