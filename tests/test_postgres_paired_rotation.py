@@ -292,6 +292,9 @@ def test_paired_rotation_reconciles_pending_pair_after_process_restart(
     assert not artifacts.staged_path(
         "tenant-a", "rotation-1", "trace/segment.bin"
     ).exists()
+    assert not artifacts.staged_path(
+        "tenant-a", "rotation-1", "rotation-manifests/rotation-1.json"
+    ).exists()
     assert artifacts.verify_published(
         "tenant-a",
         "rotation-manifests/rotation-1.json",
@@ -342,8 +345,38 @@ def test_paired_rotation_reconciliation_rejects_corrupt_manifest(
     report = publisher.reconcile_pending()
 
     assert report.failed_rotation_ids == ("rotation-1",)
+    assert report.corrupt_rotation_ids == ("rotation-1",)
+    assert report.orphan_rotation_ids == ()
     assert report.published_rotation_ids == ()
     assert store.last_rotation_id is None
+
+
+def test_paired_rotation_reconciliation_reports_orphan_staging(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    content = b"staged without a durable PostgreSQL intent"
+    digest = hashlib.sha256(content).hexdigest()
+    artifacts.stage_bytes(
+        "tenant-a",
+        "orphan-rotation",
+        "evidence/segment.bin",
+        content,
+        expected_sha256=digest,
+    )
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    report = publisher.reconcile_pending()
+
+    assert report.published_rotation_ids == ()
+    assert report.pending_rotation_ids == ()
+    assert report.failed_rotation_ids == ()
+    assert report.corrupt_rotation_ids == ()
+    assert report.orphan_rotation_ids == ("orphan-rotation",)
 
 
 def test_paired_rotation_retry_after_authoritative_commit_is_idempotent(

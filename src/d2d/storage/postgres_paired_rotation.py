@@ -31,6 +31,8 @@ class PairedRotationReconciliationReport:
     superseded_rotation_ids: tuple[str, ...]
     pending_rotation_ids: tuple[str, ...]
     failed_rotation_ids: tuple[str, ...]
+    corrupt_rotation_ids: tuple[str, ...] = ()
+    orphan_rotation_ids: tuple[str, ...] = ()
 
 
 class _PairedRotationHead(Protocol):
@@ -493,6 +495,7 @@ class PostgresPairedRotationPublisher:
         superseded: list[str] = []
         pending: list[str] = []
         failed: list[str] = []
+        corrupt: list[str] = []
 
         intents = self.store.list_pending_paired_rotation_intents(token)
         for intent in intents:
@@ -548,6 +551,12 @@ class PostgresPairedRotationPublisher:
                         intent.trace_artifact_key,
                         expected_sha256=intent.trace_artifact_sha256,
                     )
+                    self.artifact_store.cleanup_staged(
+                        self.tenant_id,
+                        intent.rotation_id,
+                        f"rotation-manifests/{intent.rotation_id}.json",
+                        expected_sha256=intent.pair_manifest_sha256,
+                    )
                 else:
                     superseded.append(intent.rotation_id)
             except StaleOwnerError:
@@ -556,12 +565,17 @@ class PostgresPairedRotationPublisher:
                 pending.append(intent.rotation_id)
             except (ArtifactFileConflictError, ValueError):
                 failed.append(intent.rotation_id)
+                corrupt.append(intent.rotation_id)
             except (ArtifactHeadConflictError, OSError):
                 pending.append(intent.rotation_id)
 
+        staged_ids = set(self.artifact_store.staged_event_ids(self.tenant_id))
+        orphan_ids = staged_ids - set(pending) - set(failed)
         return PairedRotationReconciliationReport(
             published_rotation_ids=tuple(sorted(set(published))),
             superseded_rotation_ids=tuple(sorted(set(superseded))),
             pending_rotation_ids=tuple(sorted(set(pending))),
             failed_rotation_ids=tuple(sorted(set(failed))),
+            corrupt_rotation_ids=tuple(sorted(set(corrupt))),
+            orphan_rotation_ids=tuple(sorted(orphan_ids)),
         )

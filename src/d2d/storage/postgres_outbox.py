@@ -252,6 +252,24 @@ class FilesystemArtifactStore:
     def staged_path(self, tenant_id: str, event_id: str, artifact_key: str) -> Path:
         return self._staged_path(tenant_id, event_id, artifact_key)
 
+    def staged_event_ids(self, tenant_id: str) -> tuple[str, ...]:
+        """List staged rotation/event directories without following symlinks."""
+        _validate_component(tenant_id, label="tenant_id")
+        tenant_staging = self.staging_root / tenant_id
+        if tenant_staging.is_symlink():
+            raise ArtifactFileConflictError("tenant staging path must not be a symlink")
+        if not tenant_staging.exists():
+            return ()
+        if not tenant_staging.is_dir():
+            raise ArtifactFileConflictError("tenant staging path is not a directory")
+        event_ids: list[str] = []
+        for event_path in tenant_staging.iterdir():
+            if event_path.is_symlink() or not event_path.is_dir():
+                raise ArtifactFileConflictError("staging event path is not a regular directory")
+            _validate_component(event_path.name, label="event_id")
+            event_ids.append(event_path.name)
+        return tuple(sorted(event_ids))
+
     def published_path(self, tenant_id: str, artifact_key: str) -> Path:
         return self._published_path(tenant_id, artifact_key)
 
