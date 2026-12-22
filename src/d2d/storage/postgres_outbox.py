@@ -185,7 +185,7 @@ class FilesystemArtifactStore:
         if _sha256_file(source) != expected_sha256:
             raise ValueError("artifact source digest mismatch")
         target = self._staged_path(tenant_id, event_id, artifact_key)
-        if target.exists():
+        if target.exists() or target.is_symlink():
             if target.is_symlink() or not target.is_file():
                 raise ArtifactFileConflictError("staged artifact path is not a regular file")
             if _sha256_file(target) != expected_sha256:
@@ -206,6 +206,42 @@ class FilesystemArtifactStore:
                 os.fsync(writer.fileno())
             if digest.hexdigest() != expected_sha256:
                 raise ValueError("artifact changed while being staged")
+            publish_immutable_artifact(
+                temporary, target, expected_sha256=expected_sha256
+            )
+        finally:
+            temporary.unlink(missing_ok=True)
+        return target
+
+    def stage_bytes(
+        self,
+        tenant_id: str,
+        event_id: str,
+        artifact_key: str,
+        content: bytes,
+        *,
+        expected_sha256: str,
+    ) -> Path:
+        """Stage immutable bytes with digest and no-overwrite guarantees."""
+        if hashlib.sha256(content).hexdigest() != expected_sha256:
+            raise ValueError("artifact content digest mismatch")
+        target = self._staged_path(tenant_id, event_id, artifact_key)
+        if target.exists() or target.is_symlink():
+            if target.is_symlink() or not target.is_file():
+                raise ArtifactFileConflictError("staged artifact path is not a regular file")
+            if _sha256_file(target) != expected_sha256:
+                raise ArtifactFileConflictError("staged artifact key contains different bytes")
+            return target
+
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".stage-tmp", dir=target.parent
+        )
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "wb") as writer:
+                writer.write(content)
+                writer.flush()
+                os.fsync(writer.fileno())
             publish_immutable_artifact(
                 temporary, target, expected_sha256=expected_sha256
             )
