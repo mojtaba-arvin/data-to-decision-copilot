@@ -232,7 +232,9 @@ class PostgresPairedRotationPublisher:
                     "published paired artifact failed digest verification"
                 )
             return
-        raise FileNotFoundError("paired rotation has neither a staged nor published artifact")
+        raise FileNotFoundError(
+            "paired rotation has neither a staged nor published artifact"
+        )
 
     def reconcile_pending(self) -> PairedRotationReconciliationReport:
         """Resume durable pair intents after restart using the current fenced owner.
