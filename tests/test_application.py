@@ -392,6 +392,9 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
         def current_token(self) -> object:
             return object()
 
+        def rotate_paired_journals(self) -> object:
+            return {"rotated": True}
+
         def close(self) -> None:
             self.history_store.close()
 
@@ -412,6 +415,7 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
                 "tenant_id": tenant_id,
                 "max_history_records": max_history_records,
                 "lease_seconds": lease_seconds,
+                "artifact_root": kwargs.get("artifact_root"),
             }
         )
         return cast(PostgresStorageAdapters, storage)
@@ -438,10 +442,13 @@ def test_build_service_postgres_profile_uses_fenced_adapters_without_sqlite(
         "tenant_id": "tenant-a",
         "max_history_records": 20,
         "lease_seconds": 45,
+        "artifact_root": tmp_path / "postgres-artifacts",
     }
     assert not evidence_path.exists()
     assert not history_path.exists()
     assert not trace_path.exists()
+
+    assert service.rotate_paired_journals() == {"rotated": True}
 
     service.close()
     assert storage.history_store.closed

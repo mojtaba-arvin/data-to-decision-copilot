@@ -230,3 +230,54 @@ new_token = restore_postgres_recovery_bundle(
 ```
 
 The PostgreSQL 17 integration round-trip injects process-failure boundaries after database restore, after artifact publication, before the authority commit, and after the authority commit acknowledgement is lost; each retry must converge on the same restored tenant and recovery ID. This qualifies the single-database backup/restore controller and its byte-integrity/epoch-transition path. It does not qualify PostgreSQL standby promotion, cross-host failover, silent partition recovery without process termination, managed-service failover, multi-tenant cluster restore, or active/active operation. Keep the one-active-process-per-tenant-root restriction until #451 and every other #276 gate pass.
+
+
+## Paired journal artifact integrity at startup
+
+When the PostgreSQL profile is selected, `build_service()` supplies the tenant's
+private `postgres-artifacts` subdirectory beneath the tenant's journal
+archive directory (or a private directory beside the configured Evidence path) to `create_postgres_storage_adapters()`. Startup
+reconciliation resumes durable paired-rotation intents under the current tenant
+fence before the service is exposed. Startup then verifies that the authoritative
+paired head is internally consistent and, when a rotation exists, that its
+digest-bound manifest and both immutable journal artifacts exist and match the
+head's Evidence and DecisionTrace checkpoints.
+
+An unresolved pending intent, failed/corrupt reconciliation, missing or corrupt
+manifest, or missing/mismatched journal artifact fails startup closed. Orphan
+staged events remain non-authoritative and are reported by reconciliation; they
+are not silently promoted or deleted. A tenant with no completed rotation must
+have a genesis paired head and genesis checkpoints.
+
+This startup gate verifies the latest authoritative pair. It does not yet
+connect the existing embedded SQLite rotation command to PostgreSQL snapshot
+creation or enable multi-replica/active-active serving. The embedded
+DuckDB + SQLite profile is unchanged, and the PostgreSQL profile remains
+single-owner pending the remaining #479 lifecycle integration and #276 gates.
+
+
+## PostgreSQL-native paired rotation
+
+The PostgreSQL profile exposes an explicit maintenance operation on the
+application service:
+
+```python
+report = service.rotate_paired_journals()
+```
+
+The operation first reconciles earlier intents and verifies the current
+authoritative head. It then reads both unarchived journal tails and their
+checkpoints in one fenced PostgreSQL transaction, validates every record and
+entry hash, and writes deterministic JSONL segment artifacts for both streams.
+An empty partner tail is represented by an empty immutable artifact so the
+Evidence and DecisionTrace pair always shares one rotation identity and
+checkpoint boundary. The publisher stages the pair and canonical manifest,
+verifies all three immutable files, and advances both checkpoints and the
+paired head in one PostgreSQL fence transaction.
+
+If another writer changes the head/checkpoints after the snapshot, the
+compare-and-swap reservation rejects the stale snapshot. A retry reconciles any
+durable pending intent before creating a new pair. The operation never calls
+the embedded SQLite rotation coordinator and never replaces or deletes active
+SQLite files. PostgreSQL journal rows are retained; archive-prefix pruning and
+multi-replica/active-active serving remain disabled.

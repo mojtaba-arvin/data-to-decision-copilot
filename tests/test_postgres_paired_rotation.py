@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+import d2d.storage.postgres_adapters as postgres_adapters
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace import create_decision_trace
 from d2d.core.evidence import create_execution_evidence
@@ -21,9 +22,13 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     PostgresPairedRotationIntent,
+    canonical_payload,
+    journal_entry_digest,
 )
-from d2d.storage.postgres_outbox import FilesystemArtifactStore
+from d2d.storage.postgres_outbox import ArtifactFileConflictError, FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import (
+    PairedJournalSnapshot,
+    PostgresPairedRotationCoordinator,
     PostgresPairedRotationPublisher,
     paired_rotation_manifest_bytes,
 )
@@ -49,6 +54,16 @@ class _Store:
         self.prior_evidence_checkpoint = (0, GENESIS)
         self.prior_trace_checkpoint = (0, GENESIS)
         self.ack_attempts = 0
+        self.snapshot: PairedJournalSnapshot = {
+            "evidence": (0, GENESIS, []),
+            "decision_trace": (0, GENESIS, []),
+        }
+
+    def read_paired_journal_snapshot(
+        self, token: FencingToken
+    ) -> PairedJournalSnapshot:
+        assert token == self.token
+        return self.snapshot
 
     def list_pending_paired_rotation_intents(
         self, token: FencingToken
@@ -142,6 +157,262 @@ def _publish(
         trace_target_checkpoint=(2, "2" * 64),
         pair_manifest_sha256=None,
     )
+
+
+def test_postgres_adapter_startup_reconciles_and_verifies_paired_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+
+    class _Store:
+        def apply_schema(self) -> None:
+            return None
+
+        def initialize_or_acquire_fence(self, **kwargs: Any) -> FencingToken:
+            return token
+
+        def list_pending_paired_rotation_intents(
+            self, supplied_token: FencingToken
+        ) -> list[Any]:
+            assert supplied_token == token
+            return []
+
+        def get_paired_rotation_head(self, supplied_token: FencingToken) -> _Head:
+            assert supplied_token == token
+            return _Head(
+                last_rotation_id=None,
+                paired_head_sha256="0" * 64,
+                evidence_checkpoint=(0, GENESIS),
+                trace_checkpoint=(0, GENESIS),
+            )
+
+    class _LeaseKeeper:
+        def __init__(
+            self, store: object, initial_token: FencingToken, *, lease_seconds: int
+        ) -> None:
+            assert initial_token == token
+            assert lease_seconds == 30
+            self.closed = False
+
+        def current_token(self) -> FencingToken:
+            return token
+
+        def close(self) -> None:
+            self.closed = True
+
+    store = _Store()
+
+    def fake_store_factory(dsn: str) -> Any:
+        assert dsn == "postgresql://test.invalid/d2d"
+        return store
+
+    monkeypatch.setattr(
+        postgres_adapters, "PostgresFencedStore", fake_store_factory
+    )
+    monkeypatch.setattr(postgres_adapters, "PostgresLeaseKeeper", _LeaseKeeper)
+
+    adapters = postgres_adapters.create_postgres_storage_adapters(
+        "postgresql://test.invalid/d2d",
+        tenant_id="tenant-a",
+        artifact_root=tmp_path / "artifacts",
+    )
+
+    assert adapters.paired_rotation_publisher is not None
+    assert adapters.verify_paired_rotation_head().last_rotation_id is None
+    adapters.close()
+
+
+def test_postgres_rotation_coordinator_publishes_one_coherent_pair(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    payload = {"evidence_id": "ev-1", "result": {"rows": [[1]]}}
+    record_sha256 = canonical_payload(payload)[1]
+    entry_sha256 = journal_entry_digest(
+        "evidence", 1, "ev-1", record_sha256, GENESIS
+    )
+    store.snapshot = {
+        "evidence": (
+            0,
+            GENESIS,
+            [(1, "ev-1", payload, record_sha256, GENESIS, entry_sha256)],
+        ),
+        "decision_trace": (0, GENESIS, []),
+    }
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id="tenant-a"
+    )
+
+    report = coordinator.rotate()
+
+    assert report.rotated is True
+    assert report.rotation_id is not None
+    assert report.evidence_checkpoint == (1, entry_sha256)
+    assert report.trace_checkpoint == (0, GENESIS)
+    assert store.last_rotation_id == report.rotation_id
+    evidence_key = (
+        f"journal-segments/evidence/rotation-{report.rotation_id}.jsonl"
+    )
+    trace_key = (
+        f"journal-segments/decision-trace/rotation-{report.rotation_id}.jsonl"
+    )
+    evidence_path = artifacts.published_path("tenant-a", evidence_key)
+    trace_path = artifacts.published_path("tenant-a", trace_key)
+    manifest_path = artifacts.published_path(
+        "tenant-a", f"rotation-manifests/{report.rotation_id}.json"
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert json.loads(evidence_path.read_text(encoding="utf-8"))["entry_sha256"] == entry_sha256
+    assert manifest["artifacts"]["evidence"]["sha256"] == hashlib.sha256(
+        evidence_path.read_bytes()
+    ).hexdigest()
+    assert manifest["artifacts"]["decision_trace"]["sha256"] == hashlib.sha256(
+        trace_path.read_bytes()
+    ).hexdigest()
+    assert trace_path.read_bytes() == b""
+
+
+def test_postgres_rotation_coordinator_returns_noop_for_empty_tails(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id="tenant-a"
+    )
+
+    report = coordinator.rotate()
+
+    assert report.rotated is False
+    assert report.rotation_id is None
+    assert report.evidence_checkpoint == (0, GENESIS)
+    assert report.trace_checkpoint == (0, GENESIS)
+
+
+def test_postgres_rotation_coordinator_rejects_broken_snapshot_chain(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    payload = {"evidence_id": "ev-1"}
+    record_sha256 = canonical_payload(payload)[1]
+    entry_sha256 = journal_entry_digest(
+        "evidence", 1, "ev-1", record_sha256, "f" * 64
+    )
+    store.snapshot = {
+        "evidence": (
+            0,
+            GENESIS,
+            [(1, "ev-1", payload, record_sha256, "f" * 64, entry_sha256)],
+        ),
+        "decision_trace": (0, GENESIS, []),
+    }
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id="tenant-a"
+    )
+
+    with pytest.raises(RuntimeError, match="broken hash chain"):
+        coordinator.rotate()
+
+    assert store.last_rotation_id is None
+
+
+def test_verify_authoritative_paired_head_accepts_genesis(tmp_path: Path) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    head = publisher.verify_authoritative_head()
+
+    assert head.last_rotation_id is None
+    assert head.paired_head_sha256 == "0" * 64
+    assert head.evidence_checkpoint == (0, GENESIS)
+    assert head.trace_checkpoint == (0, GENESIS)
+
+
+def test_verify_authoritative_paired_head_checks_manifest_and_artifacts(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    _publish(publisher, artifacts.root, evidence, trace)
+
+    head = publisher.verify_authoritative_head()
+
+    assert head.last_rotation_id == "rotation-1"
+    assert head.paired_head_sha256 == store.paired_head_sha256
+
+
+def test_verify_authoritative_paired_head_rejects_corrupt_manifest(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    _publish(publisher, artifacts.root, evidence, trace)
+    manifest = artifacts.published_path(
+        "tenant-a", "rotation-manifests/rotation-1.json"
+    )
+    manifest.chmod(0o600)
+    manifest.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ArtifactFileConflictError, match="manifest is missing or corrupt"):
+        publisher.verify_authoritative_head()
+
+
+def test_verify_authoritative_paired_head_rejects_missing_journal_artifact(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    _publish(publisher, artifacts.root, evidence, trace)
+    artifacts.published_path("tenant-a", "evidence/segment.bin").unlink()
+
+    with pytest.raises(
+        ArtifactFileConflictError,
+        match="artifact or checkpoint is missing, corrupt, or inconsistent",
+    ):
+        publisher.verify_authoritative_head()
 
 
 def test_paired_rotation_publishes_both_artifacts_before_advancing_head(
