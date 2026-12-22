@@ -1,6 +1,6 @@
 .NOTPARALLEL:
 
-.PHONY: help lint test-unit test-integration test-all build verify-dist wheel-smoke typecheck check release-check release release-recover
+.PHONY: help lint test test-unit test-integration test-all build verify-dist wheel-smoke typecheck check release-check release release-recover
 
 PYTHON ?= python3
 UV ?= uv
@@ -10,6 +10,7 @@ help:
 	@printf '%s\n' \
 	  'lint             Run the repository Ruff gate' \
 	  'typecheck        Run strict Pyright checks for source and tests' \
+  'test             Run the complete repository test suite' \
 	  'test-unit        Run the complete pytest suite (the repository has one pytest suite)' \
 	  'test-integration Build/install the wheel and run the installed-wheel FastAPI example test' \
 	  'test-all         Run tests in sequence' \
@@ -39,6 +40,10 @@ test-integration: build
 	  "$${tmpdir}/venv/bin/python" -m pytest -q examples/fastapi/test_app.py
 
 test-all: test-unit test-integration
+
+# Generic repository-local Task-v1 runners use the conventional "make test" entry point.
+# Keep it mapped to the same complete suite as test-all.
+test: test-all
 
 build:
 	rm -rf dist
