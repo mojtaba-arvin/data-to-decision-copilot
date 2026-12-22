@@ -22,9 +22,12 @@ from d2d.storage.postgres import (
     FencingToken,
     PostgresFencedStore,
     PostgresPairedRotationIntent,
+    _entry_digest,
+    canonical_payload,
 )
 from d2d.storage.postgres_outbox import ArtifactFileConflictError, FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import (
+    PostgresPairedRotationCoordinator,
     PostgresPairedRotationPublisher,
     paired_rotation_manifest_bytes,
 )
@@ -50,6 +53,16 @@ class _Store:
         self.prior_evidence_checkpoint = (0, GENESIS)
         self.prior_trace_checkpoint = (0, GENESIS)
         self.ack_attempts = 0
+        self.snapshot = {
+            "evidence": (0, GENESIS, []),
+            "decision_trace": (0, GENESIS, []),
+        }
+
+    def read_paired_journal_snapshot(
+        self, token: FencingToken
+    ) -> dict[str, tuple[int, str, list[tuple[int, str, dict[str, Any], str, str, str]]]]:
+        assert token == self.token
+        return self.snapshot
 
     def list_pending_paired_rotation_intents(
         self, token: FencingToken
@@ -199,6 +212,108 @@ def test_postgres_adapter_startup_reconciles_and_verifies_paired_head(
     assert adapters.paired_rotation_publisher is not None
     assert adapters.verify_paired_rotation_head().last_rotation_id is None
     adapters.close()
+
+
+def test_postgres_rotation_coordinator_publishes_one_coherent_pair(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    payload = {"evidence_id": "ev-1", "result": {"rows": [[1]]}}
+    record_sha256 = canonical_payload(payload)[1]
+    entry_sha256 = _entry_digest(
+        "evidence", 1, "ev-1", record_sha256, GENESIS
+    )
+    store.snapshot = {
+        "evidence": (
+            0,
+            GENESIS,
+            [(1, "ev-1", payload, record_sha256, GENESIS, entry_sha256)],
+        ),
+        "decision_trace": (0, GENESIS, []),
+    }
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id="tenant-a"
+    )
+
+    report = coordinator.rotate()
+
+    assert report.rotated is True
+    assert report.rotation_id is not None
+    assert report.evidence_checkpoint == (1, entry_sha256)
+    assert report.trace_checkpoint == (0, GENESIS)
+    assert store.last_rotation_id == report.rotation_id
+    evidence_key = (
+        f"journal-segments/evidence/rotation-{report.rotation_id}.jsonl"
+    )
+    trace_key = (
+        f"journal-segments/decision-trace/rotation-{report.rotation_id}.jsonl"
+    )
+    assert artifacts.verify_published(
+        "tenant-a",
+        evidence_key,
+        hashlib.sha256(
+            artifacts.published_path("tenant-a", evidence_key).read_bytes()
+        ).hexdigest(),
+    )
+    assert artifacts.published_path("tenant-a", trace_key).read_bytes() == b""
+
+
+def test_postgres_rotation_coordinator_returns_noop_for_empty_tails(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id="tenant-a"
+    )
+
+    report = coordinator.rotate()
+
+    assert report.rotated is False
+    assert report.rotation_id is None
+    assert report.evidence_checkpoint == (0, GENESIS)
+    assert report.trace_checkpoint == (0, GENESIS)
+
+
+def test_postgres_rotation_coordinator_rejects_broken_snapshot_chain(
+    tmp_path: Path,
+) -> None:
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    payload = {"evidence_id": "ev-1"}
+    record_sha256 = canonical_payload(payload)[1]
+    entry_sha256 = _entry_digest(
+        "evidence", 1, "ev-1", record_sha256, "f" * 64
+    )
+    store.snapshot = {
+        "evidence": (
+            0,
+            GENESIS,
+            [(1, "ev-1", payload, record_sha256, "f" * 64, entry_sha256)],
+        ),
+        "decision_trace": (0, GENESIS, []),
+    }
+    artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+    coordinator = PostgresPairedRotationCoordinator(
+        store, lambda: token, artifacts, publisher, tenant_id="tenant-a"
+    )
+
+    with pytest.raises(RuntimeError, match="broken hash chain"):
+        coordinator.rotate()
+
+    assert store.last_rotation_id is None
 
 
 def test_verify_authoritative_paired_head_accepts_genesis(tmp_path: Path) -> None:
