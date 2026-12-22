@@ -198,7 +198,7 @@ class PostgresPairedRotationPublisher:
         self.artifact_store = artifact_store
         self.tenant_id = tenant_id
 
-    def verify_authoritative_head(self) -> _PairedRotationHead:
+    def verify_authoritative_head(self) -> PairedRotationHead:
         """Fail closed unless the PostgreSQL head and all immutable pair artifacts agree.
 
         PostgreSQL is authoritative. A manifest or segment file that is not
