@@ -10,6 +10,11 @@ from uuid import uuid4
 
 import pytest
 
+from d2d.core.contracts import Confidence, Decision, DecisionClaim
+from d2d.core.decision_trace import create_decision_trace
+from d2d.core.evidence import create_execution_evidence
+from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.sql_executor import QueryResult
 from d2d.storage.postgres import (
     GENESIS,
     ArtifactHeadConflictError,
@@ -623,10 +628,10 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     assert next_trace[2][0][0] == trace_target_checkpoint[0] + 1
     assert next_trace[2][0][4] == trace_target_checkpoint[1]
     assert artifacts.verify_published(
-        tenant_id, "evidence/segment.bin", hashlib.sha256(evidence.read_bytes()).hexdigest()
+        tenant_id, "evidence/segment.bin", hashlib.sha256(evidence_source.read_bytes()).hexdigest()
     )
     assert artifacts.verify_published(
-        tenant_id, "trace/segment.bin", hashlib.sha256(trace.read_bytes()).hexdigest()
+        tenant_id, "trace/segment.bin", hashlib.sha256(trace_source.read_bytes()).hexdigest()
     )
     assert artifacts.verify_published(
         tenant_id, f"rotation-manifests/{rotation_id}.json", manifest_digest
