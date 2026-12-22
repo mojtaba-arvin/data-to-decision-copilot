@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import hashlib
 import os
+from typing import Any
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from d2d.storage.postgres import GENESIS, FencingToken, PostgresFencedStore
+from d2d.storage.postgres import (
+    GENESIS,
+    FencingToken,
+    PostgresFencedStore,
+    PostgresPairedRotationIntent,
+)
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import PostgresPairedRotationPublisher
 
@@ -23,12 +29,40 @@ class _Store:
     def __init__(self, token: FencingToken, *, fail_first_ack: bool = False) -> None:
         self.token = token
         self.fail_first_ack = fail_first_ack
-        self.intent: dict[str, object] | None = None
+        self.intent: dict[str, Any] | None = None
         self.last_rotation_id: str | None = None
         self.paired_head_sha256 = "0" * 64
         self.ack_attempts = 0
 
-    def stage_paired_rotation_intent(self, token: FencingToken, **values: object) -> bool:
+    def list_pending_paired_rotation_intents(
+        self, token: FencingToken
+    ) -> list[PostgresPairedRotationIntent]:
+        assert token == self.token
+        if self.intent is None or self.last_rotation_id == self.intent["rotation_id"]:
+            return []
+        values = self.intent
+        return [
+            PostgresPairedRotationIntent(
+                rotation_id=str(values["rotation_id"]),
+                tenant_id=token.tenant_id,
+                authority_epoch=token.authority_epoch,
+                generation=token.generation,
+                owner_id=token.owner_id,
+                expected_prior_head_sha256=str(values["expected_prior_head_sha256"]),
+                evidence_prior_checkpoint=(0, GENESIS),
+                trace_prior_checkpoint=(0, GENESIS),
+                evidence_target_checkpoint=values["evidence_target_checkpoint"],
+                trace_target_checkpoint=values["trace_target_checkpoint"],
+                evidence_artifact_sha256=str(values["evidence_artifact_sha256"]),
+                evidence_artifact_key=str(values["evidence_artifact_key"]),
+                trace_artifact_sha256=str(values["trace_artifact_sha256"]),
+                trace_artifact_key=str(values["trace_artifact_key"]),
+                pair_manifest_sha256=str(values["pair_manifest_sha256"]),
+                status="pending",
+            )
+        ]
+
+    def stage_paired_rotation_intent(self, token: FencingToken, **values: Any) -> bool:
         assert token == self.token
         if self.intent is not None:
             assert self.intent == values
@@ -153,6 +187,62 @@ def test_paired_rotation_rejects_sources_that_are_not_regular_files(
     with pytest.raises(ValueError, match="regular file"):
         _publish(publisher, artifacts.root, source, source)
     assert store.intent is None
+
+
+
+def test_paired_rotation_reconciles_pending_pair_after_process_restart(
+    tmp_path: Path,
+) -> None:
+    class FailSecondPublishStore(FilesystemArtifactStore):
+        def __init__(self, root: Path) -> None:
+            super().__init__(root)
+            self.publish_calls = 0
+
+        def publish(
+            self,
+            tenant_id: str,
+            event_id: str,
+            artifact_key: str,
+            *,
+            expected_sha256: str,
+        ) -> bool:
+            self.publish_calls += 1
+            if self.publish_calls == 2:
+                raise OSError("simulated crash after first artifact publication")
+            return super().publish(
+                tenant_id,
+                event_id,
+                artifact_key,
+                expected_sha256=expected_sha256,
+            )
+
+    token = FencingToken("tenant-a", uuid4(), 1, uuid4())
+    store = _Store(token)
+    artifacts = FailSecondPublishStore(tmp_path / "artifacts")
+    evidence = tmp_path / "evidence.bin"
+    trace = tmp_path / "trace.bin"
+    evidence.write_bytes(b"evidence segment")
+    trace.write_bytes(b"trace segment")
+    publisher = PostgresPairedRotationPublisher(
+        store, lambda: token, artifacts, tenant_id="tenant-a"
+    )
+
+    with pytest.raises(OSError, match="simulated crash"):
+        _publish(publisher, artifacts.root, evidence, trace)
+
+    report = publisher.reconcile_pending()
+
+    assert report.published_rotation_ids == ("rotation-1",)
+    assert report.pending_rotation_ids == ()
+    assert report.failed_rotation_ids == ()
+    assert store.last_rotation_id == "rotation-1"
+    assert store.paired_head_sha256 == "3" * 64
+    assert not artifacts.staged_path(
+        "tenant-a", "rotation-1", "evidence/segment.bin"
+    ).exists()
+    assert not artifacts.staged_path(
+        "tenant-a", "rotation-1", "trace/segment.bin"
+    ).exists()
 
 
 def test_paired_rotation_publisher_advances_real_postgres_head(
