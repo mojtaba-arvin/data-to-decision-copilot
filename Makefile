@@ -4,13 +4,15 @@
 
 PYTHON ?= python3
 UV ?= uv
+UV_BOOTSTRAP_VERSION ?= 0.14.0
+UV_BOOTSTRAP_DIR ?= $(HOME)/.cache/d2d-copilot/uv-$(UV_BOOTSTRAP_VERSION)
 VERSION ?=
 
 help:
 	@printf '%s\n' \
 	  'lint             Run the repository Ruff gate' \
 	  'typecheck        Run strict Pyright checks for source and tests' \
-  'test             Run the complete repository test suite' \
+  'test             Run the complete test suite (bootstrap pinned uv if needed)' \
 	  'test-unit        Run the complete pytest suite (the repository has one pytest suite)' \
 	  'test-integration Build/install the wheel and run the installed-wheel FastAPI example test' \
 	  'test-all         Run tests in sequence' \
@@ -42,8 +44,19 @@ test-integration: build
 test-all: test-unit test-integration
 
 # Generic repository-local Task-v1 runners use the conventional "make test" entry point.
-# Keep it mapped to the same complete suite as test-all.
-test: test-all
+# Bootstrap a pinned uv into a private cache when the runner does not provide it.
+test:
+	@if command -v "$(UV)" >/dev/null 2>&1; then \
+	  $(UV) sync --locked --all-groups --extra mcp && make test-all; \
+	else \
+	  bootstrap_uv="$(UV_BOOTSTRAP_DIR)/bin/uv"; \
+	  if [ ! -x "$bootstrap_uv" ]; then \
+	    mkdir -p "$(dir $(UV_BOOTSTRAP_DIR))"; \
+	    $(PYTHON) -m venv "$(UV_BOOTSTRAP_DIR)"; \
+	    "$(UV_BOOTSTRAP_DIR)/bin/python" -m pip install --disable-pip-version-check "uv==$(UV_BOOTSTRAP_VERSION)"; \
+	  fi; \
+	  "$bootstrap_uv" sync --locked --all-groups --extra mcp && make UV="$bootstrap_uv" test-all; \
+	fi
 
 build:
 	rm -rf dist
