@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -142,6 +143,8 @@ def test_paired_rotation_publishes_both_artifacts_before_advancing_head(
 ) -> None:
     token = FencingToken("tenant-a", uuid4(), 1, uuid4())
     store = _Store(token)
+    store.evidence_checkpoint = (1, "a" * 64)
+    store.trace_checkpoint = (1, "b" * 64)
     artifacts = FilesystemArtifactStore(tmp_path / "artifacts")
     evidence = tmp_path / "evidence.bin"
     trace = tmp_path / "trace.bin"
@@ -160,6 +163,19 @@ def test_paired_rotation_publishes_both_artifacts_before_advancing_head(
     assert store.intent is not None
     assert store.intent is not None
     assert store.paired_head_sha256 == store.intent["pair_manifest_sha256"]
+    manifest = json.loads(
+        artifacts.published_path(
+            "tenant-a", "rotation-manifests/rotation-1.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert manifest["artifacts"]["evidence"]["prior_checkpoint"] == {
+        "sequence": 1,
+        "sha256": "a" * 64,
+    }
+    assert manifest["artifacts"]["decision_trace"]["prior_checkpoint"] == {
+        "sequence": 1,
+        "sha256": "b" * 64,
+    }
 
 
 def test_paired_rotation_retry_recovers_after_first_publication_and_lost_ack(
@@ -363,16 +379,17 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
     )
     evidence_digest = _sha(evidence)
     trace_digest = _sha(trace)
+    prior_head = store.get_paired_rotation_head(token)
     manifest_digest = hashlib.sha256(
         paired_rotation_manifest_bytes(
             tenant_id=tenant_id,
             rotation_id=rotation_id,
             expected_prior_head_sha256=GENESIS,
-            evidence_prior_checkpoint=checkpoints["evidence"],
+            evidence_prior_checkpoint=prior_head.evidence_checkpoint,
             evidence_target_checkpoint=checkpoints["evidence"],
             evidence_artifact_sha256=evidence_digest,
             evidence_artifact_key=evidence_key,
-            trace_prior_checkpoint=checkpoints["decision_trace"],
+            trace_prior_checkpoint=prior_head.trace_checkpoint,
             trace_target_checkpoint=checkpoints["decision_trace"],
             trace_artifact_sha256=trace_digest,
             trace_artifact_key=trace_key,
