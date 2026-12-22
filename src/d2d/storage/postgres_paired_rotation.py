@@ -193,6 +193,74 @@ class PostgresPairedRotationPublisher:
         )
         evidence_digest = _digest(evidence_source)
         trace_digest = _digest(trace_source)
+        current_head = self.store.get_paired_rotation_head(token)
+        if current_head.last_rotation_id == rotation_id:
+            manifest_key = f"rotation-manifests/{rotation_id}.json"
+            if pair_manifest_sha256 is not None and (
+                pair_manifest_sha256 != current_head.paired_head_sha256
+            ):
+                raise ArtifactFileConflictError(
+                    "rotation id already names a different authoritative manifest"
+                )
+            if not self.artifact_store.verify_published(
+                self.tenant_id, manifest_key, current_head.paired_head_sha256
+            ):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation manifest is missing or corrupt"
+                )
+            manifest_path = self.artifact_store.published_path(
+                self.tenant_id, manifest_key
+            )
+            try:
+                existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation manifest cannot be decoded"
+                ) from exc
+            expected_artifacts = {
+                "evidence": {
+                    "artifact_key": evidence_key,
+                    "sha256": evidence_digest,
+                    "target_checkpoint": {
+                        "sequence": evidence_target_checkpoint[0],
+                        "sha256": evidence_target_checkpoint[1],
+                    },
+                },
+                "decision_trace": {
+                    "artifact_key": trace_key,
+                    "sha256": trace_digest,
+                    "target_checkpoint": {
+                        "sequence": trace_target_checkpoint[0],
+                        "sha256": trace_target_checkpoint[1],
+                    },
+                },
+            }
+            if (
+                existing_manifest.get("schema_version") != 1
+                or existing_manifest.get("tenant_id") != self.tenant_id
+                or existing_manifest.get("rotation_id") != rotation_id
+                or existing_manifest.get("expected_prior_head_sha256")
+                != expected_prior_head_sha256
+                or any(
+                    existing_manifest.get("artifacts", {}).get(name, {}).get(key)
+                    != value
+                    for name, fields in expected_artifacts.items()
+                    for key, value in fields.items()
+                )
+            ):
+                raise ArtifactFileConflictError(
+                    "rotation id was retried with different manifest inputs"
+                )
+            if not self.artifact_store.verify_published(
+                self.tenant_id, evidence_key, evidence_digest
+            ) or not self.artifact_store.verify_published(
+                self.tenant_id, trace_key, trace_digest
+            ):
+                raise ArtifactFileConflictError(
+                    "authoritative paired-rotation artifact is missing or corrupt"
+                )
+            return False
+
         prior_checkpoints = self.store.read_paired_journal_checkpoints(token)
         evidence_prior_checkpoint = prior_checkpoints["evidence"]
         trace_prior_checkpoint = prior_checkpoints["decision_trace"]
