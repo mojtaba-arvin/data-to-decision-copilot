@@ -23,6 +23,7 @@ from d2d.storage.postgres import (
 )
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import (
+    PairedRotationHead,
     PairedRotationReconciliationReport,
     PostgresPairedRotationCoordinator,
     PostgresPairedRotationPublisher,
@@ -448,7 +449,7 @@ class PostgresStorageAdapters:
     def current_token(self) -> FencingToken:
         return self.lease_keeper.current_token()
 
-    def verify_paired_rotation_head(self) -> object:
+    def verify_paired_rotation_head(self) -> PairedRotationHead:
         """Verify the authoritative PostgreSQL head and its immutable artifacts."""
         if self.paired_rotation_publisher is None:
             raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
