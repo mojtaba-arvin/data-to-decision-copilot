@@ -170,10 +170,9 @@ class PostgresEvidenceStore:
 
     def verify(self) -> VerificationReport:
         token = self._token_provider()
-        checkpoint_sequence, previous_hash = self._store.read_journal_checkpoint(
+        checkpoint_sequence, previous_hash, records = self._store.read_journal_snapshot(
             token, "evidence"
         )
-        records = self._store.list_journal_records(token, "evidence")
         for expected_sequence, record in enumerate(
             records, start=checkpoint_sequence + 1
         ):
@@ -254,10 +253,9 @@ class PostgresDecisionTraceStore:
         expected_schema_fingerprints: dict[str, str] | None = None,
     ) -> TraceStoreVerificationReport:
         token = self._token_provider()
-        checkpoint_sequence, previous_hash = self._store.read_journal_checkpoint(
+        checkpoint_sequence, previous_hash, records = self._store.read_journal_snapshot(
             token, "decision_trace"
         )
-        records = self._store.list_journal_records(token, "decision_trace")
         evidence_checked = 0
         for expected_sequence, record in enumerate(
             records, start=checkpoint_sequence + 1
