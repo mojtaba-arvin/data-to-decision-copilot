@@ -412,8 +412,47 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         "evidence": (0, GENESIS),
         "decision_trace": (0, GENESIS),
     }
-    store.append_evidence(token, "evidence-1", {"kind": "evidence", "value": 1})
-    store.append_decision_trace(token, "trace-1", {"kind": "trace", "value": 1})
+    local_evidence = SQLiteEvidenceStore(tmp_path / "source-evidence.sqlite")
+    evidence = create_execution_evidence(
+        sql="SELECT 1 AS value",
+        dialect="postgresql",
+        result=QueryResult(
+            columns=("value",),
+            rows=((1,),),
+            captured_rows=1,
+            output_bytes=8,
+            truncated=False,
+        ),
+        source_id="test-source",
+        schema_fingerprint="d" * 64,
+        execution_ms=1.0,
+    )
+    local_evidence.append(evidence)
+    decision = Decision(
+        action="Review the result",
+        rationale="The test evidence is available.",
+        evidence_ids=(evidence.evidence_id,),
+        confidence=Confidence.MEDIUM,
+    )
+    claim = DecisionClaim(
+        claim_id="claim-1",
+        statement="The test evidence is available.",
+        evidence_ids=(evidence.evidence_id,),
+    )
+    trace = create_decision_trace(
+        question="What should be reviewed?",
+        decision=decision,
+        claims=(claim,),
+        planner_version="planner-test",
+        policy_version="policy-test",
+        evidence_store=local_evidence,
+    )
+    store.append_evidence(
+        token, evidence.evidence_id, evidence.model_dump(mode="json")
+    )
+    store.append_decision_trace(
+        token, trace.trace_id, trace.model_dump(mode="json")
+    )
     evidence_record = store.list_journal_records(token, "evidence")[-1]
     trace_record = store.list_journal_records(token, "decision_trace")[-1]
     evidence_target_checkpoint = (evidence_record[0], evidence_record[5])
@@ -537,8 +576,46 @@ def test_paired_rotation_publisher_advances_real_postgres_head(
         trace_target_checkpoint[1],
         [],
     )
-    store.append_evidence(token, "evidence-2", {"kind": "evidence", "value": 2})
-    store.append_decision_trace(token, "trace-2", {"kind": "trace", "value": 2})
+    next_evidence_item = create_execution_evidence(
+        sql="SELECT 2 AS value",
+        dialect="postgresql",
+        result=QueryResult(
+            columns=("value",),
+            rows=((2,),),
+            captured_rows=1,
+            output_bytes=8,
+            truncated=False,
+        ),
+        source_id="test-source",
+        schema_fingerprint="d" * 64,
+        execution_ms=1.0,
+    )
+    local_evidence.append(next_evidence_item)
+    next_decision = Decision(
+        action="Review the second result",
+        rationale="The second test evidence is available.",
+        evidence_ids=(next_evidence_item.evidence_id,),
+        confidence=Confidence.MEDIUM,
+    )
+    next_claim = DecisionClaim(
+        claim_id="claim-2",
+        statement="The second test evidence is available.",
+        evidence_ids=(next_evidence_item.evidence_id,),
+    )
+    next_trace_item = create_decision_trace(
+        question="What should be reviewed next?",
+        decision=next_decision,
+        claims=(next_claim,),
+        planner_version="planner-test",
+        policy_version="policy-test",
+        evidence_store=local_evidence,
+    )
+    store.append_evidence(
+        token, next_evidence_item.evidence_id, next_evidence_item.model_dump(mode="json")
+    )
+    store.append_decision_trace(
+        token, next_trace_item.trace_id, next_trace_item.model_dump(mode="json")
+    )
     next_evidence = store.read_journal_snapshot(token, "evidence")
     next_trace = store.read_journal_snapshot(token, "decision_trace")
     assert next_evidence[0:2] == evidence_target_checkpoint
