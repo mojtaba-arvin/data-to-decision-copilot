@@ -235,8 +235,8 @@ The PostgreSQL 17 integration round-trip injects process-failure boundaries afte
 ## Paired journal artifact integrity at startup
 
 When the PostgreSQL profile is selected, `build_service()` supplies the tenant's
-journal archive directory (or a private `postgres-artifacts` directory beside
-the configured Evidence path) to `create_postgres_storage_adapters()`. Startup
+private `postgres-artifacts` subdirectory beneath the tenant's journal
+archive directory (or a private directory beside the configured Evidence path) to `create_postgres_storage_adapters()`. Startup
 reconciliation resumes durable paired-rotation intents under the current tenant
 fence before the service is exposed. Startup then verifies that the authoritative
 paired head is internally consistent and, when a rotation exists, that its
