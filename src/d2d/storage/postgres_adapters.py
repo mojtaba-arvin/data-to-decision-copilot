@@ -24,7 +24,9 @@ from d2d.storage.postgres import (
 from d2d.storage.postgres_outbox import FilesystemArtifactStore
 from d2d.storage.postgres_paired_rotation import (
     PairedRotationReconciliationReport,
+    PostgresPairedRotationCoordinator,
     PostgresPairedRotationPublisher,
+    PostgresPairedRotationReport,
 )
 
 TokenProvider = Callable[[], FencingToken]
@@ -441,6 +443,7 @@ class PostgresStorageAdapters:
     history_store: PostgresQueryHistoryStore
     lease_keeper: PostgresLeaseKeeper
     paired_rotation_publisher: PostgresPairedRotationPublisher | None = None
+    paired_rotation_coordinator: PostgresPairedRotationCoordinator | None = None
 
     def current_token(self) -> FencingToken:
         return self.lease_keeper.current_token()
@@ -456,6 +459,12 @@ class PostgresStorageAdapters:
         if self.paired_rotation_publisher is None:
             raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
         return self.paired_rotation_publisher.reconcile_pending()
+
+    def rotate_paired_journals(self) -> PostgresPairedRotationReport:
+        """Create and publish one coherent PostgreSQL Evidence/DecisionTrace pair."""
+        if self.paired_rotation_coordinator is None:
+            raise RuntimeError("PostgreSQL paired-rotation artifact storage is not configured")
+        return self.paired_rotation_coordinator.rotate()
 
     def close(self) -> None:
         self.history_store.close()
@@ -487,12 +496,14 @@ def create_postgres_storage_adapters(
     )
     token_provider = lease_keeper.current_token
     paired_rotation_publisher: PostgresPairedRotationPublisher | None = None
+    paired_rotation_coordinator: PostgresPairedRotationCoordinator | None = None
     try:
         if artifact_root is not None:
+            artifact_store = FilesystemArtifactStore(Path(artifact_root))
             paired_rotation_publisher = PostgresPairedRotationPublisher(
                 store,
                 token_provider,
-                FilesystemArtifactStore(Path(artifact_root)),
+                artifact_store,
                 tenant_id=tenant_id,
             )
             reconciliation = paired_rotation_publisher.reconcile_pending()
@@ -506,6 +517,13 @@ def create_postgres_storage_adapters(
                     "refusing to start with unresolved or corrupt authoritative state"
                 )
             paired_rotation_publisher.verify_authoritative_head()
+            paired_rotation_coordinator = PostgresPairedRotationCoordinator(
+                store,
+                token_provider,
+                artifact_store,
+                paired_rotation_publisher,
+                tenant_id=tenant_id,
+            )
         return PostgresStorageAdapters(
             store=store,
             evidence_store=PostgresEvidenceStore(store, token_provider),
@@ -518,6 +536,7 @@ def create_postgres_storage_adapters(
             ),
             lease_keeper=lease_keeper,
             paired_rotation_publisher=paired_rotation_publisher,
+            paired_rotation_coordinator=paired_rotation_coordinator,
         )
     except BaseException:
         lease_keeper.close()
