@@ -78,7 +78,7 @@ class MetricSourceData(BaseModel):
     )
 
     @model_validator(mode="after")
-    def validate_lineage_inputs(self) -> "MetricSourceData":
+    def validate_lineage_inputs(self) -> MetricSourceData:
         if self.source_record_ref_hmacs and not self.source_record_refs_permitted:
             raise ValueError("source record references are forbidden by the supplied policy")
         if self.source_record_ref_hmacs and len(self.source_record_ref_hmacs) != len(self.evidence.rows):
@@ -141,7 +141,7 @@ class MetricResultRow(BaseModel):
     source_record_ref_hmacs: tuple[str, ...] = ()
 
     @model_validator(mode="after")
-    def validate_source_record_refs(self) -> "MetricResultRow":
+    def validate_source_record_refs(self) -> MetricResultRow:
         if any(
             re.fullmatch(r"hmac-sha256:[0-9a-f]{64}", item) is None
             for item in self.source_record_ref_hmacs
@@ -189,7 +189,7 @@ class MetricResult(BaseModel):
     result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
-    def validate_lineage_state(self) -> "MetricResult":
+    def validate_lineage_state(self) -> MetricResult:
         if len(self.missing_lineage) != len(set(self.missing_lineage)):
             raise ValueError("missing lineage entries must be unique")
         if self.query_plan_sha256 is None and "query_plan_sha256" not in self.missing_lineage:
