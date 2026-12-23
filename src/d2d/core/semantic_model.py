@@ -372,9 +372,36 @@ class SemanticModel(BaseModel):
         if len(all_mapping_ids) != len(set(all_mapping_ids)):
             raise ValueError("entity and attribute mapping identifiers must be globally unique")
         mapping_ids = set(all_mapping_ids)
+        attribute_mappings_by_id = {
+            item.mapping_id: item for item in self.attribute_mappings
+        }
+        entity_mappings_by_source: dict[
+            tuple[str, str], list[SemanticEntityMapping]
+        ] = {}
+        for mapping in self.entity_mappings:
+            key = (mapping.source_relation.casefold(), mapping.canonical_entity_id)
+            entity_mappings_by_source.setdefault(key, []).append(mapping)
         for metric in self.metrics:
-            if any(item not in mapping_ids for item in metric.required_mapping_ids):
+            required = set(metric.required_mapping_ids)
+            if any(item not in mapping_ids for item in required):
                 raise ValueError("metric references an unknown source mapping")
+            for mapping_id in required:
+                attribute_mapping = attribute_mappings_by_id.get(mapping_id)
+                if attribute_mapping is None:
+                    continue
+                entity_key = (
+                    attribute_mapping.source_relation.casefold(),
+                    attribute_mapping.canonical_entity_id,
+                )
+                entity_candidates = entity_mappings_by_source.get(entity_key, [])
+                if len(entity_candidates) != 1:
+                    raise ValueError(
+                        "metric attribute mapping must have exactly one matching source entity mapping"
+                    )
+                if entity_candidates[0].mapping_id not in required:
+                    raise ValueError(
+                        "metric must declare the source entity mapping for each attribute dependency"
+                    )
         by_source_entity_key: dict[tuple[str, str], list[SemanticEntityMapping]] = {}
         for mapping in self.entity_mappings:
             key = (mapping.source_relation.casefold(), mapping.source_key.casefold())
