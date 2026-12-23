@@ -474,9 +474,11 @@ def _metric_expression_attribute_ids(expression: MetricExpression) -> set[str]:
             | _metric_expression_attribute_ids(expression.right)
         )
     if isinstance(expression, MetricCoalesce):
-        return set().union(*(
-            _metric_expression_attribute_ids(item) for item in expression.operands
-        ))
+        return {
+            attribute_id
+            for item in expression.operands
+            for attribute_id in _metric_expression_attribute_ids(item)
+        }
     return set()
 
 
