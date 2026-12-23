@@ -470,7 +470,7 @@ class SemanticModel(BaseModel):
                 raise ValueError("approved entity identity keys must be non-nullable")
 
         for mapping in self.attribute_mappings:
-            table = relations.get(mapping.source_relation)
+            table = relations.get(mapping.source_relation.casefold())
             if table is None:
                 raise ValueError(f"attribute mapping references an unknown relation: {mapping.mapping_id}")
             source_column = _column(snapshot, mapping.source_relation, mapping.source_field)
@@ -575,10 +575,12 @@ class SemanticModel(BaseModel):
                     self.validate_against(snapshot, dataset_fingerprint=dataset_fingerprint)
                 except ValueError:
                     continue
+                required_mappings = [
+                    mappings.get(mapping_id) for mapping_id in metric.required_mapping_ids
+                ]
                 if any(
-                    mappings.get(mapping_id) is None
-                    or mappings[mapping_id].status != MappingStatus.APPROVED
-                    for mapping_id in metric.required_mapping_ids
+                    mapping is None or mapping.status != MappingStatus.APPROVED
+                    for mapping in required_mappings
                 ):
                     continue
             localized = [
