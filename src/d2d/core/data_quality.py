@@ -933,17 +933,18 @@ def evaluate_quality(
     source_map = {item.source_id: item for item in sources}
     findings: list[QualityFinding] = []
     complete = True
-    incomplete_reason: str | None = None
+    incomplete_reasons: set[str] = set()
     for rule in sorted(rule_set.rules, key=lambda item: item.rule_id):
         if len(findings) >= active_limits.max_findings:
             complete = False
-            incomplete_reason = "finding_limit_exceeded"
+            incomplete_reasons.add("finding_limit_exceeded")
             break
         finding = _evaluate_rule(rule, source_map, active_limits, evaluated_at.astimezone(UTC))
         findings.append(finding)
         if finding.status is QualityStatus.UNKNOWN:
             complete = False
-            incomplete_reason = incomplete_reason or "one_or_more_rules_could_not_be_evaluated"
+            incomplete_reasons.add("one_or_more_rules_could_not_be_evaluated")
+    incomplete_reason = ",".join(sorted(incomplete_reasons)) or None
     rendered_findings = tuple(sorted(findings, key=lambda item: item.rule_id))
     bindings = tuple(_binding(item) for item in sorted(sources, key=lambda value: value.source_id))
     normalized_time = evaluated_at.astimezone(UTC)
