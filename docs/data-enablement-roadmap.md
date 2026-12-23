@@ -19,7 +19,7 @@
 - Import into a fresh staging catalog, validate read-only, calculate provenance, then atomically publish without overwriting an existing destination.
 - A technically importable catalog is not semantically qualified. Schema discovery, business definitions, query evidence, and decision claims remain distinct.
 - Authentication, browser sessions, tenant provisioning, and MCP caller identity remain host responsibilities.
-- Do not overstate the current single-process tenant runtime. Multi-replica fencing remains separate in [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276).
+- Do not overstate the current single-process tenant runtime. The optional PostgreSQL profile remains single-owner; cross-host multi-replica fencing and failover remain separate in [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276) and [#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451).
 - Broader connectors or a Data Workspace require a separate ADR backed by user demand and threat-model review.
 
 ## Ordered roadmap
