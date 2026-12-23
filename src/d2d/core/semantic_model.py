@@ -377,6 +377,9 @@ class SemanticModel(BaseModel):
         for key in ("source_system_id", "dataset_fingerprint", "entities", "entity_mappings", "attribute_mappings"):
             if payload.get(key) in (None, []):
                 payload.pop(key, None)
+        for metric in payload.get("metrics", []):
+            if not metric.get("required_mapping_ids"):
+                metric.pop("required_mapping_ids", None)
         for relationship in payload.get("relationships", []):
             if relationship.get("referential_integrity") == ReferentialIntegrityExpectation.UNKNOWN.value:
                 relationship.pop("referential_integrity", None)
