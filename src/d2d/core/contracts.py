@@ -145,12 +145,29 @@ class DecisionClaim(BaseModel):
     statement: str = Field(min_length=1)
     evidence_ids: tuple[str, ...] = Field(min_length=1)
     kind: ClaimKind = ClaimKind.INFERENCE
+    metric_id: str | None = None
+    metric_version: str | None = None
+    metric_result_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
-    def validate_unique_evidence_ids(self) -> "DecisionClaim":
+    def validate_claim_references(self) -> "DecisionClaim":
         if len(self.evidence_ids) != len(set(self.evidence_ids)):
             raise ValueError("claim evidence IDs must be unique")
+        metric_parts = (self.metric_id, self.metric_version, self.metric_result_sha256)
+        if any(item is not None for item in metric_parts) and not all(
+            item is not None for item in metric_parts
+        ):
+            raise ValueError("metric claim references must include ID, version, and result digest")
         return self
+
+    @model_serializer(mode="wrap")
+    def serialize_legacy_compatible(self, handler: Any) -> Any:
+        payload = handler(self)
+        if self.metric_result_sha256 is None:
+            payload.pop("metric_id", None)
+            payload.pop("metric_version", None)
+            payload.pop("metric_result_sha256", None)
+        return payload
 
 
 class EvidenceBinding(BaseModel):
@@ -161,9 +178,17 @@ class EvidenceBinding(BaseModel):
     evidence_id: str = Field(min_length=1)
     query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    query_plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     source_id: str = Field(min_length=1)
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     data_version: str | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_legacy_compatible(self, handler: Any) -> Any:
+        payload = handler(self)
+        if self.query_plan_sha256 is None:
+            payload.pop("query_plan_sha256", None)
+        return payload
 
 
 class DecisionTrace(BaseModel):
