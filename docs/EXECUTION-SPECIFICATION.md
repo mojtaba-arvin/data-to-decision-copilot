@@ -157,9 +157,11 @@ The immutable assessment binds dataset, schema, semantic-model, rule-set, and ev
 ### D2D-03 — Versioned business metrics / semantic layer
 **Class:** Extension to the completed semantic model.
 
-Extend #250 with governed reusable business metric definitions, typed expressions, dimensions, filters, grain, unit/currency, null/zero behavior, source prerequisites, effective dates, and version compatibility.
+Preserve the legacy SemanticMetric metadata contract and add immutable, approved MetricDefinition versions to SemanticModel.metric_definitions. Definitions use a typed expression tree (field references, finite literals, aggregates, arithmetic, and coalesce), declared grain/dimensions, filters/exclusions, unit/currency, null/zero policy, timezone/calendar, source and quality prerequisites, effective dates, and compatibility/deprecation metadata. Exact metric ID/version resolution is mandatory; no implicit upgrade or arbitrary SQL is allowed.
 
-**Acceptance:** metrics execute only against compatible mappings and quality prerequisites; golden fixtures prove formulas and edge cases; outputs bind to dataset and semantic versions; arbitrary SQL is not accepted as a metric definition.
+Version 1 evaluates one declared relation from the semantic model's source system and dataset snapshot. It does not infer cross-source joins or perform implicit unit/currency conversion. Evaluation requires approved entity/attribute mappings, a complete non-failing QualityAssessment, PASS findings for every required quality rule, and exact matching of the quality-bound Evidence ID/query/result digests, row/byte counts, and truncation state. Non-raw calendar buckets convert timezone-aware timestamps to the declared IANA timezone before bucketing.
+
+**Acceptance:** bounded deterministic evaluation supports aggregation, arithmetic, filters/exclusions, grain/dimensions, null/zero behavior, currency/unit metadata, and calendar boundaries. Golden tests cover exact snapshot/mapping/quality/evidence binding, effective/deprecation behavior, and stable result digests. Results carry metric/semantic versions, dataset/schema/quality/evidence digests, and output digest; arbitrary SQL and partial results are rejected. See [the versioned business metrics contract](specs/0019-versioned-business-metrics.md).
 
 ### D2D-04 — Provider-neutral connector and incremental-sync contract
 **Class:** Architecture/evaluation first; provider adapters require a separate ADR.
