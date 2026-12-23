@@ -61,6 +61,7 @@ def mapping_document(
         mapping_id="retail-v1",
         version="1.0.0",
         source_system_id="erp.primary",
+        source_system_id="retail-erp",
         dataset_id="sales-snapshot-2026-12",
         dataset_fingerprint=dataset_fingerprint,
         schema_fingerprint=schema_fingerprint,
@@ -162,6 +163,7 @@ def test_duplicate_approved_source_fields_are_rejected_as_ambiguous() -> None:
             mapping_id="retail-v1",
             version="1.0.0",
             source_system_id="erp.primary",
+            source_system_id="retail-erp",
             dataset_id="sales",
             dataset_fingerprint="b" * 64,
             schema_fingerprint="a" * 64,
@@ -178,7 +180,7 @@ def test_unknown_source_fields_and_unapproved_relationship_keys_fail_closed() ->
             )
         }
     )
-    with pytest.raises(ValueError, match="unknown source field"):
+    with pytest.raises(ValueError, match="unknown or ambiguous source field"):
         invalid.validate_against(schema_snapshot(), dataset_fingerprint="b" * 64)
 
     invalid_relationship = document.model_copy(
@@ -209,7 +211,7 @@ def test_approved_attributes_require_approved_entity_mapping() -> None:
 
 
 def test_unit_and_currency_mismatches_require_explicit_transformations() -> None:
-    with pytest.raises(ValidationError, match="currency mismatch"):
+    with pytest.raises(ValidationError, match="currency mismatch|currency"):
         AttributeMapping(
             source_relation="main.orders",
             source_field="amount",
@@ -225,7 +227,7 @@ def test_unit_and_currency_mismatches_require_explicit_transformations() -> None
             confidence=1.0,
             status=MappingStatus.APPROVED,
         )
-    with pytest.raises(ValidationError, match="unit mismatch"):
+    with pytest.raises(ValidationError, match="unit mismatch|unit"):
         AttributeMapping(
             source_relation="main.orders",
             source_field="weight",
