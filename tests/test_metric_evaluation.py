@@ -11,8 +11,8 @@ from d2d.core.data_quality import (
     QualityAssessment,
     QualityRelationData,
     QualityRuleSet,
-    QualitySource,
     QualityStatus,
+    QualitySource,
     RequiredValuesRule,
     evaluate_quality,
 )
