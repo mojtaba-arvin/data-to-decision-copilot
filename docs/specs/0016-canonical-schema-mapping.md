@@ -17,7 +17,7 @@ The document fingerprint is deterministic and includes all mapping definitions a
 
 ## Entity and attribute mappings
 
-An `EntityMapping` binds a physical relation/key and discovered source type to a canonical entity/key and canonical type. It records source and canonical grain, whether the key is an entity identity or a nullable relationship key, confidence, status, and a versioned transformation identifier when a type or grain conversion is required.
+An `EntityMapping` binds a physical relation/key and discovered source type to a canonical entity/key and canonical type. It records source and canonical grain, key role (`primary`, `alternate`, or `foreign`), confidence, status, and a versioned transformation identifier when a type or grain conversion is required. Primary and alternate entity keys must be non-null; foreign keys may be nullable when the relationship is optional.
 
 An `AttributeMapping` binds a physical relation/field and discovered source type to a canonical entity/attribute and canonical type. It records source and canonical unit, currency, IANA timezone, event-time or ingestion-time role, null semantics, grain, confidence, review status, and transformation version.
 
