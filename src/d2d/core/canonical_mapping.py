@@ -17,6 +17,12 @@ from d2d.core.semantic_model import NullBehavior, RelationshipCardinality
 MappingCardinality = RelationshipCardinality
 
 
+class EntityKeyRole(StrEnum):
+    PRIMARY = "primary"
+    FOREIGN = "foreign"
+    ALTERNATE = "alternate"
+
+
 class MappingStatus(StrEnum):
     PROPOSED = "proposed"
     APPROVED = "approved"
@@ -114,6 +120,7 @@ class EntityMapping(BaseModel):
     source_relation: str = Field(min_length=1, max_length=512)
     source_key: str = Field(min_length=1, max_length=256)
     source_key_type: str = Field(min_length=1, max_length=128)
+    source_key_role: EntityKeyRole = EntityKeyRole.PRIMARY
     canonical_entity: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
     canonical_key: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,127}$")
     canonical_key_type: CanonicalDataType
@@ -481,6 +488,7 @@ __all__ = [
     "CanonicalDataType",
     "CanonicalMappingDocument",
     "CanonicalRelationship",
+    "EntityKeyRole",
     "EntityMapping",
     "MappingCardinality",
     "MappingStatus",
