@@ -734,26 +734,25 @@ def _evaluate_single_source_rule(
             source_ids=(rule.source_id,), relations=(rule.relation,), columns=(rule.unit_column,),
         )
 
-    if isinstance(rule, SumConsistencyRule):
-        total_index = indexes[rule.total_column.casefold()]
-        component_indexes = tuple(indexes[name.casefold()] for name in rule.component_columns)
-        invalid = 0
-        for row in rows:
-            total = _decimal(row[total_index])
-            components = [_decimal(row[index]) for index in component_indexes]
-            if total is None or any(value is None for value in components):
-                invalid += 1
-                continue
-            summed = sum((value for value in components if value is not None), Decimal(0))
-            invalid += int(not _within_tolerance(
-                total, summed, absolute=rule.absolute_tolerance, relative=rule.relative_tolerance
-            ))
-        return _finding(
-            rule, code="INCONSISTENT_TOTALS", affected_rows=invalid,
-            detail="Rows whose total differs from the sum of declared components.",
-            source_ids=(rule.source_id,), relations=(rule.relation,),
-            columns=(rule.total_column, *rule.component_columns),
-        )
+    total_index = indexes[rule.total_column.casefold()]
+    component_indexes = tuple(indexes[name.casefold()] for name in rule.component_columns)
+    invalid = 0
+    for row in rows:
+        total = _decimal(row[total_index])
+        components = [_decimal(row[index]) for index in component_indexes]
+        if total is None or any(value is None for value in components):
+            invalid += 1
+            continue
+        summed = sum((value for value in components if value is not None), Decimal(0))
+        invalid += int(not _within_tolerance(
+            total, summed, absolute=rule.absolute_tolerance, relative=rule.relative_tolerance
+        ))
+    return _finding(
+        rule, code="INCONSISTENT_TOTALS", affected_rows=invalid,
+        detail="Rows whose total differs from the sum of declared components.",
+        source_ids=(rule.source_id,), relations=(rule.relation,),
+        columns=(rule.total_column, *rule.component_columns),
+    )
 
     raise TypeError("unsupported single-source quality rule")
 
