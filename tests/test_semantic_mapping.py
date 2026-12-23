@@ -310,6 +310,21 @@ def test_ambiguous_source_field_stays_unresolved_and_blocks_dependent_metric() -
     ) is None
 
 
+def test_conflicting_approved_entity_key_mappings_are_rejected() -> None:
+    mappings = list(_entity_mappings())
+    mappings.append(
+        mappings[0].model_copy(
+            update={
+                "mapping_id": "mapping.orders.identity-conflict",
+                "canonical_entity_id": "sales.customer",
+                "canonical_key": "customer.id",
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="ambiguous source entity keys"):
+        _model(entity_mappings=tuple(mappings))
+
+
 def test_conflicting_approved_mappings_for_one_source_field_are_rejected() -> None:
     mappings = list(_attribute_mappings())
     mappings.append(
