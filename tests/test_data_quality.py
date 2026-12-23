@@ -14,6 +14,7 @@ from d2d.core.data_quality import (
     QualityRelationData,
     QualityRuleSet,
     QualitySource,
+    QualitySeverity,
     QualityStatus,
     RangeRule,
     ReconciliationRule,
@@ -455,3 +456,59 @@ def test_evaluation_rejects_naive_clock_values():
 
     with pytest.raises(ValueError, match="timezone-aware"):
         evaluate_quality(rules, (source,), evaluated_at=datetime(2026, 1, 1))
+
+
+def test_warning_findings_remain_warnings_and_unique_key_limits_abstain():
+    evidence = _evidence(
+        "erp",
+        "unit-evidence-v1",
+        ("order_id", "unit"),
+        ((1, "lb"), (2, "kg")),
+    )
+    source = _source("erp", (QualityRelationData(relation="orders", evidence=evidence),))
+    rules = QualityRuleSet(
+        rule_set_id="orders-quality",
+        version="1.0.0",
+        rules=(
+            AllowedUnitRule(
+                rule_id="orders.unit-warning",
+                version="1.0.0",
+                description="Units outside the allowlist are warnings.",
+                source_id="erp",
+                relation="orders",
+                unit_column="unit",
+                allowed_units=("kg",),
+                severity=QualitySeverity.WARNING,
+            ),
+        ),
+    )
+    warning = evaluate_quality(
+        rules, (source,), evaluated_at=datetime(2026, 1, 1, tzinfo=UTC)
+    )
+    assert warning.status is QualityStatus.WARN
+    assert warning.findings[0].status is QualityStatus.WARN
+    assert warning.complete is True
+
+    unique_rules = QualityRuleSet(
+        rule_set_id="orders-unique",
+        version="1.0.0",
+        rules=(
+            UniqueKeyRule(
+                rule_id="orders.unique",
+                version="1.0.0",
+                description="Order IDs are unique.",
+                source_id="erp",
+                relation="orders",
+                columns=("order_id",),
+            ),
+        ),
+    )
+    limited = evaluate_quality(
+        unique_rules,
+        (source,),
+        evaluated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        limits=QualityLimits(max_unique_keys=1),
+    )
+    assert limited.findings[0].code == "UNIQUE_KEY_LIMIT_EXCEEDED"
+    assert limited.status is QualityStatus.UNKNOWN
+    assert limited.complete is False
