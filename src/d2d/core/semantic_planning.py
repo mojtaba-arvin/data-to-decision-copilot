@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,9 +22,9 @@ from d2d.core.query_planning import (
 from d2d.core.runtime import (
     DecisionPolicy,
     DecisionRuntime,
-    Planner as DecisionPlanner,
     RuntimeResult,
 )
+from d2d.core.runtime import Planner as DecisionPlanner
 from d2d.core.semantic_layer import SemanticLayer
 from d2d.core.semantic_model import SemanticModel
 
