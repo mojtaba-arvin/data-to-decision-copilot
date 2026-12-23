@@ -328,7 +328,7 @@ def _metric_fixture(
     sql = "SELECT bounded_order_evidence"
     stored_sql = sql
     if query_plan_sha256 is not None:
-        stored_sql = f"{sql}\\n/* d2d-query-plan-sha256:{query_plan_sha256} */"
+        stored_sql = f"{sql}\n/* d2d-query-plan-sha256:{query_plan_sha256} */"
     canonical_query = validate_read_only_sql(stored_sql, dialect="duckdb").sql
     output_bytes = len(json.dumps(rows, default=str, sort_keys=True).encode("utf-8"))
     result_payload: dict[str, object] = {
