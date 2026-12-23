@@ -48,7 +48,7 @@ def test_authorization_audit_journal_appends_verifies_and_is_idempotent(tmp_path
     ]
 
 
-def test_authorization_audit_rejects_event_id_reuse_with_different_content(tmp_path) -> None:
+def test_authorization_audit_rejects_event_id_reuse_with_different_content(tmp_path: Path) -> None:
     journal = AuthorizationAuditJournal(tmp_path / "authorization.sqlite")
     event_id = str(uuid4())
     journal.append(_event(event_id=event_id))
@@ -57,7 +57,7 @@ def test_authorization_audit_rejects_event_id_reuse_with_different_content(tmp_p
         journal.append(_event(event_id=event_id, decision="deny"))
 
 
-def test_authorization_audit_is_append_only_and_detects_schema_tampering(tmp_path) -> None:
+def test_authorization_audit_is_append_only_and_detects_schema_tampering(tmp_path: Path) -> None:
     path = tmp_path / "authorization.sqlite"
     journal = AuthorizationAuditJournal(path)
     journal.append(_event())
@@ -79,7 +79,7 @@ def test_authorization_audit_is_append_only_and_detects_schema_tampering(tmp_pat
     assert "triggers are missing" in report.error
 
 
-def test_authorization_audit_rejects_non_persistent_and_untrusted_inputs(tmp_path) -> None:
+def test_authorization_audit_rejects_non_persistent_and_untrusted_inputs(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="persistent SQLite path"):
         AuthorizationAuditJournal(":memory:")
 
