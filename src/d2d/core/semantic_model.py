@@ -587,6 +587,8 @@ class MetricDefinition(BaseModel):
                 raise ValueError(f"{label} must be unique")
         if not _metric_expression_contains_aggregate(self.formula):
             raise ValueError("metric formula must contain at least one aggregate")
+        if self.approved and not self.required_quality_rule_ids:
+            raise ValueError("approved metrics require at least one quality rule prerequisite")
         if self.time_dimension_id is not None and self.time_dimension_id not in self.dimensions:
             raise ValueError("time dimension must be included in metric dimensions")
         if self.calendar is not MetricCalendar.RAW:
