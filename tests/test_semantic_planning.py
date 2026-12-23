@@ -48,6 +48,7 @@ def _canonical_semantic_model(
     amount_status: MappingStatus = MappingStatus.APPROVED,
     region_status: MappingStatus = MappingStatus.APPROVED,
     required_mapping_ids: tuple[str, ...] = ("mapping.orders.amount",),
+    region_synonyms: tuple[str, ...] = ("territory", "market"),
 ) -> SemanticModel:
     entity = SemanticEntity(
         entity_id="sales.order",
@@ -79,6 +80,7 @@ def _canonical_semantic_model(
                 names=(SemanticName(locale="en", value="Region"),),
                 description="Sales region for an order.",
                 data_type=CanonicalDataType.STRING,
+                synonyms=region_synonyms,
                 approved=True,
             ),
         ),
@@ -532,3 +534,35 @@ def test_metric_must_declare_the_selected_source_mapping(database: Path) -> None
     )
     with pytest.raises(SemanticPlanningError, match="required_mapping_ids"):
         planner.plan("sum revenue in sales", snapshot)
+
+
+def test_planner_rejects_alias_mapped_to_a_different_canonical_attribute(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    model = _canonical_semantic_model(snapshot, region_synonyms=())
+    customer = SemanticEntity(
+        entity_id="sales.customer",
+        names=(SemanticName(locale="en", value="Customer"),),
+        description="A customer entity.",
+        grain="one row per customer",
+        approved=True,
+        attributes=(
+            SemanticAttribute(
+                attribute_id="customer.region",
+                names=(SemanticName(locale="en", value="Customer region"),),
+                description="Region assigned to a customer.",
+                data_type=CanonicalDataType.STRING,
+                synonyms=("territory",),
+                approved=True,
+            ),
+        ),
+    )
+    model = model.model_copy(update={"entities": (*model.entities, customer)})
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=_sales_semantic_layer(),
+        semantic_model=model,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="targets"):
+        planner.plan("show territory from sales", snapshot)
