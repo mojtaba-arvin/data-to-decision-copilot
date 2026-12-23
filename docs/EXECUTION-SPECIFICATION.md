@@ -103,7 +103,7 @@ Define stable canonical concepts without forcing all sources into one physical s
 
 Mapping must be explicit and inspectable. A field named quantity is not automatically equivalent to sales units, on-hand inventory, shipped quantity, or forecast demand. Units, currency, timezone, event-time meaning, and entity identity must be resolved or marked unknown.
 
-Quality evaluation consumes already captured, bounded Evidence records. Every assessment binds the exact dataset, schema, semantic-model, rule-set, and evidence digests used; incomplete, truncated, mismatched, or ambiguous evidence must remain unknown rather than being reported as passing. Findings contain counts and evidence references, never copied raw row values. Quality evaluation is read-only and does not auto-correct source data.
+Quality evaluation consumes already captured, bounded Evidence records. Every assessment binds the exact dataset, schema, semantic-model, rule-set, and evidence digests used; incomplete, truncated, source/schema/semantic-mismatched, or ambiguous evidence must remain unknown rather than being reported as passing. Findings contain counts and evidence references, never copied raw row values. Quality evaluation is read-only and does not auto-correct source data.
 
 ### 5.3 Business metric / semantic layer
 
@@ -150,7 +150,7 @@ Add explicit source-to-canonical mappings for entity IDs, field names/types, rel
 
 Extend structural validation with versioned rules for required/missing values, duplicate keys, numeric ranges, freshness, referential integrity, temporal gaps, allowed units, inconsistent totals, and cross-source reconciliation. Rules are evaluated over already captured Evidence; they do not issue queries, mutate source data, or invoke provider connectors.
 
-The immutable assessment binds dataset, schema, semantic-model, rule-set, and evidence fingerprints plus the evaluated time and resource limits. Findings contain rule/version, severity, status, affected business grain, affected-row count, remediation guidance, source/relation/column references, and evidence IDs; raw values and row samples are not copied into findings. Missing, truncated, stale-snapshot, ambiguous-key, or over-limit evidence returns **unknown**, never a false pass. Cross-source comparisons use explicit key columns and declared absolute/relative tolerances.
+The immutable assessment binds dataset, schema, semantic-model, rule-set, and evidence fingerprints plus the evaluated time and resource limits. Findings contain rule/version, severity, status, affected business grain, affected-row count, remediation guidance, source/relation/column references, and evidence IDs; raw values and row samples are not copied into findings. Missing, truncated, source/schema/semantic-mismatched, ambiguous-key, or over-limit evidence returns **unknown**, never a false pass. Cross-source comparisons use explicit key columns and declared absolute/relative tolerances.
 
 **Acceptance:** evaluation is deterministic and bounded by explicit source, relation, column, row, unique-key, and finding limits; results distinguish pass/fail/warn/unknown and report completeness; tests cover all rule families, incomplete and contradictory source data, provenance binding, privacy-safe findings, and deterministic result digests. No automatic destructive correction or release-gate decision is performed.
 
