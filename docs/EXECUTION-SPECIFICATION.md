@@ -152,7 +152,7 @@ Extend structural validation with versioned rules for required/missing values, d
 
 The immutable assessment binds dataset, schema, semantic-model, rule-set, and evidence fingerprints plus the evaluated time and resource limits. Findings contain rule/version, severity, status, affected business grain, affected-row count, remediation guidance, source/relation/column references, and evidence IDs; raw values and row samples are not copied into findings. Missing, truncated, source/schema/semantic-mismatched, ambiguous-key, or over-limit evidence returns **unknown**, never a false pass. Cross-source comparisons use explicit key columns and declared absolute/relative tolerances.
 
-**Acceptance:** evaluation is deterministic and bounded by explicit source, relation, column, row, unique-key, and finding limits; results distinguish pass/fail/warn/unknown and report completeness; tests cover all rule families, incomplete and contradictory source data, provenance binding, privacy-safe findings, and deterministic result digests. No automatic destructive correction or release-gate decision is performed.
+**Acceptance:** evaluation is deterministic and bounded by explicit source, relation, column, per-relation and aggregate row/byte, unique-key, and finding limits; results distinguish pass/fail/warn/unknown and report completeness; tests cover all rule families, incomplete and contradictory source data, provenance binding, privacy-safe findings, and deterministic result digests. No automatic destructive correction or release-gate decision is performed.
 
 ### D2D-03 — Versioned business metrics / semantic layer
 **Class:** Extension to the completed semantic model.
