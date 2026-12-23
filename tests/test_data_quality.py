@@ -11,7 +11,6 @@ from d2d.core.data_quality import (
     FreshnessRule,
     QualityLimits,
     QualityRuleSet,
-    QualitySeverity,
     QualitySource,
     QualityStatus,
     QualityRelationData,
