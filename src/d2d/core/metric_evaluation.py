@@ -325,10 +325,16 @@ def _filter_matches(value: Any, predicate: MetricFilter) -> bool:
         if operator is MetricFilterOperator.LTE:
             return value <= expected
         if operator is MetricFilterOperator.IN:
+            if not isinstance(expected, tuple):
+                raise MetricEvaluationError("in filter requires a tuple of values")
             return value in expected
         if operator is MetricFilterOperator.NOT_IN:
+            if not isinstance(expected, tuple):
+                raise MetricEvaluationError("not_in filter requires a tuple of values")
             return value not in expected
         if operator is MetricFilterOperator.BETWEEN:
+            if not isinstance(expected, tuple) or len(expected) != 2:
+                raise MetricEvaluationError("between filter requires two values")
             return expected[0] <= value <= expected[1]
     except (TypeError, ValueError) as exc:
         raise MetricEvaluationError("metric filter values are not type-compatible") from exc
