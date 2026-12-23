@@ -297,7 +297,7 @@ async def evaluate_execution_cases(
         verified_evidence += int(verified)
 
         language_match: bool | None = None
-        if language_expected:
+        if language_expected and response_renderer is not None:
             response = response_renderer(case, outcome)
             language_match = (
                 detect_response_language(response) == case.expected_response_language
