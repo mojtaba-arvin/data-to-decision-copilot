@@ -105,7 +105,7 @@ def test_relationship_endpoints_are_checked_against_exact_schema() -> None:
             model.relationships[0].model_copy(update={"right_key": "missing_id"}),
         ),
     })
-    with pytest.raises(ValueError, match="unknown key"):
+    with pytest.raises(ValueError, match="unknown relation or key"):
         invalid.validate_against(snapshot)
 
 
