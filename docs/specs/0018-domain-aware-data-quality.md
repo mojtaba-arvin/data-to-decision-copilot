@@ -52,6 +52,8 @@ Defaults are deliberately finite and can be tightened by the caller:
 | Limit | Default |
 |---|---:|
 | Rows per relation | 100,000 |
+| Total rows per assessment | 500,000 |
+| Total captured evidence bytes | 64,000,000 |
 | Unique keys / temporal groups | 100,000 |
 | Findings | 1,000 |
 | Rules per rule set | 500 |
@@ -59,7 +61,7 @@ Defaults are deliberately finite and can be tightened by the caller:
 | Relations per source | 100 |
 | Columns per relation | 500 |
 
-Exceeding a rule/source/relation configuration bound is rejected. Exceeding an evidence-processing bound yields an incomplete UNKNOWN result rather than a partial pass.
+Exceeding a rule/source/relation configuration bound is rejected. Exceeding an evidence-processing bound, including aggregate row/byte limits, yields an incomplete UNKNOWN result rather than a partial pass.
 
 ## Safety and non-goals
 
