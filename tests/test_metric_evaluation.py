@@ -22,6 +22,7 @@ from d2d.core.metric_evaluation import (
     MetricTransformationReference,
     evaluate_metric,
 )
+from d2d.core.sql_guard import validate_read_only_sql
 from d2d.core.semantic_model import (
     CanonicalDataType,
     MappingStatus,
@@ -325,6 +326,10 @@ def _metric_fixture(
     )
     columns = ("order_id", "quantity", "unit_price", "status", "region", "occurred_at")
     sql = "SELECT bounded_order_evidence"
+    stored_sql = sql
+    if query_plan_sha256 is not None:
+        stored_sql = f"{sql}\\n/* d2d-query-plan-sha256:{query_plan_sha256} */"
+    canonical_query = validate_read_only_sql(stored_sql, dialect="duckdb").sql
     output_bytes = len(json.dumps(rows, default=str, sort_keys=True).encode("utf-8"))
     result_payload: dict[str, object] = {
         "columns": columns,
@@ -333,8 +338,6 @@ def _metric_fixture(
         "output_bytes": output_bytes,
         "truncated": False,
     }
-    if query_plan_sha256 is not None:
-        result_payload["query_plan_sha256"] = query_plan_sha256
     canonical_result = json.dumps(
         result_payload,
         ensure_ascii=False,
@@ -345,7 +348,7 @@ def _metric_fixture(
     ).encode("utf-8")
     evidence = Evidence(
         evidence_id="orders-evidence-v1",
-        sql=sql,
+        sql=stored_sql,
         dialect="duckdb",
         status=EvidenceStatus.EXECUTED,
         columns=columns,
@@ -354,8 +357,7 @@ def _metric_fixture(
         source_id="erp",
         schema_fingerprint=snapshot.fingerprint,
         semantic_fingerprint=model.fingerprint,
-        query_plan_sha256=query_plan_sha256,
-        query_sha256=hashlib.sha256(sql.encode("utf-8")).hexdigest(),
+        query_sha256=hashlib.sha256(canonical_query.encode("utf-8")).hexdigest(),
         result_sha256=hashlib.sha256(canonical_result).hexdigest(),
         executed_at=EVALUATED_AT,
         output_bytes=output_bytes,
