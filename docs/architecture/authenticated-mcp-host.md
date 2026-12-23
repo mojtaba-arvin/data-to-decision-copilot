@@ -1,6 +1,6 @@
 # Authenticated MCP host
 
-Status: core implementation merged in PR #368; Compose integration and clean-machine acceptance are tracked by #338.
+Status: complete for the accepted single-tenant host profile. Core implementation merged in PR #368; Compose integration and clean-machine acceptance completed in PRs #367–#369 under #338 (closed 2026-12-14).
 
 ## Transport and protocol
 
