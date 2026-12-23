@@ -57,11 +57,15 @@ def create_execution_evidence(
         raise ValueError("executor row width does not match returned columns")
 
     query_bytes = validated.sql.encode("utf-8")
-    if query_plan_sha256 is not None and (
-        len(query_plan_sha256) != 64
-        or any(character not in "0123456789abcdef" for character in query_plan_sha256)
-    ):
-        raise ValueError("query_plan_sha256 must be a lowercase SHA-256 digest")
+    stored_sql = validated.sql
+    if query_plan_sha256 is not None:
+        if (
+            len(query_plan_sha256) != 64
+            or any(character not in "0123456789abcdef" for character in query_plan_sha256)
+        ):
+            raise ValueError("query_plan_sha256 must be a lowercase SHA-256 digest")
+        marker = f"/* d2d-query-plan-sha256:{query_plan_sha256} */"
+        stored_sql = f"{stored_sql.rstrip()}\\n{marker}"
     result_payload: dict[str, object] = {
         "columns": columns,
         "rows": rows,
@@ -69,11 +73,9 @@ def create_execution_evidence(
         "output_bytes": result.output_bytes,
         "truncated": result.truncated,
     }
-    if query_plan_sha256 is not None:
-        result_payload["query_plan_sha256"] = query_plan_sha256
     return Evidence(
         evidence_id=str(uuid.uuid4()),
-        sql=validated.sql,
+        sql=stored_sql,
         dialect=validated.dialect,
         status=EvidenceStatus.EXECUTED,
         columns=columns,
@@ -84,7 +86,6 @@ def create_execution_evidence(
         source_id=source_id,
         schema_fingerprint=schema_fingerprint,
         semantic_fingerprint=semantic_fingerprint,
-        query_plan_sha256=query_plan_sha256,
         query_sha256=hashlib.sha256(query_bytes).hexdigest(),
         result_sha256=hashlib.sha256(_canonical_json(result_payload)).hexdigest(),
         executed_at=(clock or SystemClock()).now(),
