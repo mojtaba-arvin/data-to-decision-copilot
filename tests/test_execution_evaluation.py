@@ -256,7 +256,7 @@ def test_incorrect_plan_is_not_executed(source_db: Path, tmp_path: Path) -> None
         ("The total is 60.", "en"),
         ("پیش‌بینی فروش: ۶۰", "fa"),
         ("", None),
-        ("The result is ۶۰", None),
+        ("The result is پیش", None),
         ("مرحبا", None),
     ),
 )
