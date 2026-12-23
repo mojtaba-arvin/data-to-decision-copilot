@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 
 class Confidence(StrEnum):
@@ -70,6 +70,15 @@ class Evidence(BaseModel):
             if any(len(row) != len(self.columns) for row in self.rows):
                 raise ValueError("each captured row must match the column count")
         return self
+
+    @model_serializer(mode="wrap")
+    def serialize_legacy_compatible(self, handler: Any) -> Any:
+        payload = handler(self)
+        # Keep historical Evidence journal payloads byte-for-byte stable when no
+        # typed query-plan digest was captured.
+        if self.query_plan_sha256 is None:
+            payload.pop("query_plan_sha256", None)
+        return payload
 
 
 class Alternative(BaseModel):
