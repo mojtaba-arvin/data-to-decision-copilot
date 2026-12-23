@@ -16,8 +16,8 @@
 
 The canonical capability architecture is [docs/EXECUTION-SPECIFICATION.md](EXECUTION-SPECIFICATION.md), introduced in [PR #505](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/505) and extended for authorization/governance in [PR #519](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/519). The following Issues are **planned**, not evidence that the capabilities are already implemented:
 
-- **Milestone #2 — Canonical Data & Quality Foundations:** [#506 canonical schema mapping](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/506), [#507 domain-aware data quality](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/507). Implementation is in progress: #507 is stacked on the #506 mapping dependency; neither capability is considered complete until its PR is merged and main is revalidated.
-- **Milestone #3 — Semantic Metrics & Governed Analytics:** [#508 versioned business metrics](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/508), [#516 natural-language analytics evaluation](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/516).
+- **Milestone #2 — Canonical Data & Quality Foundations:** [#506 canonical schema mapping](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/506) is implemented in [PR #522](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/522); [#507 domain-aware data quality](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/507) is implemented in [PR #507](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/507), stacked on #522. Both remain in progress until exact-head CI passes, they merge in dependency order, and main is revalidated.
+- **Milestone #3 — Semantic Metrics & Governed Analytics:** [#508 versioned business metrics](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/508) is in progress in [PR #508](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/508), stacked on #507; [#516 natural-language analytics evaluation](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/516) remains queued behind the metric contract.
 - **Milestone #4 — Evidence, Monitoring & Decision Workflows:** [#510 contribution analysis](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/510), [#511 business anomaly monitoring](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/511), [#512 field-level provenance](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/512), [#513 decision review lifecycle](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/513).
 - **Milestone #5 — Connector Contracts & Interoperability:** [#509 provider-neutral incremental connector contract](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/509). This is protocol/conformance work only; it does **not** authorize a provider-specific adapter, external database importer, broad ETL runtime, or hosted workspace. Those still require a separate ADR, validated demand, and security review.
 - **Milestone #6 — Scenario & Reporting Interfaces:** [#514 scenario comparison](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/514), [#515 evidence-backed reporting](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/515).
@@ -49,3 +49,11 @@ Existing Milestone #1 — M1 Single-Tenant Operational Readiness — is preserve
 ## Acceptance boundary
 
 A local user can create a private, queryable DuckDB catalog from authorized CSV/Parquet files using the CLI or official Docker image. This does not establish semantic correctness, representative data, hosted multi-user readiness, or decision quality.
+
+
+## Execution status — 2026-12-23
+
+- **#506 — Canonical schema mapping:** complete. PR #522 is merged to `main` as `9b48b5450aa4cd643364ddf6af87cfbeb473d275`; post-merge CI and Docker install smoke passed.
+- **#507 — Domain-aware data quality:** complete. PR #507 is merged to `main` as `859d22ca199b353f5ad8a8e73d2d0cdcdf1caf96`; repository CI and the full Docker acceptance suite passed.
+- **#508 — Versioned business metrics:** implementation and validation in progress on the integration branch; it follows the completed canonical mapping and data-quality foundations.
+- **#512 — Field-level lineage:** next dependent capability after #508; its existing work branch is retained for reconciliation.
