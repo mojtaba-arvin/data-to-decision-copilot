@@ -119,6 +119,7 @@ class EntityMapping(BaseModel):
     canonical_key_type: CanonicalDataType
     source_grain: str = Field(min_length=1, max_length=256)
     canonical_grain: str = Field(min_length=1, max_length=256)
+    is_identity: bool = True
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     transformation_version: str = Field(default="identity-v1", min_length=1, max_length=64)
     status: MappingStatus = MappingStatus.UNRESOLVED
@@ -327,8 +328,8 @@ class CanonicalMappingDocument(BaseModel):
             if _type_family(item.source_key_type) != _type_family(source_column.data_type):
                 raise ValueError("canonical entity source key type drifted")
             if item.status == MappingStatus.APPROVED:
-                if source_column.nullable:
-                    raise ValueError("approved canonical entity keys must be non-nullable")
+                if item.is_identity and source_column.nullable:
+                    raise ValueError("approved canonical entity identity keys must be non-nullable")
                 source_type = _type_family(source_column.data_type)
                 if source_type == CanonicalDataType.UNKNOWN or item.canonical_key_type == CanonicalDataType.UNKNOWN:
                     raise ValueError("approved canonical entity keys require recognized types")
