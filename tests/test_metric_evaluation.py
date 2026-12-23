@@ -8,13 +8,13 @@ import pytest
 from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSchema
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.data_quality import (
+    evaluate_quality,
     QualityAssessment,
     QualityRelationData,
     QualityRuleSet,
     QualitySource,
     QualityStatus,
     RequiredValuesRule,
-    evaluate_quality,
 )
 from d2d.core.metric_evaluation import (
     MetricEvaluationError,
