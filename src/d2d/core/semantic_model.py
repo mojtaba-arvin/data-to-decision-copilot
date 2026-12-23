@@ -4,9 +4,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -491,12 +491,16 @@ def _metric_expression_contains_aggregate(expression: MetricExpression) -> bool:
     return False
 
 
+type MetricFilterScalar = str | int | float | Decimal | bool | date | datetime
+type MetricFilterValue = MetricFilterScalar | tuple[MetricFilterScalar, ...] | None
+
+
 class MetricFilter(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     attribute_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
     operator: MetricFilterOperator
-    value: Any = None
+    value: MetricFilterValue = None
 
     @model_validator(mode="after")
     def valid_value_shape(self) -> MetricFilter:
