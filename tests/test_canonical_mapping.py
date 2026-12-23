@@ -3,9 +3,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
-
 import pytest
 from pydantic import ValidationError
 
@@ -15,6 +12,7 @@ from d2d.core.canonical_mapping import (
     CanonicalDataType,
     CanonicalMappingDocument,
     CanonicalRelationship,
+    EntityKeyRole,
     EntityMapping,
     MappingCardinality,
     MappingStatus,
@@ -102,6 +100,7 @@ def mapping_document(
                 source_relation="main.orders",
                 source_key="customer_id",
                 source_key_type="BIGINT",
+                source_key_role=EntityKeyRole.FOREIGN,
                 canonical_entity="order",
                 canonical_key="customer_id",
                 canonical_key_type=CanonicalDataType.INTEGER,
