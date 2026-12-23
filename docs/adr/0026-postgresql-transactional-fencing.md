@@ -153,7 +153,7 @@ Implemented repository-owned slices include:
 - Transactional artifact-outbox intent and fenced authoritative local-filesystem archive-head publication.
 - PostgreSQL-native paired Evidence/DecisionTrace rotation through one fenced snapshot and paired-head/checkpoint transaction, with immutable JSONL segment artifacts, a digest-bound manifest, idempotent reconciliation, and startup integrity verification (PR #499 / Issue #479).
 - Verified PostgreSQL backup/recovery bundles, restartable restore, and authority-epoch rotation.
-- Independent-process stale-owner, lock serialization, backend termination, same-runner TCP blackhole, connection loss/reconnect, lost-commit-acknowledgement, and bounded four-process/48-write Evidence qualification.
+- Independent-process stale-owner, lock serialization, backend termination, same-runner TCP blackhole, connection loss/reconnect, lost-commit-acknowledgement, bounded four-process/48-write Evidence qualification, and the six-process/300-second single-primary lease-renewal soak.
 
 The code-bearing implementation and exact-head evidence are recorded in #276 and #451 and their merged PR history. The current supported PostgreSQL profile remains **single-owner against one PostgreSQL primary**. The embedded DuckDB + SQLite profile remains **one active process per tenant storage root**. The PostgreSQL profile now includes its own fenced paired journal rotation and PostgreSQL-specific recovery workflow. It does not move the embedded SQLite rotation/backup/restore family into one PostgreSQL transaction, make filesystem publication atomic with PostgreSQL, qualify remote object-store semantics, or make the user-owned DuckDB catalog mutable.
 
