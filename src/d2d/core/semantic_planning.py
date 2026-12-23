@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.connectors.base import SchemaSnapshot, TableSchema
+from d2d.core.canonical_mapping import CanonicalMappingDocument
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.query_planning import (
@@ -62,16 +63,22 @@ class RuleBasedSemanticPlanner:
     planner_id: str = "offline-bilingual-rule-semantic-planner"
     version: str = "3"
     semantic_layer: SemanticLayer | None = None
+    canonical_mapping: CanonicalMappingDocument | None = None
+    dataset_fingerprint: str | None = None
 
     @property
     def identity(self) -> QueryPlannerIdentity:
         semantic_definition = (
             self.semantic_layer.model_dump_json() if self.semantic_layer is not None else "no-semantic-layer"
         )
+        mapping_definition = (
+            f"{self.canonical_mapping.fingerprint}:{self.dataset_fingerprint}"
+            if self.canonical_mapping is not None else "no-canonical-mapping"
+        )
         artifact = hashlib.sha256(
             (
                 "offline-bilingual-rule-semantic-planner:v3:fa-en:count,sum,avg,min,max,projection:"
-                + semantic_definition
+                + semantic_definition + ":" + mapping_definition
             ).encode("utf-8")
         ).hexdigest()
         prompt = hashlib.sha256(
@@ -86,6 +93,17 @@ class RuleBasedSemanticPlanner:
         text = _normalize_question(question)
         if not text:
             raise SemanticPlanningError("question must not be empty")
+        if self.canonical_mapping is not None:
+            if self.dataset_fingerprint is None:
+                raise SemanticPlanningError(
+                    "canonical mapping requires an exact dataset fingerprint"
+                )
+            try:
+                self.canonical_mapping.validate_against(
+                    snapshot, dataset_fingerprint=self.dataset_fingerprint
+                )
+            except ValueError as exc:
+                raise SemanticPlanningError(str(exc)) from exc
         count = re.fullmatch(
             r"count\s+(?:of\s+)?(?:rows|records)\s+(?:in|from)\s+([\w]+)",
             text, re.IGNORECASE,
@@ -117,6 +135,7 @@ class RuleBasedSemanticPlanner:
                 "min": AggregateFunction.MIN, "max": AggregateFunction.MAX,
             }[operation.casefold()]
             groups = (self._column(table, group_name),) if group_name else ()
+            self._require_canonical_fields(table, (column, *groups))
             return QueryPlan(
                 schema_name=table.table.schema, table_name=table.table.name,
                 schema_fingerprint=snapshot.fingerprint, columns=groups,
@@ -129,6 +148,7 @@ class RuleBasedSemanticPlanner:
             columns = tuple(self._column(table, item.strip()) for item in names.split(","))
             if not columns or len(columns) != len(set(columns)):
                 raise SemanticPlanningError("projection columns must be non-empty and unique")
+            self._require_canonical_fields(table, columns)
             return QueryPlan(
                 schema_name=table.table.schema, table_name=table.table.name,
                 schema_fingerprint=snapshot.fingerprint, columns=columns, limit=100,
@@ -152,6 +172,19 @@ class RuleBasedSemanticPlanner:
                 f"table is unknown or ambiguous in discovered schema: {requested}"
             )
         return matches[0]
+
+    def _require_canonical_fields(
+        self, table: TableSchema, fields: tuple[str, ...]
+    ) -> None:
+        if self.canonical_mapping is None:
+            return
+        relation = f"{table.table.schema}.{table.table.name}"
+        try:
+            self.canonical_mapping.require_resolved_attributes(
+                [(relation, field_name) for field_name in fields]
+            )
+        except ValueError as exc:
+            raise SemanticPlanningError(str(exc)) from exc
 
     def _column(self, table: TableSchema, requested: str) -> str:
         semantic_field = (
