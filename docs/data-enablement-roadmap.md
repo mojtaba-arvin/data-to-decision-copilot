@@ -1,3 +1,5 @@
+> **Capability execution specification:** The canonical architecture, capability inventory, phased delivery plan, and acceptance contract for new governed-analytics work are maintained in [docs/EXECUTION-SPECIFICATION.md](EXECUTION-SPECIFICATION.md). Derive new milestones and Issues from that specification; preserve the current local-intake scope and require a separate ADR before adding provider-specific external connectors.
+
 # Data-to-Decision Copilot Data Enablement Adoption Roadmap
 
 **Decision:** Start with Level 1 local governed intake, not a hosted or multi-user Data Workspace.
