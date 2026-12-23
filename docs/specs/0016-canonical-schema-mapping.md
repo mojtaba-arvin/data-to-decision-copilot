@@ -30,10 +30,11 @@ An approved mapping with type, unit, currency, timezone, null-behavior, or grain
 
 ## Resolution and planner enforcement
 
+- `SemanticModel.resolve_canonical_attribute` resolves a localized name or stable synonym only when it identifies exactly one approved canonical attribute.
 - `SemanticModel.resolve_attribute` returns a mapping only when exactly one approved source-field mapping exists.
 - `SemanticModel.resolve_metric` returns a unique approved metric only when every declared `required_mapping_id` is approved and the exact dataset/schema snapshot validates.
 - `RuleBasedSemanticPlanner` optionally accepts the `SemanticModel`, `source_system_id`, and `dataset_fingerprint`. When supplied, it validates the model against the exact snapshot before planning.
-- Aggregate plans require the selected physical measure mapping to be approved and listed in the metric's `required_mapping_ids`. Group-by dimensions and projected fields each require one approved mapping. Missing, unresolved, ambiguous, rejected, or stale mappings fail closed before SQL execution.
+- Aggregate plans require the selected physical measure mapping to be approved and listed in the metric's `required_mapping_ids`. Group-by dimensions and projected fields must resolve to one approved canonical attribute, and their physical source mapping must target that exact canonical entity/attribute. Missing, mismatched, unresolved, ambiguous, rejected, or stale mappings fail closed before SQL execution.
 - Count-only plans have no attribute dependency, so they do not require unrelated field mappings; the supplied model is still checked against the exact source/dataset/schema.
 
 The planner identity includes the semantic-model fingerprint and source/dataset binding so that a mapping change produces a distinct planner artifact identity.
