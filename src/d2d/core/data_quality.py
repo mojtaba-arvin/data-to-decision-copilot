@@ -7,7 +7,7 @@ import json
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Annotated, Any, Literal, TypeAlias, Union
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -192,18 +192,16 @@ class ReconciliationRule(QualityRuleBase):
         return self
 
 
-QualityRule: TypeAlias = Annotated[
-    Union[
-        RequiredValuesRule,
-        UniqueKeyRule,
-        RangeRule,
-        FreshnessRule,
-        ReferentialIntegrityRule,
-        TemporalGapRule,
-        AllowedUnitRule,
-        SumConsistencyRule,
-        ReconciliationRule,
-    ],
+type QualityRule = Annotated[
+    RequiredValuesRule
+    | UniqueKeyRule
+    | RangeRule
+    | FreshnessRule
+    | ReferentialIntegrityRule
+    | TemporalGapRule
+    | AllowedUnitRule
+    | SumConsistencyRule
+    | ReconciliationRule,
     Field(discriminator="kind"),
 ]
 
@@ -692,8 +690,9 @@ def _evaluate_single_source_rule(
         for stamps in grouped.values():
             ordered = sorted(stamps)
             gaps += sum(
-                1 for left, right in zip(ordered, ordered[1:])
-                if (right - left).total_seconds() > rule.max_gap_seconds
+                1
+                for index in range(len(ordered) - 1)
+                if (ordered[index + 1] - ordered[index]).total_seconds() > rule.max_gap_seconds
             )
         return _finding(
             rule, code="TEMPORAL_GAPS", affected_rows=invalid + gaps,
