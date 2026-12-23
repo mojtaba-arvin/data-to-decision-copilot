@@ -566,7 +566,7 @@ def _evaluate_single_source_rule(
     limits: QualityLimits,
     evaluated_at: datetime,
 ) -> QualityFinding:
-    if isinstance(rule, RequiredValuesRule) or isinstance(rule, UniqueKeyRule):
+    if isinstance(rule, (RequiredValuesRule, UniqueKeyRule)):
         columns = rule.columns
     elif isinstance(rule, RangeRule):
         columns = (rule.column,)
@@ -1033,6 +1033,7 @@ def evaluate_quality(
             if finding.status is QualityStatus.UNKNOWN:
                 complete = False
                 incomplete_reasons.add("one_or_more_rules_could_not_be_evaluated")
+    incomplete_reason = ";".join(sorted(incomplete_reasons)) if incomplete_reasons else None
     rendered_findings = tuple(sorted(findings, key=lambda item: item.rule_id))
     bindings = tuple(_binding(item) for item in sorted(sources, key=lambda value: value.source_id))
     normalized_time = evaluated_at.astimezone(UTC)

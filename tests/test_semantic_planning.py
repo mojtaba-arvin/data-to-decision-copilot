@@ -5,6 +5,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from d2d.connectors.base import SchemaSnapshot
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
@@ -40,7 +41,7 @@ from d2d.core.sql_executor import DuckDBQueryExecutor
 
 
 def _canonical_semantic_model(
-    snapshot,
+    snapshot: SchemaSnapshot,
     *,
     dataset_fingerprint: str = "d" * 64,
     amount_status: MappingStatus = MappingStatus.APPROVED,

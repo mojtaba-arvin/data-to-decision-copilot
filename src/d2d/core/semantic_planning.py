@@ -132,11 +132,13 @@ class RuleBasedSemanticPlanner:
                 "average": AggregateFunction.AVG, "avg": AggregateFunction.AVG,
                 "min": AggregateFunction.MIN, "max": AggregateFunction.MAX,
             }[operation.casefold()]
-            groups = (self._column(table, group_name),) if group_name else ()
+            groups = ()
             if group_name:
+                group_column = self._column(table, group_name)
                 self._require_canonical_field(
-                    table, groups[0], requested_term=group_name, purpose="dimension",
+                    table, group_column, requested_term=group_name, purpose="dimension",
                 )
+                groups = (group_column,)
             return QueryPlan(
                 schema_name=table.table.schema, table_name=table.table.name,
                 schema_fingerprint=snapshot.fingerprint, columns=groups,
@@ -263,8 +265,13 @@ class RuleBasedSemanticPlanner:
             raise SemanticPlanningError(
                 f"selected source field is not a declared dependency of metric: {metric.metric_id}"
             )
+        canonical_entity_id = mapping.canonical_entity_id
+        if canonical_entity_id is None:
+            raise SemanticPlanningError(
+                f"selected source field has no canonical entity mapping: {mapping.source_field}"
+            )
         entity_mapping = self.semantic_model.resolve_entity_mapping(
-            relation, mapping.canonical_entity_id,
+            relation, canonical_entity_id,
         )
         if entity_mapping is None:
             raise SemanticPlanningError(

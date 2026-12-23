@@ -25,7 +25,7 @@ jobs:
       D2D_AUTH_VOLUME: d2d-clean-install-auth-${{ github.run_id }}
       COMPOSE_PROJECT_NAME: d2d-clean-install-${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Initialize acceptance report and clean-install directory
         run: |
           set -euo pipefail
@@ -769,7 +769,7 @@ jobs:
           rm -rf "${RUNNER_TEMP}/d2d-volume-backup" "${RUNNER_TEMP}/d2d-volume-backup-scan" "${RUNNER_TEMP}/d2d-clean-install" "${RUNNER_TEMP}/d2d-upgrade" "${RUNNER_TEMP}/d2d-mcp-client-secret" "${RUNNER_TEMP}/d2d-mcp-restricted-client-secret" "${RUNNER_TEMP}/d2d-mcp-foreign-client-secret"
       - name: Upload Docker acceptance report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: d2d-docker-acceptance-${{ github.sha }}
           path: artifacts/
