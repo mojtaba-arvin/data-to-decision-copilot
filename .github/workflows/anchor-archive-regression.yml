@@ -3,6 +3,7 @@ name: Anchor archive regression
 on:
   pull_request:
     paths:
+      - ".github/workflows/anchor-archive-regression.yml"
       - "src/d2d/core/archive_copy_verification.py"
       - "src/d2d/core/journal_quiescence.py"
       - "src/d2d/core/journal_rotation_coordinator.py"
