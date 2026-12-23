@@ -1,22 +1,25 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
 import pytest
 from pydantic import ValidationError
 
 from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSchema
 from d2d.core.canonical_mapping import (
     AttributeMapping,
+    CanonicalDataType,
     CanonicalMappingDocument,
     CanonicalRelationship,
     EntityMapping,
-    CanonicalDataType,
     MappingCardinality,
     MappingStatus,
     ReferentialIntegrityExpectation,
 )
 
 
-def schema_snapshot() -> SchemaSnapshot:
+def schema_snapshot(*, orders_customer_nullable: bool = False) -> SchemaSnapshot:
     return SchemaSnapshot(
         tables=(
             TableSchema(
@@ -41,8 +44,10 @@ def schema_snapshot() -> SchemaSnapshot:
                 ),
                 columns=(
                     ColumnInfo("order_id", "BIGINT", False, 1),
-                    ColumnInfo("customer_id", "BIGINT", False, 2),
+                    ColumnInfo("customer_id", "BIGINT", orders_customer_nullable, 2),
                     ColumnInfo("amount", "DECIMAL", True, 3),
+                    ColumnInfo("created_at", "TIMESTAMP WITH TIME ZONE", False, 4),
+                    ColumnInfo("ingested_at", "TIMESTAMP WITH TIME ZONE", False, 5),
                 ),
             ),
         ),
@@ -97,6 +102,7 @@ def mapping_document(
                 canonical_key_type=CanonicalDataType.INTEGER,
                 source_grain="one row per order",
                 canonical_grain="one row per order",
+                is_identity=False,
                 confidence=0.99,
                 status=MappingStatus.APPROVED,
             ),
@@ -215,7 +221,7 @@ def test_unit_and_currency_mismatches_require_explicit_transformations() -> None
             canonical_entity="order",
             canonical_attribute="amount",
             source_type="DECIMAL",
-            canonical_type="DECIMAL",
+            canonical_type=CanonicalDataType.DECIMAL,
             source_currency="USD",
             canonical_currency="EUR",
             null_semantics="unknown",
