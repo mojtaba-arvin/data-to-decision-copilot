@@ -366,7 +366,12 @@ class SemanticModel(BaseModel):
                 raise ValueError("source mappings require a stable source_system_id")
             if not self.dataset_fingerprint:
                 raise ValueError("source mappings require an exact dataset_fingerprint")
-        mapping_ids = {item.mapping_id for item in self.attribute_mappings}
+        all_mapping_ids = [
+            item.mapping_id for item in (*self.entity_mappings, *self.attribute_mappings)
+        ]
+        if len(all_mapping_ids) != len(set(all_mapping_ids)):
+            raise ValueError("entity and attribute mapping identifiers must be globally unique")
+        mapping_ids = set(all_mapping_ids)
         for metric in self.metrics:
             if any(item not in mapping_ids for item in metric.required_mapping_ids):
                 raise ValueError("metric references an unknown source mapping")
@@ -573,7 +578,10 @@ class SemanticModel(BaseModel):
         needle = term.strip().casefold()
         if not needle:
             return None
-        mappings = {item.mapping_id: item for item in self.attribute_mappings}
+        mappings = {
+            item.mapping_id: item
+            for item in (*self.entity_mappings, *self.attribute_mappings)
+        }
         matches: list[SemanticMetric] = []
         for metric in self.metrics:
             if not metric.approved:
@@ -626,6 +634,24 @@ class SemanticModel(BaseModel):
                 aliases = names | {item.casefold() for item in attribute.synonyms}
                 if needle in aliases:
                     matches.append((entity, attribute))
+        if len(matches) != 1:
+            return None
+        return matches[0]
+
+    def resolve_entity_mapping(
+        self, source_relation: str, canonical_entity_id: str,
+    ) -> SemanticEntityMapping | None:
+        """Resolve one approved source entity/key mapping for a canonical entity."""
+        relation = source_relation.strip().casefold()
+        entity_id = canonical_entity_id.strip()
+        if not relation or not entity_id:
+            return None
+        matches = [
+            mapping for mapping in self.entity_mappings
+            if mapping.source_relation.casefold() == relation
+            and mapping.canonical_entity_id == entity_id
+            and mapping.status == MappingStatus.APPROVED
+        ]
         if len(matches) != 1:
             return None
         return matches[0]
