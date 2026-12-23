@@ -59,6 +59,8 @@ def test_query_plan_digest_is_bound_into_evidence_journal(tmp_path: Path):
     saved = store.get(item.evidence_id)
     assert saved is not None
     assert saved.query_plan_sha256 == "f" * 64
+    assert "query_plan_sha256" not in saved.model_dump(mode="json")
+    assert "d2d-query-plan-sha256:" in saved.sql
     assert store.verify().valid
 
 
