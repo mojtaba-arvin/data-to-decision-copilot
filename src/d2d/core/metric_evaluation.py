@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -80,7 +81,14 @@ class MetricResult(BaseModel):
     dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     semantic_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    semantic_model_id: str
+    semantic_model_version: str
     quality_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    required_quality_rule_ids: tuple[str, ...]
+    evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    captured_rows: int = Field(ge=0)
+    output_bytes: int = Field(ge=0)
     source_id: str
     source_relation: str
     evidence_id: str
@@ -459,6 +467,22 @@ def evaluate_metric(
         or quality_source.semantic_fingerprint != semantic_model.fingerprint
     ):
         raise MetricEvaluationError("metric quality assessment is bound to a different snapshot")
+    quality_evidence = [
+        item for item in quality_source.evidence
+        if item.relation.casefold() == source.source_relation.casefold()
+    ]
+    if len(quality_evidence) != 1:
+        raise MetricEvaluationError("metric quality assessment does not bind exactly one relation evidence")
+    bound_evidence = quality_evidence[0]
+    if (
+        bound_evidence.evidence_id != evidence.evidence_id
+        or bound_evidence.query_sha256 != evidence.query_sha256
+        or bound_evidence.result_sha256 != evidence.result_sha256
+        or bound_evidence.captured_rows != evidence.row_count
+        or bound_evidence.output_bytes != evidence.output_bytes
+        or bound_evidence.truncated != evidence.truncated
+    ):
+        raise MetricEvaluationError("metric evidence does not match the quality-assessed evidence")
     findings = {item.rule_id: item for item in quality_assessment.findings}
     for rule_id in definition.required_quality_rule_ids:
         finding = findings.get(rule_id)
@@ -576,7 +600,14 @@ def evaluate_metric(
         "dataset_fingerprint": dataset_fingerprint,
         "schema_fingerprint": snapshot.fingerprint,
         "semantic_fingerprint": semantic_model.fingerprint,
+        "semantic_model_id": semantic_model.model_id,
+        "semantic_model_version": semantic_model.version,
         "quality_result_sha256": quality_assessment.result_sha256,
+        "required_quality_rule_ids": definition.required_quality_rule_ids,
+        "evidence_query_sha256": evidence.query_sha256,
+        "evidence_result_sha256": evidence.result_sha256,
+        "captured_rows": evidence.row_count,
+        "output_bytes": evidence.output_bytes,
         "source_id": semantic_model.source_system_id,
         "source_relation": definition.source_relation,
         "evidence_id": evidence.evidence_id,
@@ -602,7 +633,14 @@ def evaluate_metric(
         dataset_fingerprint=dataset_fingerprint,
         schema_fingerprint=snapshot.fingerprint,
         semantic_fingerprint=semantic_model.fingerprint,
+        semantic_model_id=semantic_model.model_id,
+        semantic_model_version=semantic_model.version,
         quality_result_sha256=quality_assessment.result_sha256,
+        required_quality_rule_ids=definition.required_quality_rule_ids,
+        evidence_query_sha256=evidence.query_sha256,
+        evidence_result_sha256=evidence.result_sha256,
+        captured_rows=evidence.row_count,
+        output_bytes=evidence.output_bytes,
         source_id=semantic_model.source_system_id,
         source_relation=definition.source_relation,
         evidence_id=evidence.evidence_id,
