@@ -5,6 +5,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from d2d.connectors.base import SchemaSnapshot
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.canonical_mapping import (
     AttributeMapping,
@@ -76,7 +77,7 @@ def database(tmp_path: Path) -> Path:
 
 
 def canonical_mapping(
-    snapshot: object,
+    snapshot: SchemaSnapshot,
     *,
     amount_status: MappingStatus = MappingStatus.APPROVED,
     region_status: MappingStatus = MappingStatus.APPROVED,
