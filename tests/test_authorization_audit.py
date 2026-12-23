@@ -6,6 +6,8 @@ from uuid import uuid4
 
 import pytest
 
+from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.journal_lock import journal_write_lock
 from d2d.core.authorization_audit import (
     AuthorizationAuditEvent,
     AuthorizationAuditJournal,
@@ -78,6 +80,25 @@ def test_authorization_audit_is_append_only_and_detects_schema_tampering(tmp_pat
     assert report.error is not None
     assert "triggers are missing" in report.error
 
+
+
+
+def test_evidence_verification_does_not_reacquire_rotation_writer_lock(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "evidence.sqlite"
+    store = SQLiteEvidenceStore(path)
+    journal = AuthorizationAuditJournal(path)
+    journal.append(_event())
+
+    # Rotation callers already hold the paired journal writer lock when they
+    # initialize checkpoint metadata; read-only audit verification must not
+    # attempt to acquire that non-reentrant lock again.
+    with journal_write_lock(path):
+        report = store.verify()
+
+    assert report.valid is True
+    assert report.authorization_audit_checked == 1
 
 def test_authorization_audit_rejects_non_persistent_and_untrusted_inputs(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="persistent SQLite path"):
