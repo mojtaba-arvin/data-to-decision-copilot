@@ -33,6 +33,12 @@ class QualityRuleBase(BaseModel):
     version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     severity: QualitySeverity = QualitySeverity.ERROR
     description: str = Field(min_length=1, max_length=500)
+    grain: str = Field(default="row", min_length=1, max_length=128)
+    remediation_guidance: str = Field(
+        default="Review upstream source records and the declared rule; do not auto-correct source data.",
+        min_length=1,
+        max_length=500,
+    )
 
 
 class SourceRule(QualityRuleBase):
@@ -300,6 +306,8 @@ class QualityFinding(BaseModel):
     severity: QualitySeverity
     status: QualityStatus
     code: str
+    grain: str
+    remediation_guidance: str
     evidence_ids: tuple[str, ...] = ()
     source_ids: tuple[str, ...]
     relations: tuple[str, ...]
@@ -442,6 +450,8 @@ def _finding(
         severity=rule.severity,
         status=status,
         code=code,
+        grain=rule.grain,
+        remediation_guidance=rule.remediation_guidance,
         source_ids=tuple(sorted(set(source_ids))),
         relations=tuple(sorted(set(relations))),
         columns=tuple(sorted(set(columns))),
