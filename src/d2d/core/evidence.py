@@ -65,7 +65,7 @@ def create_execution_evidence(
         ):
             raise ValueError("query_plan_sha256 must be a lowercase SHA-256 digest")
         marker = f"/* d2d-query-plan-sha256:{query_plan_sha256} */"
-        stored_sql = f"{stored_sql.rstrip()}\\n{marker}"
+        stored_sql = f"{stored_sql.rstrip()}\n{marker}"
     result_payload: dict[str, object] = {
         "columns": columns,
         "rows": rows,
