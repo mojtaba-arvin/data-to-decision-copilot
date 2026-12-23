@@ -802,7 +802,7 @@ def test_metric_rejects_tampered_evidence_rows_even_when_quality_binding_is_unch
         )
 
 
-def test_metric_rejects_unexecuted_source_mapping_transformations():
+def test_metric_requires_exact_reference_for_source_mapping_transformations():
     rows = (
         (1, Decimal("2"), Decimal("10"), "paid", "north", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
     )
@@ -824,7 +824,7 @@ def test_metric_rejects_unexecuted_source_mapping_transformations():
     )
     quality = _quality_assessment(transformed_source, quality_rules)
 
-    with pytest.raises(MetricEvaluationError, match="cannot execute attribute mapping transformations"):
+    with pytest.raises(MetricEvaluationError, match="transformation reference is missing or mismatched"):
         evaluate_metric(
             definition,
             semantic_model=transformed_model,
