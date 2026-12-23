@@ -432,7 +432,6 @@ def build_service_with_adapters(
         close_source=close_source,
         close_history_store=close_history_store,
         postgres_storage=postgres_storage,
-        authorization_audit_path=evidence_path,
     )
 
 
