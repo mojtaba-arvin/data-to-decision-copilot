@@ -12,6 +12,20 @@
 - The opt-in PostgreSQL profile now includes commit-time fenced relational writes, PostgreSQL-native paired journal rotation, and PostgreSQL backup/restore with authority-epoch recovery. It remains single-owner against one PostgreSQL primary; the default DuckDB + SQLite tenant runtime remains single-process.
 - #276/#451 remain the separate cross-host/standby/failover qualification gate. Multi-replica/active-active is not supported. No hosted workspace or additional connectors are authorized by this roadmap.
 
+## Capability execution reconciliation — 2026-12-23
+
+The canonical capability architecture is [docs/EXECUTION-SPECIFICATION.md](EXECUTION-SPECIFICATION.md), introduced in [PR #505](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/505) and extended for authorization/governance in [PR #519](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/519). The following Issues are **planned**, not evidence that the capabilities are already implemented:
+
+- **Milestone #2 — Canonical Data & Quality Foundations:** [#506 canonical schema mapping](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/506), [#507 domain-aware data quality](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/507).
+- **Milestone #3 — Semantic Metrics & Governed Analytics:** [#508 versioned business metrics](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/508), [#516 natural-language analytics evaluation](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/516).
+- **Milestone #4 — Evidence, Monitoring & Decision Workflows:** [#510 contribution analysis](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/510), [#511 business anomaly monitoring](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/511), [#512 field-level provenance](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/512), [#513 decision review lifecycle](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/513).
+- **Milestone #5 — Connector Contracts & Interoperability:** [#509 provider-neutral incremental connector contract](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/509). This is protocol/conformance work only; it does **not** authorize a provider-specific adapter, external database importer, broad ETL runtime, or hosted workspace. Those still require a separate ADR, validated demand, and security review.
+- **Milestone #6 — Scenario & Reporting Interfaces:** [#514 scenario comparison](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/514), [#515 evidence-backed reporting](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/515).
+- **Milestone #7 — Authorization & Governance Hardening:** [#517 tenant/resource authorization, audit, retention and secret-boundary hardening](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/517).
+
+Existing Milestone #1 — M1 Single-Tenant Operational Readiness — is preserved. The closed #236/#252 work establishes the existing host-context and single-process tenant foundations; #517 is additional cross-surface hardening, not a new identity provider or a claim of production multi-tenancy. #276/#451 remain independent distributed-topology qualification gates.
+
+
 
 ## Architecture decisions
 

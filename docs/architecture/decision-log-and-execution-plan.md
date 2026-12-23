@@ -1,7 +1,8 @@
 # Architecture decision log and execution plan
 
-- **Last updated:** 2026-12-03
-- **Status:** Accepted direction; implementation is incremental
+- **Ratification snapshot:** 2026-12-03
+- **Last reconciled:** 2026-12-23
+- **Status:** Historical architecture ratification record; current capability scope and execution status are governed by [docs/EXECUTION-SPECIFICATION.md](../EXECUTION-SPECIFICATION.md) and [docs/data-enablement-roadmap.md](../data-enablement-roadmap.md)
 - **Tracking issue:** #261
 - **Architecture RFC:** PR #247
 - **Canonical decisions:** ADR 0022 and ADR 0023
@@ -14,7 +15,7 @@ This document consolidates the decisions and rationale from the architecture pla
 2. Keep one repository and one primary PyPI distribution initially. Modularize inside the package and use optional extras; do not split into microservices or multiple packages before boundaries are proven.
 3. Keep the public facade and versioned contracts stable; internal implementation modules remain private.
 4. The default install must not require FastAPI, Ollama SDKs, MCP transport, browser UI, Docker or hosted services.
-5. The 0.0.2 alpha is DuckDB-backed. Structural adapter protocols and conformance tests are published; PostgreSQL and third-party adapters in the public Engine remain unsupported.
+5. The 0.0.2 alpha baseline was DuckDB-backed. Structural adapter protocols and conformance tests are published. The public Engine facade remains DuckDB-oriented; the current source tree additionally contains an opt-in PostgreSQL-backed tenant runtime profile, which is a separate host composition and does not imply a general third-party adapter/plugin system.
 6. Docker Compose remains a reference host/deployment and end-to-end integration fixture, not a requirement for library use.
 
 ## Package responsibilities
@@ -33,7 +34,7 @@ This document consolidates the decisions and rationale from the architecture pla
 
 ### Optional adapters and integrations
 
-- Database and file adapters; PostgreSQL only after #249 acceptance.
+- Database and file adapters; the opt-in PostgreSQL tenant-runtime profile is governed by ADR 0026 and remains single-owner against one primary. The public Engine facade and default DuckDB + SQLite runtime remain unchanged.
 - Optional planner/model providers such as Ollama, loaded lazily.
 - REST, MCP, CLI and browser UI as host integrations; each must use the public facade rather than private domain modules.
 - Docker Compose as reference application and E2E test harness.
@@ -71,7 +72,7 @@ This document consolidates the decisions and rationale from the architecture pla
 
 Dependencies: #248 precedes #249's public contract publication; #249 informs PostgreSQL and adapter certification; #250 and #31 gate #35; #252 defines the context boundary required by #236; #251 consumes the public API and supported adapter contracts. Security work may proceed in parallel where it does not invent an unstable public API.
 
-## Current implementation status (2026-12-04)
+## Historical implementation snapshot (2026-12-04)
 
 - **Architecture ratification:** PR #262 merged the ADR/decision-log/Makefile foundation; PR #264 merged the post-merge status correction. PR #247 is closed as a superseded proposal; its shared branch history was not rewritten.
 - **Public Engine API:** #248 completed by PR #263. The 0.0.2 wheel is published; the tagged workflow built and checked wheel/sdist, installed the wheel in isolation, and published to PyPI and GitHub Releases.
@@ -79,7 +80,7 @@ Dependencies: #248 precedes #249's public contract publication; #249 informs Pos
 - **Tenant/runtime isolation:** #252 is complete. PR #277 added opt-in Linux-only tenant REST routing with separate Engine/store sets and tenant-bound recovery. #236 remains open for complete adversarial acceptance; #276 covers multi-replica coordination/fencing. No general production multi-tenant claim is allowed.
 - **Legacy tenant PR:** PR #245 remains unmerged and failing; salvage only its useful resource-pool/backup/restore work after aligning it with #252/#236. Do not merge it unchanged.
 
-## Existing work and unresolved items at ratification
+## Historical work and unresolved items at ratification (2026-12-04)
 
 - PR #247 contains the original architecture RFC on a legacy nonconforming branch name. Do not rewrite or force-push its shared history. This ratification PR carries the canonical ADRs and decision log to main; reconcile/close the old RFC only after links and history are preserved.
 - PR #245 was superseded by PR #277. Do not revive the stale branch; PR #277 is the current tenant runtime implementation.
@@ -89,6 +90,21 @@ Dependencies: #248 precedes #249's public contract publication; #249 informs Pos
 - #236 remains open for adversarial acceptance; #276 remains open for multi-replica fencing.
 - #31/#35 remain gates for autonomous decisions.
 - PostgreSQL remains deferred; do not add a fake/no-op adapter or document support prematurely.
+
+## Current architecture reconciliation — 2026-12-23
+
+This section supersedes only the dated status statements above; it preserves the historical decisions and their original context.
+
+- **Canonical capability plan:** [PR #505](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/505) merged the capability execution specification; [PR #519](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/519) added D2D-12 authorization/governance hardening. The canonical capability scope, ownership boundaries, milestone order, and acceptance criteria now live in [docs/EXECUTION-SPECIFICATION.md](../EXECUTION-SPECIFICATION.md).
+- **Tenant foundations:** #236 and #252 are closed. They establish the existing host-owned execution-context and single-process tenant-resource foundations; they do not establish multi-replica operation or an identity-provider/user-management product.
+- **Distributed runtime:** #276 and #451 remain open qualification gates for cross-host fencing, standby/failover, and network-partition behavior. Multi-replica/active-active remains unsupported until those gates pass.
+- **Authorization/governance extension:** #517 is open under Milestone #7. It extends authorization checks across catalog, query, cache, evidence/trace, export, and backup surfaces, with audit, retention/deletion/redaction, and secret-boundary requirements. It does not replace host authentication or authorize SSO, hosted identity, or distributed deployment.
+- **Semantic verification:** #31 and #35 are closed; they are not current open gates for the new capability roadmap. Future changes must use the current verification and abstention contracts rather than reopen their historical plans without a demonstrated gap.
+- **PostgreSQL status:** the optional PostgreSQL-backed profile exists in the current source tree under its documented host/runtime constraints and ADR 0026. It is single-owner against one PostgreSQL primary; it does not make the default DuckDB + SQLite runtime distributed, and it does not satisfy #276/#451.
+- **Connector scope:** #509 is provider-neutral protocol/conformance work only. It does not approve any provider-specific connector, generic ETL runtime, remote importer, or hosted Data Workspace; each such adapter still requires a separate ADR and security review.
+- **Forecasting boundary:** DFK remains the owner of forecast execution, model evaluation, calibration, and lead-time/replenishment methods. Any DFK artifact interchange remains optional and versioned; D2D does not train or recalibrate forecasts.
+
+Capability Issues #506–#517 are planned work items, not implementation claims. Their milestone assignments and acceptance scope are maintained in the canonical specification and [data-enablement roadmap](../data-enablement-roadmap.md).
 
 ## Release discipline
 

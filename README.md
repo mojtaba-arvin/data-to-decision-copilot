@@ -315,9 +315,7 @@ or MCP authentication, and it does not provide general-purpose user management,
 OAuth/SSO, billing, or per-user quotas. Tenant mode requires an administrator-owned
 resource map and separate catalog, Evidence, DecisionTrace, history, recovery, and
 archive paths per tenant. It is an opt-in, single-process deployment boundary, not
-a claim of completed production multi-tenant acceptance: the adversarial acceptance
-work remains tracked in [#236](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/236),
-and multi-replica fencing remains [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276).
+a claim of completed production multi-tenant acceptance: the original host-bound tenant partitioning foundation is tracked by the completed [#236](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/236), while cross-surface authorization, audit, retention, and secret-boundary hardening remains open in [#517](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/517). Multi-replica fencing and failover remain separate open qualification gates [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276) and [#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451).
 Keep remote access behind a network firewall and do not expose it to untrusted
 networks. The MCP stdio server exposes `query_analytics` and `get_schema`; both
 call the same typed QueryPlanningRuntime and cannot execute arbitrary SQL. MCP
