@@ -85,7 +85,7 @@ the newer dispatch inputs; the canonical tag was not modified.
 - [ ] Prompt-injection regression tests fail closed at the model-to-QueryPlan boundary.
 - [ ] CSV/Parquet path, symlink, file-size, and malformed-input tests pass.
 - [ ] Evidence and DecisionTrace tamper-detection tests pass.
-- [x] The shared-bearer remote REST profile remains limited to trusted single-tenant TLS deployments (PR #164). The opt-in Linux tenant REST profile binds host-authenticated principals to tenant-specific Engine/store resources (#236, #252, #273). The optional first-party browser host now supplies explicit first-admin bootstrap, secure sessions, local user lifecycle, CSRF/Host/Origin checks, and role authorization (#335; PR #367). The optional remote MCP host now supplies OAuth 2.1 client credentials, resource-bound tokens, server-derived tenant/principal identity, scoped tools, and credential revocation (#336; PR #368). Their Compose integration and clean-machine acceptance passed on exact PR #369 head. This does not qualify multi-replica/active-active operation: keep one active process per tenant data root until #276 passes. Remote ingress still requires the documented TLS-terminating proxy and allowlists; do not expose unauthenticated or loopback-default services directly to untrusted networks.
+- [x] The shared-bearer remote REST profile remains limited to trusted single-tenant TLS deployments (PR #164). The opt-in Linux tenant REST profile binds host-authenticated principals to tenant-specific Engine/store resources (#236, #252, #273). The optional first-party browser host now supplies explicit first-admin bootstrap, secure sessions, local user lifecycle, CSRF/Host/Origin checks, and role authorization (#335; PR #367). The optional remote MCP host now supplies OAuth 2.1 client credentials, resource-bound tokens, server-derived tenant/principal identity, scoped tools, and credential revocation (#336; PR #368). Their Compose integration and clean-machine acceptance passed on exact PR #369 head. This does not qualify multi-replica/active-active operation: keep one active process per tenant data root until #276/#451 cross-host and failover qualification passes. Remote ingress still requires the documented TLS-terminating proxy and allowlists; do not expose unauthenticated or loopback-default services directly to untrusted networks.
   - [ ] Customer firewall/routing policy and external trusted-source probes require real environment evidence (Issue #166); CI does not simulate customer approval. Use the [customer network-perimeter acceptance record](operations/customer-network-perimeter-acceptance.md) for each deployment.
 - [ ] Query-history retention and sensitive-question storage are documented for the deployment.
 - [ ] Dependency vulnerability audit has no unreviewed findings.
@@ -128,10 +128,11 @@ archive retention or deletion. Active Evidence and DecisionTrace SQLite
 journals remain append-only; immutable archive rotation, checkpoint advancement,
 crash recovery, startup trust, signed retained-prefix anchors, and redundant-copy
 verification are implemented (#37, #199, #194). Governed retention/deletion
-remains a separate gate (#149) and must stay disabled until #149's local
-policy, verification, executor, and crash-recovery gates pass. Issue #207 is
-closed as `not_planned`; independent AWS guard qualification is optional
-deployment-specific hardening, not a local product prerequisite. WAL
+is implemented in #149; automatic deletion remains disabled by default,
+and unattended execution requires explicit schema-v2 `policy_authorized`
+configuration plus the configured trusted local machine actor. Issue #207 is
+closed as `not_planned`; independent AWS guard qualification remains optional
+deployment-specific hardening and is not evidence of production anti-rollback. WAL
 sidecars are not included in this size.
 
 
@@ -160,9 +161,11 @@ and refuses to overwrite an existing backup. The report records the backup
 SHA-256, byte size, record count, and chain-head hash. This primitive does not delete, compact, or expire journal entries. Archive
 rotation and crash recovery are implemented separately (#37); signed
 retained-prefix anchors (#199) and redundant-copy verification (#194) are
-implemented. Governed retention/deletion remains disabled pending completion of #149.
-Issue #207 is closed as `not_planned`; an independently administered external
-guard is optional deployment-specific hardening.
+implemented. #149's local retention implementation is complete. Governed
+retention/deletion remains disabled by default; unattended execution requires
+explicit schema-v2 `policy_authorized` configuration and the configured trusted
+local machine actor. Issue #207 is closed as `not_planned`; its real cross-account
+AWS drill remains unexecuted and is optional deployment-specific hardening.
 
 
 ## Single-tenant operational readiness
@@ -294,7 +297,7 @@ recovery procedure is documented in
   conflate it with the first-party browser identity boundary.
 - [ ] Multi-replica/active-active deployment remains disabled. The supported
   topology is one active process per tenant storage root until distributed
-  fencing and stale-owner acceptance in #276 pass.
+  fencing and cross-host/standby qualification in #276/#451 pass.
 - [ ] OS/container policy must provide filesystem and network confinement
   before accepting hostile catalogs; a supervised worker process alone is not
   a complete sandbox.
@@ -305,7 +308,7 @@ recovery procedure is documented in
 - [x] Core paired-journal rotation, checkpoint advancement, crash recovery, restore, and startup trust are implemented (#37; PRs #183, #186, #187, #190, #193). Exact-head CI runs #46600798921 and #46604831262 passed all required jobs.
 - [x] Independently located redundant archive-copy verification is implemented in #194 (PR #196). Verification records operator-declared failure domains; it does not prove off-site placement or durability.
 - [x] Signed retained-prefix anchors (#199) and independently located redundant-copy verification (#194) are implemented.
-- [ ] Governed retention/deletion remains gated by #149's local policy, verified-copy, anchor, audit, executor, and crash-recovery acceptance. Issue #207 is closed as `not_planned`; external AWS anti-rollback qualification is optional deployment-specific hardening. No journal pruning or automatic deletion is enabled.
+- [x] #149's local policy, verified-copy, anchor, audit, executor, and crash-recovery implementation is complete. Automatic retention deletion remains disabled by default; unattended execution requires explicit schema-v2 `policy_authorized` configuration and the configured trusted local machine actor. Issue #207 is closed as `not_planned`; its real cross-account AWS anti-rollback drill remains unexecuted and is optional deployment-specific hardening. No automatic deletion is enabled in a deployment by default.
 
 
 ### REST shutdown and request logging implementation boundary
