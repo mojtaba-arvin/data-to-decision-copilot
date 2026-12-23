@@ -803,7 +803,7 @@ def evaluate_metric(
             separators=(",", ":"), allow_nan=False,
         ).encode("utf-8")
     ).hexdigest()
-    payload = {
+    payload: dict[str, object] = {
         "metric_id": definition.metric_id,
         "metric_version": definition.version,
         "metric_definition_sha256": definition_sha,
