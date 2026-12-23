@@ -32,6 +32,7 @@ from d2d.core.semantic_model import (
     MetricCompatibility,
     MetricDefinition,
     MetricExclusion,
+    MetricExpression,
     MetricFieldRef,
     MetricFilter,
     MetricFilterOperator,
@@ -242,7 +243,7 @@ def _default_formula():
 def _metric_fixture(
     rows: tuple[tuple[object, ...], ...],
     *,
-    formula=None,
+    formula: MetricExpression | None = None,
     dimensions: tuple[str, ...] = ("order.region", "order.occurred_at"),
     time_dimension_id: str | None = "order.occurred_at",
     calendar: MetricCalendar = MetricCalendar.DAY,
