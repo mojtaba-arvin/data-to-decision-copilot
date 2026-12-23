@@ -47,7 +47,11 @@ def _canonical_semantic_model(
     dataset_fingerprint: str = "d" * 64,
     amount_status: MappingStatus = MappingStatus.APPROVED,
     region_status: MappingStatus = MappingStatus.APPROVED,
-    required_mapping_ids: tuple[str, ...] = ("mapping.orders.amount",),
+    entity_status: MappingStatus = MappingStatus.APPROVED,
+    required_mapping_ids: tuple[str, ...] = (
+        "mapping.orders.identity",
+        "mapping.orders.amount",
+    ),
     region_synonyms: tuple[str, ...] = ("territory", "market"),
 ) -> SemanticModel:
     entity = SemanticEntity(
@@ -114,7 +118,7 @@ def _canonical_semantic_model(
                 canonical_entity_id="sales.order",
                 canonical_key="order.id",
                 confidence=0.99,
-                status=MappingStatus.APPROVED,
+                status=entity_status,
             ),
         ),
         attribute_mappings=(
@@ -512,7 +516,7 @@ def test_metric_must_declare_the_selected_source_mapping(database: Path) -> None
         snapshot = source.snapshot()
     layer = _sales_semantic_layer()
     model = _canonical_semantic_model(
-        snapshot, required_mapping_ids=("mapping.orders.region",),
+        snapshot, required_mapping_ids=("mapping.orders.identity", "mapping.orders.region"),
     )
     planner = RuleBasedSemanticPlanner(
         semantic_layer=layer,
@@ -565,4 +569,23 @@ def test_planner_rejects_alias_mapped_to_a_different_canonical_attribute(databas
         dataset_fingerprint="d" * 64,
     )
     with pytest.raises(SemanticPlanningError, match="targets"):
+        planner.plan("show territory from sales", snapshot)
+
+
+def test_unapproved_entity_mapping_blocks_metric_and_dimension_plans(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    model = _canonical_semantic_model(
+        snapshot,
+        entity_status=MappingStatus.UNRESOLVED,
+    )
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=_sales_semantic_layer(),
+        semantic_model=model,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="metric is unapproved"):
+        planner.plan("sum revenue by territory in sales", snapshot)
+    with pytest.raises(SemanticPlanningError, match="entity mapping"):
         planner.plan("show territory from sales", snapshot)
