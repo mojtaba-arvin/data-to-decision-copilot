@@ -10,7 +10,7 @@ The model binds canonical business definitions to one source system and exact da
 
 A `SemanticEntity` defines a stable canonical entity ID, localized display names, and row grain. Its `SemanticAttribute` defines a stable canonical attribute ID, canonical type, unit, currency, IANA timezone, event-time or ingestion-time role, null behavior, requiredness, and approval state. Entity and attribute IDs are project-owned and locale-neutral; display names and aliases never replace identifiers. Canonical definitions must be explicitly approved before an approved source mapping may target them.
 
-A `SemanticMetric` may declare `required_mapping_ids`. These IDs are the explicit source-field dependencies required before that metric can be resolved or planned.
+A `SemanticMetric` may declare `required_mapping_ids`. These IDs are the explicit source entity-key and attribute-field dependencies required before that metric can be resolved or planned. Every declared attribute dependency must include the unique matching entity-mapping ID for the same source relation and canonical entity. Mapping IDs are globally unique across both mapping types.
 
 ## Source mappings
 
@@ -32,9 +32,10 @@ An approved mapping with type, unit, currency, timezone, null-behavior, or grain
 
 - `SemanticModel.resolve_canonical_attribute` resolves a localized name or stable synonym only when it identifies exactly one approved canonical attribute.
 - `SemanticModel.resolve_attribute` returns a mapping only when exactly one approved source-field mapping exists.
-- `SemanticModel.resolve_metric` returns a unique approved metric only when every declared `required_mapping_id` is approved and the exact dataset/schema snapshot validates.
+- `SemanticModel.resolve_metric` returns a unique approved metric only when every declared entity/attribute `required_mapping_id` is approved and the exact dataset/schema snapshot validates.
+- `SemanticModel.resolve_entity_mapping` returns a mapping only when exactly one approved entity/key mapping exists for the source relation and canonical entity.
 - `RuleBasedSemanticPlanner` optionally accepts the `SemanticModel`, `source_system_id`, and `dataset_fingerprint`. When supplied, it validates the model against the exact snapshot before planning.
-- Aggregate plans require the selected physical measure mapping to be approved and listed in the metric's `required_mapping_ids`. Group-by dimensions and projected fields must resolve to one approved canonical attribute, and their physical source mapping must target that exact canonical entity/attribute. Missing, mismatched, unresolved, ambiguous, rejected, or stale mappings fail closed before SQL execution.
+- Aggregate plans require both the selected physical measure mapping and its matching source entity mapping to be approved and listed in the metric's `required_mapping_ids`. Group-by dimensions and projected fields must resolve to one approved canonical attribute, their physical source mapping must target that exact canonical entity/attribute, and the source relation must have one approved entity mapping. Missing, mismatched, unresolved, ambiguous, rejected, or stale mappings fail closed before SQL execution.
 - Count-only plans have no attribute dependency, so they do not require unrelated field mappings; the supplied model is still checked against the exact source/dataset/schema.
 
 The planner identity includes the semantic-model fingerprint and source/dataset binding so that a mapping change produces a distinct planner artifact identity.
