@@ -73,6 +73,8 @@ def _validate_evidence(evidence: Evidence) -> None:
         "output_bytes": evidence.output_bytes,
         "truncated": evidence.truncated,
     }
+    if evidence.query_plan_sha256 is not None:
+        result["query_plan_sha256"] = evidence.query_plan_sha256
     if _digest(result) != evidence.result_sha256:
         raise ValueError("evidence result digest does not match captured output")
 
