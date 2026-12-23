@@ -11,7 +11,12 @@ from d2d.core.contracts import (
     DecisionTrace,
     Evidence,
 )
-from d2d.core.decision_trace import create_decision_trace, verify_decision_trace
+from d2d.core.decision_trace import (
+    create_decision_trace,
+    metric_result_claim_id,
+    parse_metric_result_claim_id,
+    verify_decision_trace,
+)
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.sql_executor import QueryResult
@@ -101,12 +106,9 @@ def test_trace_binds_metric_result_reference_and_typed_query_plan_digest(tmp_pat
         confidence=Confidence.MEDIUM,
     )
     claim = DecisionClaim(
-        claim_id="claim-metric-stock",
+        claim_id=metric_result_claim_id("inventory.stock-level", "1.2.0", "c" * 64),
         statement="The approved stock metric is below threshold.",
         evidence_ids=(evidence.evidence_id,),
-        metric_id="inventory.stock-level",
-        metric_version="1.2.0",
-        metric_result_sha256="c" * 64,
     )
     trace = create_decision_trace(
         question="Which items need replenishment review?",
@@ -116,13 +118,18 @@ def test_trace_binds_metric_result_reference_and_typed_query_plan_digest(tmp_pat
         policy_version="inventory-policy-3",
         evidence_store=store,
     )
-    assert trace.evidence[0].query_plan_sha256 == "b" * 64
-    assert trace.claims[0].metric_id == "inventory.stock-level"
-    assert trace.claims[0].metric_version == "1.2.0"
-    assert trace.claims[0].metric_result_sha256 == "c" * 64
+    assert evidence.query_plan_sha256 == "b" * 64
+    assert trace.evidence[0].query_sha256 == evidence.query_sha256
+    metric_reference = parse_metric_result_claim_id(trace.claims[0].claim_id)
+    assert metric_reference is not None
+    assert metric_reference.metric_id == "inventory.stock-level"
+    assert metric_reference.metric_version == "1.2.0"
+    assert metric_reference.result_sha256 == "c" * 64
     assert verify_decision_trace(trace, evidence_store=store).valid
-    changed_binding = trace.evidence[0].model_copy(update={"query_plan_sha256": "d" * 64})
-    changed_claim = trace.claims[0].model_copy(update={"metric_result_sha256": "e" * 64})
+    changed_binding = trace.evidence[0].model_copy(update={"query_sha256": "d" * 64})
+    changed_claim = trace.claims[0].model_copy(update={
+        "claim_id": metric_result_claim_id("inventory.stock-level", "1.2.0", "e" * 64)
+    })
     changed = trace.model_copy(update={
         "evidence": (changed_binding,),
         "claims": (changed_claim,),
@@ -142,14 +149,16 @@ def test_legacy_trace_serialization_omits_absent_metric_and_query_plan_refs(tmp_
     assert verify_decision_trace(reloaded, evidence_store=store).valid
 
 
-def test_metric_claim_reference_requires_all_fields():
-    with pytest.raises(ValidationError, match="metric claim references must include"):
-        DecisionClaim(
-            claim_id="partial-metric",
-            statement="Metric claim without a complete reference.",
-            evidence_ids=("evidence-1",),
-            metric_id="inventory.stock-level",
-        )
+def test_metric_result_claim_id_round_trips_and_rejects_malformed_values():
+    claim_id = metric_result_claim_id("inventory.stock-level", "1.2.0", "c" * 64)
+    parsed = parse_metric_result_claim_id(claim_id)
+    assert parsed is not None
+    assert parsed.metric_id == "inventory.stock-level"
+    assert parsed.metric_version == "1.2.0"
+    assert parsed.result_sha256 == "c" * 64
+    assert parse_metric_result_claim_id("ordinary-claim") is None
+    with pytest.raises(ValueError, match="malformed"):
+        parse_metric_result_claim_id("metric-result:not-base64!")
 
 
 def test_trace_rejects_claim_without_evidence_binding(tmp_path: Path):
