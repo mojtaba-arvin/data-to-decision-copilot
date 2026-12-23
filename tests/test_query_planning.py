@@ -147,7 +147,7 @@ def test_query_plan_runtime_executes_and_persists_real_evidence(
             saved = store.get(outcome.evidence_id)
             assert saved is not None
             assert saved.rows == (("north", "30.00"), ("south", "30.00"))
-            assert saved.sql == f"{outcome.query.sql}\\n/* d2d-query-plan-sha256:{saved.query_plan_sha256} */"
+            assert saved.sql == f"{outcome.query.sql}\n/* d2d-query-plan-sha256:{saved.query_plan_sha256} */"
             assert saved.schema_fingerprint == snapshot.fingerprint
             assert saved.query_plan_sha256 is not None
             assert len(saved.query_plan_sha256) == 64
