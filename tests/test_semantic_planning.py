@@ -5,6 +5,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from d2d.connectors.base import SchemaSnapshot
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
@@ -16,6 +17,19 @@ from d2d.core.runtime import (
     PlannerIdentity,
     PlannerRequest,
 )
+from d2d.core.semantic_model import (
+    CanonicalDataType,
+    MappingStatus,
+    NullBehavior,
+    SemanticAttribute,
+    SemanticAttributeMapping,
+    SemanticEntity,
+    SemanticEntityMapping,
+    SemanticMetric,
+    SemanticModel,
+    SemanticName,
+    TimeRole,
+)
 from d2d.core.semantic_planning import (
     EvaluationCase,
     QueryDecisionRuntime,
@@ -24,6 +38,154 @@ from d2d.core.semantic_planning import (
     evaluate_semantic_planner,
 )
 from d2d.core.sql_executor import DuckDBQueryExecutor
+
+
+def _canonical_semantic_model(
+    snapshot: SchemaSnapshot,
+    *,
+    dataset_fingerprint: str = "d" * 64,
+    amount_status: MappingStatus = MappingStatus.APPROVED,
+    region_status: MappingStatus = MappingStatus.APPROVED,
+    entity_status: MappingStatus = MappingStatus.APPROVED,
+    required_mapping_ids: tuple[str, ...] = (
+        "mapping.orders.identity",
+        "mapping.orders.amount",
+    ),
+    region_synonyms: tuple[str, ...] = ("territory", "market"),
+) -> SemanticModel:
+    entity = SemanticEntity(
+        entity_id="sales.order",
+        names=(SemanticName(locale="en", value="Order"),),
+        description="A customer order.",
+        grain="one row per order",
+        approved=True,
+        attributes=(
+            SemanticAttribute(
+                attribute_id="order.id",
+                names=(SemanticName(locale="en", value="Order ID"),),
+                description="Stable order identifier.",
+                data_type=CanonicalDataType.INTEGER,
+                required=True,
+                approved=True,
+            ),
+            SemanticAttribute(
+                attribute_id="order.net_revenue",
+                names=(SemanticName(locale="en", value="Revenue"),),
+                description="Revenue attributed to an order.",
+                data_type=CanonicalDataType.DECIMAL,
+                unit="USD",
+                currency="USD",
+                null_behavior=NullBehavior.UNKNOWN,
+                approved=True,
+            ),
+            SemanticAttribute(
+                attribute_id="order.region",
+                names=(SemanticName(locale="en", value="Region"),),
+                description="Sales region for an order.",
+                data_type=CanonicalDataType.STRING,
+                synonyms=region_synonyms,
+                approved=True,
+            ),
+        ),
+    )
+    metric = SemanticMetric(
+        metric_id="sales.net_revenue",
+        names=(SemanticName(locale="en", value="Revenue"),),
+        description="Total revenue across orders.",
+        expression="SUM(orders.amount)",
+        synonyms=("revenue", "amount"),
+        required_mapping_ids=required_mapping_ids,
+        unit="USD",
+        currency="USD",
+        owner="finance",
+        approved=True,
+    )
+    return SemanticModel(
+        model_id="sales.core",
+        version="1.0.0",
+        schema_fingerprint=snapshot.fingerprint,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint=dataset_fingerprint,
+        metrics=(metric,),
+        entities=(entity,),
+        entity_mappings=(
+            SemanticEntityMapping(
+                mapping_id="mapping.orders.identity",
+                source_relation="main.orders",
+                source_key="id",
+                source_grain="one row per order",
+                canonical_entity_id="sales.order",
+                canonical_key="order.id",
+                confidence=0.99,
+                status=entity_status,
+            ),
+        ),
+        attribute_mappings=(
+            SemanticAttributeMapping(
+                mapping_id="mapping.orders.amount",
+                source_relation="main.orders",
+                source_field="amount",
+                source_type="DECIMAL(10,2)",
+                source_unit="USD",
+                source_currency="USD",
+                source_time_role=TimeRole.NONE,
+                source_null_behavior=NullBehavior.UNKNOWN,
+                source_grain="one row per order",
+                canonical_entity_id="sales.order",
+                canonical_attribute_id="order.net_revenue",
+                confidence=0.99,
+                status=amount_status,
+            ),
+            SemanticAttributeMapping(
+                mapping_id="mapping.orders.region",
+                source_relation="main.orders",
+                source_field="region",
+                source_type="VARCHAR",
+                source_time_role=TimeRole.NONE,
+                source_null_behavior=NullBehavior.UNKNOWN,
+                source_grain="one row per order",
+                canonical_entity_id="sales.order",
+                canonical_attribute_id="order.region",
+                confidence=0.99,
+                status=region_status,
+            ),
+        ),
+    )
+
+
+def _sales_semantic_layer():
+    from d2d.core.semantic_layer import (
+        SemanticField,
+        SemanticFieldKind,
+        SemanticLayer,
+        SemanticTable,
+    )
+
+    return SemanticLayer(
+        version="finance-v1",
+        tables=(
+            SemanticTable(
+                name="sales",
+                physical_table="orders",
+                synonyms=("transactions",),
+                fields=(
+                    SemanticField(
+                        name="revenue",
+                        physical_column="amount",
+                        kind=SemanticFieldKind.METRIC,
+                        synonyms=("sales amount",),
+                        unit="USD",
+                    ),
+                    SemanticField(
+                        name="territory",
+                        physical_column="region",
+                        kind=SemanticFieldKind.DIMENSION,
+                        synonyms=("market",),
+                    ),
+                ),
+            ),
+        ),
+    )
 
 
 class EvidenceBoundDecisionPlanner:
@@ -62,7 +224,7 @@ def database(tmp_path: Path) -> Path:
     path = tmp_path / "warehouse.duckdb"
     connection = duckdb.connect(str(path))
     connection.execute(
-        "CREATE TABLE orders (id INTEGER, region VARCHAR, amount DECIMAL(10,2))"
+        "CREATE TABLE orders (id INTEGER NOT NULL, region VARCHAR, amount DECIMAL(10,2))"
     )
     connection.execute("INSERT INTO orders VALUES (1, 'north', 10), (2, 'south', 20)")
     connection.close()
@@ -290,3 +452,139 @@ def test_projection_rejects_duplicate_columns_and_unknown_identifiers(database: 
         planner.plan("show id, id from orders", snapshot)
     with pytest.raises(SemanticPlanningError, match="unknown"):
         planner.plan("show missing_column from orders", snapshot)
+
+
+def test_canonical_model_gates_metric_and_dimension_execution(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    layer = _sales_semantic_layer()
+    unresolved_metric = _canonical_semantic_model(
+        snapshot, amount_status=MappingStatus.UNRESOLVED,
+    )
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=layer,
+        semantic_model=unresolved_metric,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="metric"):
+        planner.plan("sum revenue by territory in sales", snapshot)
+
+    unresolved_dimension = _canonical_semantic_model(
+        snapshot, region_status=MappingStatus.UNRESOLVED,
+    )
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=layer,
+        semantic_model=unresolved_dimension,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="dimension"):
+        planner.plan("sum revenue by territory in sales", snapshot)
+    with pytest.raises(SemanticPlanningError, match="projection"):
+        planner.plan("show territory from sales", snapshot)
+
+
+def test_canonical_planner_binds_source_dataset_and_schema(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    model = _canonical_semantic_model(snapshot)
+    with pytest.raises(SemanticPlanningError, match="source_system_id"):
+        RuleBasedSemanticPlanner(
+            semantic_model=model,
+            source_system_id="warehouse.other",
+            dataset_fingerprint="d" * 64,
+        ).plan("count rows in orders", snapshot)
+    with pytest.raises(SemanticPlanningError, match="dataset fingerprint"):
+        RuleBasedSemanticPlanner(
+            semantic_model=model,
+            source_system_id="warehouse.primary",
+            dataset_fingerprint="e" * 64,
+        ).plan("count rows in orders", snapshot)
+    stale_model = model.model_copy(update={"schema_fingerprint": "f" * 64})
+    with pytest.raises(SemanticPlanningError, match="schema fingerprint"):
+        RuleBasedSemanticPlanner(
+            semantic_model=stale_model,
+            source_system_id="warehouse.primary",
+            dataset_fingerprint="d" * 64,
+        ).plan("count rows in orders", snapshot)
+
+
+def test_metric_must_declare_the_selected_source_mapping(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    layer = _sales_semantic_layer()
+    model = _canonical_semantic_model(
+        snapshot, required_mapping_ids=("mapping.orders.identity", "mapping.orders.region"),
+    )
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=layer,
+        semantic_model=model,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="declared dependency"):
+        planner.plan("sum revenue in sales", snapshot)
+
+    model_without_dependencies = _canonical_semantic_model(
+        snapshot, required_mapping_ids=(),
+    )
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=layer,
+        semantic_model=model_without_dependencies,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="required_mapping_ids"):
+        planner.plan("sum revenue in sales", snapshot)
+
+
+def test_planner_rejects_alias_mapped_to_a_different_canonical_attribute(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    model = _canonical_semantic_model(snapshot, region_synonyms=())
+    customer = SemanticEntity(
+        entity_id="sales.customer",
+        names=(SemanticName(locale="en", value="Customer"),),
+        description="A customer entity.",
+        grain="one row per customer",
+        approved=True,
+        attributes=(
+            SemanticAttribute(
+                attribute_id="customer.region",
+                names=(SemanticName(locale="en", value="Customer region"),),
+                description="Region assigned to a customer.",
+                data_type=CanonicalDataType.STRING,
+                synonyms=("territory",),
+                approved=True,
+            ),
+        ),
+    )
+    model = model.model_copy(update={"entities": (*model.entities, customer)})
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=_sales_semantic_layer(),
+        semantic_model=model,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="targets"):
+        planner.plan("show territory from sales", snapshot)
+
+
+def test_unapproved_entity_mapping_blocks_metric_and_dimension_plans(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    model = _canonical_semantic_model(
+        snapshot,
+        entity_status=MappingStatus.UNRESOLVED,
+    )
+    planner = RuleBasedSemanticPlanner(
+        semantic_layer=_sales_semantic_layer(),
+        semantic_model=model,
+        source_system_id="warehouse.primary",
+        dataset_fingerprint="d" * 64,
+    )
+    with pytest.raises(SemanticPlanningError, match="metric is unapproved"):
+        planner.plan("sum revenue by territory in sales", snapshot)
+    with pytest.raises(SemanticPlanningError, match="entity mapping"):
+        planner.plan("show territory from sales", snapshot)
