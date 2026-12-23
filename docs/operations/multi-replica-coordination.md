@@ -60,7 +60,7 @@ Multi-replica/active-active remains disabled until all applicable gates are impl
 - PostgreSQL standby promotion and authority-generation monotonicity across actual primary failover.
 - Split-brain prevention and simultaneous distinct-owner/replica qualification.
 - Managed PostgreSQL service failover behavior for each service explicitly claimed as supported; do not infer it from single-primary restart tests.
-- Sustained concurrent-load and lease-renewal/expiry race qualification beyond the bounded four-process/48-write test.
+- Sustained production-load and lease-renewal/expiry race qualification beyond the existing six-process, 300-second same-primary soak; that soak shares one active generation and does not qualify distinct simultaneous owners.
 - Recovery and outbox qualification for every supported artifact destination. Current local-filesystem behavior does not imply S3/object-store semantics.
 - A complete topology/storage support matrix and exact-image acceptance before any multi-replica enablement.
 
