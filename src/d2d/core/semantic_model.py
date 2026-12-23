@@ -75,6 +75,7 @@ class SemanticMetric(BaseModel):
     description: str = Field(min_length=1, max_length=2000)
     expression: str = Field(min_length=1, max_length=2000)
     synonyms: tuple[str, ...] = ()
+    required_mapping_ids: tuple[str, ...] = ()
     unit: str | None = Field(default=None, max_length=64)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     time_column: str | None = None
@@ -90,6 +91,8 @@ class SemanticMetric(BaseModel):
         normalized = [item.strip().casefold() for item in self.synonyms]
         if any(not item for item in normalized) or len(normalized) != len(set(normalized)):
             raise ValueError("metric synonyms must be non-empty and unique")
+        if len(self.required_mapping_ids) != len(set(self.required_mapping_ids)):
+            raise ValueError("required mapping identifiers must be unique")
         return self
 
 
@@ -354,6 +357,10 @@ class SemanticModel(BaseModel):
                 raise ValueError("source mappings require a stable source_system_id")
             if not self.dataset_fingerprint:
                 raise ValueError("source mappings require an exact dataset_fingerprint")
+        mapping_ids = {item.mapping_id for item in self.attribute_mappings}
+        for metric in self.metrics:
+            if any(item not in mapping_ids for item in metric.required_mapping_ids):
+                raise ValueError("metric references an unknown source mapping")
         by_source_field: dict[tuple[str, str], list[SemanticAttributeMapping]] = {}
         for mapping in self.attribute_mappings:
             key = (mapping.source_relation.casefold(), mapping.source_field.casefold())
@@ -435,9 +442,10 @@ class SemanticModel(BaseModel):
                         raise ValueError(f"entity mapping references an unknown canonical key: {mapping.mapping_id}")
                     if mapping.status == MappingStatus.APPROVED and not canonical_key.required:
                         raise ValueError("approved entity identity mappings require a required canonical key")
-                    compatible = _types_compatible(
-                        _type_family(source_key.data_type), canonical_key.data_type,
-                    )
+                    source_key_family = _type_family(source_key.data_type)
+                    if mapping.status == MappingStatus.APPROVED and source_key_family == CanonicalDataType.UNKNOWN:
+                        raise ValueError("approved entity mappings require a recognized source key type")
+                    compatible = _types_compatible(source_key_family, canonical_key.data_type)
                     if mapping.status == MappingStatus.APPROVED and not compatible:
                         if not mapping.transformation or not mapping.transformation_version:
                             raise ValueError("approved entity key type mismatch requires a versioned transformation")
@@ -524,15 +532,32 @@ class SemanticModel(BaseModel):
                 if left.nullable or right.nullable:
                     raise ValueError(f"required referential relationship uses nullable keys: {relationship.relationship_id}")
 
-    def resolve_metric(self, term: str, *, locale: str | None = None) -> SemanticMetric | None:
-        """Resolve only a unique approved metric; ambiguous terms deliberately abstain."""
+    def resolve_metric(
+        self, term: str, *, locale: str | None = None,
+        snapshot: SchemaSnapshot | None = None, dataset_fingerprint: str | None = None,
+    ) -> SemanticMetric | None:
+        """Resolve a unique approved metric only when all required source mappings are usable."""
         needle = term.strip().casefold()
         if not needle:
             return None
+        mappings = {item.mapping_id: item for item in self.attribute_mappings}
         matches: list[SemanticMetric] = []
         for metric in self.metrics:
             if not metric.approved:
                 continue
+            if metric.required_mapping_ids:
+                if snapshot is None or dataset_fingerprint is None:
+                    continue
+                try:
+                    self.validate_against(snapshot, dataset_fingerprint=dataset_fingerprint)
+                except ValueError:
+                    continue
+                if any(
+                    mappings.get(mapping_id) is None
+                    or mappings[mapping_id].status != MappingStatus.APPROVED
+                    for mapping_id in metric.required_mapping_ids
+                ):
+                    continue
             localized = [
                 name.value.casefold() for name in metric.names
                 if locale is None or name.locale.casefold() == locale.casefold()
