@@ -594,3 +594,25 @@ def test_canonical_attribute_name_resolution_is_locale_aware_and_unambiguous() -
 def test_metric_dependencies_must_include_the_source_entity_mapping() -> None:
     with pytest.raises(ValueError, match="source entity mapping"):
         _model(required_mapping_ids=("mapping.orders.amount",))
+
+
+def test_entity_mapping_resolution_fails_closed_when_ambiguous() -> None:
+    model = _model()
+    resolved = model.resolve_entity_mapping("main.orders", "sales.order")
+    assert resolved is not None
+    assert resolved.mapping_id == "mapping.orders.identity"
+
+    duplicate = model.entity_mappings[0].model_copy(
+        update={
+            "mapping_id": "mapping.orders.identity-alternate",
+            "source_key": "external_order_id",
+            "status": MappingStatus.UNRESOLVED,
+        }
+    )
+    ambiguous = model.model_copy(
+        update={"entity_mappings": (*model.entity_mappings, duplicate)}
+    )
+    assert ambiguous.resolve_entity_mapping("main.orders", "sales.order") is None
+
+    with pytest.raises(ValueError, match="exactly one matching source entity mapping"):
+        _model(entity_mappings=(*model.entity_mappings, duplicate))
