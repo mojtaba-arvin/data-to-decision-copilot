@@ -75,6 +75,13 @@ def mapping_document(
                 canonical_key="id",
                 status=MappingStatus.APPROVED,
             ),
+            EntityMapping(
+                source_relation="main.orders",
+                source_key="customer_id",
+                canonical_entity="order",
+                canonical_key="customer_id",
+                status=MappingStatus.APPROVED,
+            ),
         ),
         attributes=(
             AttributeMapping(
