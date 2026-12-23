@@ -527,7 +527,7 @@ class ReferenceHostRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/metrics":
                 self._require_admin(session)
-                self._send_json(HTTPStatus.OK, self.host_server.engine.runtime_metrics())
+                self._send_json(HTTPStatus.OK, self.host_server.engine.runtime_metrics(context=context))
                 return
             if path == "/api/admin/users":
                 self._require_admin(session)
