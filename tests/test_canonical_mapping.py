@@ -318,3 +318,180 @@ def test_ingestion_time_cannot_be_mapped_as_event_time() -> None:
             confidence=1.0,
             status=MappingStatus.APPROVED,
         )
+
+
+def test_unresolved_ambiguous_source_fields_abstain() -> None:
+    document = mapping_document(attribute_status=MappingStatus.UNRESOLVED)
+    alternate = document.attributes[0].model_copy(
+        update={"canonical_attribute": "display_name_alternate"}
+    )
+    ambiguous = document.model_copy(update={"attributes": (document.attributes[0], alternate)})
+    assert ambiguous.resolve_attribute("MAIN.CUSTOMERS", "NAME") is None
+    with pytest.raises(ValueError, match="unresolved canonical field"):
+        ambiguous.require_resolved_attributes([("main.customers", "name")])
+
+
+def test_time_roles_and_timezone_conversion_are_explicit() -> None:
+    document = mapping_document()
+    timestamp_mapping = AttributeMapping(
+        source_relation="main.orders",
+        source_field="created_at",
+        canonical_entity="order",
+        canonical_attribute="occurred_at",
+        source_type="TIMESTAMP WITH TIME ZONE",
+        canonical_type=CanonicalDataType.TIMESTAMP,
+        source_timezone="Europe/Amsterdam",
+        canonical_timezone="UTC",
+        source_time_role=TimeRole.EVENT_TIME,
+        canonical_time_role=TimeRole.EVENT_TIME,
+        null_semantics="unknown",
+        grain="one row per order",
+        transformation_version="timezone-normalize-v1",
+        confidence=0.99,
+        status=MappingStatus.APPROVED,
+    )
+    mapped = document.model_copy(update={"attributes": (timestamp_mapping,)})
+    snapshot = schema_snapshot()
+    mapped.validate_against(snapshot, dataset_fingerprint="b" * 64)
+
+    source_time = datetime(2026, 1, 15, 12, 0, tzinfo=ZoneInfo("Europe/Amsterdam"))
+    normalized = mapped.normalize_timestamp(
+        "main.orders",
+        "created_at",
+        source_time,
+        snapshot=snapshot,
+        dataset_fingerprint="b" * 64,
+    )
+    assert normalized == datetime(2026, 1, 15, 11, 0, tzinfo=timezone.utc)
+
+    with pytest.raises(ValueError, match="dataset fingerprint"):
+        mapped.normalize_timestamp(
+            "main.orders",
+            "created_at",
+            source_time,
+            snapshot=snapshot,
+            dataset_fingerprint="c" * 64,
+        )
+    with pytest.raises(ValueError, match="offset does not match"):
+        mapped.normalize_timestamp(
+            "main.orders",
+            "created_at",
+            datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc),
+            snapshot=snapshot,
+            dataset_fingerprint="b" * 64,
+        )
+
+
+def test_event_time_and_ingestion_time_are_not_interchangeable() -> None:
+    with pytest.raises(ValidationError, match="not interchangeable"):
+        AttributeMapping(
+            source_relation="main.orders",
+            source_field="created_at",
+            canonical_entity="order",
+            canonical_attribute="received_at",
+            source_type="TIMESTAMP WITH TIME ZONE",
+            canonical_type=CanonicalDataType.TIMESTAMP,
+            source_timezone="Europe/Amsterdam",
+            canonical_timezone="UTC",
+            source_time_role=TimeRole.EVENT_TIME,
+            canonical_time_role=TimeRole.INGESTION_TIME,
+            null_semantics="unknown",
+            grain="one row per order",
+            transformation_version="timezone-normalize-v1",
+            confidence=0.99,
+            status=MappingStatus.APPROVED,
+        )
+
+
+def test_grain_mismatch_requires_a_versioned_transformation() -> None:
+    with pytest.raises(ValidationError, match="grain mismatch"):
+        AttributeMapping(
+            source_relation="main.orders",
+            source_field="amount",
+            canonical_entity="order",
+            canonical_attribute="amount",
+            source_type="DECIMAL",
+            canonical_type=CanonicalDataType.DECIMAL,
+            null_semantics="unknown",
+            grain="one row per order",
+            source_grain="one row per order line",
+            canonical_grain="one row per order",
+            transformation_version="identity-v1",
+            confidence=0.99,
+            status=MappingStatus.APPROVED,
+        )
+    AttributeMapping(
+        source_relation="main.orders",
+        source_field="amount",
+        canonical_entity="order",
+        canonical_attribute="amount",
+        source_type="DECIMAL",
+        canonical_type=CanonicalDataType.DECIMAL,
+        null_semantics="unknown",
+        grain="one row per order",
+        source_grain="one row per order line",
+        canonical_grain="one row per order",
+        transformation_version="order-line-aggregation-v1",
+        confidence=0.99,
+        status=MappingStatus.APPROVED,
+    )
+
+
+def test_source_type_drift_is_rejected_for_entity_and_attribute_keys() -> None:
+    document = mapping_document()
+    entity = document.entities[0].model_copy(update={"source_key_type": "VARCHAR"})
+    invalid_entity = document.model_copy(update={"entities": (entity, *document.entities[1:])})
+    with pytest.raises(ValueError, match="source key type drifted"):
+        invalid_entity.validate_against(schema_snapshot(), dataset_fingerprint="b" * 64)
+
+    attribute = document.attributes[0].model_copy(update={"source_type": "DECIMAL"})
+    invalid_attribute = document.model_copy(update={"attributes": (attribute,)})
+    with pytest.raises(ValueError, match="source type drifted"):
+        invalid_attribute.validate_against(schema_snapshot(), dataset_fingerprint="b" * 64)
+
+
+def test_required_relationship_rejects_nullable_foreign_key() -> None:
+    with pytest.raises(ValueError, match="required referential relationship uses nullable"):
+        mapping_document().validate_against(
+            schema_snapshot(orders_customer_nullable=True),
+            dataset_fingerprint="b" * 64,
+        )
+
+
+def test_relationship_effective_period_requires_aware_ordered_timestamps() -> None:
+    with pytest.raises(ValidationError, match="timezone-aware"):
+        CanonicalRelationship(
+            relationship_id="order-customer-period",
+            left_entity="order",
+            left_key="customer_id",
+            right_entity="customer",
+            right_key="id",
+            cardinality=MappingCardinality.MANY_TO_ONE,
+            effective_from=datetime(2026, 1, 1),
+        )
+    with pytest.raises(ValidationError, match="must precede"):
+        CanonicalRelationship(
+            relationship_id="order-customer-period",
+            left_entity="order",
+            left_key="customer_id",
+            right_entity="customer",
+            right_key="id",
+            cardinality=MappingCardinality.MANY_TO_ONE,
+            effective_from=datetime(2026, 2, 1, tzinfo=timezone.utc),
+            effective_to=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+
+
+def test_approved_entity_mapping_requires_explicit_confidence() -> None:
+    with pytest.raises(ValidationError, match="explicit confidence"):
+        EntityMapping(
+            source_relation="main.orders",
+            source_key="order_id",
+            source_key_type="BIGINT",
+            canonical_entity="order",
+            canonical_key="id",
+            canonical_key_type=CanonicalDataType.INTEGER,
+            source_grain="one row per order",
+            canonical_grain="one row per order",
+            status=MappingStatus.APPROVED,
+        )
