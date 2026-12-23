@@ -241,7 +241,7 @@ def test_unit_and_currency_mismatches_require_explicit_transformations() -> None
             canonical_entity="order",
             canonical_attribute="weight",
             source_type="DECIMAL",
-            canonical_type="DECIMAL",
+            canonical_type=CanonicalDataType.DECIMAL,
             source_unit="kg",
             canonical_unit="lb",
             null_semantics="unknown",
@@ -266,6 +266,7 @@ def test_mapping_confidence_is_bounded() -> None:
             transformation_version="identity-v1",
             confidence=1.2,
         )
+
 
 def test_timestamp_mapping_normalizes_to_canonical_timezone() -> None:
     document = mapping_document()
@@ -313,7 +314,7 @@ def test_ingestion_time_cannot_be_mapped_as_event_time() -> None:
             source_time_role=TimeRole.INGESTION_TIME,
             canonical_time_role=TimeRole.EVENT_TIME,
             null_semantics="unknown",
-            grain="one row per customer",
+            grain="one row per order",
             transformation_version="role-conversion-v1",
             confidence=1.0,
             status=MappingStatus.APPROVED,
