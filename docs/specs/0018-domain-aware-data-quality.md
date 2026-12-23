@@ -7,7 +7,7 @@
 
 Provide a deterministic, read-only evaluator for versioned domain quality rules over already captured, bounded Evidence records. The evaluator does not open connectors, generate SQL, mutate source data, perform automatic correction, or decide whether a release or business decision is authorized.
 
-The caller supplies the dataset snapshot fingerprint and the schema and semantic-model fingerprints that were used to capture each relation. The evaluator verifies that every executed evidence record matches those bindings before evaluating it.
+The caller supplies the dataset snapshot fingerprint and the schema and semantic-model fingerprints that were used to capture each relation. The evaluator verifies the source, schema, and semantic-model fingerprints carried by each executed Evidence record. The dataset fingerprint is recorded as a caller-supplied snapshot binding; the evaluator cannot independently attest an external source's snapshot identifier.
 
 ## Versioned rule contract
 
@@ -29,7 +29,7 @@ The reconciliation tolerance is:
 \max(\text{absolute tolerance},\ \text{relative tolerance}\times\max(|left|,|right|))
 \]
 
-A duplicate parent key or duplicate reconciliation key is ambiguous and must not be silently selected. Missing source/relation/column evidence, no captured rows, non-executed evidence, truncated evidence, mismatched fingerprints, invalid evidence digests, and resource-limit breaches produce UNKNOWN.
+A duplicate parent key or duplicate reconciliation key is ambiguous and must not be silently selected. Missing source/relation/column evidence, no captured rows, non-executed evidence, truncated evidence, mismatched source/schema/semantic fingerprints, invalid evidence digests, and resource-limit breaches produce UNKNOWN.
 
 ## Assessment and finding contract
 
