@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Confidence(StrEnum):
@@ -43,8 +43,6 @@ class Evidence(BaseModel):
     source_id: str | None = None
     schema_fingerprint: str | None = None
     semantic_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    # Digest of the exact typed QueryPlan used by QueryPlanningRuntime, when available.
-    query_plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     query_sha256: str | None = None
     result_sha256: str | None = None
     executed_at: datetime | None = None
@@ -71,14 +69,20 @@ class Evidence(BaseModel):
                 raise ValueError("each captured row must match the column count")
         return self
 
-    @model_serializer(mode="wrap")
-    def serialize_legacy_compatible(self, handler: Any) -> Any:
-        payload = handler(self)
-        # Keep historical Evidence journal payloads byte-for-byte stable when no
-        # typed query-plan digest was captured.
-        if self.query_plan_sha256 is None:
-            payload.pop("query_plan_sha256", None)
-        return payload
+    @property
+    def query_plan_sha256(self) -> str | None:
+        """Read a typed-plan digest from a compatibility-safe trailing SQL comment."""
+        marker = "/* d2d-query-plan-sha256:"
+        start = self.sql.rfind(marker)
+        if start < 0:
+            return None
+        end = self.sql.find("*/", start + len(marker))
+        if end < 0:
+            return None
+        digest = self.sql[start + len(marker):end].strip()
+        if len(digest) == 64 and all(character in "0123456789abcdef" for character in digest):
+            return digest
+        return None
 
 
 class Alternative(BaseModel):
@@ -145,29 +149,12 @@ class DecisionClaim(BaseModel):
     statement: str = Field(min_length=1)
     evidence_ids: tuple[str, ...] = Field(min_length=1)
     kind: ClaimKind = ClaimKind.INFERENCE
-    metric_id: str | None = Field(default=None, min_length=1, max_length=200)
-    metric_version: str | None = Field(default=None, min_length=1, max_length=64)
-    metric_result_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
-    def validate_claim_references(self) -> "DecisionClaim":
+    def validate_unique_evidence_ids(self) -> "DecisionClaim":
         if len(self.evidence_ids) != len(set(self.evidence_ids)):
             raise ValueError("claim evidence IDs must be unique")
-        metric_parts = (self.metric_id, self.metric_version, self.metric_result_sha256)
-        if any(item is not None for item in metric_parts) and not all(
-            item is not None for item in metric_parts
-        ):
-            raise ValueError("metric claim references must include ID, version, and result digest")
         return self
-
-    @model_serializer(mode="wrap")
-    def serialize_legacy_compatible(self, handler: Any) -> Any:
-        payload = handler(self)
-        if self.metric_result_sha256 is None:
-            payload.pop("metric_id", None)
-            payload.pop("metric_version", None)
-            payload.pop("metric_result_sha256", None)
-        return payload
 
 
 class EvidenceBinding(BaseModel):
@@ -178,17 +165,10 @@ class EvidenceBinding(BaseModel):
     evidence_id: str = Field(min_length=1)
     query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    query_plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     source_id: str = Field(min_length=1)
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     data_version: str | None = None
 
-    @model_serializer(mode="wrap")
-    def serialize_legacy_compatible(self, handler: Any) -> Any:
-        payload = handler(self)
-        if self.query_plan_sha256 is None:
-            payload.pop("query_plan_sha256", None)
-        return payload
 
 
 class DecisionTrace(BaseModel):
