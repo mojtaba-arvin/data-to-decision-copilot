@@ -3,9 +3,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-import pytest
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
+
+import pytest
 from pydantic import ValidationError
 
 from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSchema
