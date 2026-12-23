@@ -22,7 +22,6 @@ from d2d.core.metric_evaluation import (
     MetricTransformationReference,
     evaluate_metric,
 )
-from d2d.core.sql_guard import validate_read_only_sql
 from d2d.core.semantic_model import (
     CanonicalDataType,
     MappingStatus,
@@ -49,6 +48,7 @@ from d2d.core.semantic_model import (
     SemanticName,
     TimeRole,
 )
+from d2d.core.sql_guard import validate_read_only_sql
 
 SCHEMA_FINGERPRINT = "a" * 64
 DATASET_FINGERPRINT = "d" * 64
