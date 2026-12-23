@@ -452,6 +452,11 @@ type MetricExpression = Annotated[
 ]
 
 
+MetricAggregate.model_rebuild()
+MetricBinary.model_rebuild()
+MetricCoalesce.model_rebuild()
+
+
 def _metric_expression_attribute_ids(expression: MetricExpression) -> set[str]:
     if isinstance(expression, MetricFieldRef):
         return {expression.attribute_id}
