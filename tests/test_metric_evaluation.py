@@ -8,6 +8,7 @@ import pytest
 from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSchema
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.data_quality import (
+    QualityAssessment,
     QualityRelationData,
     QualityRuleSet,
     QualitySource,
@@ -256,6 +257,7 @@ def _metric_fixture(
     deprecation_message: str | None = None,
     required_quality_columns: tuple[str, ...] = ("order_id", "quantity"),
     metric_id: str = "sales.gross-revenue",
+    unit: str = "currency",
 ) -> tuple[MetricDefinition, SemanticModel, SchemaSnapshot, QualitySource, QualityRuleSet, Evidence]:
     snapshot = _snapshot()
     mapping_ids = (
@@ -281,7 +283,7 @@ def _metric_fixture(
         time_dimension_id=time_dimension_id,
         calendar=calendar,
         timezone=timezone,
-        unit="currency",
+        unit=unit,
         currency="USD",
         filters=filters,
         exclusions=exclusions,
@@ -352,7 +354,7 @@ def _metric_fixture(
 def _quality_assessment(
     quality_source: QualitySource,
     quality_rules: QualityRuleSet,
-) -> object:
+) -> QualityAssessment:
     return evaluate_quality(
         quality_rules,
         (quality_source,),
@@ -410,6 +412,9 @@ def test_metric_aggregates_filters_exclusions_and_local_calendar_days():
     }
     assert result.currency == "USD"
     assert result.unit == "currency"
+    assert result.grain == "one row per order"
+    assert result.required_quality_rule_ids == ("orders.required",)
+    assert result.evidence_query_sha256 == evidence.query_sha256
     assert result.timezone == "Europe/Amsterdam"
     assert result.calendar is MetricCalendar.DAY
     assert result.semantic_model_id == model.model_id
@@ -495,6 +500,7 @@ def test_metric_null_and_zero_policies_are_explicit():
         calendar=MetricCalendar.RAW,
         timezone=None,
         zero_handling=MetricZeroHandling.ZERO,
+        unit="currency_per_unit",
     )
     zero_quality = _quality_assessment(zero_source, zero_rules)
     zero_result = evaluate_metric(
@@ -519,6 +525,7 @@ def test_metric_null_and_zero_policies_are_explicit():
         calendar=MetricCalendar.RAW,
         timezone=None,
         null_handling=MetricNullHandling.PROPAGATE,
+        unit="currency_per_unit",
     )
     null_quality = _quality_assessment(null_source, null_rules)
     null_result = evaluate_metric(
@@ -579,3 +586,20 @@ def test_approved_metric_definitions_require_approved_source_mappings():
             attribute_mappings=tuple(changed),
             metric_definitions=(definition,),
         )
+
+
+def test_metric_formula_is_typed_and_calendar_contract_is_explicit():
+    rows = (
+        (1, Decimal("1"), Decimal("5"), "paid", "north", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
+    )
+    definition, _, _, _, _, _ = _metric_fixture(rows)
+    payload = definition.model_dump(mode="python")
+    payload["formula"] = "SUM(unit_price)"
+    with pytest.raises(ValueError):
+        MetricDefinition.model_validate(payload)
+
+    calendar_payload = definition.model_dump(mode="python")
+    calendar_payload["time_dimension_id"] = None
+    calendar_payload["timezone"] = None
+    with pytest.raises(ValueError, match="calendar bucketing requires a time dimension and timezone"):
+        MetricDefinition.model_validate(calendar_payload)
