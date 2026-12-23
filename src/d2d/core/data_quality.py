@@ -74,6 +74,10 @@ class RangeRule(SourceRule):
     def valid_bounds(self) -> RangeRule:
         if self.minimum is None and self.maximum is None:
             raise ValueError("range rule requires at least one bound")
+        if self.minimum is not None and not self.minimum.is_finite():
+            raise ValueError("range minimum must be finite")
+        if self.maximum is not None and not self.maximum.is_finite():
+            raise ValueError("range maximum must be finite")
         if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
             raise ValueError("range minimum must not exceed maximum")
         return self
@@ -129,7 +133,10 @@ class AllowedUnitRule(SourceRule):
 
     @model_validator(mode="after")
     def valid_units(self) -> AllowedUnitRule:
-        normalized = [item if self.case_sensitive else item.casefold() for item in self.allowed_units]
+        normalized = [
+            item.strip() if self.case_sensitive else item.strip().casefold()
+            for item in self.allowed_units
+        ]
         if any(not item.strip() for item in self.allowed_units):
             raise ValueError("allowed units must not be empty")
         if len(normalized) != len(set(normalized)):
@@ -147,6 +154,8 @@ class SumConsistencyRule(SourceRule):
     @model_validator(mode="after")
     def unique_components(self) -> SumConsistencyRule:
         _validate_unique_names(self.component_columns, "sum component columns")
+        if not self.absolute_tolerance.is_finite() or not self.relative_tolerance.is_finite():
+            raise ValueError("sum tolerances must be finite")
         if self.total_column.casefold() in {item.casefold() for item in self.component_columns}:
             raise ValueError("total column must not also be a component")
         return self
@@ -168,6 +177,8 @@ class ReconciliationRule(QualityRuleBase):
 
     @model_validator(mode="after")
     def matching_key_shapes(self) -> ReconciliationRule:
+        if not self.absolute_tolerance.is_finite() or not self.relative_tolerance.is_finite():
+            raise ValueError("reconciliation tolerances must be finite")
         if len(self.left_key_columns) != len(self.right_key_columns):
             raise ValueError("reconciliation keys must have equal width")
         _validate_unique_names(self.left_key_columns, "left reconciliation key columns")
@@ -647,10 +658,8 @@ def _evaluate_single_source_rule(
         invalid = 0
         for row in rows:
             stamp = _timestamp(row[timestamp_index])
-            group = tuple(row[index] for index in group_indexes)
-            try:
-                hash(group)
-            except TypeError:
+            group = _key(row, group_indexes)
+            if group is None:
                 invalid += 1
                 continue
             if stamp is None:
@@ -900,10 +909,10 @@ def _assessment_status(findings: tuple[QualityFinding, ...]) -> QualityStatus:
     statuses = {item.status for item in findings}
     if QualityStatus.FAIL in statuses:
         return QualityStatus.FAIL
-    if QualityStatus.WARN in statuses:
-        return QualityStatus.WARN
     if QualityStatus.UNKNOWN in statuses:
         return QualityStatus.UNKNOWN
+    if QualityStatus.WARN in statuses:
+        return QualityStatus.WARN
     return QualityStatus.PASS
 
 
