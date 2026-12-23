@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from d2d.core.authorization_audit import AuthorizationAuditJournal
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
