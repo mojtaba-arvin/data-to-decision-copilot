@@ -211,16 +211,22 @@ class AttributeMapping(BaseModel):
                 raise ValueError("approved attribute mappings require recognized source and canonical types")
             if self.source_time_role != self.canonical_time_role:
                 raise ValueError("event-time and ingestion-time fields are not interchangeable")
-            mismatches = not _types_compatible(source_type, self.canonical_type)
-            mismatches = mismatches or self.source_unit != self.canonical_unit
-            mismatches = mismatches or self.source_currency != self.canonical_currency
-            mismatches = mismatches or self.source_timezone != self.canonical_timezone
-            mismatches = mismatches or source_null != canonical_null
-            mismatches = mismatches or source_grain != canonical_grain
+            mismatches = []
+            if not _types_compatible(source_type, self.canonical_type):
+                mismatches.append("data type")
+            if self.source_unit != self.canonical_unit:
+                mismatches.append("unit")
+            if self.source_currency != self.canonical_currency:
+                mismatches.append("currency")
+            if self.source_timezone != self.canonical_timezone:
+                mismatches.append("timezone")
+            if source_null != canonical_null:
+                mismatches.append("null semantics")
+            if source_grain != canonical_grain:
+                mismatches.append("grain")
             if mismatches and not _has_explicit_transformation(self.transformation_version):
                 raise ValueError(
-                    "type, unit, currency, timezone, null semantics, or grain mismatch "
-                    "requires an explicit versioned transformation"
+                    ", ".join(mismatches) + " mismatch requires an explicit versioned transformation"
                 )
         return self
 
@@ -364,6 +370,11 @@ class CanonicalMappingDocument(BaseModel):
                 or (item.source_timezone is None) != (item.canonical_timezone is None)
             ):
                 raise ValueError("approved unit, currency, and timezone mappings must be explicit on both sides")
+            if (
+                _type_family(source_column.data_type) == CanonicalDataType.UNKNOWN
+                or item.canonical_type == CanonicalDataType.UNKNOWN
+            ):
+                raise ValueError("approved attribute mappings require recognized source and canonical types")
             entity_keys = [
                 key for key in approved_entity_keys if key[0] == item.canonical_entity
             ]
