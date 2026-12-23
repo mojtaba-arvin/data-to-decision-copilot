@@ -435,6 +435,44 @@ def test_unknown_fields_and_source_type_drift_are_rejected() -> None:
         )
 
 
+
+def test_entity_grain_mismatch_requires_versioned_transformation() -> None:
+    mappings = list(_entity_mappings())
+    mappings[0] = mappings[0].model_copy(update={"source_grain": "one row per order line"})
+    with pytest.raises(ValueError, match="entity grain mismatch"):
+        _model(entity_mappings=tuple(mappings)).validate_against(
+            _snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+        )
+
+    mappings[0] = mappings[0].model_copy(
+        update={
+            "transformation": "entity.aggregate",
+            "transformation_version": "1.0.0",
+        }
+    )
+    _model(entity_mappings=tuple(mappings)).validate_against(
+        _snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+    )
+
+
+def test_attribute_grain_mismatch_requires_versioned_transformation() -> None:
+    mappings = list(_attribute_mappings())
+    mappings[0] = mappings[0].model_copy(update={"source_grain": "one row per order line"})
+    with pytest.raises(ValueError, match="versioned transformation"):
+        _model(attribute_mappings=tuple(mappings)).validate_against(
+            _snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+        )
+
+    mappings[0] = mappings[0].model_copy(
+        update={
+            "transformation": "grain.aggregate",
+            "transformation_version": "1.0.0",
+        }
+    )
+    _model(attribute_mappings=tuple(mappings)).validate_against(
+        _snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+    )
+
 def test_required_referential_integrity_rejects_nullable_keys() -> None:
     model = _model(relationships=(_relationship(expectation=ReferentialIntegrityExpectation.REQUIRED),))
     with pytest.raises(ValueError, match="nullable keys"):
