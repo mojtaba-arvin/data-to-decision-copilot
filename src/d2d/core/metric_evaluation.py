@@ -116,9 +116,8 @@ def _expression_shape(expression: MetricExpression, depth: int = 1) -> tuple[int
         left_depth, left_nodes = _expression_shape(expression.left, depth + 1)
         right_depth, right_nodes = _expression_shape(expression.right, depth + 1)
         return max(left_depth, right_depth), left_nodes + right_nodes + 1
-    if isinstance(expression, MetricCoalesce):
-        children = [_expression_shape(item, depth + 1) for item in expression.operands]
-        return max(item[0] for item in children), sum(item[1] for item in children) + 1
+    children = [_expression_shape(item, depth + 1) for item in expression.operands]
+    return max(item[0] for item in children), sum(item[1] for item in children) + 1
     raise MetricEvaluationError("unsupported metric expression node")
 
 
@@ -203,9 +202,7 @@ def _evaluate_row_expression(
             if value is not None:
                 return value
         return None
-    if isinstance(expression, MetricAggregate):
-        raise MetricEvaluationError("aggregate expressions cannot be nested inside aggregate operands")
-    raise MetricEvaluationError("unsupported row-level metric expression")
+    raise MetricEvaluationError("aggregate expressions cannot be nested inside aggregate operands")
 
 
 def _aggregate(
@@ -292,15 +289,13 @@ def _evaluate_group_expression(
             null_handling=definition.null_handling,
             zero_handling=definition.zero_handling,
         )
-    if isinstance(expression, MetricCoalesce):
-        for operand in expression.operands:
-            value = _evaluate_group_expression(
-                operand, rows, column_indexes, definition, limits, depth + 1
-            )
-            if value is not None:
-                return value
-        return None
-    raise MetricEvaluationError("unsupported metric expression")
+    for operand in expression.operands:
+        value = _evaluate_group_expression(
+            operand, rows, column_indexes, definition, limits, depth + 1
+        )
+        if value is not None:
+            return value
+    return None
 
 
 def _filter_matches(value: Any, predicate: MetricFilter) -> bool:
@@ -575,7 +570,7 @@ def evaluate_metric(
         groups[()] = selected_rows
     else:
         for row in selected_rows:
-            values = []
+            values: list[Any] = []
             for attribute_id in definition.dimensions:
                 value = row[attribute_indexes[attribute_id]]
                 if attribute_id == definition.time_dimension_id:
