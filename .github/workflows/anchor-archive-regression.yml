@@ -29,6 +29,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Install locked development dependencies
         run: uv sync --frozen --all-extras
+      - name: Capture the actual pytest collection order
+        run: uv run pytest --collect-only -q | sed -n '1,80p'
       - name: Run the full-suite leading prefix with periodic thread dumps
         run: |
           timeout 8m uv run python - <<'PY'
