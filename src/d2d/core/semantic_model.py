@@ -6,8 +6,8 @@ import json
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
 from enum import StrEnum
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -591,9 +591,10 @@ class MetricDefinition(BaseModel):
             raise ValueError("approved metrics require at least one quality rule prerequisite")
         if self.time_dimension_id is not None and self.time_dimension_id not in self.dimensions:
             raise ValueError("time dimension must be included in metric dimensions")
-        if self.calendar is not MetricCalendar.RAW:
-            if self.time_dimension_id is None or self.timezone is None:
-                raise ValueError("calendar bucketing requires a time dimension and timezone")
+        if self.calendar is not MetricCalendar.RAW and (
+            self.time_dimension_id is None or self.timezone is None
+        ):
+            raise ValueError("calendar bucketing requires a time dimension and timezone")
         if self.timezone is not None:
             try:
                 ZoneInfo(self.timezone)

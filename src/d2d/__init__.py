@@ -16,6 +16,15 @@ from d2d.core.decision_contracts import (
     PlannerRequest,
     PolicyReport,
 )
+from d2d.core.metric_evaluation import (
+    MetricDimensionValue,
+    MetricEvaluationError,
+    MetricEvaluationLimits,
+    MetricResult,
+    MetricResultRow,
+    MetricSourceData,
+    evaluate_metric,
+)
 from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
 from d2d.core.query_contracts import (
     AggregateFunction,
@@ -31,15 +40,6 @@ from d2d.core.query_contracts import (
     SortDirection,
     TableRef,
 )
-from d2d.core.metric_evaluation import (
-    MetricDimensionValue,
-    MetricEvaluationError,
-    MetricEvaluationLimits,
-    MetricResult,
-    MetricResultRow,
-    MetricSourceData,
-    evaluate_metric,
-)
 from d2d.core.semantic_model import (
     MetricAggregate,
     MetricAggregateFunction,
@@ -49,8 +49,8 @@ from d2d.core.semantic_model import (
     MetricCoalesce,
     MetricCompatibility,
     MetricDefinition,
-    MetricExpression,
     MetricExclusion,
+    MetricExpression,
     MetricFieldRef,
     MetricFilter,
     MetricFilterOperator,
