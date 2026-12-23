@@ -509,6 +509,8 @@ def _relation_context(
         code = "EVIDENCE_SNAPSHOT_MISMATCH"
     elif evidence.semantic_fingerprint != source.semantic_fingerprint:
         code = "EVIDENCE_SEMANTIC_MISMATCH"
+    elif evidence.output_bytes is None:
+        code = "EVIDENCE_SIZE_UNKNOWN"
     elif (
         evidence.query_sha256 is None or len(evidence.query_sha256) != 64
         or evidence.result_sha256 is None or len(evidence.result_sha256) != 64
