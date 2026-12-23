@@ -3,40 +3,143 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from datetime import datetime
 from enum import StrEnum
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from d2d.connectors.base import SchemaSnapshot
+from d2d.connectors.base import ColumnInfo, SchemaSnapshot
+from d2d.core.semantic_model import NullBehavior, RelationshipCardinality
+
+
+MappingCardinality = RelationshipCardinality
 
 
 class MappingStatus(StrEnum):
+    PROPOSED = "proposed"
     APPROVED = "approved"
     UNRESOLVED = "unresolved"
+    REJECTED = "rejected"
     DEPRECATED = "deprecated"
 
 
-class MappingCardinality(StrEnum):
-    ONE_TO_ONE = "one_to_one"
-    ONE_TO_MANY = "one_to_many"
-    MANY_TO_ONE = "many_to_one"
-    MANY_TO_MANY = "many_to_many"
+class CanonicalDataType(StrEnum):
+    STRING = "string"
+    INTEGER = "integer"
+    DECIMAL = "decimal"
+    BOOLEAN = "boolean"
+    DATE = "date"
+    TIMESTAMP = "timestamp"
+    BINARY = "binary"
+    JSON = "json"
+    UNKNOWN = "unknown"
+
+
+class TimeRole(StrEnum):
+    NONE = "none"
+    EVENT_TIME = "event_time"
+    INGESTION_TIME = "ingestion_time"
+
+
+class ReferentialIntegrityExpectation(StrEnum):
+    UNKNOWN = "unknown"
+    OPTIONAL = "optional"
+    REQUIRED = "required"
+
+
+def _type_family(data_type: str) -> CanonicalDataType:
+    """Normalize common SQL types conservatively without vendor-specific coercion."""
+    token = re.sub(r"\s*\([^)]*\)", "", data_type).strip().upper()
+    if "TIMESTAMP" in token or "DATETIME" in token:
+        return CanonicalDataType.TIMESTAMP
+    if token == "DATE":
+        return CanonicalDataType.DATE
+    if token.startswith("INTERVAL"):
+        return CanonicalDataType.UNKNOWN
+    if token.startswith(("BOOL",)):
+        return CanonicalDataType.BOOLEAN
+    if re.match(
+        r"^(?:TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UINTEGER|UBIGINT|USMALLINT|UTINYINT|INT)(?:\b|\d|$)",
+        token,
+    ):
+        return CanonicalDataType.INTEGER
+    if token.startswith(("DECIMAL", "NUMERIC", "DOUBLE", "FLOAT", "REAL")):
+        return CanonicalDataType.DECIMAL
+    if token.startswith(("BINARY", "BLOB", "BYTEA", "VARBINARY")):
+        return CanonicalDataType.BINARY
+    if "JSON" in token:
+        return CanonicalDataType.JSON
+    if token.startswith(("CHAR", "TEXT", "STRING", "UUID", "VARCHAR")):
+        return CanonicalDataType.STRING
+    return CanonicalDataType.UNKNOWN
+
+
+def _types_compatible(source: CanonicalDataType, canonical: CanonicalDataType) -> bool:
+    return source == canonical or (
+        source == CanonicalDataType.INTEGER and canonical == CanonicalDataType.DECIMAL
+    )
+
+
+def _find_column(snapshot: SchemaSnapshot, relation: str, field_name: str) -> ColumnInfo | None:
+    matches = [
+        column
+        for table in snapshot.tables
+        if f"{table.table.schema}.{table.table.name}".casefold() == relation.casefold()
+        for column in table.columns
+        if column.name.casefold() == field_name.casefold()
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _has_explicit_transformation(version: str) -> bool:
+    return version != "identity-v1"
+
+
+def _validate_timezone(value: str | None, label: str) -> None:
+    if value is None:
+        return
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError(f"{label} must be a valid IANA timezone") from exc
 
 
 class EntityMapping(BaseModel):
-    """Map one physical source key to a stable canonical entity key."""
+    """Map one physical source key and grain to a stable canonical entity key."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     source_relation: str = Field(min_length=1, max_length=512)
     source_key: str = Field(min_length=1, max_length=256)
+    source_key_type: str = Field(min_length=1, max_length=128)
     canonical_entity: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
     canonical_key: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,127}$")
+    canonical_key_type: CanonicalDataType
+    source_grain: str = Field(min_length=1, max_length=256)
+    canonical_grain: str = Field(min_length=1, max_length=256)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    transformation_version: str = Field(default="identity-v1", min_length=1, max_length=64)
     status: MappingStatus = MappingStatus.UNRESOLVED
+
+    @model_validator(mode="after")
+    def explicit_entity_mapping(self) -> EntityMapping:
+        if self.status == MappingStatus.APPROVED:
+            if self.confidence <= 0:
+                raise ValueError("approved entity mappings require explicit confidence")
+            source_type = _type_family(self.source_key_type)
+            if source_type == CanonicalDataType.UNKNOWN or self.canonical_key_type == CanonicalDataType.UNKNOWN:
+                raise ValueError("approved entity mappings require recognized key types")
+            mismatches = not _types_compatible(source_type, self.canonical_key_type)
+            mismatches = mismatches or self.source_grain != self.canonical_grain
+            if mismatches and not _has_explicit_transformation(self.transformation_version):
+                raise ValueError("entity key type or grain mismatch requires a versioned transformation")
+        return self
 
 
 class AttributeMapping(BaseModel):
-    """Map a physical field without guessing incompatible semantics."""
+    """Map a physical field without guessing incompatible business semantics."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -45,37 +148,71 @@ class AttributeMapping(BaseModel):
     canonical_entity: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
     canonical_attribute: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,127}$")
     source_type: str = Field(min_length=1, max_length=128)
-    canonical_type: str = Field(min_length=1, max_length=128)
+    canonical_type: CanonicalDataType
     source_unit: str | None = Field(default=None, max_length=64)
     canonical_unit: str | None = Field(default=None, max_length=64)
     source_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     canonical_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
-    source_timezone: str | None = Field(default=None, max_length=64)
-    canonical_timezone: str | None = Field(default=None, max_length=64)
-    null_semantics: str = Field(min_length=1, max_length=64)
+    source_timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    canonical_timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    source_time_role: TimeRole = TimeRole.NONE
+    canonical_time_role: TimeRole = TimeRole.NONE
+    null_semantics: NullBehavior = NullBehavior.UNKNOWN
+    source_null_semantics: NullBehavior | None = None
+    canonical_null_semantics: NullBehavior | None = None
     grain: str = Field(min_length=1, max_length=256)
-    transformation_version: str = Field(min_length=1, max_length=64)
+    source_grain: str | None = Field(default=None, min_length=1, max_length=256)
+    canonical_grain: str | None = Field(default=None, min_length=1, max_length=256)
+    transformation_version: str = Field(default="identity-v1", min_length=1, max_length=64)
     confidence: float = Field(ge=0.0, le=1.0)
     status: MappingStatus = MappingStatus.UNRESOLVED
 
     @model_validator(mode="after")
     def explicit_semantic_transformation(self) -> AttributeMapping:
-        pairs = (
-            (self.source_type, self.canonical_type, "data type"),
+        for source, canonical, label in (
             (self.source_unit, self.canonical_unit, "unit"),
             (self.source_currency, self.canonical_currency, "currency"),
             (self.source_timezone, self.canonical_timezone, "timezone"),
-        )
-        for source, canonical, label in pairs:
+        ):
             if (source is None) != (canonical is None):
                 raise ValueError(f"source and canonical {label} must be declared together")
-            if source != canonical and self.transformation_version == "identity-v1":
-                raise ValueError(f"{label} mismatch requires an explicit transformation version")
+        _validate_timezone(self.source_timezone, "source timezone")
+        _validate_timezone(self.canonical_timezone, "canonical timezone")
+
+        if self.source_time_role != TimeRole.NONE and self.source_timezone is None:
+            raise ValueError("source time-role fields require an explicit source timezone")
+        if self.canonical_time_role != TimeRole.NONE and self.canonical_timezone is None:
+            raise ValueError("canonical time-role fields require an explicit canonical timezone")
+
+        source_null = self.source_null_semantics or self.null_semantics
+        canonical_null = self.canonical_null_semantics or self.null_semantics
+        source_grain = self.source_grain or self.grain
+        canonical_grain = self.canonical_grain or self.grain
+
+        if self.status == MappingStatus.APPROVED:
+            if self.confidence <= 0:
+                raise ValueError("approved attribute mappings require explicit confidence")
+            source_type = _type_family(self.source_type)
+            if source_type == CanonicalDataType.UNKNOWN or self.canonical_type == CanonicalDataType.UNKNOWN:
+                raise ValueError("approved attribute mappings require recognized source and canonical types")
+            if self.source_time_role != self.canonical_time_role:
+                raise ValueError("event-time and ingestion-time fields are not interchangeable")
+            mismatches = not _types_compatible(source_type, self.canonical_type)
+            mismatches = mismatches or self.source_unit != self.canonical_unit
+            mismatches = mismatches or self.source_currency != self.canonical_currency
+            mismatches = mismatches or self.source_timezone != self.canonical_timezone
+            mismatches = mismatches or source_null != canonical_null
+            mismatches = mismatches or source_grain != canonical_grain
+            if mismatches and not _has_explicit_transformation(self.transformation_version):
+                raise ValueError(
+                    "type, unit, currency, timezone, null semantics, or grain mismatch "
+                    "requires an explicit versioned transformation"
+                )
         return self
 
 
 class CanonicalRelationship(BaseModel):
-    """Declare canonical key relationships and their expected cardinality."""
+    """Declare canonical key relationships, cardinality, and integrity expectations."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -85,21 +222,34 @@ class CanonicalRelationship(BaseModel):
     right_entity: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
     right_key: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,127}$")
     cardinality: MappingCardinality
+    referential_integrity: ReferentialIntegrityExpectation = ReferentialIntegrityExpectation.UNKNOWN
+    effective_from: datetime | None = None
+    effective_to: datetime | None = None
 
     @model_validator(mode="after")
-    def distinct_endpoints(self) -> CanonicalRelationship:
+    def distinct_endpoints_and_valid_period(self) -> CanonicalRelationship:
         if (self.left_entity, self.left_key) == (self.right_entity, self.right_key):
             raise ValueError("relationship endpoints must be distinct")
+        for value in (self.effective_from, self.effective_to):
+            if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+                raise ValueError("relationship effective timestamps must be timezone-aware")
+        if (
+            self.effective_from is not None
+            and self.effective_to is not None
+            and self.effective_from >= self.effective_to
+        ):
+            raise ValueError("relationship effective_from must precede effective_to")
         return self
 
 
 class CanonicalMappingDocument(BaseModel):
-    """Immutable mapping release tied to one dataset and one schema snapshot."""
+    """Immutable mapping release tied to one source system, dataset, and schema snapshot."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     mapping_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
     version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    source_system_id: str = Field(min_length=1, max_length=200)
     dataset_id: str = Field(min_length=1, max_length=256)
     dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -109,12 +259,26 @@ class CanonicalMappingDocument(BaseModel):
 
     @model_validator(mode="after")
     def unique_and_consistent_mappings(self) -> CanonicalMappingDocument:
-        entity_sources = [(item.source_relation, item.source_key) for item in self.entities]
-        if len(entity_sources) != len(set(entity_sources)):
-            raise ValueError("source entity keys must have one mapping")
-        attribute_sources = [(item.source_relation, item.source_field) for item in self.attributes]
-        if len(attribute_sources) != len(set(attribute_sources)):
-            raise ValueError("source fields must have one mapping; ambiguous fields stay unresolved")
+        entity_sources: dict[tuple[str, str], list[EntityMapping]] = {}
+        for item in self.entities:
+            key = (item.source_relation.casefold(), item.source_key.casefold())
+            entity_sources.setdefault(key, []).append(item)
+        if any(
+            len(items) > 1 and any(item.status == MappingStatus.APPROVED for item in items)
+            for items in entity_sources.values()
+        ):
+            raise ValueError("ambiguous source entity keys cannot have an approved mapping")
+
+        attribute_sources: dict[tuple[str, str], list[AttributeMapping]] = {}
+        for item in self.attributes:
+            key = (item.source_relation.casefold(), item.source_field.casefold())
+            attribute_sources.setdefault(key, []).append(item)
+        if any(
+            len(items) > 1 and any(item.status == MappingStatus.APPROVED for item in items)
+            for items in attribute_sources.values()
+        ):
+            raise ValueError("ambiguous source fields cannot have an approved mapping")
+
         relationship_ids = [item.relationship_id for item in self.relationships]
         if len(relationship_ids) != len(set(relationship_ids)):
             raise ValueError("relationship identifiers must be unique")
@@ -129,51 +293,69 @@ class CanonicalMappingDocument(BaseModel):
         return hashlib.sha256(canonical).hexdigest()
 
     def validate_against(self, snapshot: SchemaSnapshot, *, dataset_fingerprint: str) -> None:
-        """Reject replay against any other dataset or schema and validate every endpoint."""
+        """Reject stale replay and validate every approved source and relationship endpoint."""
         if dataset_fingerprint != self.dataset_fingerprint:
             raise ValueError("canonical mapping dataset fingerprint is stale")
         if snapshot.fingerprint != self.schema_fingerprint:
             raise ValueError("canonical mapping schema fingerprint is stale")
 
-        relations = {
-            f"{table.table.schema}.{table.table.name}": {column.name for column in table.columns}
-            for table in snapshot.tables
-        }
+        approved_entity_keys: dict[tuple[str, str], list[tuple[EntityMapping, ColumnInfo]]] = {}
         for item in self.entities:
-            columns = relations.get(item.source_relation)
-            if columns is None or item.source_key not in columns:
-                raise ValueError("canonical entity mapping references an unknown source key")
+            source_column = _find_column(snapshot, item.source_relation, item.source_key)
+            if source_column is None:
+                raise ValueError("canonical entity mapping references an unknown or ambiguous source key")
+            if _type_family(item.source_key_type) != _type_family(source_column.data_type):
+                raise ValueError("canonical entity source key type drifted")
+            if item.status == MappingStatus.APPROVED:
+                if source_column.nullable:
+                    raise ValueError("approved canonical entity keys must be non-nullable")
+                approved_entity_keys.setdefault(
+                    (item.canonical_entity, item.canonical_key), []
+                ).append((item, source_column))
+
         for item in self.attributes:
-            columns = relations.get(item.source_relation)
-            if columns is None or item.source_field not in columns:
-                raise ValueError("canonical attribute mapping references an unknown source field")
-            entity_keys = {
-                (entity.canonical_entity, entity.canonical_key)
-                for entity in self.entities
-                if entity.status is MappingStatus.APPROVED
-            }
-            if item.status is MappingStatus.APPROVED and (
-                item.canonical_entity not in {entity for entity, _ in entity_keys}
-            ):
+            source_column = _find_column(snapshot, item.source_relation, item.source_field)
+            if source_column is None:
+                raise ValueError("canonical attribute mapping references an unknown or ambiguous source field")
+            if _type_family(item.source_type) != _type_family(source_column.data_type):
+                raise ValueError("canonical attribute source type drifted")
+            if item.status != MappingStatus.APPROVED:
+                continue
+            entity_keys = [
+                key for key in approved_entity_keys if key[0] == item.canonical_entity
+            ]
+            if not entity_keys:
                 raise ValueError("approved attribute mapping has no approved canonical entity key")
-        entity_keys = {
-            (item.canonical_entity, item.canonical_key)
-            for item in self.entities
-            if item.status is MappingStatus.APPROVED
-        }
+            if _type_family(item.source_type) == CanonicalDataType.UNKNOWN:
+                raise ValueError("approved attribute mapping requires a recognized source type")
+
         for relationship in self.relationships:
-            if (relationship.left_entity, relationship.left_key) not in entity_keys:
+            left = approved_entity_keys.get((relationship.left_entity, relationship.left_key), [])
+            right = approved_entity_keys.get((relationship.right_entity, relationship.right_key), [])
+            if not left:
                 raise ValueError("relationship references an unknown left canonical key")
-            if (relationship.right_entity, relationship.right_key) not in entity_keys:
+            if not right:
                 raise ValueError("relationship references an unknown right canonical key")
+            for left_mapping, left_column in left:
+                for right_mapping, right_column in right:
+                    left_type = _type_family(left_mapping.source_key_type)
+                    right_type = _type_family(right_mapping.source_key_type)
+                    if not _types_compatible(left_type, right_type) and not _types_compatible(right_type, left_type):
+                        raise ValueError("relationship source key types are incompatible")
+                    if (
+                        relationship.referential_integrity == ReferentialIntegrityExpectation.REQUIRED
+                        and (left_column.nullable or right_column.nullable)
+                    ):
+                        raise ValueError("required referential relationship uses nullable source keys")
 
     def resolve_attribute(self, source_relation: str, source_field: str) -> AttributeMapping | None:
-        """Return only an explicitly approved mapping; unresolved fields abstain."""
+        """Return only one explicitly approved mapping; ambiguous fields abstain."""
         matches = [
             item for item in self.attributes
-            if item.source_relation == source_relation and item.source_field == source_field
+            if item.source_relation.casefold() == source_relation.casefold()
+            and item.source_field.casefold() == source_field.casefold()
         ]
-        if len(matches) != 1 or matches[0].status is not MappingStatus.APPROVED:
+        if len(matches) != 1 or matches[0].status != MappingStatus.APPROVED:
             return None
         return matches[0]
 
@@ -189,12 +371,43 @@ class CanonicalMappingDocument(BaseModel):
             raise ValueError("dependent metric uses an unresolved canonical field mapping")
         return tuple(item for item in resolved if item is not None)
 
+    def normalize_timestamp(
+        self, source_relation: str, source_field: str, value: datetime, *,
+        snapshot: SchemaSnapshot, dataset_fingerprint: str,
+    ) -> datetime:
+        """Normalize an approved timestamp only after exact dataset/schema validation."""
+        self.validate_against(snapshot, dataset_fingerprint=dataset_fingerprint)
+        mapping = self.resolve_attribute(source_relation, source_field)
+        if mapping is None:
+            raise ValueError("timestamp mapping is unresolved or ambiguous")
+        if mapping.source_time_role == TimeRole.NONE:
+            raise ValueError("canonical target is not a declared time attribute")
+        if mapping.source_time_role != mapping.canonical_time_role:
+            raise ValueError("event-time and ingestion-time fields are not interchangeable")
+        if mapping.source_timezone is None or mapping.canonical_timezone is None:
+            raise ValueError("timestamp normalization requires source and canonical timezones")
+        if (
+            mapping.source_timezone != mapping.canonical_timezone
+            and not _has_explicit_transformation(mapping.transformation_version)
+        ):
+            raise ValueError("timezone conversion requires an explicit versioned transformation")
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("timestamp value must be timezone-aware")
+        source_zone = ZoneInfo(mapping.source_timezone)
+        canonical_zone = ZoneInfo(mapping.canonical_timezone)
+        if value.utcoffset() != value.astimezone(source_zone).utcoffset():
+            raise ValueError("timestamp offset does not match the declared source timezone")
+        return value.astimezone(canonical_zone)
+
 
 __all__ = [
     "AttributeMapping",
+    "CanonicalDataType",
     "CanonicalMappingDocument",
     "CanonicalRelationship",
     "EntityMapping",
     "MappingCardinality",
     "MappingStatus",
+    "ReferentialIntegrityExpectation",
+    "TimeRole",
 ]
