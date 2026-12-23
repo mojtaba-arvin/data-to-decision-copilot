@@ -93,7 +93,7 @@ def mapping_document(
                 canonical_type="string",
                 null_semantics="unknown",
                 grain="one row per customer",
-                transformation_version="identity-v1",
+                transformation_version="varchar-to-string-v1",
                 confidence=1.0,
                 status=attribute_status,
             ),
