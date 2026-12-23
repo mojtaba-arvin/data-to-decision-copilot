@@ -39,8 +39,6 @@ from d2d.core.semantic_planning import (
 from d2d.core.sql_executor import DuckDBQueryExecutor
 
 
-
-
 def _canonical_semantic_model(
     snapshot,
     *,
