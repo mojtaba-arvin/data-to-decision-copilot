@@ -121,6 +121,25 @@ def test_trace_binds_metric_result_reference_and_typed_query_plan_digest(tmp_pat
     assert trace.claims[0].metric_version == "1.2.0"
     assert trace.claims[0].metric_result_sha256 == "c" * 64
     assert verify_decision_trace(trace, evidence_store=store).valid
+    changed_binding = trace.evidence[0].model_copy(update={"query_plan_sha256": "d" * 64})
+    changed_claim = trace.claims[0].model_copy(update={"metric_result_sha256": "e" * 64})
+    changed = trace.model_copy(update={
+        "evidence": (changed_binding,),
+        "claims": (changed_claim,),
+    })
+    assert verify_decision_trace(changed, evidence_store=store).error == "decision trace digest mismatch"
+
+
+def test_legacy_trace_serialization_omits_absent_metric_and_query_plan_refs(tmp_path: Path):
+    store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    _, trace = build_trace(store)
+    payload = trace.model_dump(mode="json")
+    assert "query_plan_sha256" not in payload["evidence"][0]
+    assert "metric_id" not in payload["claims"][0]
+    assert "metric_version" not in payload["claims"][0]
+    assert "metric_result_sha256" not in payload["claims"][0]
+    reloaded = DecisionTrace.model_validate(payload)
+    assert verify_decision_trace(reloaded, evidence_store=store).valid
 
 
 def test_metric_claim_reference_requires_all_fields():
