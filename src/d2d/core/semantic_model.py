@@ -356,6 +356,11 @@ class SemanticModel(BaseModel):
             identifiers = [getattr(item, attr) for item in values]
             if len(identifiers) != len(set(identifiers)):
                 raise ValueError(f"{label} identifiers must be unique")
+        all_mapping_ids = [
+            item.mapping_id for item in (*self.entity_mappings, *self.attribute_mappings)
+        ]
+        if len(all_mapping_ids) != len(set(all_mapping_ids)):
+            raise ValueError("mapping identifiers must be unique across entity and attribute mappings")
         if self.entity_mappings or self.attribute_mappings:
             if not self.source_system_id:
                 raise ValueError("source mappings require a stable source_system_id")
@@ -597,9 +602,11 @@ class SemanticModel(BaseModel):
         return matches[0]
 
     def normalize_timestamp(
-        self, source_relation: str, source_field: str, value: datetime,
+        self, source_relation: str, source_field: str, value: datetime, *,
+        snapshot: SchemaSnapshot, dataset_fingerprint: str,
     ) -> datetime:
-        """Convert an approved event/ingestion timestamp to its canonical IANA timezone."""
+        """Convert a timestamp only after validating the exact dataset/schema mapping."""
+        self.validate_against(snapshot, dataset_fingerprint=dataset_fingerprint)
         mapping = self.resolve_attribute(source_relation, source_field)
         if mapping is None:
             raise ValueError("timestamp mapping is unresolved or ambiguous")
