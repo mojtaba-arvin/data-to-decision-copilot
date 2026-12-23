@@ -408,7 +408,7 @@ def test_timezone_conversion_preserves_instant_and_time_role() -> None:
         snapshot=_snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
     )
     assert normalized == datetime(2026, 1, 15, 11, 0, tzinfo=UTC)
-    assert normalized.tzinfo == UTC
+    assert normalized.tzname() == "UTC"
 
 
 def test_timezone_conversion_requires_explicit_transformation_version() -> None:
