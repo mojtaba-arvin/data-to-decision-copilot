@@ -608,3 +608,34 @@ def test_invalid_evidence_content_digest_abstains(digest_field: str) -> None:
     assert assessment.status is QualityStatus.UNKNOWN
     assert assessment.complete is False
     assert assessment.findings[0].code == "EVIDENCE_HASH_INVALID"
+
+
+def test_mismatched_evidence_snapshot_returns_unknown_instead_of_raising_or_passing():
+    evidence = _evidence("erp", "orders-mismatched-schema", ("order_id",), ((1,),))
+    mismatched = evidence.model_copy(update={"schema_fingerprint": "c" * 64})
+    source = _source(
+        "erp",
+        (QualityRelationData(relation="orders", evidence=mismatched),),
+    )
+    rules = QualityRuleSet(
+        rule_set_id="orders-quality",
+        version="1.0.0",
+        rules=(
+            RequiredValuesRule(
+                rule_id="orders.required",
+                version="1.0.0",
+                description="Order ID is required.",
+                source_id="erp",
+                relation="orders",
+                columns=("order_id",),
+            ),
+        ),
+    )
+
+    assessment = evaluate_quality(
+        rules, (source,), evaluated_at=datetime(2026, 1, 1, tzinfo=UTC)
+    )
+
+    assert assessment.findings[0].code == "EVIDENCE_SNAPSHOT_MISMATCH"
+    assert assessment.findings[0].status is QualityStatus.UNKNOWN
+    assert assessment.complete is False
