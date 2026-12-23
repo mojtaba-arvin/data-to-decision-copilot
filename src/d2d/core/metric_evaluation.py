@@ -697,6 +697,14 @@ def evaluate_metric(
         attribute_indexes[attribute_id] = index
         attribute_mappings[attribute_id] = mapping
 
+    used_mapping_ids = {entity_mapping.mapping_id} | {
+        mapping.mapping_id for mapping in attribute_mappings.values()
+    }
+    if required_mapping_ids != used_mapping_ids:
+        raise MetricEvaluationError(
+            "metric must declare exactly its entity and referenced attribute mappings"
+        )
+
     field_lineage = tuple(
         MetricFieldLineage(
             canonical_attribute_id=attribute_id,
