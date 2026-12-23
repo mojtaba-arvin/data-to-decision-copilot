@@ -326,7 +326,7 @@ def _metric_fixture(
     columns = ("order_id", "quantity", "unit_price", "status", "region", "occurred_at")
     sql = "SELECT bounded_order_evidence"
     output_bytes = len(json.dumps(rows, default=str, sort_keys=True).encode("utf-8"))
-    result_payload = {
+    result_payload: dict[str, object] = {
         "columns": columns,
         "rows": rows,
         "captured_rows": len(rows),
@@ -539,6 +539,7 @@ def test_metric_lineage_traces_fields_transformations_and_hmac_record_refs():
     transformed_evidence = evidence.model_copy(
         update={"semantic_fingerprint": transformed_model.fingerprint}
     )
+    assert transformed_evidence.result_sha256 is not None
     transformed_quality_source = quality_source.model_copy(update={
         "semantic_fingerprint": transformed_model.fingerprint,
         "relations": (
