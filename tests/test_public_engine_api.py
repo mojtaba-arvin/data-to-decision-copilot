@@ -274,6 +274,29 @@ def test_engine_rejects_mismatched_tenant_forged_and_over_budget_contexts(
         )
         with pytest.raises(AuthorizationError, match="budget"):
             engine.query(QueryRequest("count rows in sales"), context=excessive)
+
+        audit = engine.authorization_audit_journal
+        assert audit is not None
+        records = audit.records()
+        assert any(
+            item.event.decision == "allow"
+            and item.event.subject_id == own_context.subject_id
+            and item.event.reason_code == "capability_granted"
+            for item in records
+        )
+        assert any(
+            item.event.decision == "deny"
+            and item.event.presented_tenant_id == "another-tenant"
+            and item.event.reason_code == "tenant_mismatch"
+            for item in records
+        )
+        assert any(
+            item.event.decision == "deny"
+            and item.event.reason_code == "context_untrusted"
+            and item.event.subject_id is None
+            for item in records
+        )
+        assert audit.verify().valid
     finally:
         engine.close()
 
