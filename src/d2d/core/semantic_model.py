@@ -427,6 +427,8 @@ class MetricAggregate(BaseModel):
             raise ValueError("count_rows does not accept an operand")
         if self.function is not MetricAggregateFunction.COUNT_ROWS and self.operand is None:
             raise ValueError("aggregate function requires an operand")
+        if self.operand is not None and _metric_expression_contains_aggregate(self.operand):
+            raise ValueError("aggregate expressions cannot be nested")
         return self
 
 
