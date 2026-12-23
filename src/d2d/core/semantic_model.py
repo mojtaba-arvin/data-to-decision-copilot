@@ -356,11 +356,6 @@ class SemanticModel(BaseModel):
             identifiers = [getattr(item, attr) for item in values]
             if len(identifiers) != len(set(identifiers)):
                 raise ValueError(f"{label} identifiers must be unique")
-        all_mapping_ids = [
-            item.mapping_id for item in (*self.entity_mappings, *self.attribute_mappings)
-        ]
-        if len(all_mapping_ids) != len(set(all_mapping_ids)):
-            raise ValueError("mapping identifiers must be unique across entity and attribute mappings")
         if self.entity_mappings or self.attribute_mappings:
             if not self.source_system_id:
                 raise ValueError("source mappings require a stable source_system_id")
