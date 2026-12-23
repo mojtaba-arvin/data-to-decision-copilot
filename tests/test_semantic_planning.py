@@ -6,6 +6,12 @@ import duckdb
 import pytest
 
 from d2d.connectors.duckdb import DuckDBConnector
+from d2d.core.canonical_mapping import (
+    AttributeMapping,
+    CanonicalMappingDocument,
+    EntityMapping,
+    MappingStatus,
+)
 from d2d.core.contracts import Confidence, Decision, DecisionClaim
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
@@ -67,6 +73,92 @@ def database(tmp_path: Path) -> Path:
     connection.execute("INSERT INTO orders VALUES (1, 'north', 10), (2, 'south', 20)")
     connection.close()
     return path
+
+
+def canonical_mapping(
+    snapshot: object,
+    *,
+    amount_status: MappingStatus = MappingStatus.APPROVED,
+    region_status: MappingStatus = MappingStatus.APPROVED,
+) -> CanonicalMappingDocument:
+    schema_fingerprint = snapshot.fingerprint
+    return CanonicalMappingDocument(
+        mapping_id="orders-v1",
+        version="1.0.0",
+        dataset_id="orders-snapshot",
+        dataset_fingerprint="c" * 64,
+        schema_fingerprint=schema_fingerprint,
+        entities=(
+            EntityMapping(
+                source_relation="main.orders",
+                source_key="id",
+                canonical_entity="order",
+                canonical_key="id",
+                status=MappingStatus.APPROVED,
+            ),
+        ),
+        attributes=(
+            AttributeMapping(
+                source_relation="main.orders",
+                source_field="amount",
+                canonical_entity="order",
+                canonical_attribute="amount",
+                source_type="DECIMAL(10,2)",
+                canonical_type="decimal",
+                null_semantics="unknown",
+                grain="one row per order",
+                transformation_version="decimal-cast-v1",
+                confidence=1.0,
+                status=amount_status,
+            ),
+            AttributeMapping(
+                source_relation="main.orders",
+                source_field="region",
+                canonical_entity="order",
+                canonical_attribute="region",
+                source_type="VARCHAR",
+                canonical_type="string",
+                null_semantics="unknown",
+                grain="one row per order",
+                transformation_version="varchar-cast-v1",
+                confidence=1.0,
+                status=region_status,
+            ),
+        ),
+    )
+
+
+def test_canonical_mapping_blocks_unresolved_metric_and_dimension_fields(
+    database: Path,
+) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    approved = canonical_mapping(snapshot)
+    planner = RuleBasedSemanticPlanner(
+        canonical_mapping=approved, dataset_fingerprint="c" * 64
+    )
+    assert planner.plan("sum amount by region in orders", snapshot).aggregates[0].column == "amount"
+
+    unresolved = canonical_mapping(snapshot, amount_status=MappingStatus.UNRESOLVED)
+    guarded = RuleBasedSemanticPlanner(
+        canonical_mapping=unresolved, dataset_fingerprint="c" * 64
+    )
+    with pytest.raises(SemanticPlanningError, match="unresolved canonical field"):
+        guarded.plan("sum amount in orders", snapshot)
+
+
+def test_canonical_mapping_requires_exact_dataset_fingerprint(database: Path) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    mapping = canonical_mapping(snapshot)
+    with pytest.raises(SemanticPlanningError, match="exact dataset fingerprint"):
+        RuleBasedSemanticPlanner(canonical_mapping=mapping).plan(
+            "sum amount in orders", snapshot
+        )
+    with pytest.raises(SemanticPlanningError, match="dataset fingerprint"):
+        RuleBasedSemanticPlanner(
+            canonical_mapping=mapping, dataset_fingerprint="d" * 64
+        ).plan("sum amount in orders", snapshot)
 
 
 def test_rule_planner_resolves_count_aggregate_and_projection(database: Path) -> None:
