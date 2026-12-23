@@ -350,6 +350,15 @@ class CanonicalMappingDocument(BaseModel):
                 continue
             if item.source_time_role != item.canonical_time_role:
                 raise ValueError("event-time and ingestion-time fields are not interchangeable")
+            if item.source_time_role != TimeRole.NONE and (
+                item.source_timezone is None or item.canonical_timezone is None
+            ):
+                raise ValueError("approved time-role mappings require source and canonical timezones")
+            if item.source_time_role != TimeRole.NONE and (
+                _type_family(source_column.data_type) != CanonicalDataType.TIMESTAMP
+                or item.canonical_type != CanonicalDataType.TIMESTAMP
+            ):
+                raise ValueError("approved time-role mappings require timestamp source and canonical types")
             source_null = item.source_null_semantics or item.null_semantics
             canonical_null = item.canonical_null_semantics or item.null_semantics
             source_grain = item.source_grain or item.grain
