@@ -229,6 +229,11 @@ class RuleBasedSemanticPlanner:
                 f"{mapping.canonical_entity_id}.{mapping.canonical_attribute_id}, not requested "
                 f"{entity.entity_id}.{attribute.attribute_id}"
             )
+        if self.semantic_model.resolve_entity_mapping(relation, entity.entity_id) is None:
+            raise SemanticPlanningError(
+                f"{purpose} source relation has no unique approved entity mapping: "
+                f"{relation} -> {entity.entity_id}"
+            )
 
     def _require_canonical_metric(
         self, snapshot: SchemaSnapshot, table: TableSchema, metric_term: str, physical_column: str,
@@ -257,6 +262,18 @@ class RuleBasedSemanticPlanner:
         if mapping.mapping_id not in metric.required_mapping_ids:
             raise SemanticPlanningError(
                 f"selected source field is not a declared dependency of metric: {metric.metric_id}"
+            )
+        entity_mapping = self.semantic_model.resolve_entity_mapping(
+            relation, mapping.canonical_entity_id,
+        )
+        if entity_mapping is None:
+            raise SemanticPlanningError(
+                f"metric source relation has no unique approved entity mapping: "
+                f"{relation} -> {mapping.canonical_entity_id}"
+            )
+        if entity_mapping.mapping_id not in metric.required_mapping_ids:
+            raise SemanticPlanningError(
+                f"metric must declare its source entity mapping dependency: {metric.metric_id}"
             )
 
     def _column(self, table: TableSchema, requested: str) -> str:
