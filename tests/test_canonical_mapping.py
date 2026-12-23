@@ -187,7 +187,40 @@ def test_approved_attributes_require_approved_entity_mapping() -> None:
         invalid.validate_against(schema_snapshot(), dataset_fingerprint="b" * 64)
 
 
-def test_currency_and_confidence_are_validated() -> None:
+def test_unit_and_currency_mismatches_require_explicit_transformations() -> None:
+    with pytest.raises(ValidationError, match="currency mismatch"):
+        AttributeMapping(
+            source_relation="main.orders",
+            source_field="amount",
+            canonical_entity="order",
+            canonical_attribute="amount",
+            source_type="DECIMAL",
+            canonical_type="DECIMAL",
+            source_currency="USD",
+            canonical_currency="EUR",
+            null_semantics="unknown",
+            grain="one row per order",
+            transformation_version="identity-v1",
+            confidence=1.0,
+        )
+    with pytest.raises(ValidationError, match="unit mismatch"):
+        AttributeMapping(
+            source_relation="main.orders",
+            source_field="weight",
+            canonical_entity="order",
+            canonical_attribute="weight",
+            source_type="DECIMAL",
+            canonical_type="DECIMAL",
+            source_unit="kg",
+            canonical_unit="lb",
+            null_semantics="unknown",
+            grain="one row per order",
+            transformation_version="identity-v1",
+            confidence=1.0,
+        )
+
+
+def test_mapping_confidence_is_bounded() -> None:
     with pytest.raises(ValidationError):
         AttributeMapping(
             source_relation="main.orders",
@@ -195,8 +228,7 @@ def test_currency_and_confidence_are_validated() -> None:
             canonical_entity="order",
             canonical_attribute="amount",
             source_type="DECIMAL",
-            canonical_type="decimal",
-            currency="usd",
+            canonical_type="DECIMAL",
             null_semantics="unknown",
             grain="one row per order",
             transformation_version="identity-v1",
