@@ -74,6 +74,7 @@ def create_decision_trace(
                 evidence_id=evidence_id,
                 query_sha256=item.query_sha256,
                 result_sha256=item.result_sha256,
+                query_plan_sha256=item.query_plan_sha256,
                 source_id=item.source_id,
                 schema_fingerprint=item.schema_fingerprint,
                 data_version=item.data_version,
@@ -120,6 +121,7 @@ def verify_decision_trace(
         actual = (
             item.query_sha256,
             item.result_sha256,
+            item.query_plan_sha256,
             item.source_id,
             item.schema_fingerprint,
             item.data_version,
@@ -127,6 +129,7 @@ def verify_decision_trace(
         expected = (
             binding.query_sha256,
             binding.result_sha256,
+            binding.query_plan_sha256,
             binding.source_id,
             binding.schema_fingerprint,
             binding.data_version,
