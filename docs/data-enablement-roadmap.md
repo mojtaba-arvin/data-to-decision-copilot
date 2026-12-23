@@ -2,6 +2,15 @@
 
 **Decision:** Start with Level 1 local governed intake, not a hosted or multi-user Data Workspace.
 
+## Current status — 2026-12-23
+
+- The Level 1 architecture record (#326) and local CSV/Parquet importer (#324) are complete. The CLI and official Docker image support private-by-default, explicit local ingest with staged validation, provenance, no-overwrite publication, and read-only query verification (PRs #329–#331).
+- The semantic model and evidence boundary in #250 is complete. A technically importable catalog remains distinct from semantically qualified business meaning.
+- Host-owned identity and single-process tenant partitioning are complete in #252/#236. Browser session/MCP identity issues #237/#238 were closed as host-boundary decisions; they do not imply that the Engine core is an identity provider.
+- The opt-in PostgreSQL profile now includes commit-time fenced relational writes, PostgreSQL-native paired journal rotation, and PostgreSQL backup/restore with authority-epoch recovery. It remains single-owner against one PostgreSQL primary; the default DuckDB + SQLite tenant runtime remains single-process.
+- #276/#451 remain the separate cross-host/standby/failover qualification gate. Multi-replica/active-active is not supported. No hosted workspace or additional connectors are authorized by this roadmap.
+
+
 ## Architecture decisions
 
 - Reuse `FileDataSource`, DuckDB catalog materialization, the read-only Engine/query executor, safe atomic publication pattern, evidence/trace journals, and Docker volume model.
@@ -15,10 +24,10 @@
 
 ## Ordered roadmap
 
-1. **Architecture record:** this document and [Issue #326](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/326) record the Level 1 decision.
-2. **Local governed intake:** implement [Issue #324](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/324), reusing the current parser and providing CLI plus no-Git Docker import.
-3. **Semantic/evidence boundary:** verify catalog provenance, bounded read-only querying, and evidence linkage to exact catalog/schema/resource identities; abstain on ambiguous business meaning.
-4. **Security and deployment maturity:** continue [#236](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/236), [#237](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/237), [#238](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/238), and [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276) as separate identity, tenancy, and distributed-runtime gates.
+1. **Architecture record — complete:** [Issue #326](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/326) ratified the Level 1 decision.
+2. **Local governed intake — complete:** [Issue #324](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/324) delivered the CLI and no-Git Docker import path, exact snapshot hashes, private provenance sidecar, no-overwrite publication, and read-only query verification (PRs #329–#331).
+3. **Semantic/evidence boundary — complete for the accepted model:** [Issue #250](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/250) delivered versioned semantic metadata, fingerprints, ambiguity/abstention behavior, and golden coverage. Imported catalogs still require domain-specific qualification.
+4. **Security and deployment maturity:** [#236](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/236) tenant partitioning and [#252](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/252) host-owned identity contracts are complete. [#237](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/237) and [#238](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/238) were closed as host-responsibility boundaries. [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276)/[#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451) remain the external distributed-runtime qualification gate.
 5. **Future expansion:** evaluate additional connectors or a Level 2 workspace only through a separate ADR and explicit demand.
 
 ## Acceptance boundary
