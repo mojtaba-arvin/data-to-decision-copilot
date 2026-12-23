@@ -445,6 +445,15 @@ class QueryPlanningRuntime:
             or max_execution_seconds <= 0
         ):
             raise ValueError("max_execution_seconds must be finite and positive")
+        query_plan_sha256 = hashlib.sha256(
+            json.dumps(
+                plan.model_dump(mode="json"),
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
         query = compile_query_plan(
             plan, snapshot=snapshot, source_id=self._source_id,
             semantic_model=self._semantic_model,
@@ -490,6 +499,7 @@ class QueryPlanningRuntime:
             source_id=query.source_id,
             schema_fingerprint=query.schema_fingerprint,
             semantic_fingerprint=query.semantic_fingerprint,
+            query_plan_sha256=query_plan_sha256,
             execution_ms=execution_ms,
             clock=self._clock,
         )
