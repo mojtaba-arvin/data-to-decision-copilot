@@ -140,6 +140,15 @@ class MetricResultRow(BaseModel):
     value: Decimal | None
     source_record_ref_hmacs: tuple[str, ...] = ()
 
+    @model_validator(mode="after")
+    def validate_source_record_refs(self) -> "MetricResultRow":
+        if any(
+            re.fullmatch(r"hmac-sha256:[0-9a-f]{64}", item) is None
+            for item in self.source_record_ref_hmacs
+        ):
+            raise ValueError("metric result source references must be opaque HMAC-SHA256 values")
+        return self
+
 
 class MetricResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -165,6 +174,7 @@ class MetricResult(BaseModel):
     entity_lineage: MetricEntityLineage
     field_lineage: tuple[MetricFieldLineage, ...]
     source_record_refs_permitted: bool
+    source_record_ref_count: int = Field(ge=0)
     lineage_complete: bool
     missing_lineage: tuple[str, ...]
     verification_state: Literal["complete", "partial"]
@@ -180,6 +190,23 @@ class MetricResult(BaseModel):
 
     @model_validator(mode="after")
     def validate_lineage_state(self) -> "MetricResult":
+        if len(self.missing_lineage) != len(set(self.missing_lineage)):
+            raise ValueError("missing lineage entries must be unique")
+        if self.query_plan_sha256 is None and "query_plan_sha256" not in self.missing_lineage:
+            raise ValueError("missing query-plan digest must be explicit")
+        if self.query_plan_sha256 is not None and "query_plan_sha256" in self.missing_lineage:
+            raise ValueError("present query-plan digest cannot be marked missing")
+        if self.source_record_refs_permitted:
+            if self.source_record_ref_count != self.captured_rows and "source_record_ref_hmacs" not in self.missing_lineage:
+                raise ValueError("incomplete permitted source references must be explicit")
+        elif self.source_record_ref_count or any(row.source_record_ref_hmacs for row in self.rows):
+            raise ValueError("source record references cannot be emitted when policy forbids them")
+        has_unverified_transform = any(
+            item.transformation_reference_status == "caller_reference_unverified"
+            for item in self.field_lineage
+        ) or self.entity_lineage.transformation_reference_status == "caller_reference_unverified"
+        if has_unverified_transform and "external_transformation_execution_verification" not in self.missing_lineage:
+            raise ValueError("unverified transformation execution must be explicit")
         complete = not self.missing_lineage
         if self.lineage_complete != complete:
             raise ValueError("metric lineage completeness must match its missing-lineage list")
@@ -790,6 +817,7 @@ def evaluate_metric(
         "entity_lineage": entity_lineage.model_dump(mode="json"),
         "field_lineage": [item.model_dump(mode="json") for item in field_lineage],
         "source_record_refs_permitted": source.source_record_refs_permitted,
+        "source_record_ref_count": len(source.source_record_ref_hmacs),
         "evaluated_at": normalized_time.isoformat(),
         "grain": definition.grain,
         "dimensions": definition.dimensions,
@@ -837,6 +865,7 @@ def evaluate_metric(
         entity_lineage=entity_lineage,
         field_lineage=field_lineage,
         source_record_refs_permitted=source.source_record_refs_permitted,
+        source_record_ref_count=len(source.source_record_ref_hmacs),
         lineage_complete=not missing_lineage,
         missing_lineage=tuple(missing_lineage),
         verification_state="complete" if not missing_lineage else "partial",
