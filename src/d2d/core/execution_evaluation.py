@@ -9,18 +9,16 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from d2d.connectors.base import DataSource
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.query_contracts import QueryPlan
 from d2d.core.query_planning import (
     QueryInputError,
-    QueryPlannerIdentity,
     QueryPlanningError,
     QueryPlanningResult,
     QueryPlanningRuntime,
 )
-from d2d.protocols import QueryPlanner
+from d2d.protocols import DataSource, QueryPlanner
 
 
 class ExecutionEvaluationCase(BaseModel):
@@ -54,10 +52,12 @@ class ExecutionEvaluationCase(BaseModel):
             raise ValueError("abstention cases cannot declare an expected plan")
         if not self.expected_abstention and self.expected_plan is None:
             raise ValueError("execution cases require an expected plan")
+        if self.expected_abstention and self.expected_response_language is not None:
+            raise ValueError("abstention cases cannot declare a response language")
         if self.language == "unsupported":
-            if not self.expected_abstention or self.expected_response_language is not None:
-                raise ValueError("unsupported-language cases must abstain without a response")
-        elif self.expected_response_language != self.language and not self.expected_abstention:
+            if not self.expected_abstention:
+                raise ValueError("unsupported-language cases must abstain")
+        elif not self.expected_abstention and self.expected_response_language != self.language:
             raise ValueError("supported execution cases must preserve the requested response language")
         if len(set(self.required_evidence_fields)) != len(self.required_evidence_fields):
             raise ValueError("required evidence fields must be unique")
@@ -199,11 +199,17 @@ async def evaluate_execution_cases(
         seen_case_ids.add(case.case_id)
         before = evidence_store.verify()
         before_count = before.records_checked
+        language_expected = (
+            response_renderer is not None
+            and case.expected_response_language is not None
+        )
+        if language_expected:
+            response_language_cases += 1
 
         try:
             snapshot = data_source.snapshot()
             actual_plan = planner.plan(case.question, snapshot)
-        except (QueryPlanningError, QueryInputError) as exc:
+        except ValueError as exc:
             after = evidence_store.verify()
             no_evidence_written = after.records_checked == before_count
             abstained = True
@@ -223,7 +229,7 @@ async def evaluate_execution_cases(
                     plan_match=None,
                     evidence_complete=None,
                     evidence_verified=after.valid and no_evidence_written,
-                    response_language_match=None,
+                    response_language_match=False if language_expected else None,
                     failure_code=failure_code,
                 )
             )
@@ -260,7 +266,7 @@ async def evaluate_execution_cases(
                     plan_match=False,
                     evidence_complete=None,
                     evidence_verified=None,
-                    response_language_match=None,
+                    response_language_match=False if language_expected else None,
                     failure_code="incorrect_plan",
                 )
             )
@@ -278,7 +284,7 @@ async def evaluate_execution_cases(
                     plan_match=True,
                     evidence_complete=False,
                     evidence_verified=False,
-                    response_language_match=None,
+                    response_language_match=False if language_expected else None,
                     failure_code=type(exc).__name__,
                 )
             )
@@ -293,8 +299,7 @@ async def evaluate_execution_cases(
         verified_evidence += int(verified)
 
         language_match: bool | None = None
-        if response_renderer is not None and case.expected_response_language is not None:
-            response_language_cases += 1
+        if language_expected:
             response = response_renderer(case, outcome)
             language_match = (
                 detect_response_language(response) == case.expected_response_language
