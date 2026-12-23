@@ -149,6 +149,8 @@ def test_query_plan_runtime_executes_and_persists_real_evidence(
             assert saved.rows == (("north", "30.00"), ("south", "30.00"))
             assert saved.sql == outcome.query.sql
             assert saved.schema_fingerprint == snapshot.fingerprint
+            assert saved.query_plan_sha256 is not None
+            assert len(saved.query_plan_sha256) == 64
             assert store.verify().valid
             assert outcome.planner_reference.startswith("deterministic-query-plan@1#sha256:")
             assert len(outcome.prompt_sha256) == 64
