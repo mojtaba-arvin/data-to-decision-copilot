@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from d2d.connectors.base import SchemaSnapshot
+from d2d.connectors.base import ColumnInfo, SchemaSnapshot
 
 
 class RelationshipCardinality(StrEnum):
@@ -192,6 +192,8 @@ class SemanticEntityMapping(BaseModel):
 
     @model_validator(mode="after")
     def validate_approval_and_transformation(self) -> SemanticEntityMapping:
+        if (self.canonical_entity_id is None) != (self.canonical_key is None):
+            raise ValueError("entity mapping canonical entity and key must be supplied together")
         if (self.transformation is None) != (self.transformation_version is None):
             raise ValueError("entity mapping transformations require both an ID and a version")
         if self.status == MappingStatus.APPROVED:
@@ -237,6 +239,8 @@ class SemanticAttributeMapping(BaseModel):
 
     @model_validator(mode="after")
     def validate_approval_and_transformation(self) -> SemanticAttributeMapping:
+        if (self.canonical_entity_id is None) != (self.canonical_attribute_id is None):
+            raise ValueError("attribute mapping canonical entity and attribute must be supplied together")
         if (self.transformation is None) != (self.transformation_version is None):
             raise ValueError("attribute mapping transformations require both an ID and a version")
         if self.status == MappingStatus.APPROVED:
@@ -309,7 +313,7 @@ def _types_compatible(source: CanonicalDataType, canonical: CanonicalDataType) -
     )
 
 
-def _column(snapshot: SchemaSnapshot, relation: str, name: str):
+def _column(snapshot: SchemaSnapshot, relation: str, name: str) -> ColumnInfo | None:
     matches = [
         column
         for table in snapshot.tables
@@ -418,13 +422,13 @@ class SemanticModel(BaseModel):
                 raise ValueError("semantic model dataset fingerprint is stale")
 
         relations = {
-            f"{table.table.schema}.{table.table.name}": table
+            f"{table.table.schema}.{table.table.name}".casefold(): table
             for table in snapshot.tables
         }
         entities = {entity.entity_id: entity for entity in self.entities}
 
         for mapping in self.entity_mappings:
-            table = relations.get(mapping.source_relation)
+            table = relations.get(mapping.source_relation.casefold())
             if table is None:
                 raise ValueError(f"entity mapping references an unknown relation: {mapping.mapping_id}")
             source_key = _column(snapshot, mapping.source_relation, mapping.source_key)
@@ -527,9 +531,18 @@ class SemanticModel(BaseModel):
                 raise ValueError(f"semantic relationship references an unknown relation or key: {relationship.relationship_id}")
             left_family = _type_family(left.data_type)
             right_family = _type_family(right.data_type)
-            if left_family == CanonicalDataType.UNKNOWN or right_family == CanonicalDataType.UNKNOWN:
+            needs_type_check = (
+                relationship.approved
+                or relationship.referential_integrity != ReferentialIntegrityExpectation.UNKNOWN
+            )
+            if needs_type_check and (
+                left_family == CanonicalDataType.UNKNOWN or right_family == CanonicalDataType.UNKNOWN
+            ):
                 raise ValueError(f"semantic relationship key type is unknown: {relationship.relationship_id}")
-            if not _types_compatible(left_family, right_family) and not _types_compatible(right_family, left_family):
+            if needs_type_check and (
+                not _types_compatible(left_family, right_family)
+                and not _types_compatible(right_family, left_family)
+            ):
                 raise ValueError(f"semantic relationship key types are incompatible: {relationship.relationship_id}")
             if relationship.referential_integrity == ReferentialIntegrityExpectation.REQUIRED:
                 if left.nullable or right.nullable:
