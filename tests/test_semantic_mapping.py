@@ -22,6 +22,7 @@ from d2d.core.semantic_model import (
     SemanticRelationship,
     TimeRole,
 )
+
 SCHEMA_FINGERPRINT = "a" * 64
 DATASET_FINGERPRINT = "b" * 64
 
