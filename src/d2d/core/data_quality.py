@@ -121,6 +121,8 @@ class TemporalGapRule(SourceRule):
         if self.max_gap_seconds < self.expected_interval_seconds:
             raise ValueError("maximum temporal gap must be at least the expected interval")
         _validate_unique_names(self.group_by, "temporal grouping columns")
+        if self.timestamp_column.casefold() in {item.casefold() for item in self.group_by}:
+            raise ValueError("temporal timestamp column must not also be a grouping column")
         return self
 
 
@@ -183,6 +185,10 @@ class ReconciliationRule(QualityRuleBase):
             raise ValueError("reconciliation keys must have equal width")
         _validate_unique_names(self.left_key_columns, "left reconciliation key columns")
         _validate_unique_names(self.right_key_columns, "right reconciliation key columns")
+        if self.left_value_column.casefold() in {item.casefold() for item in self.left_key_columns}:
+            raise ValueError("left reconciliation value column must not be a key column")
+        if self.right_value_column.casefold() in {item.casefold() for item in self.right_key_columns}:
+            raise ValueError("right reconciliation value column must not be a key column")
         return self
 
 
@@ -945,6 +951,13 @@ def evaluate_quality(
     source_ids = [item.source_id for item in sources]
     if len(source_ids) != len(set(source_ids)):
         raise ValueError("quality source IDs must be unique")
+    evidence_ids = [
+        relation.evidence.evidence_id
+        for source in sources
+        for relation in source.relations
+    ]
+    if len(evidence_ids) != len(set(evidence_ids)):
+        raise ValueError("quality evidence IDs must be unique")
     source_map = {item.source_id: item for item in sources}
     findings: list[QualityFinding] = []
     complete = True
