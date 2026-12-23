@@ -9,8 +9,11 @@ from d2d.core.canonical_mapping import (
     CanonicalMappingDocument,
     CanonicalRelationship,
     EntityMapping,
+    CanonicalDataType,
     MappingCardinality,
     MappingStatus,
+    ReferentialIntegrityExpectation,
+    TimeRole,
 )
 
 
@@ -57,6 +60,7 @@ def mapping_document(
     return CanonicalMappingDocument(
         mapping_id="retail-v1",
         version="1.0.0",
+        source_system_id="erp.primary",
         dataset_id="sales-snapshot-2026-12",
         dataset_fingerprint=dataset_fingerprint,
         schema_fingerprint=schema_fingerprint,
@@ -64,22 +68,37 @@ def mapping_document(
             EntityMapping(
                 source_relation="main.customers",
                 source_key="customer_id",
+                source_key_type="BIGINT",
                 canonical_entity="customer",
                 canonical_key="id",
+                canonical_key_type=CanonicalDataType.INTEGER,
+                source_grain="one row per customer",
+                canonical_grain="one row per customer",
+                confidence=0.99,
                 status=MappingStatus.APPROVED,
             ),
             EntityMapping(
                 source_relation="main.orders",
                 source_key="order_id",
+                source_key_type="BIGINT",
                 canonical_entity="order",
                 canonical_key="id",
+                canonical_key_type=CanonicalDataType.INTEGER,
+                source_grain="one row per order",
+                canonical_grain="one row per order",
+                confidence=0.99,
                 status=MappingStatus.APPROVED,
             ),
             EntityMapping(
                 source_relation="main.orders",
                 source_key="customer_id",
+                source_key_type="BIGINT",
                 canonical_entity="order",
                 canonical_key="customer_id",
+                canonical_key_type=CanonicalDataType.INTEGER,
+                source_grain="one row per order",
+                canonical_grain="one row per order",
+                confidence=0.99,
                 status=MappingStatus.APPROVED,
             ),
         ),
@@ -106,6 +125,7 @@ def mapping_document(
                 right_entity="customer",
                 right_key="id",
                 cardinality=MappingCardinality.MANY_TO_ONE,
+                referential_integrity=ReferentialIntegrityExpectation.REQUIRED,
             ),
         ),
     )
@@ -135,12 +155,13 @@ def test_approved_attribute_resolves_and_unresolved_attribute_abstains() -> None
         unresolved.require_resolved_attributes([("main.customers", "name")])
 
 
-def test_duplicate_source_fields_are_rejected_as_ambiguous() -> None:
+def test_duplicate_approved_source_fields_are_rejected_as_ambiguous() -> None:
     item = mapping_document().attributes[0]
-    with pytest.raises(ValidationError, match="source fields must have one mapping"):
+    with pytest.raises(ValidationError, match="ambiguous source fields"):
         CanonicalMappingDocument(
             mapping_id="retail-v1",
             version="1.0.0",
+            source_system_id="erp.primary",
             dataset_id="sales",
             dataset_fingerprint="b" * 64,
             schema_fingerprint="a" * 64,
@@ -202,6 +223,7 @@ def test_unit_and_currency_mismatches_require_explicit_transformations() -> None
             grain="one row per order",
             transformation_version="identity-v1",
             confidence=1.0,
+            status=MappingStatus.APPROVED,
         )
     with pytest.raises(ValidationError, match="unit mismatch"):
         AttributeMapping(
@@ -217,6 +239,7 @@ def test_unit_and_currency_mismatches_require_explicit_transformations() -> None
             grain="one row per order",
             transformation_version="identity-v1",
             confidence=1.0,
+            status=MappingStatus.APPROVED,
         )
 
 
