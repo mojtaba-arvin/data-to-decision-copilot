@@ -259,6 +259,10 @@ class QualityLimits(BaseModel):
     max_rows_per_relation: int = Field(default=100_000, ge=1, le=1_000_000)
     max_unique_keys: int = Field(default=100_000, ge=1, le=1_000_000)
     max_findings: int = Field(default=1_000, ge=1, le=10_000)
+    max_rules: int = Field(default=500, ge=1, le=5_000)
+    max_sources: int = Field(default=32, ge=1, le=256)
+    max_relations_per_source: int = Field(default=100, ge=1, le=1_000)
+    max_columns_per_relation: int = Field(default=500, ge=1, le=2_000)
 
 
 class QualityEvidenceBinding(BaseModel):
@@ -292,6 +296,7 @@ class QualityFinding(BaseModel):
     severity: QualitySeverity
     status: QualityStatus
     code: str
+    evidence_ids: tuple[str, ...] = ()
     source_ids: tuple[str, ...]
     relations: tuple[str, ...]
     columns: tuple[str, ...]
@@ -304,7 +309,9 @@ class QualityAssessment(BaseModel):
 
     rule_set_id: str
     rule_set_version: str
+    rule_set_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evaluated_at: datetime
+    limits: QualityLimits
     sources: tuple[QualitySourceBinding, ...]
     findings: tuple[QualityFinding, ...]
     status: QualityStatus
@@ -474,7 +481,9 @@ def _relation_context(
             unknown=True,
         )
     evidence = relation.evidence
-    if evidence.status is not EvidenceStatus.EXECUTED:
+    if len(evidence.columns) > limits.max_columns_per_relation:
+        code = "COLUMN_LIMIT_EXCEEDED"
+    elif evidence.status is not EvidenceStatus.EXECUTED:
         code = "EVIDENCE_NOT_EXECUTED"
     elif evidence.truncated:
         code = "EVIDENCE_TRUNCATED"
@@ -927,6 +936,12 @@ def evaluate_quality(
     if evaluated_at.tzinfo is None or evaluated_at.utcoffset() is None:
         raise ValueError("quality evaluation time must be timezone-aware")
     active_limits = limits or QualityLimits()
+    if len(rule_set.rules) > active_limits.max_rules:
+        raise ValueError("quality rule set exceeds the configured rule limit")
+    if len(sources) > active_limits.max_sources:
+        raise ValueError("quality source count exceeds the configured source limit")
+    if any(len(item.relations) > active_limits.max_relations_per_source for item in sources):
+        raise ValueError("quality source exceeds the configured relation limit")
     source_ids = [item.source_id for item in sources]
     if len(source_ids) != len(set(source_ids)):
         raise ValueError("quality source IDs must be unique")
@@ -940,7 +955,16 @@ def evaluate_quality(
             incomplete_reasons.add("finding_limit_exceeded")
             break
         finding = _evaluate_rule(rule, source_map, active_limits, evaluated_at.astimezone(UTC))
-        findings.append(finding)
+        relation_names = {name.casefold() for name in finding.relations}
+        evidence_ids = tuple(sorted({
+            relation.evidence.evidence_id
+            for source_id in finding.source_ids
+            for source in (source_map.get(source_id),)
+            if source is not None
+            for relation in source.relations
+            if relation.relation.casefold() in relation_names
+        }))
+        findings.append(finding.model_copy(update={"evidence_ids": evidence_ids}))
         if finding.status is QualityStatus.UNKNOWN:
             complete = False
             incomplete_reasons.add("one_or_more_rules_could_not_be_evaluated")
@@ -951,10 +975,19 @@ def evaluate_quality(
     status = _assessment_status(rendered_findings)
     if not complete and status is QualityStatus.PASS:
         status = QualityStatus.UNKNOWN
+    rule_set_payload = rule_set.model_dump(mode="json")
+    rule_set_digest = hashlib.sha256(
+        json.dumps(
+            rule_set_payload, ensure_ascii=False, sort_keys=True,
+            separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
     payload = {
         "rule_set_id": rule_set.rule_set_id,
         "rule_set_version": rule_set.version,
+        "rule_set_sha256": rule_set_digest,
         "evaluated_at": normalized_time.isoformat(),
+        "limits": active_limits.model_dump(mode="json"),
         "sources": [item.model_dump(mode="json") for item in bindings],
         "findings": [item.model_dump(mode="json") for item in rendered_findings],
         "status": status.value,
@@ -970,7 +1003,9 @@ def evaluate_quality(
     return QualityAssessment(
         rule_set_id=rule_set.rule_set_id,
         rule_set_version=rule_set.version,
+        rule_set_sha256=rule_set_digest,
         evaluated_at=normalized_time,
+        limits=active_limits,
         sources=bindings,
         findings=rendered_findings,
         status=status,
