@@ -59,6 +59,14 @@ def test_full_runtime_backup_restore_verifies_all_four_databases(tmp_path: Path)
         output=bundle,
         provider="rules",
     )
+    assert {item.name for item in bundle.iterdir()} == {
+        "manifest.json",
+        "catalog.duckdb",
+        "evidence.sqlite",
+        "decision-traces.sqlite",
+        "query-history.sqlite",
+    }
+    assert not list(bundle.glob("*.rotation.lock"))
     result = restore_runtime(bundle, restored)
 
     assert backup.artifacts_verified == 4
