@@ -56,7 +56,7 @@ A fence check performed only in TenantServicePool, REST middleware, or a backgro
 - [x] Implement verified PostgreSQL backup/restore orchestration, immutable artifact-byte verification, restartable restore phases, and authority-epoch recovery (#450), merged in [PR #468](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/468). Exact-head PostgreSQL 17, Docker acceptance, and post-merge main workflows passed. This does not claim a consistent snapshot across the separate embedded DuckDB/SQLite stores.
 - [ ] Qualify failover, partition, lease-expiry, and authority-epoch rotation (#451). Merged evidence includes the silent TCP blackhole proof in PR #466, a bounded 4-process/48-write Evidence serialization test in PR #470, and a six-process/300-second single-primary lease-renewal soak in PR #475. Cross-host firewall partitions, standby promotion, split-brain prevention, distinct simultaneous owners, managed-service failover, and sustained production-load qualification beyond that soak remain open.
 - [ ] Qualify the exact external topology and any additional artifact destination before advertising multi-replica support; the PostgreSQL profile remains single-owner until #451 and all applicable #276 gates pass.
-- [ ] Complete independent-process stale-owner, pause/resume, lease-expiry, authority-restart, partition, crash, and recovery tests.
+- [ ] Complete cross-host independent-process stale-owner, pause/resume, lease-expiry, authority-restart, partition, crash, and recovery qualification through #451; same-primary stale-owner, restart, connection-loss, and crash-recovery cases are already covered by merged tests.
 - [ ] Qualify the exact storage/filesystem topology and only then consider enabling multiple replicas.
 
 ## Safety rule
