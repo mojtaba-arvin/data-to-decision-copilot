@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field
