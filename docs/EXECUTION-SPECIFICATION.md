@@ -213,6 +213,15 @@ Strengthen multilingual question handling, ambiguity resolution, typed query-pla
 
 **Acceptance:** golden evaluation measures exact plan accuracy, safe rejection, evidence completeness, language preservation, and false-answer rate on synthetic fixtures; insufficient or ambiguous questions abstain; deterministic core use requires no provider/API key.
 
+### D2D-12 — Host-bound authorization and governance hardening
+**Class:** Extension; P2 cross-cutting security/governance work.
+
+Complete tenant/resource authorization across catalog discovery, dataset snapshots, query execution, caches, evidence/trace journals, exports, and backups. Derive principal and tenant identity only from trusted host execution context and fail closed when it is absent or invalid. Add privacy-safe audit evidence for access decisions and policy versions. Define retention, deletion, redaction, and export lifecycle contracts across persisted surfaces. Secrets remain host-owned; the Engine may receive scoped secret references but never stores secret values.
+
+**Acceptance:** adversarial tests cover forged/missing identity and cross-tenant access across every persisted/execution surface; audit events are verifiable without raw sensitive data; retention/deletion/redaction semantics are versioned and tested; secret-leak checks pass; read-only/resource limits remain enforced. The work must not imply SSO, hosted identity, multi-replica, or active/active support.
+
+**Dependencies:** existing host execution-context and evidence foundations; D2D-01 canonical mapping and D2D-07 lineage. Keep #276/#451 as separate external distributed-topology gates. Implementation is tracked in #517.
+
 ## 7. Priorities and milestone sequence
 
 1. **Canonical Data & Quality Foundations:** D2D-01, D2D-02.
@@ -220,6 +229,7 @@ Strengthen multilingual question handling, ambiguity resolution, typed query-pla
 3. **Evidence, Monitoring & Decision Workflows:** D2D-05, D2D-06, D2D-07, D2D-08.
 4. **Connector Contracts & Interoperability:** D2D-04, conditional on a separate provider ADR before provider-specific implementation.
 5. **Scenario & Reporting Interfaces:** D2D-09, D2D-10.
+6. **Authorization & Governance Hardening:** D2D-12; P2 cross-cutting security and data-lifecycle qualification.
 
 Dependencies:
 - D2D-01 precedes domain-aware quality and metric qualification.
@@ -267,4 +277,4 @@ A task is done only when its contract, failure modes, permissions, and data sema
 - docs/adr/0022-python-first-engine-product.md
 - docs/adr/0023-host-boundaries-and-execution-context.md
 - docs/adr/0026-postgresql-transactional-fencing.md
-- Issues #234, #250, #324, #326, #276, #451, and #136
+- Issues #234, #250, #324, #326, #276, #451, #136, and #517
