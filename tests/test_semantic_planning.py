@@ -219,7 +219,7 @@ def database(tmp_path: Path) -> Path:
     path = tmp_path / "warehouse.duckdb"
     connection = duckdb.connect(str(path))
     connection.execute(
-        "CREATE TABLE orders (id INTEGER, region VARCHAR, amount DECIMAL(10,2))"
+        "CREATE TABLE orders (id INTEGER NOT NULL, region VARCHAR, amount DECIMAL(10,2))"
     )
     connection.execute("INSERT INTO orders VALUES (1, 'north', 10), (2, 'south', 20)")
     connection.close()
