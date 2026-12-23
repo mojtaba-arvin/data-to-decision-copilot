@@ -32,6 +32,7 @@ def create_execution_evidence(
     schema_fingerprint: str,
     execution_ms: float,
     semantic_fingerprint: str | None = None,
+    query_plan_sha256: str | None = None,
     data_version: str | None = None,
     clock: Clock | None = None,
 ) -> Evidence:
@@ -55,8 +56,19 @@ def create_execution_evidence(
     if any(len(row) != len(columns) for row in rows):
         raise ValueError("executor row width does not match returned columns")
 
-    query_bytes = validated.sql.encode("utf-8")
-    result_payload = {
+    stored_sql = validated.sql
+    if query_plan_sha256 is not None:
+        if (
+            len(query_plan_sha256) != 64
+            or any(character not in "0123456789abcdef" for character in query_plan_sha256)
+        ):
+            raise ValueError("query_plan_sha256 must be a lowercase SHA-256 digest")
+        marker = f"/* d2d-query-plan-sha256:{query_plan_sha256} */"
+        stored_sql = f"{stored_sql.rstrip()}\n{marker}"
+    # The query digest covers the exact stored SQL, including the inert marker.
+    # With no plan marker, stored_sql is the historical validated SQL unchanged.
+    query_bytes = stored_sql.encode("utf-8")
+    result_payload: dict[str, object] = {
         "columns": columns,
         "rows": rows,
         "captured_rows": result.captured_rows,
@@ -65,7 +77,7 @@ def create_execution_evidence(
     }
     return Evidence(
         evidence_id=str(uuid.uuid4()),
-        sql=validated.sql,
+        sql=stored_sql,
         dialect=validated.dialect,
         status=EvidenceStatus.EXECUTED,
         columns=columns,

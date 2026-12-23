@@ -16,13 +16,21 @@ from d2d.core.decision_contracts import (
     PlannerRequest,
     PolicyReport,
 )
+from d2d.core.decision_trace import (
+    MetricResultClaimReference,
+    metric_result_claim_id,
+    parse_metric_result_claim_id,
+)
 from d2d.core.metric_evaluation import (
     MetricDimensionValue,
+    MetricEntityLineage,
     MetricEvaluationError,
     MetricEvaluationLimits,
+    MetricFieldLineage,
     MetricResult,
     MetricResultRow,
     MetricSourceData,
+    MetricTransformationReference,
     evaluate_metric,
 )
 from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
@@ -153,7 +161,10 @@ __all__ = [
     "MetricDefinition",
     "MetricExpression",
     "MetricDimensionValue",
+    "MetricEntityLineage",
+    "MetricFieldLineage",
     "MetricEvaluationError",
+    "MetricTransformationReference",
     "MetricEvaluationLimits",
     "MetricExclusion",
     "MetricFieldRef",
@@ -162,6 +173,7 @@ __all__ = [
     "MetricLiteral",
     "MetricNullHandling",
     "MetricResult",
+    "MetricResultClaimReference",
     "MetricResultRow",
     "MetricSourceData",
     "MetricZeroHandling",
@@ -202,4 +214,6 @@ __all__ = [
     "TraceVerification",
     "UnsupportedBackendError",
     "evaluate_metric",
+    "metric_result_claim_id",
+    "parse_metric_result_claim_id",
 ]

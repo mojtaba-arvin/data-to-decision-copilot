@@ -30,6 +30,40 @@ def make_evidence(value: int = 7) -> Evidence:
     )
 
 
+def test_legacy_evidence_serialization_omits_absent_query_plan_digest():
+    item = make_evidence()
+    legacy_payload = item.model_dump(mode="json")
+    assert "query_plan_sha256" not in legacy_payload
+    reloaded = Evidence.model_validate(legacy_payload)
+    assert reloaded.model_dump(mode="json") == legacy_payload
+
+
+def test_query_plan_digest_is_bound_into_evidence_journal(tmp_path: Path):
+    item = create_execution_evidence(
+        sql="SELECT 7 AS value",
+        dialect="duckdb",
+        result=QueryResult(
+            columns=("value",),
+            rows=((7,),),
+            captured_rows=1,
+            output_bytes=20,
+            truncated=False,
+        ),
+        source_id="test-source",
+        schema_fingerprint="d" * 64,
+        query_plan_sha256="f" * 64,
+        execution_ms=1.0,
+    )
+    store = SQLiteEvidenceStore(tmp_path / "evidence-with-plan.sqlite")
+    assert store.append(item) == 1
+    saved = store.get(item.evidence_id)
+    assert saved is not None
+    assert saved.query_plan_sha256 == "f" * 64
+    assert "query_plan_sha256" not in saved.model_dump(mode="json")
+    assert "d2d-query-plan-sha256:" in saved.sql
+    assert store.verify().valid
+
+
 def test_append_round_trip_and_verify(tmp_path: Path):
     store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
     item = make_evidence()

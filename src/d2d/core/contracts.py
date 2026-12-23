@@ -69,6 +69,21 @@ class Evidence(BaseModel):
                 raise ValueError("each captured row must match the column count")
         return self
 
+    @property
+    def query_plan_sha256(self) -> str | None:
+        """Read a typed-plan digest from a compatibility-safe trailing SQL comment."""
+        marker = "/* d2d-query-plan-sha256:"
+        start = self.sql.rfind(marker)
+        if start < 0:
+            return None
+        end = self.sql.find("*/", start + len(marker))
+        if end < 0:
+            return None
+        digest = self.sql[start + len(marker):end].strip()
+        if len(digest) == 64 and all(character in "0123456789abcdef" for character in digest):
+            return digest
+        return None
+
 
 class Alternative(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -153,6 +168,7 @@ class EvidenceBinding(BaseModel):
     source_id: str = Field(min_length=1)
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     data_version: str | None = None
+
 
 
 class DecisionTrace(BaseModel):

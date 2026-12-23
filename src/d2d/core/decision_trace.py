@@ -1,12 +1,16 @@
 """Build and verify immutable evidence-to-decision lineage records."""
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.core.contracts import (
     Decision,
@@ -43,6 +47,49 @@ def _trace_digest(payload: dict[str, Any]) -> str:
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
     return trace.model_dump(mode="json", exclude={"trace_sha256"})
+
+
+class MetricResultClaimReference(BaseModel):
+    """Opaque metric-result reference carried in the legacy-compatible claim_id."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    metric_id: str = Field(min_length=1, max_length=200)
+    metric_version: str = Field(min_length=1, max_length=64)
+    result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def metric_result_claim_id(metric_id: str, metric_version: str, result_sha256: str) -> str:
+    """Encode a metric result reference in the existing DecisionClaim.claim_id field."""
+    reference = MetricResultClaimReference(
+        metric_id=metric_id,
+        metric_version=metric_version,
+        result_sha256=result_sha256,
+    )
+    payload = json.dumps(
+        reference.model_dump(mode="json"),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    encoded = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+    return f"metric-result:{encoded}"
+
+
+def parse_metric_result_claim_id(claim_id: str) -> MetricResultClaimReference | None:
+    """Decode a metric result claim ID; return None for ordinary claims."""
+    prefix = "metric-result:"
+    if not claim_id.startswith(prefix):
+        return None
+    encoded = claim_id[len(prefix):]
+    if not encoded:
+        raise ValueError("metric result claim ID is empty")
+    try:
+        payload = base64.urlsafe_b64decode(encoded + ("=" * (-len(encoded) % 4)))
+        decoded = json.loads(payload)
+        return MetricResultClaimReference.model_validate(decoded)
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ValueError("metric result claim ID is malformed") from exc
 
 
 def create_decision_trace(

@@ -7,10 +7,10 @@ import json
 import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from d2d.connectors.base import SchemaSnapshot
 from d2d.core.contracts import Evidence, EvidenceStatus
@@ -52,11 +52,46 @@ class MetricEvaluationLimits(BaseModel):
     max_filters: int = Field(default=100, ge=0, le=1_000)
 
 
+class MetricTransformationReference(BaseModel):
+    """Digest reference to a host-held transformation execution record; not an external audit attestation."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    mapping_id: str = Field(min_length=1, max_length=128)
+    transformation_id: str = Field(min_length=1, max_length=200)
+    transformation_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    execution_record_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    output_evidence_id: str = Field(min_length=1, max_length=200)
+    output_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class MetricSourceData(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     source_relation: str = Field(min_length=1, max_length=300)
     evidence: Evidence
+    source_record_refs_permitted: bool = False
+    source_record_ref_hmacs: tuple[str, ...] = Field(default=(), max_length=100_000)
+    transformation_references: tuple[MetricTransformationReference, ...] = Field(
+        default=(), max_length=1_000
+    )
+
+    @model_validator(mode="after")
+    def validate_lineage_inputs(self) -> MetricSourceData:
+        if self.source_record_ref_hmacs and not self.source_record_refs_permitted:
+            raise ValueError("source record references are forbidden by the supplied policy")
+        if self.source_record_ref_hmacs and len(self.source_record_ref_hmacs) != len(self.evidence.rows):
+            raise ValueError("source record reference count must match captured evidence rows")
+        if any(
+            re.fullmatch(r"hmac-sha256:[0-9a-f]{64}", item) is None
+            for item in self.source_record_ref_hmacs
+        ):
+            raise ValueError("source record references must be opaque HMAC-SHA256 values")
+        mapping_ids = [item.mapping_id for item in self.transformation_references]
+        if len(mapping_ids) != len(set(mapping_ids)):
+            raise ValueError("transformation references must have unique mapping IDs")
+        return self
 
 
 class MetricDimensionValue(BaseModel):
@@ -66,11 +101,53 @@ class MetricDimensionValue(BaseModel):
     value: Any = None
 
 
+class MetricEntityLineage(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    canonical_entity_id: str
+    mapping_id: str
+    source_relation: str
+    source_key: str
+    canonical_key: str | None
+    transformation_id: str | None = None
+    transformation_version: str | None = None
+    transformation_execution_record_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
+    transformation_reference_status: Literal["not_required", "caller_reference_unverified"]
+
+
+class MetricFieldLineage(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    canonical_attribute_id: str
+    mapping_id: str
+    source_relation: str
+    source_field: str
+    source_type: str
+    transformation_id: str | None = None
+    transformation_version: str | None = None
+    transformation_execution_record_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
+    transformation_reference_status: Literal["not_required", "caller_reference_unverified"]
+
+
 class MetricResultRow(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     dimensions: tuple[MetricDimensionValue, ...]
     value: Decimal | None
+    source_record_ref_hmacs: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_source_record_refs(self) -> MetricResultRow:
+        if any(
+            re.fullmatch(r"hmac-sha256:[0-9a-f]{64}", item) is None
+            for item in self.source_record_ref_hmacs
+        ):
+            raise ValueError("metric result source references must be opaque HMAC-SHA256 values")
+        return self
 
 
 class MetricResult(BaseModel):
@@ -88,11 +165,19 @@ class MetricResult(BaseModel):
     required_quality_rule_ids: tuple[str, ...]
     evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    query_plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     captured_rows: int = Field(ge=0)
     output_bytes: int = Field(ge=0)
     source_id: str
     source_relation: str
     evidence_id: str
+    entity_lineage: MetricEntityLineage
+    field_lineage: tuple[MetricFieldLineage, ...]
+    source_record_refs_permitted: bool
+    source_record_ref_count: int = Field(ge=0)
+    lineage_complete: bool
+    missing_lineage: tuple[str, ...]
+    verification_state: Literal["complete", "partial"]
     evaluated_at: datetime
     grain: str
     dimensions: tuple[str, ...]
@@ -102,6 +187,33 @@ class MetricResult(BaseModel):
     calendar: MetricCalendar
     rows: tuple[MetricResultRow, ...]
     result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def validate_lineage_state(self) -> MetricResult:
+        if len(self.missing_lineage) != len(set(self.missing_lineage)):
+            raise ValueError("missing lineage entries must be unique")
+        if self.query_plan_sha256 is None and "query_plan_sha256" not in self.missing_lineage:
+            raise ValueError("missing query-plan digest must be explicit")
+        if self.query_plan_sha256 is not None and "query_plan_sha256" in self.missing_lineage:
+            raise ValueError("present query-plan digest cannot be marked missing")
+        if self.source_record_refs_permitted:
+            if self.source_record_ref_count != self.captured_rows and "source_record_ref_hmacs" not in self.missing_lineage:
+                raise ValueError("incomplete permitted source references must be explicit")
+        elif self.source_record_ref_count or any(row.source_record_ref_hmacs for row in self.rows):
+            raise ValueError("source record references cannot be emitted when policy forbids them")
+        has_unverified_transform = any(
+            item.transformation_reference_status == "caller_reference_unverified"
+            for item in self.field_lineage
+        ) or self.entity_lineage.transformation_reference_status == "caller_reference_unverified"
+        if has_unverified_transform and "external_transformation_execution_verification" not in self.missing_lineage:
+            raise ValueError("unverified transformation execution must be explicit")
+        complete = not self.missing_lineage
+        if self.lineage_complete != complete:
+            raise ValueError("metric lineage completeness must match its missing-lineage list")
+        expected_state = "complete" if complete else "partial"
+        if self.verification_state != expected_state:
+            raise ValueError("metric verification state must match lineage completeness")
+        return self
 
 
 def _expression_shape(expression: MetricExpression, depth: int = 1) -> tuple[int, int]:
@@ -520,29 +632,62 @@ def evaluate_metric(
         for mapping_id in required_mapping_ids
     ):
         raise MetricEvaluationError("metric mapping prerequisites are not approved")
+    transformation_references = {
+        item.mapping_id: item for item in source.transformation_references
+    }
+    if set(transformation_references) - required_mapping_ids:
+        raise MetricEvaluationError("transformation reference names an undeclared metric mapping")
+    for mapping_id in required_mapping_ids:
+        mapping = mappings[mapping_id]
+        reference = transformation_references.get(mapping_id)
+        if mapping.transformation is None:
+            if reference is not None:
+                raise MetricEvaluationError("transformation reference supplied for a direct mapping")
+            continue
+        if (
+            reference is None
+            or reference.transformation_id != mapping.transformation
+            or reference.transformation_version != mapping.transformation_version
+            or reference.source_dataset_fingerprint != dataset_fingerprint
+            or reference.output_evidence_id != evidence.evidence_id
+            or reference.output_result_sha256 != evidence.result_sha256
+        ):
+            raise MetricEvaluationError(
+                f"transformation reference is missing or mismatched for mapping: {mapping_id}"
+            )
+
     entity_mapping = semantic_model.resolve_entity_mapping(
         definition.source_relation, definition.canonical_entity_id
     )
     if entity_mapping is None or entity_mapping.mapping_id not in required_mapping_ids:
         raise MetricEvaluationError("metric does not declare its approved source entity mapping")
-    if entity_mapping.transformation is not None:
-        raise MetricEvaluationError(
-            "metric evaluation cannot execute entity mapping transformations"
-        )
+    entity_reference = transformation_references.get(entity_mapping.mapping_id)
+    entity_lineage = MetricEntityLineage(
+        canonical_entity_id=definition.canonical_entity_id,
+        mapping_id=entity_mapping.mapping_id,
+        source_relation=entity_mapping.source_relation,
+        source_key=entity_mapping.source_key,
+        canonical_key=entity_mapping.canonical_key,
+        transformation_id=entity_mapping.transformation,
+        transformation_version=entity_mapping.transformation_version,
+        transformation_execution_record_sha256=(
+            entity_reference.execution_record_sha256 if entity_reference is not None else None
+        ),
+        transformation_reference_status=(
+            "caller_reference_unverified" if entity_reference is not None else "not_required"
+        ),
+    )
 
     column_indexes = {
         name.casefold(): index for index, name in enumerate(evidence.columns)
     }
     attribute_indexes: dict[str, int] = {}
+    attribute_mappings: dict[str, Any] = {}
     for attribute_id in definition.referenced_attribute_ids:
         mapping = _mapping_for_attribute(semantic_model, definition, attribute_id)
         if mapping.mapping_id not in required_mapping_ids:
             raise MetricEvaluationError(
                 f"metric does not declare the required mapping for {attribute_id}"
-            )
-        if mapping.transformation is not None:
-            raise MetricEvaluationError(
-                "metric evaluation cannot execute attribute mapping transformations"
             )
         index = column_indexes.get(mapping.source_field.casefold())
         if index is None:
@@ -550,9 +695,41 @@ def evaluate_metric(
                 f"metric evidence is missing mapped source field: {mapping.source_field}"
             )
         attribute_indexes[attribute_id] = index
+        attribute_mappings[attribute_id] = mapping
 
-    selected_rows: list[tuple[Any, ...]] = []
-    for row in evidence.rows:
+    used_mapping_ids = {entity_mapping.mapping_id} | {
+        mapping.mapping_id for mapping in attribute_mappings.values()
+    }
+    if required_mapping_ids != used_mapping_ids:
+        raise MetricEvaluationError(
+            "metric must declare exactly its entity and referenced attribute mappings"
+        )
+
+    field_lineage = tuple(
+        MetricFieldLineage(
+            canonical_attribute_id=attribute_id,
+            mapping_id=attribute_mappings[attribute_id].mapping_id,
+            source_relation=attribute_mappings[attribute_id].source_relation,
+            source_field=attribute_mappings[attribute_id].source_field,
+            source_type=attribute_mappings[attribute_id].source_type,
+            transformation_id=attribute_mappings[attribute_id].transformation,
+            transformation_version=attribute_mappings[attribute_id].transformation_version,
+            transformation_execution_record_sha256=(
+                transformation_references[attribute_mappings[attribute_id].mapping_id].execution_record_sha256
+                if attribute_mappings[attribute_id].mapping_id in transformation_references
+                else None
+            ),
+            transformation_reference_status=(
+                "caller_reference_unverified"
+                if attribute_mappings[attribute_id].mapping_id in transformation_references
+                else "not_required"
+            ),
+        )
+        for attribute_id in sorted(attribute_mappings)
+    )
+
+    selected_records: list[tuple[tuple[Any, ...], str | None]] = []
+    for row_index, row in enumerate(evidence.rows):
         if any(
             not _filter_matches(row[attribute_indexes[item.attribute_id]], item)
             for item in definition.filters
@@ -563,13 +740,17 @@ def evaluate_metric(
             for item in definition.exclusions
         ):
             continue
-        selected_rows.append(row)
+        source_ref = (
+            source.source_record_ref_hmacs[row_index]
+            if source.source_record_ref_hmacs else None
+        )
+        selected_records.append((row, source_ref))
 
-    groups: dict[tuple[Any, ...], list[tuple[Any, ...]]] = {}
+    groups: dict[tuple[Any, ...], list[tuple[tuple[Any, ...], str | None]]] = {}
     if not definition.dimensions:
-        groups[()] = selected_rows
+        groups[()] = selected_records
     else:
-        for row in selected_rows:
+        for row, source_ref in selected_records:
             values: list[Any] = []
             for attribute_id in definition.dimensions:
                 value = row[attribute_indexes[attribute_id]]
@@ -581,7 +762,7 @@ def evaluate_metric(
                 hash(key)
             except TypeError as exc:
                 raise MetricEvaluationError("metric dimension values must be hashable") from exc
-            groups.setdefault(key, []).append(row)
+            groups.setdefault(key, []).append((row, source_ref))
             if len(groups) > active_limits.max_groups:
                 raise MetricEvaluationError("metric group limit exceeded")
     if len(groups) > active_limits.max_result_rows:
@@ -596,14 +777,17 @@ def evaluate_metric(
             value=_decimal_or_none(
                 _evaluate_group_expression(
                     definition.formula,
-                    group_rows,
+                    [record[0] for record in group_records],
                     attribute_indexes,
                     definition,
                     active_limits,
                 )
             ),
+            source_record_ref_hmacs=tuple(
+                record[1] for record in group_records if record[1] is not None
+            ),
         )
-        for key, group_rows in sorted(
+        for key, group_records in sorted(
             groups.items(),
             key=lambda item: json.dumps(
                 [_sort_token(value) for value in item[0]],
@@ -619,7 +803,7 @@ def evaluate_metric(
             separators=(",", ":"), allow_nan=False,
         ).encode("utf-8")
     ).hexdigest()
-    payload = {
+    payload: dict[str, object] = {
         "metric_id": definition.metric_id,
         "metric_version": definition.version,
         "metric_definition_sha256": definition_sha,
@@ -637,6 +821,11 @@ def evaluate_metric(
         "source_id": semantic_model.source_system_id,
         "source_relation": definition.source_relation,
         "evidence_id": evidence.evidence_id,
+        "query_plan_sha256": evidence.query_plan_sha256,
+        "entity_lineage": entity_lineage.model_dump(mode="json"),
+        "field_lineage": [item.model_dump(mode="json") for item in field_lineage],
+        "source_record_refs_permitted": source.source_record_refs_permitted,
+        "source_record_ref_count": len(source.source_record_ref_hmacs),
         "evaluated_at": normalized_time.isoformat(),
         "grain": definition.grain,
         "dimensions": definition.dimensions,
@@ -646,6 +835,16 @@ def evaluate_metric(
         "calendar": definition.calendar.value,
         "rows": [item.model_dump(mode="json") for item in result_rows],
     }
+    missing_lineage: list[str] = []
+    if evidence.query_plan_sha256 is None:
+        missing_lineage.append("query_plan_sha256")
+    if source.source_record_refs_permitted and not source.source_record_ref_hmacs:
+        missing_lineage.append("source_record_ref_hmacs")
+    if transformation_references:
+        missing_lineage.append("external_transformation_execution_verification")
+    payload["lineage_complete"] = not missing_lineage
+    payload["missing_lineage"] = missing_lineage
+    payload["verification_state"] = "complete" if not missing_lineage else "partial"
     result_sha = hashlib.sha256(
         json.dumps(
             payload, ensure_ascii=False, sort_keys=True,
@@ -670,6 +869,14 @@ def evaluate_metric(
         source_id=semantic_model.source_system_id,
         source_relation=definition.source_relation,
         evidence_id=evidence.evidence_id,
+        query_plan_sha256=evidence.query_plan_sha256,
+        entity_lineage=entity_lineage,
+        field_lineage=field_lineage,
+        source_record_refs_permitted=source.source_record_refs_permitted,
+        source_record_ref_count=len(source.source_record_ref_hmacs),
+        lineage_complete=not missing_lineage,
+        missing_lineage=tuple(missing_lineage),
+        verification_state="complete" if not missing_lineage else "partial",
         evaluated_at=normalized_time,
         grain=definition.grain,
         dimensions=definition.dimensions,

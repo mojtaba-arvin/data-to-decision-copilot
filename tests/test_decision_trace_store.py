@@ -11,7 +11,11 @@ import pytest
 import d2d.core.journal_restore as journal_restore
 from d2d.cli import main
 from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
-from d2d.core.decision_trace import create_decision_trace
+from d2d.core.decision_trace import (
+    create_decision_trace,
+    metric_result_claim_id,
+    parse_metric_result_claim_id,
+)
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
@@ -80,6 +84,58 @@ def test_trace_persists_and_replays_after_store_reopen(tmp_path: Path):
     assert report.valid
     assert report.records_checked == 1
     assert report.evidence_checked == 1
+
+
+def test_trace_journal_persists_metric_result_and_query_plan_references(tmp_path: Path):
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    evidence = create_execution_evidence(
+        sql="SELECT 7 AS value",
+        dialect="duckdb",
+        result=QueryResult(
+            columns=("value",),
+            rows=((7,),),
+            captured_rows=1,
+            output_bytes=20,
+            truncated=False,
+        ),
+        source_id="warehouse",
+        schema_fingerprint="a" * 64,
+        query_plan_sha256="b" * 64,
+        execution_ms=1.0,
+    )
+    evidence_store.append(evidence)
+    decision = Decision(
+        action="Review replenishment",
+        rationale="A versioned metric result supports the review.",
+        evidence_ids=(evidence.evidence_id,),
+        confidence=Confidence.MEDIUM,
+    )
+    claim = DecisionClaim(
+        claim_id=metric_result_claim_id("inventory.stock-level", "1.2.0", "c" * 64),
+        statement="The approved stock metric is below threshold.",
+        evidence_ids=(evidence.evidence_id,),
+    )
+    trace = create_decision_trace(
+        question="Which items need replenishment review?",
+        decision=decision,
+        claims=(claim,),
+        planner_version="planner-1.2.0",
+        policy_version="inventory-policy-3",
+        evidence_store=evidence_store,
+    )
+    path = tmp_path / "traces.sqlite"
+    assert SQLiteDecisionTraceStore(path).append(trace) == 1
+    reopened = SQLiteDecisionTraceStore(path)
+    restored = reopened.get(trace.trace_id)
+    assert restored == trace
+    assert restored is not None
+    assert evidence.query_plan_sha256 == "b" * 64
+    assert restored.evidence[0].query_sha256 == evidence.query_sha256
+    metric_reference = parse_metric_result_claim_id(restored.claims[0].claim_id)
+    assert metric_reference is not None
+    assert metric_reference.result_sha256 == "c" * 64
+    assert reopened.replay(trace.trace_id, evidence_store=evidence_store) == trace
+    assert reopened.verify(evidence_store=evidence_store).valid
 
 
 def test_duplicate_trace_ids_are_rejected_atomically(tmp_path: Path):

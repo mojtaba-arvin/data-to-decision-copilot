@@ -66,7 +66,7 @@ def _validate_evidence(evidence: Evidence) -> None:
         raise ValueError("only executed evidence can be persisted")
     if hashlib.sha256(evidence.sql.encode("utf-8")).hexdigest() != evidence.query_sha256:
         raise ValueError("evidence query digest does not match SQL")
-    result = {
+    result: dict[str, object] = {
         "columns": evidence.columns,
         "rows": evidence.rows,
         "captured_rows": evidence.row_count,
