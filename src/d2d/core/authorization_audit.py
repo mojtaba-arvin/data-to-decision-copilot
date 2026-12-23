@@ -84,11 +84,8 @@ class AuthorizationAuditEvent:
             uuid.UUID(self.event_id)
         except (ValueError, AttributeError) as exc:
             raise ValueError("event_id must be a UUID") from exc
-        if (
-            self.occurred_at_utc.tzinfo is None
-            or self.occurred_at_utc.utcoffset() is None
-            or self.occurred_at_utc.utcoffset().total_seconds() != 0
-        ):
+        utc_offset = self.occurred_at_utc.utcoffset()
+        if self.occurred_at_utc.tzinfo is None or utc_offset is None or utc_offset.total_seconds() != 0:
             raise ValueError("occurred_at_utc must be timezone-aware UTC")
 
     def to_document(self) -> dict[str, object]:
@@ -276,8 +273,6 @@ class AuthorizationAuditJournal:
                 connection.close()
 
     def append(self, event: AuthorizationAuditEvent) -> AuthorizationAuditRecord:
-        if not isinstance(event, AuthorizationAuditEvent):
-            raise TypeError("event must be an AuthorizationAuditEvent")
         with journal_write_lock(self.path):
             connection = self._connect()
             try:
