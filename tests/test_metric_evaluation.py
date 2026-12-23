@@ -9,12 +9,12 @@ from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSche
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.data_quality import (
     QualityAssessment,
-    evaluate_quality,
     QualityRelationData,
     QualityRuleSet,
     QualitySource,
     QualityStatus,
     RequiredValuesRule,
+    evaluate_quality,
 )
 from d2d.core.metric_evaluation import (
     MetricEvaluationError,
