@@ -25,8 +25,6 @@ help:
 	@printf '%s\n' 'release-recover TAG=vX.Y.Z  Rebuild and create a GitHub Release for an already-published version (no PyPI upload)'
 
 lint:
-	$(UV) run --locked ruff check --fix tests/test_data_quality.py
-	git diff -- tests/test_data_quality.py
 	$(UV) run --locked ruff check .
 
 typecheck:
