@@ -152,6 +152,9 @@ def test_domain_rules_report_missing_duplicate_range_unit_and_total_violations_w
     assert findings["orders.total"].affected_rows == 3
     assert assessment.sources[0].dataset_fingerprint == "d" * 64
     assert assessment.sources[0].evidence[0].evidence_id == "orders-evidence-v1"
+    assert findings["orders.required"].evidence_ids == ("orders-evidence-v1",)
+    assert len(assessment.rule_set_sha256) == 64
+    assert assessment.limits.max_rows_per_relation == 100_000
     assert "private-customer" not in assessment.model_dump_json()
 
 
@@ -367,7 +370,9 @@ def test_missing_relation_and_finding_limit_are_explicitly_incomplete():
     assert len(assessment.findings) == 1
     assert assessment.findings[0].code == "RELATION_NOT_AVAILABLE"
     assert assessment.complete is False
-    assert assessment.incomplete_reason == "one_or_more_rules_could_not_be_evaluated"
+    assert assessment.incomplete_reason is not None
+    assert "finding_limit_exceeded" in assessment.incomplete_reason
+    assert "one_or_more_rules_could_not_be_evaluated" in assessment.incomplete_reason
     assert assessment.status is QualityStatus.UNKNOWN
 
 
