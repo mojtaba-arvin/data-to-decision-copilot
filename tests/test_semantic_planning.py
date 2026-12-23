@@ -1,6 +1,5 @@
 import asyncio
 import hashlib
-
 from pathlib import Path
 
 import duckdb
