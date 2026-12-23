@@ -38,10 +38,26 @@ def _evidence(
     *,
     truncated: bool = False,
 ) -> Evidence:
-    payload = json.dumps(rows, default=str, sort_keys=True).encode("utf-8")
+    sql = "SELECT bounded_fixture"
+    output_bytes = len(json.dumps(rows, default=str, sort_keys=True).encode("utf-8"))
+    result_payload = {
+        "columns": columns,
+        "rows": rows,
+        "captured_rows": len(rows),
+        "output_bytes": output_bytes,
+        "truncated": truncated,
+    }
+    canonical_result = json.dumps(
+        result_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+        allow_nan=False,
+    ).encode("utf-8")
     return Evidence(
         evidence_id=evidence_id,
-        sql="SELECT bounded_fixture",
+        sql=sql,
         dialect="duckdb",
         status=EvidenceStatus.EXECUTED,
         columns=columns,
@@ -50,10 +66,10 @@ def _evidence(
         source_id=source_id,
         schema_fingerprint=SCHEMA_FINGERPRINT,
         semantic_fingerprint=SEMANTIC_FINGERPRINT,
-        query_sha256=hashlib.sha256(evidence_id.encode("utf-8")).hexdigest(),
-        result_sha256=hashlib.sha256(payload).hexdigest(),
+        query_sha256=hashlib.sha256(sql.encode("utf-8")).hexdigest(),
+        result_sha256=hashlib.sha256(canonical_result).hexdigest(),
         executed_at=datetime(2026, 1, 1, tzinfo=UTC),
-        output_bytes=len(payload),
+        output_bytes=output_bytes,
         truncated=truncated,
     )
 
@@ -554,3 +570,41 @@ def test_aggregate_row_and_byte_limits_return_unknown_before_evaluating_rules():
     assert byte_limited.incomplete_reason == "total_output_bytes_limit_exceeded"
     assert byte_limited.status is QualityStatus.UNKNOWN
     assert byte_limited.complete is False
+
+
+@pytest.mark.parametrize("digest_field", ["query_sha256", "result_sha256"])
+def test_invalid_evidence_content_digest_abstains(digest_field: str) -> None:
+    evidence = _evidence(
+        "erp",
+        "tampered-evidence-v1",
+        ("order_id",),
+        ((1,),),
+    ).model_copy(update={digest_field: "0" * 64})
+    source = _source(
+        "erp",
+        (QualityRelationData(relation="orders", evidence=evidence),),
+    )
+    rule_set = QualityRuleSet(
+        rule_set_id="orders-quality",
+        version="1.0.0",
+        rules=(
+            RequiredValuesRule(
+                rule_id="orders.required",
+                version="1.0.0",
+                description="Order ID is required.",
+                source_id="erp",
+                relation="orders",
+                columns=("order_id",),
+            ),
+        ),
+    )
+
+    assessment = evaluate_quality(
+        rule_set,
+        (source,),
+        evaluated_at=datetime(2026, 1, 2, tzinfo=UTC),
+    )
+
+    assert assessment.status is QualityStatus.UNKNOWN
+    assert assessment.complete is False
+    assert assessment.findings[0].code == "EVIDENCE_HASH_INVALID"

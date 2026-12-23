@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from d2d.core.contracts import Evidence, EvidenceStatus
+from d2d.core.evidence_store import validate_evidence
 
 
 class QualitySeverity(StrEnum):
@@ -523,7 +524,12 @@ def _relation_context(
     elif not evidence.rows:
         code = "NO_ROWS"
     else:
-        code = ""
+        try:
+            validate_evidence(evidence)
+        except ValueError:
+            code = "EVIDENCE_HASH_INVALID"
+        else:
+            code = ""
     if code:
         return None, _finding(
             rule,
