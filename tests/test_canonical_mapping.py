@@ -260,7 +260,7 @@ def test_mapping_confidence_is_bounded() -> None:
             canonical_entity="order",
             canonical_attribute="amount",
             source_type="DECIMAL",
-            canonical_type="DECIMAL",
+            canonical_type=CanonicalDataType.DECIMAL,
             null_semantics="unknown",
             grain="one row per order",
             transformation_version="identity-v1",
@@ -270,18 +270,18 @@ def test_mapping_confidence_is_bounded() -> None:
 def test_timestamp_mapping_normalizes_to_canonical_timezone() -> None:
     document = mapping_document()
     timestamp = AttributeMapping(
-        source_relation="main.customers",
+        source_relation="main.orders",
         source_field="created_at",
-        canonical_entity="customer",
-        canonical_attribute="created_at",
-        source_type="TIMESTAMP",
+        canonical_entity="order",
+        canonical_attribute="occurred_at",
+        source_type="TIMESTAMP WITH TIME ZONE",
         canonical_type=CanonicalDataType.TIMESTAMP,
         source_timezone="America/New_York",
         canonical_timezone="UTC",
         source_time_role=TimeRole.EVENT_TIME,
         canonical_time_role=TimeRole.EVENT_TIME,
         null_semantics="unknown",
-        grain="one row per customer",
+        grain="one row per order",
         transformation_version="timezone-normalization-v1",
         confidence=1.0,
         status=MappingStatus.APPROVED,
@@ -290,7 +290,7 @@ def test_timestamp_mapping_normalizes_to_canonical_timezone() -> None:
         update={"attributes": (*document.attributes, timestamp)}
     )
     normalized = document.normalize_timestamp(
-        "main.customers",
+        "main.orders",
         "created_at",
         datetime(2026, 1, 15, 12, 0, tzinfo=ZoneInfo("America/New_York")),
         snapshot=schema_snapshot(),
@@ -302,11 +302,11 @@ def test_timestamp_mapping_normalizes_to_canonical_timezone() -> None:
 def test_ingestion_time_cannot_be_mapped_as_event_time() -> None:
     with pytest.raises(ValidationError, match="not interchangeable"):
         AttributeMapping(
-            source_relation="main.customers",
+            source_relation="main.orders",
             source_field="created_at",
-            canonical_entity="customer",
+            canonical_entity="order",
             canonical_attribute="event_at",
-            source_type="TIMESTAMP",
+            source_type="TIMESTAMP WITH TIME ZONE",
             canonical_type=CanonicalDataType.TIMESTAMP,
             source_timezone="UTC",
             canonical_timezone="UTC",
