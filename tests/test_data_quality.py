@@ -512,3 +512,45 @@ def test_warning_findings_remain_warnings_and_unique_key_limits_abstain():
     assert limited.findings[0].code == "UNIQUE_KEY_LIMIT_EXCEEDED"
     assert limited.status is QualityStatus.UNKNOWN
     assert limited.complete is False
+
+
+def test_aggregate_row_and_byte_limits_return_unknown_before_evaluating_rules():
+    evidence = _evidence("erp", "orders-aggregate-limit", ("order_id",), ((1,), (2,)))
+    source = _source("erp", (QualityRelationData(relation="orders", evidence=evidence),))
+    rules = QualityRuleSet(
+        rule_set_id="orders-quality",
+        version="1.0.0",
+        rules=(
+            RequiredValuesRule(
+                rule_id="orders.required",
+                version="1.0.0",
+                description="Order ID is required.",
+                source_id="erp",
+                relation="orders",
+                columns=("order_id",),
+            ),
+        ),
+    )
+
+    row_limited = evaluate_quality(
+        rules,
+        (source,),
+        evaluated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        limits=QualityLimits(max_total_rows=1),
+    )
+    byte_limited = evaluate_quality(
+        rules,
+        (source,),
+        evaluated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        limits=QualityLimits(max_total_output_bytes=1),
+    )
+
+    assert row_limited.findings[0].rule_id == "system.resource-limit"
+    assert row_limited.findings[0].code == "TOTAL_INPUT_LIMIT_EXCEEDED"
+    assert row_limited.findings[0].evidence_ids == ("orders-aggregate-limit",)
+    assert row_limited.incomplete_reason == "total_row_limit_exceeded"
+    assert row_limited.status is QualityStatus.UNKNOWN
+    assert row_limited.complete is False
+    assert byte_limited.incomplete_reason == "total_output_bytes_limit_exceeded"
+    assert byte_limited.status is QualityStatus.UNKNOWN
+    assert byte_limited.complete is False
