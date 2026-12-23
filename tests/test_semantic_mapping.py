@@ -344,6 +344,35 @@ def test_unit_and_currency_mismatch_requires_explicit_versioned_transformation()
     )
 
 
+
+def test_unit_mismatch_requires_explicit_versioned_transformation() -> None:
+    mappings = list(_attribute_mappings())
+    mappings[0] = mappings[0].model_copy(update={"source_unit": "thousands_of_USD"})
+    with pytest.raises(ValueError, match="versioned transformation"):
+        _model(attribute_mappings=tuple(mappings)).validate_against(
+            _snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+        )
+
+    mappings[0] = mappings[0].model_copy(
+        update={
+            "source_unit": "thousands_of_USD",
+            "transformation": "unit.scale",
+            "transformation_version": "1.0.0",
+        }
+    )
+    _model(attribute_mappings=tuple(mappings)).validate_against(
+        _snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+    )
+
+
+def test_unknown_source_unit_cannot_be_inferred() -> None:
+    mappings = list(_attribute_mappings())
+    mappings[0] = mappings[0].model_copy(update={"source_unit": None})
+    with pytest.raises(ValueError, match="cannot infer an unknown source unit"):
+        _model(attribute_mappings=tuple(mappings)).validate_against(
+            _snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+        )
+
 def test_unknown_source_currency_cannot_be_inferred() -> None:
     mappings = list(_attribute_mappings())
     mappings[0] = mappings[0].model_copy(update={"source_currency": None})
@@ -356,7 +385,10 @@ def test_unknown_source_currency_cannot_be_inferred() -> None:
 def test_timezone_conversion_preserves_instant_and_time_role() -> None:
     model = _model()
     source_time = datetime(2026, 1, 15, 12, 0, tzinfo=ZoneInfo("Europe/Amsterdam"))
-    normalized = model.normalize_timestamp("main.orders", "created_at", source_time)
+    normalized = model.normalize_timestamp(
+        "main.orders", "created_at", source_time,
+        snapshot=_snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
+    )
     assert normalized == datetime(2026, 1, 15, 11, 0, tzinfo=timezone.utc)
     assert normalized.tzinfo == timezone.utc
 
