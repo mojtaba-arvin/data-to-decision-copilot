@@ -5,6 +5,8 @@ import hashlib
 import json
 import re
 from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal
 from enum import StrEnum
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -325,6 +327,284 @@ def _column(snapshot: SchemaSnapshot, relation: str, name: str) -> ColumnInfo | 
         return None
     return matches[0]
 
+
+
+
+class MetricCalendar(StrEnum):
+    RAW = "raw"
+    DAY = "day"
+    WEEK = "week"
+    ISO_WEEK = "iso_week"
+    MONTH = "month"
+    QUARTER = "quarter"
+    YEAR = "year"
+
+
+class MetricCompatibility(StrEnum):
+    BACKWARD_COMPATIBLE = "backward_compatible"
+    BREAKING = "breaking"
+    DEPRECATED = "deprecated"
+    RETIRED = "retired"
+
+
+class MetricNullHandling(StrEnum):
+    IGNORE = "ignore"
+    ZERO = "zero"
+    PROPAGATE = "propagate"
+    ERROR = "error"
+
+
+class MetricZeroHandling(StrEnum):
+    NULL = "null"
+    ZERO = "zero"
+    ERROR = "error"
+
+
+class MetricAggregateFunction(StrEnum):
+    SUM = "sum"
+    AVG = "avg"
+    MIN = "min"
+    MAX = "max"
+    COUNT = "count"
+    COUNT_DISTINCT = "count_distinct"
+    COUNT_ROWS = "count_rows"
+
+
+class MetricBinaryOperator(StrEnum):
+    ADD = "add"
+    SUBTRACT = "subtract"
+    MULTIPLY = "multiply"
+    DIVIDE = "divide"
+
+
+class MetricFilterOperator(StrEnum):
+    EQ = "eq"
+    NE = "ne"
+    GT = "gt"
+    GTE = "gte"
+    LT = "lt"
+    LTE = "lte"
+    IN = "in"
+    NOT_IN = "not_in"
+    BETWEEN = "between"
+    IS_NULL = "is_null"
+    NOT_NULL = "not_null"
+
+
+class MetricFieldRef(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["field"] = "field"
+    attribute_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
+
+
+class MetricLiteral(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["literal"] = "literal"
+    value: Decimal | int | float | None
+
+    @field_validator("value")
+    @classmethod
+    def finite_numeric_literal(cls, value: Decimal | int | float | None) -> Decimal | int | float | None:
+        if isinstance(value, Decimal) and not value.is_finite():
+            raise ValueError("metric numeric literals must be finite")
+        if isinstance(value, float) and not (float("-inf") < value < float("inf")):
+            raise ValueError("metric numeric literals must be finite")
+        return value
+
+
+class MetricAggregate(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["aggregate"] = "aggregate"
+    function: MetricAggregateFunction
+    operand: MetricExpression | None = None
+
+    @model_validator(mode="after")
+    def valid_operand(self) -> MetricAggregate:
+        if self.function is MetricAggregateFunction.COUNT_ROWS and self.operand is not None:
+            raise ValueError("count_rows does not accept an operand")
+        if self.function is not MetricAggregateFunction.COUNT_ROWS and self.operand is None:
+            raise ValueError("aggregate function requires an operand")
+        return self
+
+
+class MetricBinary(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["binary"] = "binary"
+    operator: MetricBinaryOperator
+    left: MetricExpression
+    right: MetricExpression
+
+
+class MetricCoalesce(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["coalesce"] = "coalesce"
+    operands: tuple[MetricExpression, ...] = Field(min_length=2, max_length=16)
+
+
+type MetricExpression = Annotated[
+    MetricFieldRef | MetricLiteral | MetricAggregate | MetricBinary | MetricCoalesce,
+    Field(discriminator="kind"),
+]
+
+
+def _metric_expression_attribute_ids(expression: MetricExpression) -> set[str]:
+    if isinstance(expression, MetricFieldRef):
+        return {expression.attribute_id}
+    if isinstance(expression, MetricAggregate):
+        return (
+            _metric_expression_attribute_ids(expression.operand)
+            if expression.operand is not None
+            else set()
+        )
+    if isinstance(expression, MetricBinary):
+        return (
+            _metric_expression_attribute_ids(expression.left)
+            | _metric_expression_attribute_ids(expression.right)
+        )
+    if isinstance(expression, MetricCoalesce):
+        return set().union(*(
+            _metric_expression_attribute_ids(item) for item in expression.operands
+        ))
+    return set()
+
+
+def _metric_expression_contains_aggregate(expression: MetricExpression) -> bool:
+    if isinstance(expression, MetricAggregate):
+        return True
+    if isinstance(expression, MetricBinary):
+        return (
+            _metric_expression_contains_aggregate(expression.left)
+            or _metric_expression_contains_aggregate(expression.right)
+        )
+    if isinstance(expression, MetricCoalesce):
+        return any(_metric_expression_contains_aggregate(item) for item in expression.operands)
+    return False
+
+
+class MetricFilter(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    attribute_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
+    operator: MetricFilterOperator
+    value: Any = None
+
+    @model_validator(mode="after")
+    def valid_value_shape(self) -> MetricFilter:
+        if self.operator in {MetricFilterOperator.IS_NULL, MetricFilterOperator.NOT_NULL}:
+            if self.value is not None:
+                raise ValueError("null predicates do not accept a value")
+        elif self.operator in {MetricFilterOperator.IN, MetricFilterOperator.NOT_IN}:
+            if not isinstance(self.value, tuple) or not self.value:
+                raise ValueError("in/not_in filters require a non-empty tuple")
+        elif self.operator is MetricFilterOperator.BETWEEN:
+            if not isinstance(self.value, tuple) or len(self.value) != 2:
+                raise ValueError("between filters require a two-value tuple")
+        elif self.value is None:
+            raise ValueError("comparison filters require a non-null value")
+        return self
+
+
+class MetricExclusion(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    predicate: MetricFilter
+    reason: str = Field(min_length=1, max_length=300)
+
+
+class MetricDefinition(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    metric_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
+    version: str = Field(pattern=r"^\\d+\\.\\d+\\.\\d+$")
+    names: tuple[SemanticName, ...] = ()
+    synonyms: tuple[str, ...] = ()
+    owner: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=1_000)
+    canonical_entity_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
+    source_relation: str = Field(min_length=1, max_length=300)
+    grain: str = Field(min_length=1, max_length=128)
+    formula: MetricExpression
+    dimensions: tuple[str, ...] = ()
+    time_dimension_id: str | None = None
+    calendar: MetricCalendar = MetricCalendar.RAW
+    timezone: str | None = None
+    unit: str | None = Field(default=None, min_length=1, max_length=64)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    filters: tuple[MetricFilter, ...] = ()
+    exclusions: tuple[MetricExclusion, ...] = ()
+    null_handling: MetricNullHandling = MetricNullHandling.IGNORE
+    zero_handling: MetricZeroHandling = MetricZeroHandling.NULL
+    required_mapping_ids: tuple[str, ...] = Field(min_length=1)
+    required_quality_rule_ids: tuple[str, ...] = ()
+    effective_from: datetime | None = None
+    effective_to: datetime | None = None
+    approved: bool = False
+    compatibility: MetricCompatibility = MetricCompatibility.BACKWARD_COMPATIBLE
+    supersedes_version: str | None = Field(default=None, pattern=r"^\\d+\\.\\d+\\.\\d+$")
+    deprecated_at: datetime | None = None
+    deprecation_message: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @property
+    def referenced_attribute_ids(self) -> tuple[str, ...]:
+        attribute_ids = _metric_expression_attribute_ids(self.formula)
+        attribute_ids.update(self.dimensions)
+        attribute_ids.update(item.attribute_id for item in self.filters)
+        attribute_ids.update(item.predicate.attribute_id for item in self.exclusions)
+        if self.time_dimension_id is not None:
+            attribute_ids.add(self.time_dimension_id)
+        return tuple(sorted(attribute_ids))
+
+    @model_validator(mode="after")
+    def valid_metric_contract(self) -> MetricDefinition:
+        name_locales = [item.locale.casefold() for item in self.names]
+        if len(name_locales) != len(set(name_locales)):
+            raise ValueError("metric name locales must be unique")
+        normalized_synonyms = [item.casefold() for item in self.synonyms]
+        if len(normalized_synonyms) != len(set(normalized_synonyms)):
+            raise ValueError("metric synonyms must be unique")
+        for values, label in (
+            (self.dimensions, "metric dimensions"),
+            (self.required_mapping_ids, "metric mapping prerequisites"),
+            (self.required_quality_rule_ids, "metric quality prerequisites"),
+        ):
+            if len(values) != len(set(values)):
+                raise ValueError(f"{label} must be unique")
+        if not _metric_expression_contains_aggregate(self.formula):
+            raise ValueError("metric formula must contain at least one aggregate")
+        if self.time_dimension_id is not None and self.time_dimension_id not in self.dimensions:
+            raise ValueError("time dimension must be included in metric dimensions")
+        if self.calendar is not MetricCalendar.RAW:
+            if self.time_dimension_id is None or self.timezone is None:
+                raise ValueError("calendar bucketing requires a time dimension and timezone")
+        if self.timezone is not None:
+            try:
+                ZoneInfo(self.timezone)
+            except ZoneInfoNotFoundError as exc:
+                raise ValueError("metric timezone must be a valid IANA timezone") from exc
+        for value, label in (
+            (self.effective_from, "effective_from"),
+            (self.effective_to, "effective_to"),
+            (self.deprecated_at, "deprecated_at"),
+        ):
+            if value is not None and value.tzinfo is None:
+                raise ValueError(f"metric {label} must be timezone-aware")
+        if (
+            self.effective_from is not None
+            and self.effective_to is not None
+            and self.effective_from >= self.effective_to
+        ):
+            raise ValueError("metric effective_from must precede effective_to")
+        if self.compatibility in {MetricCompatibility.DEPRECATED, MetricCompatibility.RETIRED}:
+            if self.deprecated_at is None or self.deprecation_message is None:
+                raise ValueError("deprecated/retired metrics require a date and deprecation message")
+        elif self.deprecated_at is not None or self.deprecation_message is not None:
+            raise ValueError("deprecation metadata requires deprecated or retired compatibility")
+        return self
 
 class SemanticModel(BaseModel):
     """Immutable semantic definition and explicit source mapping bound to exact snapshots."""
