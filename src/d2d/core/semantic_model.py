@@ -120,6 +120,7 @@ class SemanticAttribute(BaseModel):
     time_role: TimeRole = TimeRole.NONE
     null_behavior: NullBehavior = NullBehavior.UNKNOWN
     required: bool = False
+    approved: bool = False
 
     @field_validator("timezone")
     @classmethod
@@ -142,6 +143,8 @@ class SemanticAttribute(BaseModel):
             raise ValueError("attribute synonyms must be non-empty and unique")
         if self.time_role != TimeRole.NONE and self.data_type != CanonicalDataType.TIMESTAMP:
             raise ValueError("time-role attributes must use the timestamp canonical type")
+        if self.time_role != TimeRole.NONE and self.timezone is None:
+            raise ValueError("time-role attributes require a canonical timezone")
         return self
 
 
@@ -278,6 +281,8 @@ def _type_family(data_type: str) -> CanonicalDataType:
     token = re.sub(r"\s*\([^)]*\)", "", data_type).strip().upper()
     if any(item in token for item in ("TIMESTAMP", "DATETIME")):
         return CanonicalDataType.TIMESTAMP
+    if token.startswith("INTERVAL"):
+        return CanonicalDataType.UNKNOWN
     if token == "DATE" or token.startswith("DATE "):
         return CanonicalDataType.DATE
     if any(item in token for item in ("BOOL",)):
@@ -349,11 +354,29 @@ class SemanticModel(BaseModel):
                 raise ValueError("source mappings require a stable source_system_id")
             if not self.dataset_fingerprint:
                 raise ValueError("source mappings require an exact dataset_fingerprint")
+        by_source_field: dict[tuple[str, str], list[SemanticAttributeMapping]] = {}
+        for mapping in self.attribute_mappings:
+            key = (mapping.source_relation.casefold(), mapping.source_field.casefold())
+            by_source_field.setdefault(key, []).append(mapping)
+        if any(len(items) > 1 and any(item.status == MappingStatus.APPROVED for item in items)
+               for items in by_source_field.values()):
+            raise ValueError("ambiguous source fields cannot have an approved mapping")
         return self
 
     @property
     def fingerprint(self) -> str:
         payload = self.model_dump(mode="json", exclude_none=False)
+        # Keep legacy semantic-model fingerprints stable when the mapping extension is unused.
+        for key in ("source_system_id", "dataset_fingerprint", "entities", "entity_mappings", "attribute_mappings"):
+            if payload.get(key) in (None, []):
+                payload.pop(key, None)
+        for relationship in payload.get("relationships", []):
+            if relationship.get("referential_integrity") == ReferentialIntegrityExpectation.UNKNOWN.value:
+                relationship.pop("referential_integrity", None)
+            if relationship.get("effective_from") is None:
+                relationship.pop("effective_from", None)
+            if relationship.get("effective_to") is None:
+                relationship.pop("effective_to", None)
         canonical = json.dumps(
             payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
         ).encode("utf-8")
@@ -401,6 +424,8 @@ class SemanticModel(BaseModel):
                 entity = entities.get(mapping.canonical_entity_id)
                 if entity is None:
                     raise ValueError(f"entity mapping references an unknown canonical entity: {mapping.mapping_id}")
+                if mapping.status == MappingStatus.APPROVED and not entity.approved:
+                    raise ValueError("approved entity mappings require an approved canonical entity")
                 if mapping.canonical_key is not None:
                     canonical_key = next(
                         (item for item in entity.attributes if item.attribute_id == mapping.canonical_key),
@@ -408,6 +433,8 @@ class SemanticModel(BaseModel):
                     )
                     if canonical_key is None:
                         raise ValueError(f"entity mapping references an unknown canonical key: {mapping.mapping_id}")
+                    if mapping.status == MappingStatus.APPROVED and not canonical_key.required:
+                        raise ValueError("approved entity identity mappings require a required canonical key")
                     compatible = _types_compatible(
                         _type_family(source_key.data_type), canonical_key.data_type,
                     )
@@ -446,9 +473,17 @@ class SemanticModel(BaseModel):
                 raise ValueError(f"attribute mapping references an unknown canonical attribute: {mapping.mapping_id}")
             if mapping.status != MappingStatus.APPROVED:
                 continue
+            if not entity.approved or not attribute.approved:
+                raise ValueError("approved attribute mappings require approved canonical definitions")
 
             mismatches: list[str] = []
             source_family = _type_family(source_column.data_type)
+            if source_family == CanonicalDataType.UNKNOWN:
+                raise ValueError("approved attribute mappings require a recognized source type")
+            if attribute.unit is not None and mapping.source_unit is None:
+                raise ValueError("approved unit mappings cannot infer an unknown source unit")
+            if attribute.currency is not None and mapping.source_currency is None:
+                raise ValueError("approved currency mappings cannot infer an unknown source currency")
             if not _types_compatible(source_family, attribute.data_type):
                 mismatches.append("type")
             if mapping.source_unit != attribute.unit:
@@ -544,6 +579,11 @@ class SemanticModel(BaseModel):
             raise ValueError("event-time and ingestion-time fields are not interchangeable")
         if mapping.source_timezone is None or attribute.timezone is None:
             raise ValueError("timestamp normalization requires source and canonical timezones")
+        if (
+            mapping.source_timezone != attribute.timezone
+            and (not mapping.transformation or not mapping.transformation_version)
+        ):
+            raise ValueError("timezone conversion requires an explicit versioned transformation")
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("timestamp value must be timezone-aware")
         source_zone = ZoneInfo(mapping.source_timezone)
