@@ -149,6 +149,7 @@ runnable code.
 - Phase 12 injectable model-provider boundary that accepts only bounded strict JSON QueryPlans; model output never becomes SQL.
 - Phase 13 local Ollama provider using JSON Schema output, bounded non-streaming generation, finite timeouts, and loopback-only HTTP. No hosted API or SDK is required.
 - Deterministic tests that do not call an LLM or access a network.
+- Governed versioned business metrics are being added in the source tree through [D2D-03](docs/specs/0019-versioned-business-metrics.md); the evaluator binds metric results to exact semantic, dataset, quality, and execution evidence versions. This work is not part of the published 0.1.0 package.
 
 The journal is a local persistence adapter, not a distributed production ledger.
 
