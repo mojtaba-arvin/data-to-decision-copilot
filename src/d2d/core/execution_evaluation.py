@@ -5,7 +5,7 @@ import hashlib
 import json
 import unicodedata
 from dataclasses import dataclass
-from typing import Callable, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -45,7 +45,7 @@ class ExecutionEvaluationCase(BaseModel):
     )
 
     @model_validator(mode="after")
-    def validate_expectations(self) -> "ExecutionEvaluationCase":
+    def validate_expectations(self) -> ExecutionEvaluationCase:
         if self.expected_abstention and self.expected_plan is not None:
             raise ValueError("abstention cases cannot declare an expected plan")
         if not self.expected_abstention and self.expected_plan is None:
