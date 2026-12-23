@@ -65,10 +65,13 @@ def create_execution_evidence(
             raise ValueError("query_plan_sha256 must be a lowercase SHA-256 digest")
         marker = f"/* d2d-query-plan-sha256:{query_plan_sha256} */"
         stored_sql = f"{stored_sql.rstrip()}\n{marker}"
-    # Hash the canonical form of the stored SQL so readers on older application
-    # versions can normalize the inert comment with their existing SQL guard.
-    stored_query = validate_read_only_sql(stored_sql, dialect=dialect)
-    query_bytes = stored_query.sql.encode("utf-8")
+    # Preserve the historical one-pass digest for ordinary Evidence. When a
+    # plan marker is present, hash the SQL-guard canonical form of the stored SQL.
+    if query_plan_sha256 is None:
+        query_bytes = validated.sql.encode("utf-8")
+    else:
+        stored_query = validate_read_only_sql(stored_sql, dialect=dialect)
+        query_bytes = stored_query.sql.encode("utf-8")
     result_payload: dict[str, object] = {
         "columns": columns,
         "rows": rows,
