@@ -106,7 +106,7 @@ def mapping_document(
                 canonical_key_type=CanonicalDataType.INTEGER,
                 source_grain="one row per order",
                 canonical_grain="one row per order",
-                is_identity=False,
+                source_key_role=EntityKeyRole.FOREIGN,
                 confidence=0.99,
                 status=MappingStatus.APPROVED,
             ),
