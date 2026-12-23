@@ -506,7 +506,8 @@ def evaluate_metric(
     mapping_ids = {
         item.mapping_id for item in (*semantic_model.entity_mappings, *semantic_model.attribute_mappings)
     }
-    if not set(definition.required_mapping_ids).issubset(mapping_ids):
+    required_mapping_ids = set(definition.required_mapping_ids)
+    if not required_mapping_ids.issubset(mapping_ids):
         raise MetricEvaluationError("metric mapping prerequisites are no longer available")
     mappings = {
         item.mapping_id: item
@@ -514,9 +515,14 @@ def evaluate_metric(
     }
     if any(
         mappings[mapping_id].status is not MappingStatus.APPROVED
-        for mapping_id in definition.required_mapping_ids
+        for mapping_id in required_mapping_ids
     ):
         raise MetricEvaluationError("metric mapping prerequisites are not approved")
+    entity_mapping = semantic_model.resolve_entity_mapping(
+        definition.source_relation, definition.canonical_entity_id
+    )
+    if entity_mapping is None or entity_mapping.mapping_id not in required_mapping_ids:
+        raise MetricEvaluationError("metric does not declare its approved source entity mapping")
 
     column_indexes = {
         name.casefold(): index for index, name in enumerate(evidence.columns)
@@ -524,6 +530,10 @@ def evaluate_metric(
     attribute_indexes: dict[str, int] = {}
     for attribute_id in definition.referenced_attribute_ids:
         mapping = _mapping_for_attribute(semantic_model, definition, attribute_id)
+        if mapping.mapping_id not in required_mapping_ids:
+            raise MetricEvaluationError(
+                f"metric does not declare the required mapping for {attribute_id}"
+            )
         index = column_indexes.get(mapping.source_field.casefold())
         if index is None:
             raise MetricEvaluationError(
