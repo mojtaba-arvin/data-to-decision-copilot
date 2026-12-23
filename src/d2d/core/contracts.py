@@ -145,8 +145,8 @@ class DecisionClaim(BaseModel):
     statement: str = Field(min_length=1)
     evidence_ids: tuple[str, ...] = Field(min_length=1)
     kind: ClaimKind = ClaimKind.INFERENCE
-    metric_id: str | None = None
-    metric_version: str | None = None
+    metric_id: str | None = Field(default=None, min_length=1, max_length=200)
+    metric_version: str | None = Field(default=None, min_length=1, max_length=64)
     metric_result_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
