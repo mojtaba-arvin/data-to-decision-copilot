@@ -21,9 +21,10 @@ The source tree contains an opt-in PostgreSQL profile. It is not the default and
 - PostgreSQL issues tenant-scoped owner tokens containing protocol version, authority epoch, monotonically increasing generation, owner identity, and database-time lease expiry.
 - The Evidence, DecisionTrace, and Query History adapters validate the current fence inside their PostgreSQL mutation transactions. Lease renewal failure causes the adapters to fail closed.
 - The PostgreSQL artifact outbox coordinates immutable local-filesystem archive-manifest publication through staged bytes, digest verification, expected-prior-head reservation, and a fenced authoritative head transition. Filesystem publication is outside the database transaction; reconciliation is idempotent and reports unreferenced artifacts rather than deleting them.
+- PostgreSQL-native paired journal rotation snapshots both journal tails under the tenant fence, publishes immutable JSONL segments plus a digest-bound manifest, and advances both checkpoints and the authoritative paired head in one fenced transaction. Startup reconciles pending intents and verifies the authoritative artifact/head pair (PR #499 / Issue #479).
 - PostgreSQL recovery bundles verify database and artifact bytes, support restartable restore, and rotate the authority epoch before writes resume after a full authority restore.
 - The user-owned DuckDB source catalog remains read-only. The optional profile does not make it a distributed mutable catalog.
-- The current PostgreSQL qualification covers a single primary: independent-process stale-owner rejection, row-lock serialization, backend termination, service restart, connection loss/reconnect, same-runner silent TCP blackhole, idempotent ambiguous-commit retry, and a bounded four-process/48-write Evidence workload.
+- The current PostgreSQL qualification covers a single primary: independent-process stale-owner rejection, row-lock serialization, backend termination, service restart, connection loss/reconnect, same-runner silent TCP blackhole, idempotent ambiguous-commit retry, paired-rotation recovery, and a six-process/300-second Evidence lease-renewal soak. This remains single-owner/single-primary evidence, not distinct simultaneous owners or hosts.
 
 These capabilities are bounded to the PostgreSQL-backed relational path and its local filesystem outbox/recovery implementation. Paired embedded SQLite journal rotation and the embedded DuckDB/SQLite runtime bundle are not transformed into one PostgreSQL transaction. Remote S3/object-store publication is not qualified. The PostgreSQL profile remains single-owner; a second application owner must not be started concurrently against the same tenant.
 
@@ -40,8 +41,8 @@ The promotion harness's PostgreSQL read-only demotion is not physical STONITH an
 | Authority / lease issuer | None; local process-owner lock only | PostgreSQL tenant fence row |
 | Monotonic fencing token | None | Authority epoch + generation + owner ID |
 | Lease duration / renewal | Not implemented | Database-time lease with renewal keeper |
-| Stale-owner rejection | Local process exclusion only | Enforced inside Evidence, DecisionTrace, and Query History PostgreSQL transactions |
-| Artifact publication | Local journal/filesystem protocol | Local immutable filesystem outbox with fenced head transition |
+| Stale-owner rejection | Local process exclusion only | Enforced inside Evidence, DecisionTrace, Query History, and paired-rotation/head PostgreSQL transactions |
+| Artifact publication | Local journal/filesystem protocol | Immutable filesystem outbox; single-file and paired-journal manifests advance only through fenced PostgreSQL head transitions |
 | Authority restore | Operator-controlled single-process recovery | Verified PostgreSQL recovery bundle and authority-epoch rotation |
 | Network partition | Unsupported; stop writes | Same-runner disconnect/blackhole cases tested; cross-host firewall partition unqualified |
 | HA failover | Unsupported | Standby promotion, split-brain prevention, and managed-service failover unqualified |
