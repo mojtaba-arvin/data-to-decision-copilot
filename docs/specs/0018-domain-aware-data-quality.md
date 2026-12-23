@@ -29,7 +29,7 @@ The reconciliation tolerance is:
 \max(\text{absolute tolerance},\ \text{relative tolerance}\times\max(|left|,|right|))
 \]
 
-A duplicate parent key or duplicate reconciliation key is ambiguous and must not be silently selected. Missing source/relation/column evidence, no captured rows, non-executed evidence, truncated evidence, mismatched source/schema/semantic fingerprints, invalid evidence digests, and resource-limit breaches produce UNKNOWN.
+A duplicate parent key or duplicate reconciliation key is ambiguous and must not be silently selected. Missing source/relation/column evidence, no captured rows, non-executed evidence, truncated evidence, mismatched source/schema/semantic fingerprints, invalid evidence digests, missing evidence-size metadata, and resource-limit breaches produce UNKNOWN.
 
 ## Assessment and finding contract
 
