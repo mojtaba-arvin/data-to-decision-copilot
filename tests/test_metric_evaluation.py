@@ -299,6 +299,19 @@ def _metric_fixture(
         deprecated_at=deprecated_at,
         deprecation_message=deprecation_message,
     )
+    mapping_id_by_attribute = {
+        "order.id": "mapping.orders.identity",
+        "order.quantity": "mapping.orders.quantity",
+        "order.unit_price": "mapping.orders.unit-price",
+        "order.status": "mapping.orders.status",
+        "order.region": "mapping.orders.region",
+        "order.occurred_at": "mapping.orders.occurred-at",
+    }
+    exact_mapping_ids = ("mapping.orders.identity",) + tuple(
+        mapping_id_by_attribute[item]
+        for item in sorted(definition.referenced_attribute_ids)
+    )
+    definition = definition.model_copy(update={"required_mapping_ids": exact_mapping_ids})
     model = SemanticModel(
         model_id="erp.semantic",
         version="1.0.0",
