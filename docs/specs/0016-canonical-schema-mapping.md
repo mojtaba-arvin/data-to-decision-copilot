@@ -8,7 +8,7 @@ The model binds canonical business definitions to one source system and exact da
 
 ## Canonical definitions
 
-A `SemanticEntity` defines stable entity identity and row grain. Its `SemanticAttribute` records canonical type, unit, currency, IANA timezone, event-time or ingestion-time role, null behavior, requiredness, and approval state.
+A `SemanticEntity` defines a stable canonical entity ID, localized display names, and row grain. Its `SemanticAttribute` defines a stable canonical attribute ID, canonical type, unit, currency, IANA timezone, event-time or ingestion-time role, null behavior, requiredness, and approval state. Entity and attribute IDs are project-owned and locale-neutral; display names and aliases never replace identifiers. Canonical definitions must be explicitly approved before an approved source mapping may target them.
 
 A `SemanticMetric` may declare `required_mapping_ids`. These IDs are the explicit source-field dependencies required before that metric can be resolved or planned.
 
@@ -38,6 +38,10 @@ An approved mapping with type, unit, currency, timezone, null-behavior, or grain
 
 The planner identity includes the semantic-model fingerprint and source/dataset binding so that a mapping change produces a distinct planner artifact identity.
 
+## Determinism and compatibility
+
+The semantic-model fingerprint includes canonical definitions and source mappings. Empty mapping-extension fields and default relationship metadata are omitted from the fingerprint payload so models that do not use this extension retain their previous fingerprint. Changing the semantic-model version or any non-default mapping definition changes the fingerprint.
+
 ## Transformation boundary
 
 Transformation IDs and versions describe reviewed, versioned semantics; mapping metadata does not execute arbitrary transformation code. The explicit timestamp normalization helper is limited to aware timestamp conversion between declared IANA zones after exact snapshot validation. Unit/currency transformation execution and row-level referential-integrity profiling remain separate capabilities.
@@ -46,6 +50,6 @@ Transformation IDs and versions describe reviewed, versioned semantics; mapping 
 
 - No second semantic model, importer, or provider-specific adapter.
 - No universal enterprise ontology is asserted.
-- No fuzzy matching or automatic approval.
+- No automatic mapping approval, fuzzy equivalence, or inferred equivalence.
 - No execution of arbitrary SQL or transformation expressions from mapping metadata.
 - No replacement for data-quality profiling, lineage, or external dataset qualification.
