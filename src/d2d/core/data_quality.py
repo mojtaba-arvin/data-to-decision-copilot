@@ -249,18 +249,10 @@ class QualitySource(BaseModel):
     relations: tuple[QualityRelationData, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def validate_evidence_bindings(self) -> QualitySource:
+    def unique_relations(self) -> QualitySource:
         names = [item.relation.casefold() for item in self.relations]
         if len(names) != len(set(names)):
             raise ValueError("quality source relation names must be unique")
-        for item in self.relations:
-            evidence = item.evidence
-            if evidence.source_id not in (None, self.source_id):
-                raise ValueError("quality evidence source ID does not match its source")
-            if evidence.schema_fingerprint not in (None, self.schema_fingerprint):
-                raise ValueError("quality evidence schema fingerprint does not match its source")
-            if evidence.semantic_fingerprint not in (None, self.semantic_fingerprint):
-                raise ValueError("quality evidence semantic fingerprint does not match its source")
         return self
 
 
