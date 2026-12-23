@@ -220,6 +220,10 @@ def _model(
     entity_mappings: tuple[SemanticEntityMapping, ...] | None = None,
     relationships: tuple[SemanticRelationship, ...] | None = None,
     schema_fingerprint: str = SCHEMA_FINGERPRINT,
+    required_mapping_ids: tuple[str, ...] = (
+        "mapping.orders.identity",
+        "mapping.orders.amount",
+    ),
 ) -> SemanticModel:
     return SemanticModel(
         model_id="finance.core",
@@ -239,7 +243,7 @@ def _model(
                 expression="SUM(orders.amount)",
                 owner="finance",
                 approved=True,
-                required_mapping_ids=("mapping.orders.amount",),
+                required_mapping_ids=required_mapping_ids,
             ),
         ),
     )
@@ -585,3 +589,8 @@ def test_canonical_attribute_name_resolution_is_locale_aware_and_unambiguous() -
     )
     ambiguous = model.model_copy(update={"entities": (*model.entities, duplicate)})
     assert ambiguous.resolve_canonical_attribute("revenue") is None
+
+
+def test_metric_dependencies_must_include_the_source_entity_mapping() -> None:
+    with pytest.raises(ValueError, match="source entity mapping"):
+        _model(required_mapping_ids=("mapping.orders.amount",))
