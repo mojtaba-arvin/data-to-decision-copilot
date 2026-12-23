@@ -62,11 +62,11 @@ A local user can create a private, queryable DuckDB catalog from authorized CSV/
 ### Active implementation
 - **#517 — Authorization and governance:** PR #527 adds an append-only, hash-chained authorization audit journal, records allow/deny decisions from trusted host execution context, binds tenant runtime metrics to authorized context, and removes host-wide process measurements from tenant-facing metrics. The initial PR is still undergoing exact-head CI and Docker acceptance; do not close #517 from this slice alone.
 - **#516 — Evidence-backed natural-language analytics evaluation:** PR #525 is merged. It adds typed-plan exactness, safe abstention, false-rejection, incorrect-plan, and false-answer metrics. #516 remains open because execution-time Evidence completeness and language preservation are not yet measured; follow-on #528 tracks those criteria.
-- **#531 — Resource-level tenant isolation:** child work under #517 covers catalog/snapshot/query/cache/Evidence/trace/history/export/backup authorization and adversarial cross-tenant tests.
-- **#532 — Retention and privacy lifecycle:** child work under #517 covers versioned retention/deletion/redaction/export/backup semantics and secret-leak checks.
+- **#529 — Resource-level tenant isolation:** child work under #517 covers catalog/snapshot/query/cache/Evidence/trace/history/export/backup authorization and adversarial cross-tenant tests.
+- **#530 — Retention and privacy lifecycle:** child work under #517 covers versioned retention/deletion/redaction/export/backup semantics and secret-leak checks.
 
 ### Ordered remaining roadmap
-1. Complete #517's initial authorization-audit PR #527, then finish #531 and #532 before claiming the governance boundary is complete.
+1. Complete #517's initial authorization-audit PR #527, then finish #529 and #530 before claiming the governance boundary is complete.
 2. Complete #516 and #528 with deterministic offline golden evaluation and execution-derived Evidence checks.
 3. Implement #510 variance/contributor decomposition and #511 governed metric anomaly monitoring on the completed metric and lineage foundations.
 4. Implement #513 assumptions, alternatives, uncertainty, and host-owned review lifecycle; preserve immutable DecisionTrace identity and replay.
