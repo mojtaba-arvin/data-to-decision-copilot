@@ -11,7 +11,7 @@ A complete direct-mapping metric result binds:
 - Exact metric ID/version and metric-definition digest.
 - The Evidence ID, query digest, query-plan digest, result digest, captured row count, and output byte count.
 - The exact approved entity mapping and every referenced attribute mapping, including source relation, source key/field, source type, canonical identifier, and any declared transformation ID/version.
-- The deterministic MetricResult digest and an explicit lineage verification state.
+- The deterministic MetricResult digest and an explicit lineage verification state. A DecisionClaim may bind the metric ID/version and MetricResult digest; DecisionTrace also binds the Evidence query-plan digest.
 
 QueryPlanningRuntime computes the SHA-256 digest of the exact typed QueryPlan after host bounds are applied. create_execution_evidence binds that digest into Evidence result integrity. Raw-SQL Evidence that has no typed plan digest remains valid for existing uses but produces an explicitly partial metric lineage result.
 
@@ -37,7 +37,7 @@ Changed mapping, semantic model, dataset, or schema fingerprints invalidate inco
 
 Evidence remains immutable and append-only. query_plan_sha256 is optional for historical and raw-SQL Evidence; when present it is included in the Evidence result digest and journal record hash. When absent, legacy result-digest canonicalization remains unchanged. Existing journal verification, backup/restore, and historical replay semantics are preserved.
 
-MetricResult remains deterministic: its canonical digest includes source/evidence bindings, exact field lineage, transformation references, output rows, and verification state. No raw source rows, private paths, credentials, or raw record identifiers are emitted.
+MetricResult remains deterministic: its canonical digest includes source/evidence bindings, exact field lineage, transformation references, output rows, and verification state. A DecisionClaim can carry the metric ID, metric version, and MetricResult digest; the append-only DecisionTrace binds that reference together with Evidence query-plan digests. DecisionTrace verifies its own hash and Evidence binding, but does not independently verify the caller-supplied MetricResult digest because no separate MetricResult journal is introduced in this scope. Optional claim/binding fields are omitted when absent so historical trace journal payloads remain stable. No raw source rows, private paths, credentials, or raw record identifiers are emitted.
 
 ## 6. Acceptance fixtures
 
