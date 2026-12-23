@@ -25,7 +25,6 @@ from d2d.core.data_quality import (
     evaluate_quality,
 )
 
-
 SCHEMA_FINGERPRINT = "a" * 64
 SEMANTIC_FINGERPRINT = "b" * 64
 
