@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -408,7 +408,7 @@ def test_timezone_conversion_preserves_instant_and_time_role() -> None:
         "main.orders", "created_at", source_time,
         snapshot=_snapshot(), dataset_fingerprint=DATASET_FINGERPRINT,
     )
-    assert normalized == datetime(2026, 1, 15, 11, 0, tzinfo=timezone.utc)
+    assert normalized == datetime(2026, 1, 15, 11, 0, tzinfo=UTC)
     assert normalized.tzinfo == timezone.utc
 
 
