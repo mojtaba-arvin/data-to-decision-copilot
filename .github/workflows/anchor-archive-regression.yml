@@ -29,7 +29,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Install locked development dependencies
         run: uv sync --frozen --all-extras
-      - name: Run anchor-aware archive tests with periodic thread dumps
+      - name: Run the full-suite leading prefix with periodic thread dumps
         run: |
           timeout 8m uv run python - <<'PY'
           import faulthandler
@@ -42,6 +42,9 @@ jobs:
                   [
                       "-vv",
                       "-s",
+                      "tests/test_adapter_capabilities.py",
+                      "tests/test_adapter_conformance.py",
+                      "tests/test_alerts.py",
                       "tests/test_anchor_aware_archive_copy_verification.py",
                   ]
               )
