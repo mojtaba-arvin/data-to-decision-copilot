@@ -677,9 +677,8 @@ class SemanticModel(BaseModel):
             mapping for mapping in self.entity_mappings
             if mapping.source_relation.casefold() == relation
             and mapping.canonical_entity_id == entity_id
-            and mapping.status == MappingStatus.APPROVED
         ]
-        if len(matches) != 1:
+        if len(matches) != 1 or matches[0].status != MappingStatus.APPROVED:
             return None
         return matches[0]
 
