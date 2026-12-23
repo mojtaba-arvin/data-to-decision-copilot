@@ -374,76 +374,75 @@ class AuthorizationAuditJournal:
                 error="authorization audit path is not a regular file",
             )
         try:
-            with journal_write_lock(candidate):
-                connection = sqlite3.connect(str(candidate), timeout=30)
-                try:
-                    tables = {
-                        str(row[0])
-                        for row in connection.execute(
-                            "SELECT name FROM sqlite_master WHERE type='table'"
-                        )
-                    }
-                    audit_tables = {
-                        _AUTHORIZATION_AUDIT_TABLE,
-                        _AUTHORIZATION_AUDIT_META_TABLE,
-                    }
-                    present = audit_tables.intersection(tables)
-                    if not present:
-                        return AuthorizationAuditReport(
-                            valid=True,
-                            records_checked=0,
-                            last_hash=_AUTHORIZATION_AUDIT_GENESIS_HASH,
-                        )
-                    if present != audit_tables:
-                        raise ValueError("authorization audit journal schema is incomplete")
-                    version = connection.execute(
-                        f"SELECT value FROM {_AUTHORIZATION_AUDIT_META_TABLE} WHERE key = ?",
-                        ("schema_version",),
-                    ).fetchone()
-                    if version is None or version[0] != str(AUTHORIZATION_AUDIT_SCHEMA_VERSION):
-                        raise ValueError("authorization audit schema version is unsupported")
-                    meta_columns = [
-                        str(row[1])
-                        for row in connection.execute(
-                            f"PRAGMA table_info({_AUTHORIZATION_AUDIT_META_TABLE})"
-                        )
-                    ]
-                    record_columns = [
-                        str(row[1])
-                        for row in connection.execute(
-                            f"PRAGMA table_info({_AUTHORIZATION_AUDIT_TABLE})"
-                        )
-                    ]
-                    if meta_columns != ["key", "value"] or record_columns != [
-                        "sequence",
-                        "event_id",
-                        "payload_json",
-                        "previous_hash",
-                        "entry_hash",
-                    ]:
-                        raise ValueError("authorization audit journal schema is incompatible")
-                    trigger_rows = connection.execute(
-                        "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
-                    ).fetchall()
-                    trigger_sql = {
-                        str(name): re.sub(r"\s+", " ", str(sql).lower())
-                        for name, sql in trigger_rows
-                    }
-                    if not _AUTHORIZATION_AUDIT_TRIGGERS.issubset(trigger_sql):
-                        raise ValueError("authorization audit append-only triggers are missing")
-                    if (
-                        "before update on authorization_audit_records" not in trigger_sql["authorization_audit_no_update"]
-                        or "raise(abort" not in trigger_sql["authorization_audit_no_update"]
-                        or "before delete on authorization_audit_records" not in trigger_sql["authorization_audit_no_delete"]
-                        or "raise(abort" not in trigger_sql["authorization_audit_no_delete"]
-                    ):
-                        raise ValueError("authorization audit append-only trigger definitions are invalid")
-                    rows = connection.execute(
-                        f"SELECT sequence, event_id, payload_json, previous_hash, entry_hash "
-                        f"FROM {_AUTHORIZATION_AUDIT_TABLE} ORDER BY sequence"
-                    ).fetchall()
-                finally:
-                    connection.close()
+            connection = sqlite3.connect(str(candidate), timeout=30)
+            try:
+                tables = {
+                    str(row[0])
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+                audit_tables = {
+                    _AUTHORIZATION_AUDIT_TABLE,
+                    _AUTHORIZATION_AUDIT_META_TABLE,
+                }
+                present = audit_tables.intersection(tables)
+                if not present:
+                    return AuthorizationAuditReport(
+                        valid=True,
+                        records_checked=0,
+                        last_hash=_AUTHORIZATION_AUDIT_GENESIS_HASH,
+                    )
+                if present != audit_tables:
+                    raise ValueError("authorization audit journal schema is incomplete")
+                version = connection.execute(
+                    f"SELECT value FROM {_AUTHORIZATION_AUDIT_META_TABLE} WHERE key = ?",
+                    ("schema_version",),
+                ).fetchone()
+                if version is None or version[0] != str(AUTHORIZATION_AUDIT_SCHEMA_VERSION):
+                    raise ValueError("authorization audit schema version is unsupported")
+                meta_columns = [
+                    str(row[1])
+                    for row in connection.execute(
+                        f"PRAGMA table_info({_AUTHORIZATION_AUDIT_META_TABLE})"
+                    )
+                ]
+                record_columns = [
+                    str(row[1])
+                    for row in connection.execute(
+                        f"PRAGMA table_info({_AUTHORIZATION_AUDIT_TABLE})"
+                    )
+                ]
+                if meta_columns != ["key", "value"] or record_columns != [
+                    "sequence",
+                    "event_id",
+                    "payload_json",
+                    "previous_hash",
+                    "entry_hash",
+                ]:
+                    raise ValueError("authorization audit journal schema is incompatible")
+                trigger_rows = connection.execute(
+                    "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
+                ).fetchall()
+                trigger_sql = {
+                    str(name): re.sub(r"\s+", " ", str(sql).lower())
+                    for name, sql in trigger_rows
+                }
+                if not _AUTHORIZATION_AUDIT_TRIGGERS.issubset(trigger_sql):
+                    raise ValueError("authorization audit append-only triggers are missing")
+                if (
+                    "before update on authorization_audit_records" not in trigger_sql["authorization_audit_no_update"]
+                    or "raise(abort" not in trigger_sql["authorization_audit_no_update"]
+                    or "before delete on authorization_audit_records" not in trigger_sql["authorization_audit_no_delete"]
+                    or "raise(abort" not in trigger_sql["authorization_audit_no_delete"]
+                ):
+                    raise ValueError("authorization audit append-only trigger definitions are invalid")
+                rows = connection.execute(
+                    f"SELECT sequence, event_id, payload_json, previous_hash, entry_hash "
+                    f"FROM {_AUTHORIZATION_AUDIT_TABLE} ORDER BY sequence"
+                ).fetchall()
+            finally:
+                connection.close()
 
             previous_hash = _AUTHORIZATION_AUDIT_GENESIS_HASH
             expected_sequence = 1
