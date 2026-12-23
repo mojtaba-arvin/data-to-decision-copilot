@@ -11,7 +11,11 @@ import pytest
 import d2d.core.journal_restore as journal_restore
 from d2d.cli import main
 from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
-from d2d.core.decision_trace import create_decision_trace
+from d2d.core.decision_trace import (
+    create_decision_trace,
+    metric_result_claim_id,
+    parse_metric_result_claim_id,
+)
 from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence import create_execution_evidence
 from d2d.core.evidence_store import SQLiteEvidenceStore
@@ -107,12 +111,9 @@ def test_trace_journal_persists_metric_result_and_query_plan_references(tmp_path
         confidence=Confidence.MEDIUM,
     )
     claim = DecisionClaim(
-        claim_id="claim-metric-stock",
+        claim_id=metric_result_claim_id("inventory.stock-level", "1.2.0", "c" * 64),
         statement="The approved stock metric is below threshold.",
         evidence_ids=(evidence.evidence_id,),
-        metric_id="inventory.stock-level",
-        metric_version="1.2.0",
-        metric_result_sha256="c" * 64,
     )
     trace = create_decision_trace(
         question="Which items need replenishment review?",
@@ -128,8 +129,11 @@ def test_trace_journal_persists_metric_result_and_query_plan_references(tmp_path
     restored = reopened.get(trace.trace_id)
     assert restored == trace
     assert restored is not None
-    assert restored.evidence[0].query_plan_sha256 == "b" * 64
-    assert restored.claims[0].metric_result_sha256 == "c" * 64
+    assert evidence.query_plan_sha256 == "b" * 64
+    assert restored.evidence[0].query_sha256 == evidence.query_sha256
+    metric_reference = parse_metric_result_claim_id(restored.claims[0].claim_id)
+    assert metric_reference is not None
+    assert metric_reference.result_sha256 == "c" * 64
     assert reopened.replay(trace.trace_id, evidence_store=evidence_store) == trace
     assert reopened.verify(evidence_store=evidence_store).valid
 
