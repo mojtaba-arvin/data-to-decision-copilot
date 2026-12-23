@@ -551,3 +551,37 @@ def test_timezones_must_be_valid_iana_names_and_relationship_periods_ordered() -
             effective_from=datetime(2026, 2, 1, tzinfo=timezone.utc),
             effective_to=datetime(2026, 1, 1, tzinfo=timezone.utc),
         )
+
+
+def test_canonical_attribute_name_resolution_is_locale_aware_and_unambiguous() -> None:
+    model = _model()
+    resolved = model.resolve_canonical_attribute("revenue")
+    assert resolved is not None
+    entity, attribute = resolved
+    assert entity.entity_id == "sales.order"
+    assert attribute.attribute_id == "order.net_revenue"
+    localized = model.resolve_canonical_attribute("Net revenue", locale="en")
+    assert localized is not None
+    assert localized[0].entity_id == "sales.order"
+    assert localized[1].attribute_id == "order.net_revenue"
+    assert model.resolve_canonical_attribute("Net revenue", locale="fr") is None
+
+    duplicate = SemanticEntity(
+        entity_id="sales.other",
+        names=(SemanticName(locale="en", value="Other entity"),),
+        description="A second entity with an intentionally ambiguous revenue attribute.",
+        grain="one row per other entity",
+        approved=True,
+        attributes=(
+            SemanticAttribute(
+                attribute_id="other.revenue",
+                names=(SemanticName(locale="en", value="Other revenue"),),
+                description="Another revenue definition.",
+                data_type=CanonicalDataType.DECIMAL,
+                synonyms=("revenue",),
+                approved=True,
+            ),
+        ),
+    )
+    ambiguous = model.model_copy(update={"entities": (*model.entities, duplicate)})
+    assert ambiguous.resolve_canonical_attribute("revenue") is None
