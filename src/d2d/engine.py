@@ -16,10 +16,15 @@ from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from d2d.core.authorization_audit import (
+    AUTHORIZATION_POLICY_VERSION,
+    AuthorizationAuditEvent,
+    AuthorizationAuditJournal,
+)
 from d2d.core.contracts import Decision, DecisionClaim, DecisionTrace, Evidence
 from d2d.core.query_planning import QueryBudgetExceededError
 from d2d.protocols import EventSink
-from d2d.runtime_metrics import Outcome, TenantRuntimeMetrics, collect_process_metrics
+from d2d.runtime_metrics import Outcome, TenantRuntimeMetrics
 from d2d.runtime_services import LoggingEventSink, SystemClock
 
 if TYPE_CHECKING:
@@ -58,6 +63,19 @@ class EngineCapability(StrEnum):
     TRACE_READ = "trace:read"
     TRACE_VERIFY = "trace:verify"
     DECISION_SUBMIT = "decision:submit"
+
+
+_CAPABILITY_RESOURCE = {
+    EngineCapability.QUERY_EXECUTE: "query",
+    EngineCapability.SERVICE_READ: "service",
+    EngineCapability.SCHEMA_READ: "catalog",
+    EngineCapability.HISTORY_READ: "history",
+    EngineCapability.EVIDENCE_READ: "evidence",
+    EngineCapability.EVIDENCE_VERIFY: "evidence",
+    EngineCapability.TRACE_READ: "trace",
+    EngineCapability.TRACE_VERIFY: "trace",
+    EngineCapability.DECISION_SUBMIT: "decision",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +140,7 @@ class EngineConfig:
     catalog_path: str
     backend: Literal["duckdb"] = "duckdb"
     evidence_path: str | None = None
+    authorization_audit_path: str | None = None
     history_path: str | None = None
     history_max_records: int | None = None
     trace_path: str | None = None
@@ -143,7 +162,7 @@ class EngineConfig:
             raise ValueError("catalog_path must not be empty")
         if not self.tenant_id.strip() or len(self.tenant_id) > 256:
             raise ValueError("tenant_id must be a non-empty, bounded identifier")
-        for name, value in (("evidence_path", self.evidence_path), ("history_path", self.history_path), ("trace_path", self.trace_path)):
+        for name, value in (("evidence_path", self.evidence_path), ("authorization_audit_path", self.authorization_audit_path), ("history_path", self.history_path), ("trace_path", self.trace_path)):
             if value is not None and not value.strip():
                 raise ValueError(f"{name} must not be empty when configured")
 
@@ -202,6 +221,7 @@ class IntegrityReport:
     valid: bool
     records_checked: int
     evidence_checked: int = 0
+    authorization_audit_checked: int = 0
     error: str | None = None
 
 
@@ -224,11 +244,20 @@ class Engine:
         tenant_id: str = "local",
         max_budget: ExecutionBudget | None = None,
         event_sink: EventSink | None = None,
+        authorization_audit_journal: AuthorizationAuditJournal | None = None,
+        require_authorization_audit: bool = False,
     ) -> None:
         self._service = service
         self._tenant_id = tenant_id
         self._max_budget = max_budget or ExecutionBudget()
         self._event_sink = event_sink or LoggingEventSink(SystemClock())
+        audit_path = getattr(service, "authorization_audit_path", None)
+        if authorization_audit_journal is None and audit_path and audit_path != ":memory:":
+            authorization_audit_journal = AuthorizationAuditJournal(audit_path)
+        if require_authorization_audit and authorization_audit_journal is None:
+            raise ValueError("a persistent authorization audit journal is required")
+        self._authorization_audit_journal = authorization_audit_journal
+        self._require_authorization_audit = require_authorization_audit or authorization_audit_journal is not None
         self._subject_lock = Lock()
         self._active_by_subject: dict[str, int] = {}
         self._limits_by_subject: dict[str, int] = {}
@@ -239,6 +268,11 @@ class Engine:
     def tenant_id(self) -> str:
         """Return the immutable tenant binding for this Engine instance."""
         return self._tenant_id
+
+    @property
+    def authorization_audit_journal(self) -> AuthorizationAuditJournal | None:
+        """Return the host-owned authorization journal for verification and backup."""
+        return self._authorization_audit_journal
 
     @classmethod
     def open(cls, config: EngineConfig, *, event_sink: EventSink | None = None) -> Engine:
@@ -275,6 +309,11 @@ class Engine:
             )
             default_trace_path = catalog.with_name(f"{catalog.stem}.traces.sqlite")
         trace_path = config.trace_path or str(default_trace_path)
+        audit_path = config.authorization_audit_path or evidence_path
+        if audit_path == ":memory:":
+            raise ValueError(
+                "authorization_audit_path must be a persistent file for Engine.open()"
+            )
         service = build_service(
             catalog_path=catalog_path,
             evidence_path=evidence_path,
@@ -294,6 +333,8 @@ class Engine:
             tenant_id=config.tenant_id,
             max_budget=config.max_budget,
             event_sink=resolved_event_sink,
+            authorization_audit_journal=AuthorizationAuditJournal(audit_path),
+            require_authorization_audit=True,
         )
 
     async def query_payload(
@@ -365,14 +406,14 @@ class Engine:
             "Engine.query() cannot run inside an event loop; use await Engine.aquery()"
         )
 
-    def runtime_metrics(self) -> dict[str, Any]:
-        """Return redacted per-tenant counters and process-wide OS measurements."""
+    def runtime_metrics(self, *, context: ExecutionContext) -> dict[str, Any]:
+        """Return counters for this tenant only; host-wide process metrics stay host-owned."""
         self._ensure_open()
+        self._require(context, EngineCapability.SERVICE_READ)
         return {
             "schema_version": 1,
             "tenant_id": self._tenant_id,
             "requests": self._runtime_metrics.snapshot(),
-            "process": collect_process_metrics(),
         }
 
     def record_admission_denial(self) -> None:
@@ -393,10 +434,19 @@ class Engine:
         self._ensure_open()
         self._require(context, EngineCapability.EVIDENCE_VERIFY)
         report = self._service.verify_evidence()
+        audit_report = (
+            self._authorization_audit_journal.verify()
+            if self._authorization_audit_journal is not None
+            else None
+        )
+        audit_valid = audit_report is None or audit_report.valid
         return IntegrityReport(
-            valid=report.valid,
+            valid=report.valid and audit_valid,
             records_checked=report.records_checked,
-            error=report.error,
+            authorization_audit_checked=(
+                0 if audit_report is None else audit_report.records_checked
+            ),
+            error=report.error or (None if audit_report is None else audit_report.error),
         )
 
     def submit_human_proposal_payload(
@@ -487,15 +537,54 @@ class Engine:
         if self._closed:
             raise EngineClosedError("Engine is closed")
 
+    def _record_authorization(
+        self,
+        context: object,
+        capability: EngineCapability,
+        *,
+        decision: Literal["allow", "deny"],
+        reason_code: str,
+    ) -> None:
+        journal = self._authorization_audit_journal
+        if journal is None:
+            if self._require_authorization_audit:
+                raise AuthorizationError("authorization audit journal is unavailable")
+            return
+        trusted_context = context if type(context) is ExecutionContext else None
+        event = AuthorizationAuditEvent(
+            tenant_id=self._tenant_id,
+            subject_id=None if trusted_context is None else trusted_context.subject_id,
+            presented_tenant_id=(
+                None if trusted_context is None else trusted_context.tenant_id
+            ),
+            resource=_CAPABILITY_RESOURCE[capability],
+            action=capability.value,
+            decision=decision,
+            reason_code=reason_code,
+            policy_version=AUTHORIZATION_POLICY_VERSION,
+        )
+        try:
+            journal.append(event)
+        except Exception as exc:
+            raise AuthorizationError(
+                "authorization audit unavailable; request denied"
+            ) from exc
+
     def _require(
         self, context: ExecutionContext, capability: EngineCapability
     ) -> None:
         if type(context) is not ExecutionContext:
             error = AuthorizationError("a host-constructed ExecutionContext is required")
+            self._record_authorization(
+                context, capability, decision="deny", reason_code="context_untrusted"
+            )
             self._emit_authorization_event(error)
             raise error
         if context.tenant_id != self._tenant_id:
             error = AuthorizationError("execution context tenant does not match this Engine")
+            self._record_authorization(
+                context, capability, decision="deny", reason_code="tenant_mismatch"
+            )
             self._emit_authorization_event(error)
             raise error
         budget = context.budget
@@ -506,14 +595,23 @@ class Engine:
             or budget.max_output_bytes > self._max_budget.max_output_bytes
         ):
             error = AuthorizationError("execution budget exceeds Engine policy")
+            self._record_authorization(
+                context, capability, decision="deny", reason_code="budget_exceeds_policy"
+            )
             self._emit_authorization_event(error)
             raise error
         if capability.value not in context.capabilities:
             error = AuthorizationError(
                 f"execution context lacks required capability: {capability.value}"
             )
+            self._record_authorization(
+                context, capability, decision="deny", reason_code="capability_missing"
+            )
             self._emit_authorization_event(error)
             raise error
+        self._record_authorization(
+            context, capability, decision="allow", reason_code="capability_granted"
+        )
 
     def _emit_authorization_event(self, error: BaseException) -> None:
         self._event_sink.emit("authorization_denied", component="engine", error=error)
