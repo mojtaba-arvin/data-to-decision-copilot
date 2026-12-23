@@ -6,6 +6,7 @@ import json
 import re
 from datetime import datetime
 from enum import StrEnum
+from typing import TypeAlias
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,7 +15,7 @@ from d2d.connectors.base import ColumnInfo, SchemaSnapshot
 from d2d.core.semantic_model import NullBehavior, RelationshipCardinality
 
 
-MappingCardinality = RelationshipCardinality
+MappingCardinality: TypeAlias = RelationshipCardinality
 
 
 class EntityKeyRole(StrEnum):
@@ -157,8 +158,8 @@ class AttributeMapping(BaseModel):
     canonical_attribute: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,127}$")
     source_type: str = Field(min_length=1, max_length=128)
     canonical_type: CanonicalDataType
-    source_unit: str | None = Field(default=None, max_length=64)
-    canonical_unit: str | None = Field(default=None, max_length=64)
+    source_unit: str | None = Field(default=None, min_length=1, max_length=64)
+    canonical_unit: str | None = Field(default=None, min_length=1, max_length=64)
     source_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     canonical_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     source_timezone: str | None = Field(default=None, min_length=1, max_length=64)
@@ -349,6 +350,8 @@ class CanonicalMappingDocument(BaseModel):
                 ).append((item, source_column))
 
         for item in self.attributes:
+            _validate_timezone(item.source_timezone, "source timezone")
+            _validate_timezone(item.canonical_timezone, "canonical timezone")
             source_column = _find_column(snapshot, item.source_relation, item.source_field)
             if source_column is None:
                 raise ValueError("canonical attribute mapping references an unknown or ambiguous source field")
