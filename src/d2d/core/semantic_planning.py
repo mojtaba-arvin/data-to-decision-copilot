@@ -299,10 +299,10 @@ class RuleBasedSemanticPlanner:
 
 
 class EvaluationCase(BaseModel):
-    """One fixed semantic-planner regression case."""
+    """One fixed semantic-planner regression case; no expected plan means abstention is required."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     question: str = Field(min_length=1)
-    expected: QueryPlan
+    expected: QueryPlan | None = None
 
 
 class EvaluationReport(BaseModel):
@@ -310,27 +310,66 @@ class EvaluationReport(BaseModel):
     total: int = Field(ge=0)
     passed: int = Field(ge=0)
     rejected: int = Field(ge=0)
+    expected_plans: int = Field(ge=0)
+    expected_abstentions: int = Field(ge=0)
+    safe_rejections: int = Field(ge=0)
+    false_rejections: int = Field(ge=0)
+    incorrect_plans: int = Field(ge=0)
+    false_answers: int = Field(ge=0)
 
     @property
     def accuracy(self) -> float:
+        """Backward-compatible exact matches divided by all cases."""
         return self.passed / self.total if self.total else 0.0
+
+    @property
+    def exact_plan_accuracy(self) -> float:
+        return self.passed / self.expected_plans if self.expected_plans else 0.0
+
+    @property
+    def safe_rejection_rate(self) -> float:
+        return self.safe_rejections / self.expected_abstentions if self.expected_abstentions else 0.0
+
+    @property
+    def false_answer_rate(self) -> float:
+        return (self.incorrect_plans + self.false_answers) / self.total if self.total else 0.0
 
 
 def evaluate_semantic_planner(
     planner: QueryPlanner, *, snapshot: SchemaSnapshot, cases: tuple[EvaluationCase, ...],
 ) -> EvaluationReport:
-    """Compare exact typed plans; invalid/unsupported outputs count as failures."""
-    passed = 0
-    rejected = 0
+    """Score exact typed plans and distinguish safe abstentions from false answers."""
+    passed = rejected = safe_rejections = false_rejections = 0
+    incorrect_plans = false_answers = 0
+    expected_plans = sum(case.expected is not None for case in cases)
+    expected_abstentions = len(cases) - expected_plans
     for case in cases:
         try:
             actual = planner.plan(case.question, snapshot)
         except (ValueError, TypeError):
             rejected += 1
+            if case.expected is None:
+                safe_rejections += 1
+            else:
+                false_rejections += 1
             continue
-        if actual == case.expected:
+        if case.expected is None:
+            false_answers += 1
+        elif actual == case.expected:
             passed += 1
-    return EvaluationReport(total=len(cases), passed=passed, rejected=rejected)
+        else:
+            incorrect_plans += 1
+    return EvaluationReport(
+        total=len(cases),
+        passed=passed,
+        rejected=rejected,
+        expected_plans=expected_plans,
+        expected_abstentions=expected_abstentions,
+        safe_rejections=safe_rejections,
+        false_rejections=false_rejections,
+        incorrect_plans=incorrect_plans,
+        false_answers=false_answers,
+    )
 
 
 @dataclass(frozen=True, slots=True)
