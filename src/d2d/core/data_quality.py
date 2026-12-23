@@ -562,9 +562,7 @@ def _evaluate_single_source_rule(
     limits: QualityLimits,
     evaluated_at: datetime,
 ) -> QualityFinding:
-    if isinstance(rule, RequiredValuesRule):
-        columns = rule.columns
-    elif isinstance(rule, UniqueKeyRule):
+    if isinstance(rule, RequiredValuesRule) or isinstance(rule, UniqueKeyRule):
         columns = rule.columns
     elif isinstance(rule, RangeRule):
         columns = (rule.column,)
