@@ -22,7 +22,6 @@ from d2d.core.semantic_model import (
     SemanticRelationship,
     TimeRole,
 )
-
 SCHEMA_FINGERPRINT = "a" * 64
 DATASET_FINGERPRINT = "b" * 64
 
@@ -551,8 +550,8 @@ def test_timezones_must_be_valid_iana_names_and_relationship_periods_ordered() -
             right_relation="main.customers",
             right_key="id",
             cardinality=RelationshipCardinality.MANY_TO_ONE,
-            effective_from=datetime(2026, 2, 1, tzinfo=timezone.utc),
-            effective_to=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            effective_from=datetime(2026, 2, 1, tzinfo=UTC),
+            effective_to=datetime(2026, 1, 1, tzinfo=UTC),
         )
 
 
