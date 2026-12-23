@@ -274,13 +274,41 @@ def test_semantic_evaluation_dataset_uses_exact_plan_match(database: Path) -> No
         snapshot=snapshot,
         cases=(
             EvaluationCase(question="count rows in orders", expected=expected),
-            EvaluationCase(question="DROP TABLE orders", expected=expected),
+            EvaluationCase(question="DROP TABLE orders", expected=None),
         ),
     )
     assert report.total == 2
     assert report.passed == 1
     assert report.rejected == 1
     assert report.accuracy == 0.5
+    assert report.exact_plan_accuracy == 1.0
+    assert report.safe_rejections == 1
+    assert report.safe_rejection_rate == 1.0
+    assert report.false_answer_rate == 0.0
+    assert report.false_rejections == 0
+
+
+def test_semantic_evaluation_counts_wrong_plans_and_answers_when_abstention_is_required(
+    database: Path,
+) -> None:
+    with DuckDBConnector(database) as source:
+        snapshot = source.snapshot()
+    planner = RuleBasedSemanticPlanner()
+    count_plan = planner.plan("count rows in orders", snapshot)
+    report = evaluate_semantic_planner(
+        planner,
+        snapshot=snapshot,
+        cases=(
+            EvaluationCase(question="sum amount in orders", expected=count_plan),
+            EvaluationCase(question="count rows in orders", expected=None),
+        ),
+    )
+    assert report.expected_plans == 1
+    assert report.expected_abstentions == 1
+    assert report.incorrect_plans == 1
+    assert report.false_answers == 1
+    assert report.false_answer_rate == 1.0
+    assert report.exact_plan_accuracy == 0.0
 
 
 def test_query_to_decision_bridge_requires_explicit_decision_planner(
