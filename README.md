@@ -239,14 +239,7 @@ explicit PostgreSQL selection. Stop all SQLite writers before switching a tenant
 files, then run the verified import; startup checks the stored migration
 manifest and exact source digests, and rejects incomplete or post-import-modified sources.
 New tenants with no SQLite source files may initialize an empty PostgreSQL
-profile. This profile fences Evidence, DecisionTrace, and Query History only;
-DuckDB remains a local read-only source, while artifact publication, archive
-rotation, backup, restore, and authority recovery remain separate unfinished gates. The standalone MCP host is not supported
-with this profile. Do not enable multi-replica/active-active operation; see
-[#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276)
-and follow-up issues [#449](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/449),
-[#450](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/450), and
-[#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451).
+profile. This profile fences Evidence, DecisionTrace, and Query History in PostgreSQL transactions. It also provides PostgreSQL-native paired Evidence/DecisionTrace rotation: both journal tails are read under one fence, immutable segment artifacts and a digest-bound manifest are published idempotently, and both checkpoints plus the authoritative paired head advance in one fenced PostgreSQL transaction. Startup reconciles pending rotation intents and verifies the authoritative manifest/artifact pair. PostgreSQL-specific recovery bundles provide verified database/artifact backup, restartable restore, and authority-epoch rotation. These capabilities are opt-in and remain single-owner against one PostgreSQL primary; they do not make filesystem publication part of the PostgreSQL transaction, qualify remote S3/object-store semantics, or coordinate the embedded DuckDB + SQLite runtime bundle. The embedded default remains unchanged. The standalone MCP host is not supported with this profile. Do not enable multi-replica/active-active operation; cross-host partition, standby promotion, split-brain prevention, and managed-service failover remain gated by [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276) and [#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451). See also the completed [paired-rotation implementation #479](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/479).
 
 
 The CLI query command always emits JSON. Successful queries exit with status

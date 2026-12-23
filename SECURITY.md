@@ -28,10 +28,17 @@ The source tree also provides an explicit, optional PostgreSQL profile for
 Evidence, DecisionTrace, and Query History. The DSN is read from a server-side
 environment variable; tenant identity is resolved from the protected tenant
 resource registry and authenticated Engine context, never from request-body
-fields. The PostgreSQL lease fences those three relational streams, while the
-DuckDB catalog remains a local read-only source and artifact publication,
-archive rotation, backup, restore, and authority recovery are not yet
-coordinated by PostgreSQL. Before cutover, all SQLite writers must be stopped
+fields. The PostgreSQL lease fences those three relational streams. The opt-in
+PostgreSQL profile also provides PostgreSQL-native paired Evidence/DecisionTrace
+rotation: it snapshots both tails under the tenant fence, publishes immutable
+segments plus a digest-bound manifest through an idempotent local-filesystem
+outbox, and advances both checkpoints and the authoritative paired head in one
+fenced PostgreSQL transaction. Startup reconciles pending intents and verifies
+the authoritative artifact/head pair. PostgreSQL-specific recovery bundles
+provide verified database/artifact backup, restartable restore, and authority-
+epoch rotation. These features do not make filesystem publication part of the
+PostgreSQL transaction, qualify remote S3/object-store semantics, or coordinate
+the embedded DuckDB + SQLite runtime bundle. Before cutover, all SQLite writers must be stopped
 and existing SQLite sources must be imported. If local source files remain,
 startup requires the exact source digests to match the fenced PostgreSQL
 migration manifest; partial, missing-manifest, or modified sources fail
@@ -94,16 +101,20 @@ for host authorization or deployment-level network policy.
 - `d2d recovery backup` is for the embedded DuckDB + SQLite profile. It
   creates a local integrity-checked bundle of the materialized DuckDB catalog
   and all three SQLite databases while the serving process is stopped. It does
-  not back up PostgreSQL state or external artifacts; do not use it as a
-  PostgreSQL-profile backup until the restore/recovery gates in #450 are
-  complete. The bundle is not encrypted, signed, or automatically copied
-  off-host; deployment operators must protect it.
+  not back up PostgreSQL state or external artifacts. For the opt-in PostgreSQL
+  profile, use the PostgreSQL-specific recovery-bundle APIs and runbook; this
+  embedded command is not a substitute for that workflow. Neither bundle path
+  establishes remote object-store semantics. The embedded bundle is not
+  encrypted, signed, or automatically copied off-host; deployment operators
+  must protect it.
 - Evidence and DecisionTrace journals are append-only and currently have no
   automatic pruning/compaction policy. The PostgreSQL profile enforces
   checkpoint-linked hash chains and append-only database triggers for these
-  streams, but PostgreSQL-backed archive rotation and coordinated recovery are
-  not yet implemented. Monitor disk growth and do not delete journal rows in
-  place because doing so invalidates sequence/hash-chain checks.
+  streams. The PostgreSQL profile also supports paired journal rotation through
+  a fenced paired-head/checkpoint transition and immutable local artifacts;
+  embedded SQLite rotation remains a separate single-process workflow. Monitor
+  disk growth and do not delete journal rows in place because doing so
+  invalidates sequence/hash-chain checks.
 - The Ollama adapter accepts loopback HTTP only. Model tags are descriptive
   identifiers, not cryptographic model provenance.
 
