@@ -602,6 +602,33 @@ class SemanticModel(BaseModel):
                 matches.append(metric)
         return matches[0] if len(matches) == 1 else None
 
+    def resolve_canonical_attribute(
+        self, term: str, *, locale: str | None = None,
+    ) -> tuple[SemanticEntity, SemanticAttribute] | None:
+        """Resolve one approved canonical attribute by locale-aware name or stable synonym."""
+        needle = term.strip().casefold()
+        if not needle:
+            return None
+        locale_token = locale.casefold() if locale is not None else None
+        matches: list[tuple[SemanticEntity, SemanticAttribute]] = []
+        for entity in self.entities:
+            if not entity.approved:
+                continue
+            for attribute in entity.attributes:
+                if not attribute.approved:
+                    continue
+                names = {
+                    name.value.casefold()
+                    for name in attribute.names
+                    if locale_token is None or name.locale.casefold() == locale_token
+                }
+                aliases = names | {item.casefold() for item in attribute.synonyms}
+                if needle in aliases:
+                    matches.append((entity, attribute))
+        if len(matches) != 1:
+            return None
+        return matches[0]
+
     def resolve_attribute(
         self, source_relation: str, source_field: str,
     ) -> SemanticAttributeMapping | None:
