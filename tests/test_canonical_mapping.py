@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSchema
+from d2d.core.canonical_mapping import (
+    AttributeMapping,
+    CanonicalMappingDocument,
+    CanonicalRelationship,
+    EntityMapping,
+    MappingCardinality,
+    MappingStatus,
+)
+
+
+def schema_snapshot() -> SchemaSnapshot:
+    return SchemaSnapshot(
+        tables=(
+            TableSchema(
+                table=TableInfo(
+                    catalog="demo",
+                    schema="main",
+                    name="customers",
+                    table_type="BASE TABLE",
+                ),
+                columns=(
+                    ColumnInfo("customer_id", "BIGINT", False, 1),
+                    ColumnInfo("name", "VARCHAR", True, 2),
+                    ColumnInfo("region", "VARCHAR", True, 3),
+                ),
+            ),
+            TableSchema(
+                table=TableInfo(
+                    catalog="demo",
+                    schema="main",
+                    name="orders",
+                    table_type="BASE TABLE",
+                ),
+                columns=(
+                    ColumnInfo("order_id", "BIGINT", False, 1),
+                    ColumnInfo("customer_id", "BIGINT", False, 2),
+                    ColumnInfo("amount", "DECIMAL", True, 3),
+                ),
+            ),
+        ),
+        fingerprint="a" * 64,
+    )
+
+
+def mapping_document(
+    *,
+    dataset_fingerprint: str = "b" * 64,
+    schema_fingerprint: str = "a" * 64,
+    attribute_status: MappingStatus = MappingStatus.APPROVED,
+) -> CanonicalMappingDocument:
+    return CanonicalMappingDocument(
+        mapping_id="retail-v1",
+        version="1.0.0",
+        dataset_id="sales-snapshot-2026-12",
+        dataset_fingerprint=dataset_fingerprint,
+        schema_fingerprint=schema_fingerprint,
+        entities=(
+            EntityMapping(
+                source_relation="main.customers",
+                source_key="customer_id",
+                canonical_entity="customer",
+                canonical_key="id",
+                status=MappingStatus.APPROVED,
+            ),
+            EntityMapping(
+                source_relation="main.orders",
+                source_key="order_id",
+                canonical_entity="order",
+                canonical_key="id",
+                status=MappingStatus.APPROVED,
+            ),
+        ),
+        attributes=(
+            AttributeMapping(
+                source_relation="main.customers",
+                source_field="name",
+                canonical_entity="customer",
+                canonical_attribute="display_name",
+                source_type="VARCHAR",
+                canonical_type="string",
+                null_semantics="unknown",
+                grain="one row per customer",
+                transformation_version="identity-v1",
+                confidence=1.0,
+                status=attribute_status,
+            ),
+        ),
+        relationships=(
+            CanonicalRelationship(
+                relationship_id="order-customer",
+                left_entity="order",
+                left_key="customer_id",
+                right_entity="customer",
+                right_key="id",
+                cardinality=MappingCardinality.MANY_TO_ONE,
+            ),
+        ),
+    )
+
+
+def test_mapping_is_deterministic_and_bound_to_exact_dataset_and_schema() -> None:
+    first = mapping_document()
+    second = mapping_document()
+    first.validate_against(schema_snapshot(), dataset_fingerprint="b" * 64)
+
+    assert first.fingerprint == second.fingerprint
+    with pytest.raises(ValueError, match="dataset fingerprint"):
+        first.validate_against(schema_snapshot(), dataset_fingerprint="c" * 64)
+    with pytest.raises(ValueError, match="schema fingerprint"):
+        mapping_document(schema_fingerprint="d" * 64).validate_against(
+            schema_snapshot(), dataset_fingerprint="b" * 64
+        )
+
+
+def test_approved_attribute_resolves_and_unresolved_attribute_abstains() -> None:
+    approved = mapping_document()
+    unresolved = mapping_document(attribute_status=MappingStatus.UNRESOLVED)
+
+    assert approved.resolve_attribute("main.customers", "name") is not None
+    assert unresolved.resolve_attribute("main.customers", "name") is None
+    with pytest.raises(ValueError, match="unresolved canonical field"):
+        unresolved.require_resolved_attributes([("main.customers", "name")])
+
+
+def test_duplicate_source_fields_are_rejected_as_ambiguous() -> None:
+    item = mapping_document().attributes[0]
+    with pytest.raises(ValidationError, match="source fields must have one mapping"):
+        CanonicalMappingDocument(
+            mapping_id="retail-v1",
+            version="1.0.0",
+            dataset_id="sales",
+            dataset_fingerprint="b" * 64,
+            schema_fingerprint="a" * 64,
+            attributes=(item, item),
+        )
+
+
+def test_unknown_source_fields_and_unapproved_relationship_keys_fail_closed() -> None:
+    document = mapping_document()
+    invalid = document.model_copy(
+        update={
+            "attributes": (
+                document.attributes[0].model_copy(update={"source_field": "missing_field"}),
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="unknown source field"):
+        invalid.validate_against(schema_snapshot(), dataset_fingerprint="b" * 64)
+
+    invalid_relationship = document.model_copy(
+        update={
+            "relationships": (
+                document.relationships[0].model_copy(update={"right_key": "unknown"}),
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="unknown right canonical key"):
+        invalid_relationship.validate_against(
+            schema_snapshot(), dataset_fingerprint="b" * 64
+        )
+
+
+def test_approved_attributes_require_approved_entity_mapping() -> None:
+    document = mapping_document()
+    invalid = document.model_copy(
+        update={
+            "entities": (
+                document.entities[0].model_copy(update={"status": MappingStatus.UNRESOLVED}),
+                document.entities[1],
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="no approved canonical entity key"):
+        invalid.validate_against(schema_snapshot(), dataset_fingerprint="b" * 64)
+
+
+def test_currency_and_confidence_are_validated() -> None:
+    with pytest.raises(ValidationError):
+        AttributeMapping(
+            source_relation="main.orders",
+            source_field="amount",
+            canonical_entity="order",
+            canonical_attribute="amount",
+            source_type="DECIMAL",
+            canonical_type="decimal",
+            currency="usd",
+            null_semantics="unknown",
+            grain="one row per order",
+            transformation_version="identity-v1",
+            confidence=1.2,
+        )
