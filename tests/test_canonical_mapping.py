@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pydantic import ValidationError
 
 from d2d.connectors.base import ColumnInfo, SchemaSnapshot, TableInfo, TableSchema
@@ -16,6 +18,7 @@ from d2d.core.canonical_mapping import (
     MappingCardinality,
     MappingStatus,
     ReferentialIntegrityExpectation,
+    TimeRole,
 )
 
 
@@ -33,6 +36,7 @@ def schema_snapshot(*, orders_customer_nullable: bool = False) -> SchemaSnapshot
                     ColumnInfo("customer_id", "BIGINT", False, 1),
                     ColumnInfo("name", "VARCHAR", True, 2),
                     ColumnInfo("region", "VARCHAR", True, 3),
+                    ColumnInfo("created_at", "TIMESTAMP", True, 4),
                 ),
             ),
             TableSchema(
@@ -261,4 +265,56 @@ def test_mapping_confidence_is_bounded() -> None:
             grain="one row per order",
             transformation_version="identity-v1",
             confidence=1.2,
+        )
+
+def test_timestamp_mapping_normalizes_to_canonical_timezone() -> None:
+    document = mapping_document()
+    timestamp = AttributeMapping(
+        source_relation="main.customers",
+        source_field="created_at",
+        canonical_entity="customer",
+        canonical_attribute="created_at",
+        source_type="TIMESTAMP",
+        canonical_type=CanonicalDataType.TIMESTAMP,
+        source_timezone="America/New_York",
+        canonical_timezone="UTC",
+        source_time_role=TimeRole.EVENT_TIME,
+        canonical_time_role=TimeRole.EVENT_TIME,
+        null_semantics="unknown",
+        grain="one row per customer",
+        transformation_version="timezone-normalization-v1",
+        confidence=1.0,
+        status=MappingStatus.APPROVED,
+    )
+    document = document.model_copy(
+        update={"attributes": (*document.attributes, timestamp)}
+    )
+    normalized = document.normalize_timestamp(
+        "main.customers",
+        "created_at",
+        datetime(2026, 1, 15, 12, 0, tzinfo=ZoneInfo("America/New_York")),
+        snapshot=schema_snapshot(),
+        dataset_fingerprint="b" * 64,
+    )
+    assert normalized == datetime(2026, 1, 15, 17, 0, tzinfo=timezone.utc)
+
+
+def test_ingestion_time_cannot_be_mapped_as_event_time() -> None:
+    with pytest.raises(ValidationError, match="not interchangeable"):
+        AttributeMapping(
+            source_relation="main.customers",
+            source_field="created_at",
+            canonical_entity="customer",
+            canonical_attribute="event_at",
+            source_type="TIMESTAMP",
+            canonical_type=CanonicalDataType.TIMESTAMP,
+            source_timezone="UTC",
+            canonical_timezone="UTC",
+            source_time_role=TimeRole.INGESTION_TIME,
+            canonical_time_role=TimeRole.EVENT_TIME,
+            null_semantics="unknown",
+            grain="one row per customer",
+            transformation_version="role-conversion-v1",
+            confidence=1.0,
+            status=MappingStatus.APPROVED,
         )
