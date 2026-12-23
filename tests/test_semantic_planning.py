@@ -9,6 +9,7 @@ from d2d.connectors.base import SchemaSnapshot
 from d2d.connectors.duckdb import DuckDBConnector
 from d2d.core.canonical_mapping import (
     AttributeMapping,
+    CanonicalDataType,
     CanonicalMappingDocument,
     EntityMapping,
     MappingStatus,
@@ -86,6 +87,7 @@ def canonical_mapping(
     return CanonicalMappingDocument(
         mapping_id="orders-v1",
         version="1.0.0",
+        source_system_id="warehouse.local",
         dataset_id="orders-snapshot",
         dataset_fingerprint="c" * 64,
         schema_fingerprint=schema_fingerprint,
@@ -93,8 +95,13 @@ def canonical_mapping(
             EntityMapping(
                 source_relation="main.orders",
                 source_key="id",
+                source_key_type="INTEGER",
                 canonical_entity="order",
                 canonical_key="id",
+                canonical_key_type=CanonicalDataType.INTEGER,
+                source_grain="one row per order",
+                canonical_grain="one row per order",
+                confidence=1.0,
                 status=MappingStatus.APPROVED,
             ),
         ),
@@ -105,7 +112,7 @@ def canonical_mapping(
                 canonical_entity="order",
                 canonical_attribute="amount",
                 source_type="DECIMAL(10,2)",
-                canonical_type="decimal",
+                canonical_type=CanonicalDataType.DECIMAL,
                 null_semantics="unknown",
                 grain="one row per order",
                 transformation_version="decimal-cast-v1",
@@ -118,7 +125,7 @@ def canonical_mapping(
                 canonical_entity="order",
                 canonical_attribute="region",
                 source_type="VARCHAR",
-                canonical_type="string",
+                canonical_type=CanonicalDataType.STRING,
                 null_semantics="unknown",
                 grain="one row per order",
                 transformation_version="varchar-cast-v1",
