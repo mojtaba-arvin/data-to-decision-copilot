@@ -502,6 +502,8 @@ class SemanticModel(BaseModel):
                 raise ValueError("approved attribute mappings require a recognized source type")
             if attribute.unit is not None and mapping.source_unit is None:
                 raise ValueError("approved unit mappings cannot infer an unknown source unit")
+            if attribute.unit is not None and mapping.source_unit is None:
+                raise ValueError("approved unit mappings cannot infer an unknown source unit")
             if attribute.currency is not None and mapping.source_currency is None:
                 raise ValueError("approved currency mappings cannot infer an unknown source currency")
             if not _types_compatible(source_family, attribute.data_type):
