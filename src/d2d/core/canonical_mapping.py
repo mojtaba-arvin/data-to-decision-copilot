@@ -71,7 +71,7 @@ def _type_family(data_type: str) -> CanonicalDataType:
         return CanonicalDataType.BINARY
     if "JSON" in token:
         return CanonicalDataType.JSON
-    if token.startswith(("CHAR", "TEXT", "STRING", "UUID", "VARCHAR")):
+    if token.startswith(("CHAR", "CHARACTER", "NCHAR", "NVARCHAR", "TEXT", "STRING", "UUID", "VARCHAR")):
         return CanonicalDataType.STRING
     return CanonicalDataType.UNKNOWN
 
@@ -174,15 +174,29 @@ class AttributeMapping(BaseModel):
             (self.source_currency, self.canonical_currency, "currency"),
             (self.source_timezone, self.canonical_timezone, "timezone"),
         ):
-            if (source is None) != (canonical is None):
-                raise ValueError(f"source and canonical {label} must be declared together")
+            if (
+                self.status == MappingStatus.APPROVED
+                and (source is None) != (canonical is None)
+            ):
+                raise ValueError(f"approved source and canonical {label} must be declared together")
         _validate_timezone(self.source_timezone, "source timezone")
         _validate_timezone(self.canonical_timezone, "canonical timezone")
 
-        if self.source_time_role != TimeRole.NONE and self.source_timezone is None:
-            raise ValueError("source time-role fields require an explicit source timezone")
-        if self.canonical_time_role != TimeRole.NONE and self.canonical_timezone is None:
-            raise ValueError("canonical time-role fields require an explicit canonical timezone")
+        if self.status == MappingStatus.APPROVED:
+            if self.source_time_role != TimeRole.NONE and self.source_timezone is None:
+                raise ValueError("approved source time-role fields require an explicit source timezone")
+            if self.canonical_time_role != TimeRole.NONE and self.canonical_timezone is None:
+                raise ValueError("approved canonical time-role fields require an explicit canonical timezone")
+            if (
+                self.source_time_role != TimeRole.NONE
+                and _type_family(self.source_type) != CanonicalDataType.TIMESTAMP
+            ):
+                raise ValueError("approved source time-role fields must use a timestamp type")
+            if (
+                self.canonical_time_role != TimeRole.NONE
+                and self.canonical_type != CanonicalDataType.TIMESTAMP
+            ):
+                raise ValueError("approved canonical time-role fields must use a timestamp type")
 
         source_null = self.source_null_semantics or self.null_semantics
         canonical_null = self.canonical_null_semantics or self.null_semantics
@@ -309,6 +323,13 @@ class CanonicalMappingDocument(BaseModel):
             if item.status == MappingStatus.APPROVED:
                 if source_column.nullable:
                     raise ValueError("approved canonical entity keys must be non-nullable")
+                source_type = _type_family(source_column.data_type)
+                if source_type == CanonicalDataType.UNKNOWN or item.canonical_key_type == CanonicalDataType.UNKNOWN:
+                    raise ValueError("approved canonical entity keys require recognized types")
+                entity_mismatches = not _types_compatible(source_type, item.canonical_key_type)
+                entity_mismatches = entity_mismatches or item.source_grain != item.canonical_grain
+                if entity_mismatches and not _has_explicit_transformation(item.transformation_version):
+                    raise ValueError("approved entity key type or grain mismatch requires a versioned transformation")
                 approved_entity_keys.setdefault(
                     (item.canonical_entity, item.canonical_key), []
                 ).append((item, source_column))
@@ -321,6 +342,28 @@ class CanonicalMappingDocument(BaseModel):
                 raise ValueError("canonical attribute source type drifted")
             if item.status != MappingStatus.APPROVED:
                 continue
+            if item.source_time_role != item.canonical_time_role:
+                raise ValueError("event-time and ingestion-time fields are not interchangeable")
+            source_null = item.source_null_semantics or item.null_semantics
+            canonical_null = item.canonical_null_semantics or item.null_semantics
+            source_grain = item.source_grain or item.grain
+            canonical_grain = item.canonical_grain or item.grain
+            mismatches = not _types_compatible(
+                _type_family(source_column.data_type), item.canonical_type,
+            )
+            mismatches = mismatches or item.source_unit != item.canonical_unit
+            mismatches = mismatches or item.source_currency != item.canonical_currency
+            mismatches = mismatches or item.source_timezone != item.canonical_timezone
+            mismatches = mismatches or source_null != canonical_null
+            mismatches = mismatches or source_grain != canonical_grain
+            if mismatches and not _has_explicit_transformation(item.transformation_version):
+                raise ValueError("approved attribute semantic mismatch requires a versioned transformation")
+            if (
+                (item.source_unit is None) != (item.canonical_unit is None)
+                or (item.source_currency is None) != (item.canonical_currency is None)
+                or (item.source_timezone is None) != (item.canonical_timezone is None)
+            ):
+                raise ValueError("approved unit, currency, and timezone mappings must be explicit on both sides")
             entity_keys = [
                 key for key in approved_entity_keys if key[0] == item.canonical_entity
             ]
@@ -340,8 +383,20 @@ class CanonicalMappingDocument(BaseModel):
                 for right_mapping, right_column in right:
                     left_type = _type_family(left_mapping.source_key_type)
                     right_type = _type_family(right_mapping.source_key_type)
-                    if not _types_compatible(left_type, right_type) and not _types_compatible(right_type, left_type):
+                    if (
+                        not _types_compatible(left_type, right_type)
+                        and not _types_compatible(right_type, left_type)
+                    ):
                         raise ValueError("relationship source key types are incompatible")
+                    if (
+                        not _types_compatible(
+                            left_mapping.canonical_key_type, right_mapping.canonical_key_type,
+                        )
+                        and not _types_compatible(
+                            right_mapping.canonical_key_type, left_mapping.canonical_key_type,
+                        )
+                    ):
+                        raise ValueError("relationship canonical key types are incompatible")
                     if (
                         relationship.referential_integrity == ReferentialIntegrityExpectation.REQUIRED
                         and (left_column.nullable or right_column.nullable)
