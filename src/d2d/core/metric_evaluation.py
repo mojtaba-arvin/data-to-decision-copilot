@@ -59,7 +59,7 @@ class MetricTransformationReference(BaseModel):
 
     mapping_id: str = Field(min_length=1, max_length=128)
     transformation_id: str = Field(min_length=1, max_length=200)
-    transformation_version: str = Field(pattern=r"^\\d+\\.\\d+\\.\\d+$")
+    transformation_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     execution_record_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     source_dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     output_evidence_id: str = Field(min_length=1, max_length=200)
