@@ -48,7 +48,6 @@ from d2d.core.semantic_model import (
     SemanticName,
     TimeRole,
 )
-from d2d.core.sql_guard import validate_read_only_sql
 
 SCHEMA_FINGERPRINT = "a" * 64
 DATASET_FINGERPRINT = "d" * 64
@@ -329,7 +328,6 @@ def _metric_fixture(
     stored_sql = sql
     if query_plan_sha256 is not None:
         stored_sql = f"{sql}\n/* d2d-query-plan-sha256:{query_plan_sha256} */"
-    canonical_query = validate_read_only_sql(stored_sql, dialect="duckdb").sql
     output_bytes = len(json.dumps(rows, default=str, sort_keys=True).encode("utf-8"))
     result_payload: dict[str, object] = {
         "columns": columns,
@@ -357,7 +355,7 @@ def _metric_fixture(
         source_id="erp",
         schema_fingerprint=snapshot.fingerprint,
         semantic_fingerprint=model.fingerprint,
-        query_sha256=hashlib.sha256(canonical_query.encode("utf-8")).hexdigest(),
+        query_sha256=hashlib.sha256(stored_sql.encode("utf-8")).hexdigest(),
         result_sha256=hashlib.sha256(canonical_result).hexdigest(),
         executed_at=EVALUATED_AT,
         output_bytes=output_bytes,
