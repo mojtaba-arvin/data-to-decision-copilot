@@ -41,7 +41,7 @@ An immutable QualityAssessment binds:
 - Evidence ID, query digest, result digest, captured-row count, and truncation state for each relation.
 - Machine-readable findings and a deterministic SHA-256 result digest.
 
-Each finding includes rule ID/version, kind, severity, status, issue code, source IDs, relation and column references, evidence IDs, affected-row count, and a short explanation. It never includes raw row values, row samples, customer names, credentials, or source identifiers beyond the declared source/relation/column references.
+Each finding includes rule ID/version, kind, severity, status, issue code, affected business grain, remediation guidance, source IDs, relation and column references, evidence IDs, affected-row count, and a short explanation. It never includes raw row values, row samples, customer names, credentials, or source identifiers beyond the declared source/relation/column references.
 
 Overall status precedence is FAIL, then UNKNOWN, then WARN, then PASS. Complete is false whenever any rule is unknown or the finding limit prevents all rules from running. A known failure remains a failure even if another rule is incomplete.
 
