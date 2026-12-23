@@ -61,7 +61,6 @@ def mapping_document(
         mapping_id="retail-v1",
         version="1.0.0",
         source_system_id="erp.primary",
-        source_system_id="retail-erp",
         dataset_id="sales-snapshot-2026-12",
         dataset_fingerprint=dataset_fingerprint,
         schema_fingerprint=schema_fingerprint,
