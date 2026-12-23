@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import json
 import sqlite3
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -25,7 +25,7 @@ def _event(*, event_id: str | None = None, decision: str = "allow") -> Authoriza
     )
 
 
-def test_authorization_audit_journal_appends_verifies_and_is_idempotent(tmp_path) -> None:
+def test_authorization_audit_journal_appends_verifies_and_is_idempotent(tmp_path: Path) -> None:
     journal = AuthorizationAuditJournal(tmp_path / "authorization.sqlite")
     first = _event()
     second = _event(decision="deny")
