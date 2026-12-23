@@ -502,14 +502,18 @@ class SemanticModel(BaseModel):
                     if mapping.status == MappingStatus.APPROVED and source_key_family == CanonicalDataType.UNKNOWN:
                         raise ValueError("approved entity mappings require a recognized source key type")
                     compatible = _types_compatible(source_key_family, canonical_key.data_type)
-                    if mapping.status == MappingStatus.APPROVED and not compatible:
-                        if not mapping.transformation or not mapping.transformation_version:
-                            raise ValueError("approved entity key type mismatch requires a versioned transformation")
-                if mapping.source_grain != entity.grain:
-                    if mapping.status == MappingStatus.APPROVED and (
-                        not mapping.transformation or not mapping.transformation_version
+                    if (
+                        mapping.status == MappingStatus.APPROVED
+                        and not compatible
+                        and (not mapping.transformation or not mapping.transformation_version)
                     ):
-                        raise ValueError("approved entity grain mismatch requires a versioned transformation")
+                        raise ValueError("approved entity key type mismatch requires a versioned transformation")
+                if (
+                    mapping.source_grain != entity.grain
+                    and mapping.status == MappingStatus.APPROVED
+                    and (not mapping.transformation or not mapping.transformation_version)
+                ):
+                    raise ValueError("approved entity grain mismatch requires a versioned transformation")
             if mapping.status == MappingStatus.APPROVED and source_key.nullable:
                 raise ValueError("approved entity identity keys must be non-nullable")
 
@@ -569,9 +573,14 @@ class SemanticModel(BaseModel):
                 )
             if attribute.required and source_column.nullable:
                 raise ValueError("required canonical attributes cannot map from nullable source fields")
-            if mapping.source_time_role != TimeRole.NONE:
-                if source_family != CanonicalDataType.TIMESTAMP or attribute.data_type != CanonicalDataType.TIMESTAMP:
-                    raise ValueError("time-role mappings require timestamp source and canonical types")
+            if (
+                mapping.source_time_role != TimeRole.NONE
+                and (
+                    source_family != CanonicalDataType.TIMESTAMP
+                    or attribute.data_type != CanonicalDataType.TIMESTAMP
+                )
+            ):
+                raise ValueError("time-role mappings require timestamp source and canonical types")
 
         for relationship in self.relationships:
             left = _column(snapshot, relationship.left_relation, relationship.left_key)
@@ -593,9 +602,11 @@ class SemanticModel(BaseModel):
                 and not _types_compatible(right_family, left_family)
             ):
                 raise ValueError(f"semantic relationship key types are incompatible: {relationship.relationship_id}")
-            if relationship.referential_integrity == ReferentialIntegrityExpectation.REQUIRED:
-                if left.nullable or right.nullable:
-                    raise ValueError(f"required referential relationship uses nullable keys: {relationship.relationship_id}")
+            if (
+                relationship.referential_integrity == ReferentialIntegrityExpectation.REQUIRED
+                and (left.nullable or right.nullable)
+            ):
+                raise ValueError(f"required referential relationship uses nullable keys: {relationship.relationship_id}")
 
     def resolve_metric(
         self, term: str, *, locale: str | None = None,
