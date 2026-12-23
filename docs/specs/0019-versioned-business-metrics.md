@@ -53,7 +53,7 @@ The definition explicitly declares grain, grouping dimensions, filters, exclusio
 
 Division by zero is separately configured as null, zero, or error.
 
-The result unit and currency are explicit metadata. The evaluator performs no implicit unit or currency conversion; required conversions must be represented by approved, versioned mappings/transformations.
+The result unit and currency are explicit metadata. Metric evaluation v1 does not execute mapping transformations or infer that a declared transformation was applied. If any required entity or attribute mapping declares a transformation, evaluation fails closed. Transformed data must be exposed through an upstream-normalized relation with a direct mapping, or a separately governed transformation-execution contract must bind the transformation version to the captured evidence.
 
 Calendar bucketing supports raw values, day, Monday-start week, ISO week, month, quarter, and year. Non-raw bucketing requires a declared time dimension and IANA timezone. Timestamps must be timezone-aware and are converted to the metric timezone before bucketing; naive timestamps are rejected.
 
