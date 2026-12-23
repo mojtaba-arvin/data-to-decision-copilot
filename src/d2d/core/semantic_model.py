@@ -617,6 +617,7 @@ class SemanticModel(BaseModel):
     source_system_id: str | None = Field(default=None, min_length=1, max_length=200)
     dataset_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     metrics: tuple[SemanticMetric, ...] = ()
+    metric_definitions: tuple[MetricDefinition, ...] = ()
     dimensions: tuple[SemanticDimension, ...] = ()
     entities: tuple[SemanticEntity, ...] = ()
     entity_mappings: tuple[SemanticEntityMapping, ...] = ()
@@ -636,11 +637,11 @@ class SemanticModel(BaseModel):
             identifiers = [getattr(item, attr) for item in values]
             if len(identifiers) != len(set(identifiers)):
                 raise ValueError(f"{label} identifiers must be unique")
-        all_mapping_ids = [
-            item.mapping_id for item in (*self.entity_mappings, *self.attribute_mappings)
+        metric_versions = [
+            (item.metric_id, item.version) for item in self.metric_definitions
         ]
-        if len(all_mapping_ids) != len(set(all_mapping_ids)):
-            raise ValueError("mapping identifiers must be unique across entity and attribute mappings")
+        if len(metric_versions) != len(set(metric_versions)):
+            raise ValueError("metric definition ID/version pairs must be unique")
         if self.entity_mappings or self.attribute_mappings:
             if not self.source_system_id:
                 raise ValueError("source mappings require a stable source_system_id")
@@ -682,6 +683,49 @@ class SemanticModel(BaseModel):
                     raise ValueError(
                         "metric must declare the source entity mapping for each attribute dependency"
                     )
+        entities_by_id = {item.entity_id: item for item in self.entities}
+        for definition in self.metric_definitions:
+            required = set(definition.required_mapping_ids)
+            if not required.issubset(mapping_ids):
+                raise ValueError("versioned metric references an unknown source mapping")
+            entity = entities_by_id.get(definition.canonical_entity_id)
+            if entity is None:
+                raise ValueError("versioned metric references an unknown canonical entity")
+            entity_key = (definition.source_relation.casefold(), definition.canonical_entity_id)
+            entity_candidates = entity_mappings_by_source.get(entity_key, [])
+            if len(entity_candidates) != 1:
+                raise ValueError("versioned metric requires one unambiguous source entity mapping")
+            entity_mapping = entity_candidates[0]
+            if entity_mapping.mapping_id not in required:
+                raise ValueError("versioned metric must declare its source entity mapping")
+            if definition.approved and (
+                not entity.approved or entity_mapping.status != MappingStatus.APPROVED
+            ):
+                raise ValueError("approved metrics require approved entity mappings")
+            for attribute_id in definition.referenced_attribute_ids:
+                attribute = next(
+                    (item for item in entity.attributes if item.attribute_id == attribute_id),
+                    None,
+                )
+                if attribute is None:
+                    raise ValueError("versioned metric references an unknown canonical attribute")
+                candidates = [
+                    item for item in self.attribute_mappings
+                    if item.source_relation.casefold() == definition.source_relation.casefold()
+                    and item.canonical_entity_id == definition.canonical_entity_id
+                    and item.canonical_attribute_id == attribute_id
+                ]
+                if len(candidates) != 1:
+                    raise ValueError("versioned metric requires one unambiguous attribute mapping")
+                mapping = candidates[0]
+                if mapping.mapping_id not in required:
+                    raise ValueError("versioned metric must declare every referenced attribute mapping")
+                if definition.approved and (
+                    not entity.approved
+                    or not attribute.approved
+                    or mapping.status != MappingStatus.APPROVED
+                ):
+                    raise ValueError("approved metrics require approved canonical attributes and mappings")
         by_source_entity_key: dict[tuple[str, str], list[SemanticEntityMapping]] = {}
         for mapping in self.entity_mappings:
             key = (mapping.source_relation.casefold(), mapping.source_key.casefold())
@@ -707,7 +751,7 @@ class SemanticModel(BaseModel):
     def fingerprint(self) -> str:
         payload = self.model_dump(mode="json", exclude_none=False)
         # Keep legacy semantic-model fingerprints stable when the mapping extension is unused.
-        for key in ("source_system_id", "dataset_fingerprint", "entities", "entity_mappings", "attribute_mappings"):
+        for key in ("source_system_id", "dataset_fingerprint", "entities", "entity_mappings", "attribute_mappings", "metric_definitions"):
             if payload.get(key) in (None, []):
                 payload.pop(key, None)
         for metric in payload.get("metrics", []):
@@ -928,6 +972,29 @@ class SemanticModel(BaseModel):
                 matches.append(metric)
         return matches[0] if len(matches) == 1 else None
 
+    def resolve_metric_definition(
+        self, metric_id: str, version: str, *, evaluated_at: datetime,
+    ) -> MetricDefinition | None:
+        """Resolve one approved, effective metric definition by exact ID and version."""
+        if evaluated_at.tzinfo is None or evaluated_at.utcoffset() is None:
+            raise ValueError("metric resolution time must be timezone-aware")
+        matches = [
+            item for item in self.metric_definitions
+            if item.metric_id == metric_id and item.version == version and item.approved
+        ]
+        if len(matches) != 1:
+            return None
+        definition = matches[0]
+        if definition.effective_from is not None and evaluated_at < definition.effective_from:
+            return None
+        if definition.effective_to is not None and evaluated_at >= definition.effective_to:
+            return None
+        if definition.compatibility is MetricCompatibility.RETIRED:
+            return None
+        if definition.deprecated_at is not None and evaluated_at >= definition.deprecated_at:
+            return None
+        return definition
+
     def resolve_canonical_attribute(
         self, term: str, *, locale: str | None = None,
     ) -> tuple[SemanticEntity, SemanticAttribute] | None:
@@ -1029,6 +1096,22 @@ class SemanticModel(BaseModel):
 __all__ = [
     "CanonicalDataType",
     "MappingStatus",
+    "MetricAggregate",
+    "MetricAggregateFunction",
+    "MetricBinary",
+    "MetricBinaryOperator",
+    "MetricCalendar",
+    "MetricCoalesce",
+    "MetricCompatibility",
+    "MetricDefinition",
+    "MetricExclusion",
+    "MetricExpression",
+    "MetricFieldRef",
+    "MetricFilter",
+    "MetricFilterOperator",
+    "MetricLiteral",
+    "MetricNullHandling",
+    "MetricZeroHandling",
     "NullBehavior",
     "ReferentialIntegrityExpectation",
     "RelationshipCardinality",
