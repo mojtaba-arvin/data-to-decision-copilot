@@ -2,49 +2,50 @@
 
 ## Goal
 
-Extend the existing versioned `SemanticModel` with explicit source-to-canonical entity and attribute mappings. The mapping is descriptive, deterministic, inspectable, and bound to one exact dataset and schema snapshot. It does not add another importer, provider connector, ontology service, or arbitrary transformation runtime.
+Extend the existing `SemanticModel` with explicit, versioned source mappings. The feature must not introduce a second semantic model, importer, connector, or provider-specific adapter.
+
+The model binds canonical business definitions to one source system and exact dataset/schema snapshot. Unknown or ambiguous equivalences remain unresolved; no fuzzy matching or automatic approval is allowed.
 
 ## Canonical definitions
 
-- `SemanticEntity` gives a stable canonical entity ID, localized names, and a declared row grain.
-- `SemanticAttribute` gives a stable canonical attribute ID, canonical data type, unit/currency, IANA timezone, event-time or ingestion-time role, null behavior, and whether the attribute is required.
-- Entity and attribute identifiers are project-owned, locale-neutral IDs. Display names and aliases do not replace identifiers.
+A `SemanticEntity` defines stable entity identity and row grain. Its `SemanticAttribute` records canonical type, unit, currency, IANA timezone, event-time or ingestion-time role, null behavior, requiredness, and approval state.
 
-Canonical definitions must be explicitly approved before an approved source mapping may target them.
+A `SemanticMetric` may declare `required_mapping_ids`. These IDs are the explicit source-field dependencies required before that metric can be resolved or planned.
 
 ## Source mappings
 
-`SemanticEntityMapping` binds a source relation/key and source grain to a canonical entity/key.
+An `SemanticEntityMapping` binds a physical relation/key and source grain to a canonical entity/key. It records confidence, review status, and an optional transformation ID/version pair.
 
-`SemanticAttributeMapping` binds a source relation/field and discovered source type to a canonical entity/attribute. It records source unit, currency, timezone, time role, null behavior, grain, confidence, mapping status, and an optional transformation identifier/version.
+A `SemanticAttributeMapping` binds a physical relation/field and discovered source type, unit, currency, timezone, time role, null behavior, and grain to a canonical entity/attribute. It records confidence, review status, and an optional transformation ID/version pair.
 
-Mapping status is one of:
+Mapping status is explicit: `proposed`, `approved`, `unresolved`, or `rejected`. Confidence is descriptive metadata in the range 0–1; it never approves a mapping automatically. A physical source field with multiple candidate mappings cannot have an approved mapping and resolves to no target.
 
-- `proposed`: a candidate that has not been approved.
-- `unresolved`: insufficient or conflicting semantics; it must not be used.
-- `approved`: explicitly reviewed and eligible after snapshot validation.
-- `rejected`: explicitly not equivalent.
+A `SemanticRelationship` records physical key endpoints, cardinality, referential-integrity expectation, and optional effective period. Effective timestamps must be timezone-aware and ordered. Required referential integrity rejects nullable source keys; cardinality and referential-integrity declarations are contracts, not row-level proof.
 
-Confidence is descriptive metadata in the range 0–1. It never approves a mapping automatically. No fuzzy matching or inferred equivalence is performed.
+## Snapshot binding and semantic validation
 
-## Validation and replay
+Any model containing source mappings must carry a stable `source_system_id` and exact SHA-256 `dataset_fingerprint`; the model also binds to the discovered `schema_fingerprint`. Validation rejects stale snapshots, unknown or ambiguous source fields, source-type drift, unknown canonical targets, unapproved entities/attributes, and incompatible relationship keys.
 
-A model containing source mappings requires both a stable `source_system_id` and a SHA-256 `dataset_fingerprint`; the existing `schema_fingerprint` remains mandatory. Replay requires the caller to supply the exact dataset fingerprint and a matching schema snapshot. A schema-only match is not sufficient.
+An approved mapping with type, unit, currency, timezone, null-behavior, or grain differences requires an explicit transformation ID and version. Unknown source units/currencies are not inferred. Event time and ingestion time are distinct and cannot be mapped to one another. Timezone names must be valid IANA zones; conversion requires an explicit versioned mapping and a timezone-aware input whose UTC offset agrees with the declared source zone.
 
-Validation checks that source relations and fields exist, declared source types match the discovered schema family, canonical targets exist and are approved, entity keys are non-null, and relationship keys have compatible types. Required referential-integrity expectations additionally require non-null keys. These are schema-level checks: they do not claim that every row satisfies a foreign-key constraint or declared cardinality.
+## Resolution and planner enforcement
 
-An approved mapping with type, unit, currency, timezone, null-semantics, or grain differences requires an explicit transformation ID and semantic version. Missing source units/currency are not inferred. Event time and ingestion time are distinct roles and cannot be mapped to one another. Timezone conversion requires valid IANA zones, an explicit versioned transformation when zones differ, and an aware input timestamp whose offset agrees with the declared source zone.
+- `SemanticModel.resolve_attribute` returns a mapping only when exactly one approved source-field mapping exists.
+- `SemanticModel.resolve_metric` returns a unique approved metric only when every declared `required_mapping_id` is approved and the exact dataset/schema snapshot validates.
+- `RuleBasedSemanticPlanner` optionally accepts the `SemanticModel`, `source_system_id`, and `dataset_fingerprint`. When supplied, it validates the model against the exact snapshot before planning.
+- Aggregate plans require the selected physical measure mapping to be approved and listed in the metric's `required_mapping_ids`. Group-by dimensions and projected fields each require one approved mapping. Missing, unresolved, ambiguous, rejected, or stale mappings fail closed before SQL execution.
+- Count-only plans have no attribute dependency, so they do not require unrelated field mappings; the supplied model is still checked against the exact source/dataset/schema.
 
-Unresolved, ambiguous, stale, or rejected mappings do not resolve. A metric that declares `required_mapping_ids` is unavailable unless every required mapping is approved and validates against the exact dataset/schema snapshot. Arbitrary SQL and executable transformation code are not accepted as mapping definitions.
+The planner identity includes the semantic-model fingerprint and source/dataset binding so that a mapping change produces a distinct planner artifact identity.
 
-## Determinism and compatibility
+## Transformation boundary
 
-The semantic-model fingerprint includes canonical entities and source mappings. Empty mapping-extension fields and default relationship metadata are omitted from the fingerprint payload so legacy models that do not use this extension retain their previous fingerprint. Changing the semantic-model version or any non-default mapping definition changes the fingerprint.
+Transformation IDs and versions describe reviewed, versioned semantics; mapping metadata does not execute arbitrary transformation code. The explicit timestamp normalization helper is limited to aware timestamp conversion between declared IANA zones after exact snapshot validation. Unit/currency transformation execution and row-level referential-integrity profiling remain separate capabilities.
 
 ## Non-goals
 
-- No source import, file discovery, or provider-specific adapter is added.
+- No second semantic model, importer, or provider-specific adapter.
 - No universal enterprise ontology is asserted.
-- No automatic mapping approval, fuzzy equivalence, or destructive correction is performed.
-- Unit/currency transformation identifiers are recorded but are not executed by this mapping contract.
-- Schema validation does not substitute for data-level referential-integrity profiling or domain-quality qualification; those remain separate capabilities.
+- No fuzzy matching or automatic approval.
+- No execution of arbitrary SQL or transformation expressions from mapping metadata.
+- No replacement for data-quality profiling, lineage, or external dataset qualification.
