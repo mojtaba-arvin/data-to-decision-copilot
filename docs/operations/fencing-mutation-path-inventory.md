@@ -1,7 +1,7 @@
 # Concrete durable mutation-path inventory
 
-- Scope: protected-main runtime implementation at `9720175fdd6d7801baaa1f64a233a436fbd3eb87`, including the opt-in PostgreSQL implementation merged through PRs #443–#475. The inventory guard itself is added separately by this change.
-- Related: #276, #393, #435, ADR 0026.
+- Scope: protected-main runtime implementation at `bd642f31bd13bef226578bf47a3ef43c804dc307`, including the opt-in PostgreSQL implementation through PR #499 / Issue #479. The source-module and mutation-entry-point inventory guard was added in PR #476.
+- Related: #276, #393, #435, #479, ADR 0026.
 - Status: dual-profile source inventory. The embedded profile remains locally coordinated; the optional PostgreSQL profile has commit-time relational fencing but is not multi-replica-qualified.
 - Safety boundary: the supported topology remains one active application process per tenant storage root.
 
@@ -37,6 +37,7 @@ The following profile is implemented in `src/d2d/storage/postgres.py`, `src/d2d/
 | DecisionTrace append | `append_decision_trace()`; fence validation and append/checkpoint state share one PostgreSQL transaction | Same single-primary boundary |
 | Query History append/prune | `append_query_history()`; fence validation, idempotency identity, insert, and configured retention prune share one PostgreSQL transaction | Same single-primary boundary |
 | Archive publication | `d2d_artifact_outbox` records immutable intent; filesystem publication is idempotent; authoritative head advance revalidates the fence and expected prior head | PostgreSQL and filesystem are not one atomic transaction; remote S3/object-store publication is not qualified |
+| Paired journal rotation | `PostgresPairedRotationCoordinator.rotate()` reads both journal tails under one fenced snapshot, stages a durable paired intent, publishes immutable JSONL segments and a digest-bound manifest, then advances both checkpoints and the authoritative paired head in one fenced PostgreSQL transaction; startup reconciles pending intents and verifies the head/artifacts | Implemented for the opt-in PostgreSQL profile by PR #499 / Issue #479; immutable filesystem publication remains outside the PostgreSQL transaction; single-owner/one-primary only |
 | Backup/recovery | PostgreSQL dump plus digest-verified immutable artifact bundle; restartable restore; authority epoch rotation under the fence row. Entry points include `create_postgres_recovery_bundle()` and `restore_postgres_recovery_bundle()` in `src/d2d/storage/postgres_recovery.py`. | Recovery of the PostgreSQL profile only; does not make the embedded SQLite/DuckDB bundle atomic |
 | SQLite-to-PostgreSQL migration | `migrate_sqlite_journals_to_postgres()` verifies immutable Evidence, DecisionTrace, and Query History snapshots, imports them through `PostgresFencedStore.import_journal_bundle()`, verifies destination journals, and records the source manifest. `verify_postgres_runtime_sources()` rejects local SQLite changes after import. | Offline migration only; source snapshots are not modified, and startup refuses an incomplete or changed source set. |
 | DuckDB source catalog | User-owned catalog remains read-only | No current runtime catalog-row mutation path exists |
@@ -61,24 +62,24 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 
 1. A successful query appends Evidence first, then appends Query History in a separate SQLite transaction. A process crash between those commits can leave an Evidence record without a history row. The current API surfaces history persistence failure; it does not roll back the committed Evidence row.
 2. DecisionTrace is appended in its own SQLite transaction after policy/evidence validation. It is not atomically committed with the Evidence record(s) or Query History.
-3. Paired rotation stages archive files and manifests, publishes the archive directory, updates checkpoints in the two SQLite files, replaces the active files separately, and advances an intent log through recoverable phases. Crash recovery reconciles these phases, but there is no all-or-nothing transaction across the stores and filesystem.
+3. In the embedded DuckDB + SQLite profile, paired rotation stages archive files and manifests, publishes the archive directory, updates checkpoints in the two SQLite files, replaces the active files separately, and advances a filesystem intent log through recoverable phases. Crash recovery reconciles these phases, but there is no all-or-nothing transaction across the stores and filesystem. The opt-in PostgreSQL profile instead uses the PostgreSQL-native paired coordinator: it reads both tails under one fence, publishes immutable segments plus a digest-bound manifest, and advances both checkpoints and the paired head in one PostgreSQL transaction; filesystem publication remains a recoverable outbox step outside that transaction.
 4. Paired backup and full runtime backup publish a verified bundle only after separate snapshots. Their documented stop-the-service requirement is the consistency boundary; they do not prove a distributed snapshot under concurrent replicas.
 5. Restore publishes a new directory only after validation. The current contract relies on operator-controlled quiescence and a new destination; it does not invalidate a stale process or a pre-restore authority token.
 6. Optional remote archive upload can commit before or after local metadata publication. The immutable object version and digest allow verification, but no current transactional outbox binds remote publication to a fenced authoritative manifest head.
 
 ## Fencing conclusion by mutation family
 
-| Family | Existing atomicity | Required distributed-mode boundary | Status |
+| Family | Embedded DuckDB + SQLite boundary | Optional PostgreSQL profile boundary | Status |
 |---|---|---|---|
-| Evidence append | One SQLite transaction | Same PostgreSQL transaction as tenant fence validation and authoritative append | Not implemented |
-| DecisionTrace append | One separate SQLite transaction | Same PostgreSQL transaction as tenant fence validation and authoritative append | Not implemented |
-| Query History append/prune | One separate SQLite transaction | Same PostgreSQL transaction as tenant fence validation and append/prune | Not implemented |
-| Schema bootstrap/checkpoint | Per-database SQLite transaction | Versioned migrations/checkpoint state committed with authority; no unfenced fallback | Not implemented |
-| Rotation/active-file swap | Multiple SQLite transactions + filesystem intent/rename phases | PostgreSQL-authoritative rotation state and transactional outbox; idempotent artifact publication and fenced head advance | Not implemented |
-| Backup | Sequential per-store snapshots + manifest | Defined consistent PostgreSQL snapshot plus immutable artifact manifest under a captured generation | Not implemented |
-| Restore/recovery | Verified new-directory publication | Restore operation under authority; tenant restore cannot roll back live fence; full authority restore rotates epoch before writes resume | Not implemented |
-| DuckDB catalog | Persistent runtime reads only; maintenance checkpoint during quiesced backup | Keep read-only, or define/fence any future application-owned write/projection explicitly | No runtime catalog mutation path to fence today |
-| Local/off-host archive | Per-file atomic publication / remote immutable object version | PostgreSQL outbox and authoritative manifest/head compare-and-swap; orphan handling and stale publisher rejection | Not implemented |
+| Evidence append | One SQLite transaction; same-host only | Fence-row validation, idempotency, sequence, record, and checkpoint commit together | Implemented in PostgreSQL profile; embedded remains single-process |
+| DecisionTrace append | Separate SQLite transaction; same-host only | Fence-row validation and append/checkpoint commit together | Implemented in PostgreSQL profile; embedded remains single-process |
+| Query History append/prune | Separate SQLite transaction; same-host only | Fence-row validation, idempotency, insert, and prune commit together | Implemented in PostgreSQL profile; embedded remains single-process |
+| Schema bootstrap/checkpoint | Per-database SQLite transaction | Versioned PostgreSQL schema; paired rotation checkpoints and head advance share one fenced transaction | PostgreSQL schema and paired checkpoint transition implemented; embedded bootstrap remains local |
+| Rotation/active-file swap | Multi-phase SQLite/filesystem intent and two active-file replacements | PostgreSQL-native paired snapshot, immutable segment/manifest outbox, fenced paired-head/checkpoint compare-and-swap | Implemented for PostgreSQL by PR #499; embedded rotation remains single-process |
+| Backup | Sequential per-store snapshots + manifest; serving process must be quiesced | Verified PostgreSQL dump plus digest-bound artifact bundle | PostgreSQL-profile recovery implemented; embedded bundle remains operator-quiesced |
+| Restore/recovery | Verified new-directory publication; no live authority epoch | Restartable PostgreSQL restore and authority-epoch rotation before writes resume | PostgreSQL-profile recovery implemented; embedded restore remains local |
+| DuckDB catalog | Persistent runtime reads only; maintenance checkpoint during quiesced backup | User-owned catalog remains read-only; no catalog-row mutation path exists | No runtime catalog mutation path to fence today |
+| Local/off-host archive | Per-file atomic publication / optional remote object version | Local filesystem outbox with fenced authoritative head; remote S3/object store not qualified | Local filesystem path implemented; remote object-store semantics unsupported/unqualified |
 
 ## Existing controls that are not distributed fencing
 
@@ -90,29 +91,24 @@ Therefore the current product does **not** have a normal runtime DuckDB catalog 
 
 ## Completed implementation increments on protected main
 
-1. The optional PostgreSQL authority schema and commit-time fenced Evidence, DecisionTrace, and Query History adapters are implemented and integrated behind the explicit PostgreSQL profile.
+1. The optional PostgreSQL authority schema and commit-time fenced Evidence, DecisionTrace, and Query History adapters are integrated behind the explicit PostgreSQL profile.
 2. The local-filesystem artifact outbox, idempotent publication, and fenced authoritative archive-head transition are implemented. PostgreSQL backup/recovery bundles, restartable restore, and authority-epoch rotation are implemented.
-3. The user-owned DuckDB catalog is confirmed read-only in the serving runtime. No application-owned catalog-row mutation path currently exists; a future derived projection must have an explicit watermark/rebuild contract.
-4. Independent-process stale-owner rejection, transaction serialization, restart/connection-loss behavior, ambiguous-commit idempotency, same-runner blackhole handling, and bounded multi-process Evidence writes are covered by merged PostgreSQL 17 tests. The six-process five-minute single-primary soak is merged in PR #475.
-5. The inventory source-module and mutation-entry-point drift guard is added in PR #476.
+3. PR #499 / Issue #479 adds the PostgreSQL-native paired Evidence/DecisionTrace rotation coordinator. It snapshots both tails under the tenant fence, validates both hash chains, publishes immutable JSONL segments and a digest-bound manifest, and advances both checkpoints plus the authoritative paired head in one fenced PostgreSQL transaction. Startup reconciles pending intents and verifies the authoritative artifact/head pair.
+4. The user-owned DuckDB catalog is confirmed read-only in the serving runtime; no application-owned catalog-row mutation path currently exists.
+5. Independent-process stale-owner rejection, transaction serialization, restart/connection-loss behavior, ambiguous-commit idempotency, same-runner blackhole handling, and bounded multi-process Evidence writes are covered by PostgreSQL 17 tests. The six-process, 300-second single-primary lease-renewal soak is merged in PR #475.
+6. The inventory source-module and mutation-entry-point drift guard is present from PR #476.
 
-These increments establish the optional PostgreSQL single-owner implementation. They do not establish multi-replica/active-active support, and they do not make PostgreSQL, embedded SQLite, DuckDB, and filesystem/object-store writes one cross-resource transaction.
+The PostgreSQL profile remains single-owner against one primary. These increments do not establish multi-replica/active-active support and do not make filesystem publication part of the PostgreSQL transaction or migrate the embedded DuckDB + SQLite runtime bundle to PostgreSQL.
 
 ## Remaining implementation and qualification gates
 
-1. **Embedded mutation-family boundary:** paired SQLite journal rotation/checkpoint, embedded backup/restore, and embedded runtime recovery remain separate from the PostgreSQL authority. Before multi-replica mode, either move each supported operation behind generation-bound PostgreSQL authoritative state/outbox semantics or reject it explicitly in the distributed profile. Add crash-point, stale-owner, recovery, and idempotency tests for each enabled operation.
-2. **Remote artifact destinations:** the current outbox qualification is for the local filesystem. Define and test generation-bound manifest/head semantics, retry, orphan handling, and stale-publisher rejection for any remote object store (including S3) that is advertised for the distributed profile; otherwise keep that destination unsupported in this topology.
-3. **External topology qualification:** run #451's two-runner cross-host partition, remote lease-renewal soak, and standby-promotion/old-primary-fencing workflow only against explicitly confirmed disposable PostgreSQL endpoints. Managed-service failover and physical fencing require evidence for each specifically supported service/topology.
-4. **Multiple-owner safety:** prove split-brain prevention and simultaneous distinct owner/replica behavior, including takeover and stale reconnect, under the exact supported network and database topology.
-5. **Exact deployment acceptance:** retain the topology/storage support matrix, PostgreSQL version/configuration, exact image digest, and acceptance evidence for each topology that will be advertised. Do not generalize one test topology to all managed PostgreSQL services.
-6. Keep the embedded DuckDB + SQLite default single-process and the optional PostgreSQL profile single-owner until every applicable implementation and qualification gate passes. Do not enable active/active from local-container or single-primary evidence alone.
+1. **External topology qualification:** run #451's two-runner cross-host partition, remote lease-renewal, and standby-promotion/old-primary-fencing workflow only against explicitly confirmed disposable PostgreSQL endpoints. Managed-service failover and physical fencing require evidence for each specifically supported service/topology.
+2. **Multiple-owner safety:** prove split-brain prevention and simultaneous distinct owner/replica behavior, including takeover and stale reconnect, under the exact supported network and database topology.
+3. **Remote artifact destinations:** remote S3/object-store publication and recovery semantics remain unsupported/unqualified; keep those destinations out of the supported PostgreSQL topology until generation-bound manifest/head, retry, orphan, and stale-publisher behavior is independently proven.
+4. **Exact deployment acceptance:** retain the topology/storage support matrix, PostgreSQL version/configuration, exact image digest, and acceptance evidence for each topology that will be advertised. Do not generalize one test topology to all managed PostgreSQL services.
+5. Keep the embedded DuckDB + SQLite default single-process and the optional PostgreSQL profile single-owner until every applicable implementation and external qualification gate passes. Do not enable active/active from local-container or single-primary evidence alone.
 
-## Next repository-owned implementation slice
-
-Issue [#479](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/479) isolates the first remaining software-only mutation-family increment: PostgreSQL-authoritative paired Evidence/DecisionTrace rotation, checkpoint transition, and outbox reconciliation. It is intentionally separate from #451's external two-host/standby qualification and does not require live AWS, paid services, customer data, or operator credentials. The embedded DuckDB + SQLite profile remains unchanged and single-process; the PostgreSQL profile remains single-owner until every #276 implementation and topology gate is complete.
-
-This inventory records the accepted architecture and opt-in PostgreSQL relational/outbox/recovery boundaries. It does not claim that every embedded mutation family has migrated to PostgreSQL, that cross-store filesystem publication is atomic, or that multi-replica/active-active is qualified. #435 is closed following acceptance of ADR 0026, the concrete source inventory, and executable stale-owner prototype evidence. #451 and #276 remain open for the outstanding topology and mutation-family gates.
-
+The software-only paired-rotation increment is complete in PR #499. The remaining cross-host/standby qualification is owner-controlled under #451; no destructive external workflow may be dispatched until its endpoints are confirmed disposable and the explicit confirmation is supplied. #276 and #451 remain open for those external and topology-specific gates.
 
 ## Source inventory guard
 
@@ -158,9 +154,9 @@ The automated inventory guard enumerates every Python module in `src/d2d/storage
 - `migrate_sqlite_journals_to_postgres()`
 
 
-### Paired journal publisher increment (PR #486)
+### PostgreSQL-native paired rotation integration (PR #499 / Issue #479)
 
-- `src/d2d/storage/postgres_paired_rotation.py` — opt-in paired Evidence/DecisionTrace artifact publisher. It validates tenant identity on the fencing token, stages a durable paired intent through the PostgreSQL store, publishes each immutable filesystem artifact idempotently, verifies both published digests, and only then requests the fenced PostgreSQL paired-head transition. The PostgreSQL head is authoritative; filesystem publication and the PostgreSQL commit are not one transaction. A crash or lost acknowledgement is recovered by retrying the same rotation identity and verifying/reusing immutable bytes. This publisher is not yet wired into the embedded journal coordinator and does not change the embedded default.
+- `src/d2d/storage/postgres_paired_rotation.py` — opt-in PostgreSQL-native paired Evidence/DecisionTrace rotation. `PostgresPairedRotationCoordinator` is integrated through `PostgresStorageAdapters` and exposed as `CopilotService.rotate_paired_journals()`. It validates tenant identity on the fencing token, reads both tails under one fenced snapshot, stages a durable paired intent, publishes immutable filesystem artifacts and the digest-bound manifest idempotently, verifies their digests, and advances both checkpoints plus the authoritative paired head in one PostgreSQL transaction. Filesystem publication and the PostgreSQL commit are not one transaction; the embedded SQLite coordinator remains unchanged and the embedded default is not modified.
 - `PostgresPairedRotationPublisher.publish_pair()` — orchestrates staging, both immutable publications, digest verification, and authoritative-head acknowledgement; stale-owner rejection is enforced by the store's token-validated PostgreSQL mutation methods.
 - `PostgresStorageAdapters.reconcile_paired_rotations()` — application adapter entry point for `PostgresPairedRotationPublisher.reconcile_pending()`; it uses the active tenant fencing token to resume only durable, digest-verified intents and never promotes incomplete artifacts.
 - `PostgresStorageAdapters.rotate_paired_journals()` — application adapter entry point for `PostgresPairedRotationCoordinator.rotate()`; it reads both tails in one fenced snapshot, validates the journal hash chains, publishes the immutable pair/manifest, and advances both checkpoints through the existing fenced PostgreSQL transaction.
@@ -181,4 +177,4 @@ The paired publisher's exact-head tests cover successful paired publication, ret
 - PostgresFencedStore.read_journal_snapshot() reads each checkpoint and its unarchived tail in one fenced transaction; the PostgreSQL Evidence and DecisionTrace adapters use this snapshot for chain verification.
 - reconcile_pending() reconstructs a missing staged manifest only from the complete fenced database intent, verifies the canonical digest, and refuses to advance the head when the manifest or either journal artifact is missing, corrupt, or conflicting. Its report distinguishes pending, published, failed, superseded, corrupt, and orphan staging events; successful reconciliation cleans all three staged artifacts. The manifest remains an artifact, not a PostgreSQL/filesystem cross-resource transaction.
 - Tests exercise interruption during each of the three artifact publications, recovery after the staged manifest is lost, retry after an authoritative commit, mismatched manifest digests, and real PostgreSQL intent/head integration.
-- Remaining #479 work: extend deterministic crash/recovery coverage across the coordinator's snapshot, staging, intent commit, each artifact publication, and authoritative-head acknowledgement boundaries; verify restart/idempotency and stale-owner takeover against PostgreSQL 17; run exact-head full regression, Docker acceptance, and mutation-inventory drift validation. The embedded DuckDB + SQLite default and single-process contract remain unchanged; multi-replica/active-active remains disabled under #276.
+- Issue #479 completed in PR #499. Exact merged-tree validation on `bd642f31bd13bef226578bf47a3ef43c804dc307` passed full CI (1,122 passed, 54 skipped, 4 subtests), PostgreSQL 17 adapter/recovery and paired-rotation tests, the 300-second six-process lease-renewal soak, PostgreSQL restart and stale-token rejection, independent-process fencing, Docker local-install acceptance, offline bundle, and GHCR publication. The embedded DuckDB + SQLite default remains unchanged; the PostgreSQL profile remains single-owner and multi-replica/active-active remains disabled under #276.
