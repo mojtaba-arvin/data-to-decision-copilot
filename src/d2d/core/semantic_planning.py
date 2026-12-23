@@ -133,8 +133,10 @@ class RuleBasedSemanticPlanner:
                 "min": AggregateFunction.MIN, "max": AggregateFunction.MAX,
             }[operation.casefold()]
             groups = (self._column(table, group_name),) if group_name else ()
-            for group in groups:
-                self._require_canonical_field(table, group, purpose="dimension")
+            if group_name:
+                self._require_canonical_field(
+                    table, groups[0], requested_term=group_name, purpose="dimension",
+                )
             return QueryPlan(
                 schema_name=table.table.schema, table_name=table.table.name,
                 schema_fingerprint=snapshot.fingerprint, columns=groups,
@@ -144,11 +146,14 @@ class RuleBasedSemanticPlanner:
         if projection:
             names, table_name = projection.groups()
             table = self._table(snapshot, table_name)
-            columns = tuple(self._column(table, item.strip()) for item in names.split(","))
+            requested_columns = tuple(item.strip() for item in names.split(","))
+            columns = tuple(self._column(table, item) for item in requested_columns)
             if not columns or len(columns) != len(set(columns)):
                 raise SemanticPlanningError("projection columns must be non-empty and unique")
-            for column in columns:
-                self._require_canonical_field(table, column, purpose="projection")
+            for requested, column in zip(requested_columns, columns, strict=True):
+                self._require_canonical_field(
+                    table, column, requested_term=requested, purpose="projection",
+                )
             return QueryPlan(
                 schema_name=table.table.schema, table_name=table.table.name,
                 schema_fingerprint=snapshot.fingerprint, columns=columns, limit=100,
@@ -193,15 +198,36 @@ class RuleBasedSemanticPlanner:
             raise SemanticPlanningError(f"canonical semantic model is stale or invalid: {exc}") from exc
 
     def _require_canonical_field(
-        self, table: TableSchema, physical_column: str, *, purpose: str,
+        self,
+        table: TableSchema,
+        physical_column: str,
+        *,
+        requested_term: str,
+        purpose: str,
     ) -> None:
         if self.semantic_model is None:
             return
+        canonical = self.semantic_model.resolve_canonical_attribute(requested_term)
+        if canonical is None:
+            raise SemanticPlanningError(
+                f"{purpose} term has no unique approved canonical attribute: {requested_term}"
+            )
+        entity, attribute = canonical
         relation = f"{table.table.schema}.{table.table.name}"
-        if self.semantic_model.resolve_attribute(relation, physical_column) is None:
+        mapping = self.semantic_model.resolve_attribute(relation, physical_column)
+        if mapping is None:
             raise SemanticPlanningError(
                 f"{purpose} uses an unresolved, ambiguous, or unapproved canonical field mapping: "
                 f"{relation}.{physical_column}"
+            )
+        if (
+            mapping.canonical_entity_id != entity.entity_id
+            or mapping.canonical_attribute_id != attribute.attribute_id
+        ):
+            raise SemanticPlanningError(
+                f"{purpose} source mapping for {relation}.{physical_column} targets "
+                f"{mapping.canonical_entity_id}.{mapping.canonical_attribute_id}, not requested "
+                f"{entity.entity_id}.{attribute.attribute_id}"
             )
 
     def _require_canonical_metric(
