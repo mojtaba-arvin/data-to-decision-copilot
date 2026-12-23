@@ -79,4 +79,4 @@ Exit: exact wheel and image artifacts pass the current alpha contract suite; Doc
 
 ## Explicit non-goals
 
-No rewrite for its own sake; no mandatory microservices, Kubernetes, auth provider, UI framework, hosted model, telemetry or network dependency. No multi-replica/active-active claim before #276 passes. No archive-prefix deletion before #149/#207 pass. Autonomous/model-generated decision generation remains excluded; #31/#35 are closed as not planned.
+No rewrite for its own sake; no mandatory microservices, Kubernetes, auth provider, UI framework, hosted model, telemetry or network dependency. No multi-replica/active-active claim before #276/#451 external topology qualification passes. Automatic retention deletion remains disabled by default and requires explicit schema-v2 `policy_authorized` configuration plus the trusted local machine actor; no production anti-rollback claim is made until the optional cross-account AWS drill from #207 is executed. Autonomous/model-generated decision generation remains excluded; #31/#35 are closed as not planned.
