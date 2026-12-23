@@ -620,7 +620,8 @@ class SemanticModel(BaseModel):
                 names = {
                     name.value.casefold()
                     for name in attribute.names
-                    if locale_token is None or name.locale.casefold() == locale_token
+                    if locale_token is None
+                    or (name.locale is not None and name.locale.casefold() == locale_token)
                 }
                 aliases = names | {item.casefold() for item in attribute.synonyms}
                 if needle in aliases:
