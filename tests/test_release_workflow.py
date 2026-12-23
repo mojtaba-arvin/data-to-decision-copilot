@@ -30,7 +30,7 @@ def test_manual_publication_requires_gateway_and_exact_tag_confirmation() -> Non
     assert gateway_input in workflow
     assert "inputs.publish == true" in workflow
     assert "inputs.confirm_tag == inputs.tag" in workflow
-    assert "uses: actions/attest@ce27ba3b4a9a139d9a20a4a07d69fabb52f1e5bc" in workflow
+    assert "uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6" in workflow
     assert "predicate-type: https://cyclonedx.org/bom" in workflow
     assert "predicate-path: sbom/release-sbom.cdx.json" in workflow
     assert "uses: actions/attest-sbom@" not in workflow

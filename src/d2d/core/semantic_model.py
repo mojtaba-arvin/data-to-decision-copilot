@@ -356,11 +356,6 @@ class SemanticModel(BaseModel):
             identifiers = [getattr(item, attr) for item in values]
             if len(identifiers) != len(set(identifiers)):
                 raise ValueError(f"{label} identifiers must be unique")
-        all_mapping_ids = [
-            item.mapping_id for item in (*self.entity_mappings, *self.attribute_mappings)
-        ]
-        if len(all_mapping_ids) != len(set(all_mapping_ids)):
-            raise ValueError("mapping identifiers must be unique across entity and attribute mappings")
         if self.entity_mappings or self.attribute_mappings:
             if not self.source_system_id:
                 raise ValueError("source mappings require a stable source_system_id")
@@ -379,6 +374,8 @@ class SemanticModel(BaseModel):
             tuple[str, str], list[SemanticEntityMapping]
         ] = {}
         for mapping in self.entity_mappings:
+            if mapping.canonical_entity_id is None:
+                continue
             key = (mapping.source_relation.casefold(), mapping.canonical_entity_id)
             entity_mappings_by_source.setdefault(key, []).append(mapping)
         for metric in self.metrics:
@@ -389,9 +386,12 @@ class SemanticModel(BaseModel):
                 attribute_mapping = attribute_mappings_by_id.get(mapping_id)
                 if attribute_mapping is None:
                     continue
+                canonical_entity_id = attribute_mapping.canonical_entity_id
+                if canonical_entity_id is None:
+                    raise ValueError("metric attribute mapping must reference a canonical entity")
                 entity_key = (
                     attribute_mapping.source_relation.casefold(),
-                    attribute_mapping.canonical_entity_id,
+                    canonical_entity_id,
                 )
                 entity_candidates = entity_mappings_by_source.get(entity_key, [])
                 if len(entity_candidates) != 1:
@@ -666,8 +666,7 @@ class SemanticModel(BaseModel):
                 names = {
                     name.value.casefold()
                     for name in attribute.names
-                    if locale_token is None
-                    or (name.locale is not None and name.locale.casefold() == locale_token)
+                    if locale_token is None or name.locale.casefold() == locale_token
                 }
                 aliases = names | {item.casefold() for item in attribute.synonyms}
                 if needle in aliases:
