@@ -542,6 +542,7 @@ def restore_runtime(
                 raise ValueError("restored catalog schema fingerprint mismatch")
             fingerprint = legacy_fingerprint
         counts = _verify_sqlite_stores(staged)
+        _remove_staging_journal_lock_sidecars(staged)
         for role in ("evidence", "decision_trace", "query_history"):
             _finalize_sqlite_snapshot(staged / ARTIFACTS[role])
         expected_heads = cast(dict[str, dict[str, object]], manifest["journal_heads"])
