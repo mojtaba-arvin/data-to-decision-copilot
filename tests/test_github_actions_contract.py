@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
+import pathlib
 import re
 
 
-WORKFLOWS = Path(".github/workflows")
+WORKFLOWS = pathlib.Path(".github/workflows")
 FULL_COMMIT_SHA = re.compile(r"^[0-9a-f]{40}$")
 USES_LINE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)")
 
