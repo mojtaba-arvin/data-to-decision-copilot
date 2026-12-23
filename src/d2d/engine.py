@@ -135,12 +135,11 @@ class ExecutionContext:
 
 @dataclass(frozen=True, slots=True)
 class EngineConfig:
-    """Configuration for the currently supported local DuckDB Engine."""
+    """Configuration for the local DuckDB Engine and its host-owned audit sidecar."""
 
     catalog_path: str
     backend: Literal["duckdb"] = "duckdb"
     evidence_path: str | None = None
-    authorization_audit_path: str | None = None
     history_path: str | None = None
     history_max_records: int | None = None
     trace_path: str | None = None
@@ -152,6 +151,7 @@ class EngineConfig:
     sandbox_image: str | None = None
     tenant_id: str = "local"
     max_budget: ExecutionBudget = ExecutionBudget()
+    authorization_audit_path: str | None = None
 
     def __post_init__(self) -> None:
         if self.backend != "duckdb":
@@ -221,8 +221,8 @@ class IntegrityReport:
     valid: bool
     records_checked: int
     evidence_checked: int = 0
-    authorization_audit_checked: int = 0
     error: str | None = None
+    authorization_audit_checked: int = 0
 
 
 class Engine:
