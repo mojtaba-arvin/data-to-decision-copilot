@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from enum import StrEnum
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal, TypeAlias, Union
 
@@ -254,8 +255,9 @@ class QualityEvidenceBinding(BaseModel):
 
     relation: str
     evidence_id: str
-    query_sha256: str
-    result_sha256: str
+    query_sha256: str | None
+    result_sha256: str | None
+    status: EvidenceStatus
     captured_rows: int = Field(ge=0)
     truncated: bool
 
@@ -296,6 +298,7 @@ class QualityAssessment(BaseModel):
     findings: tuple[QualityFinding, ...]
     status: QualityStatus
     complete: bool
+    incomplete_reason: str | None = None
     result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -374,8 +377,9 @@ def _binding(source: QualitySource) -> QualitySourceBinding:
         QualityEvidenceBinding(
             relation=item.relation,
             evidence_id=item.evidence.evidence_id,
-            query_sha256=item.evidence.query_sha256 or "",
-            result_sha256=item.evidence.result_sha256 or "",
+            query_sha256=item.evidence.query_sha256,
+            result_sha256=item.evidence.result_sha256,
+            status=item.evidence.status,
             captured_rows=item.evidence.row_count,
             truncated=item.evidence.truncated,
         )
@@ -467,6 +471,13 @@ def _relation_context(
         code = "EVIDENCE_SNAPSHOT_MISMATCH"
     elif evidence.semantic_fingerprint != source.semantic_fingerprint:
         code = "EVIDENCE_SEMANTIC_MISMATCH"
+    elif (
+        evidence.query_sha256 is None or len(evidence.query_sha256) != 64
+        or evidence.result_sha256 is None or len(evidence.result_sha256) != 64
+        or any(char not in "0123456789abcdef" for char in evidence.query_sha256)
+        or any(char not in "0123456789abcdef" for char in evidence.result_sha256)
+    ):
+        code = "EVIDENCE_HASH_INVALID"
     elif evidence.row_count > limits.max_rows_per_relation:
         code = "ROW_LIMIT_EXCEEDED"
     elif not evidence.rows:
@@ -646,6 +657,13 @@ def _evaluate_single_source_rule(
                 invalid += 1
                 continue
             grouped.setdefault(group, []).append(stamp)
+            if len(grouped) > limits.max_unique_keys:
+                return _finding(
+                    rule, code="TEMPORAL_GROUP_LIMIT_EXCEEDED",
+                    detail="Temporal grouping exceeded its configured memory bound.",
+                    source_ids=(rule.source_id,), relations=(rule.relation,),
+                    columns=(rule.timestamp_column, *rule.group_by), unknown=True,
+                )
         gaps = 0
         for stamps in grouped.values():
             ordered = sorted(stamps)
@@ -662,7 +680,7 @@ def _evaluate_single_source_rule(
 
     if isinstance(rule, AllowedUnitRule):
         index = indexes[rule.unit_column.casefold()]
-        allowed = set(rule.allowed_units)
+        allowed = {item.strip() for item in rule.allowed_units}
         if not rule.case_sensitive:
             allowed = {item.casefold() for item in allowed}
         invalid = 0
@@ -673,7 +691,7 @@ def _evaluate_single_source_rule(
             elif not isinstance(value, str):
                 invalid += 1
             else:
-                candidate = value if rule.case_sensitive else value.casefold()
+                candidate = value.strip() if rule.case_sensitive else value.strip().casefold()
                 invalid += int(candidate not in allowed)
         return _finding(
             rule, code="INVALID_UNITS", affected_rows=invalid,
@@ -793,23 +811,25 @@ def _evaluate_reconciliation(
 
     def index_rows(
         rows: tuple[tuple[Any, ...], ...], indexes: tuple[int, ...]
-    ) -> tuple[dict[tuple[Any, ...], tuple[Any, ...]], int]:
+    ) -> tuple[dict[tuple[Any, ...], tuple[Any, ...]], int, int]:
         indexed: dict[tuple[Any, ...], tuple[Any, ...]] = {}
         duplicates = 0
+        missing_keys = 0
         for row in rows:
             key = _key(row, indexes)
             if key is None:
+                missing_keys += 1
                 continue
             if key in indexed:
                 duplicates += 1
             else:
                 indexed[key] = row
             if len(indexed) > limits.max_unique_keys:
-                return {}, -1
-        return indexed, duplicates
+                return {}, -1, missing_keys
+        return indexed, duplicates, missing_keys
 
-    left_rows, left_duplicates = index_rows(left.rows, left_indexes)
-    right_rows, right_duplicates = index_rows(right.rows, right_indexes)
+    left_rows, left_duplicates, left_missing_keys = index_rows(left.rows, left_indexes)
+    right_rows, right_duplicates, right_missing_keys = index_rows(right.rows, right_indexes)
     if left_duplicates < 0 or right_duplicates < 0:
         return _finding(
             rule, code="RECONCILIATION_KEY_LIMIT_EXCEEDED",
@@ -846,6 +866,7 @@ def _evaluate_reconciliation(
             left_value, right_value,
             absolute=rule.absolute_tolerance, relative=rule.relative_tolerance,
         ))
+    missing += left_missing_keys + right_missing_keys
     affected = mismatched + (missing if rule.require_match else 0)
     severity = rule.severity if rule.require_match else QualitySeverity.WARNING
     finding = _finding(
@@ -903,32 +924,32 @@ def evaluate_quality(
     source_map = {item.source_id: item for item in sources}
     findings: list[QualityFinding] = []
     complete = True
+    incomplete_reason: str | None = None
     for rule in sorted(rule_set.rules, key=lambda item: item.rule_id):
         if len(findings) >= active_limits.max_findings:
             complete = False
+            incomplete_reason = "finding_limit_exceeded"
             break
         finding = _evaluate_rule(rule, source_map, active_limits, evaluated_at.astimezone(UTC))
         findings.append(finding)
         if finding.status is QualityStatus.UNKNOWN:
             complete = False
-    if len(findings) < len(rule_set.rules):
-        complete = False
-        overflow_rule = rule_set.rules[len(findings)]
-        findings.append(_finding(
-            overflow_rule, code="FINDING_LIMIT_EXCEEDED",
-            detail="Assessment stopped at the configured finding limit; remaining rules were not evaluated.",
-            source_ids=(), relations=(), columns=(), unknown=True,
-        ))
+            incomplete_reason = incomplete_reason or "one_or_more_rules_could_not_be_evaluated"
     rendered_findings = tuple(sorted(findings, key=lambda item: item.rule_id))
     bindings = tuple(_binding(item) for item in sorted(sources, key=lambda value: value.source_id))
     normalized_time = evaluated_at.astimezone(UTC)
+    status = _assessment_status(rendered_findings)
+    if not complete and status is QualityStatus.PASS:
+        status = QualityStatus.UNKNOWN
     payload = {
         "rule_set_id": rule_set.rule_set_id,
         "rule_set_version": rule_set.version,
         "evaluated_at": normalized_time.isoformat(),
         "sources": [item.model_dump(mode="json") for item in bindings],
         "findings": [item.model_dump(mode="json") for item in rendered_findings],
+        "status": status.value,
         "complete": complete,
+        "incomplete_reason": incomplete_reason,
     }
     digest = hashlib.sha256(
         json.dumps(
@@ -942,7 +963,8 @@ def evaluate_quality(
         evaluated_at=normalized_time,
         sources=bindings,
         findings=rendered_findings,
-        status=_assessment_status(rendered_findings),
+        status=status,
         complete=complete,
+        incomplete_reason=incomplete_reason,
         result_sha256=digest,
     )
