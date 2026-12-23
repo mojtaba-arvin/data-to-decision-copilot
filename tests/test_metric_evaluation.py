@@ -47,7 +47,6 @@ from d2d.core.semantic_model import (
     TimeRole,
 )
 
-
 SCHEMA_FINGERPRINT = "a" * 64
 DATASET_FINGERPRINT = "d" * 64
 EVALUATED_AT = datetime(2026, 1, 3, tzinfo=UTC)
