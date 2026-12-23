@@ -60,6 +60,7 @@ class CopilotService:
         close_source: bool = True,
         close_history_store: bool = True,
         postgres_storage: PostgresStorageAdapters | None = None,
+        authorization_audit_path: str | None = None,
     ) -> None:
         self._source = source
         self._source_id = source_id
@@ -72,6 +73,8 @@ class CopilotService:
         self._close_source = close_source
         self._close_history_store = close_history_store
         self._postgres_storage = postgres_storage
+        evidence_store_path = getattr(evidence_store, "path", None)
+        self._authorization_audit_path = authorization_audit_path or evidence_store_path
         self._runtime = QueryPlanningRuntime(
             source_id=source_id,
             data_source=source,
@@ -80,6 +83,11 @@ class CopilotService:
             clock=self._clock,
             event_sink=self._event_sink,
         )
+
+    @property
+    def authorization_audit_path(self) -> str | None:
+        """Return the host-owned per-tenant path used for authorization auditing."""
+        return self._authorization_audit_path
 
     async def query(
         self,
@@ -424,6 +432,7 @@ def build_service_with_adapters(
         close_source=close_source,
         close_history_store=close_history_store,
         postgres_storage=postgres_storage,
+        authorization_audit_path=evidence_path,
     )
 
 
