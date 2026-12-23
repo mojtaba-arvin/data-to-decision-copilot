@@ -8,7 +8,6 @@ import pytest
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.data_quality import (
     AllowedUnitRule,
-    evaluate_quality,
     FreshnessRule,
     QualityLimits,
     QualityRelationData,
@@ -23,6 +22,7 @@ from d2d.core.data_quality import (
     SumConsistencyRule,
     TemporalGapRule,
     UniqueKeyRule,
+    evaluate_quality,
 )
 
 
