@@ -13,8 +13,6 @@ from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.query_contracts import QueryPlan
 from d2d.core.query_planning import (
-    QueryInputError,
-    QueryPlanningError,
     QueryPlanningResult,
     QueryPlanningRuntime,
 )
@@ -338,10 +336,10 @@ async def evaluate_execution_cases(
         false_answers / expected_abstentions if expected_abstentions else 0.0
     )
     evidence_completeness_rate = (
-        complete_evidence / executed_cases if executed_cases else 1.0
+        complete_evidence / supported_cases if supported_cases else 1.0
     )
     evidence_verification_rate = (
-        verified_evidence / executed_cases if executed_cases else 1.0
+        verified_evidence / supported_cases if supported_cases else 1.0
     )
     response_language_match_rate = (
         response_language_matches / response_language_cases
