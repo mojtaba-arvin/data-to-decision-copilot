@@ -457,7 +457,7 @@ def create_server(
                 if context is None:
                     self._send(401, {"error": "unauthorized"})
                     return
-                report = request_engine.runtime_metrics()
+                report = request_engine.runtime_metrics(context=context)
                 if isinstance(service, TenantServicePool):
                     report["storage"] = service.storage_usage_summary(context.tenant_id)
                 else:
