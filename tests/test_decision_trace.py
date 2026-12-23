@@ -76,6 +76,63 @@ def test_trace_links_claim_decision_query_and_source(tmp_path: Path):
     assert report.evidence_checked == 1
 
 
+def test_trace_binds_metric_result_reference_and_typed_query_plan_digest(tmp_path: Path):
+    store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    evidence = create_execution_evidence(
+        sql="SELECT 7 AS value",
+        dialect="duckdb",
+        result=QueryResult(
+            columns=("value",),
+            rows=((7,),),
+            captured_rows=1,
+            output_bytes=20,
+            truncated=False,
+        ),
+        source_id="warehouse",
+        schema_fingerprint="a" * 64,
+        query_plan_sha256="b" * 64,
+        execution_ms=1.0,
+    )
+    store.append(evidence)
+    decision = Decision(
+        action="Review replenishment",
+        rationale="The versioned metric result supports the review.",
+        evidence_ids=(evidence.evidence_id,),
+        confidence=Confidence.MEDIUM,
+    )
+    claim = DecisionClaim(
+        claim_id="claim-metric-stock",
+        statement="The approved stock metric is below threshold.",
+        evidence_ids=(evidence.evidence_id,),
+        metric_id="inventory.stock-level",
+        metric_version="1.2.0",
+        metric_result_sha256="c" * 64,
+    )
+    trace = create_decision_trace(
+        question="Which items need replenishment review?",
+        decision=decision,
+        claims=(claim,),
+        planner_version="planner-1.2.0",
+        policy_version="inventory-policy-3",
+        evidence_store=store,
+    )
+    assert trace.evidence[0].query_plan_sha256 == "b" * 64
+    assert trace.claims[0].metric_id == "inventory.stock-level"
+    assert trace.claims[0].metric_version == "1.2.0"
+    assert trace.claims[0].metric_result_sha256 == "c" * 64
+    assert verify_decision_trace(trace, evidence_store=store).valid
+
+
+def test_metric_claim_reference_requires_all_fields():
+    with pytest.raises(ValidationError, match="metric claim references must include"):
+        DecisionClaim(
+            claim_id="partial-metric",
+            statement="Metric claim without a complete reference.",
+            evidence_ids=("evidence-1",),
+            metric_id="inventory.stock-level",
+        )
+
+
 def test_trace_rejects_claim_without_evidence_binding(tmp_path: Path):
     store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
     evidence = make_evidence()
