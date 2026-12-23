@@ -93,6 +93,7 @@ def test_domain_rules_report_missing_duplicate_range_unit_and_total_violations_w
                 rule_id="orders.required",
                 version="1.0.0",
                 description="Order ID and amount are required.",
+                grain="order",
                 source_id="erp",
                 relation="orders",
                 columns=("order_id", "amount"),
@@ -153,6 +154,8 @@ def test_domain_rules_report_missing_duplicate_range_unit_and_total_violations_w
     assert assessment.sources[0].dataset_fingerprint == "d" * 64
     assert assessment.sources[0].evidence[0].evidence_id == "orders-evidence-v1"
     assert findings["orders.required"].evidence_ids == ("orders-evidence-v1",)
+    assert findings["orders.required"].grain == "order"
+    assert findings["orders.required"].remediation_guidance
     assert len(assessment.rule_set_sha256) == 64
     assert assessment.limits.max_rows_per_relation == 100_000
     assert "private-customer" not in assessment.model_dump_json()
@@ -260,6 +263,7 @@ def test_referential_integrity_and_cross_source_reconciliation_are_keyed_and_bou
                 rule_id="orders.customer-reference",
                 version="1.0.0",
                 description="Every order customer must exist.",
+                grain="order",
                 child_source_id="erp",
                 child_relation="orders",
                 child_columns=("customer_id",),
@@ -271,6 +275,7 @@ def test_referential_integrity_and_cross_source_reconciliation_are_keyed_and_bou
                 rule_id="sales.ledger-reconciliation",
                 version="1.0.0",
                 description="Sales and ledger amounts reconcile within ten cents.",
+                grain="customer",
                 left_source_id="erp",
                 left_relation="sales",
                 left_key_columns=("customer_id",),
@@ -293,6 +298,7 @@ def test_referential_integrity_and_cross_source_reconciliation_are_keyed_and_bou
 
     assert findings["orders.customer-reference"].affected_rows == 2
     assert findings["sales.ledger-reconciliation"].affected_rows == 2
+    assert findings["sales.ledger-reconciliation"].grain == "customer"
     assert assessment.status is QualityStatus.FAIL
     assert len(assessment.sources) == 2
 
