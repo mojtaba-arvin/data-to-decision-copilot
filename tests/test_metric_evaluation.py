@@ -309,10 +309,26 @@ def _metric_fixture(
         metric_definitions=(definition,),
     )
     columns = ("order_id", "quantity", "unit_price", "status", "region", "occurred_at")
-    payload = json.dumps(rows, default=str, sort_keys=True).encode("utf-8")
+    sql = "SELECT bounded_order_evidence"
+    output_bytes = len(json.dumps(rows, default=str, sort_keys=True).encode("utf-8"))
+    result_payload = {
+        "columns": columns,
+        "rows": rows,
+        "captured_rows": len(rows),
+        "output_bytes": output_bytes,
+        "truncated": False,
+    }
+    canonical_result = json.dumps(
+        result_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+        allow_nan=False,
+    ).encode("utf-8")
     evidence = Evidence(
         evidence_id="orders-evidence-v1",
-        sql="SELECT bounded_order_evidence",
+        sql=sql,
         dialect="duckdb",
         status=EvidenceStatus.EXECUTED,
         columns=columns,
@@ -321,10 +337,10 @@ def _metric_fixture(
         source_id="erp",
         schema_fingerprint=snapshot.fingerprint,
         semantic_fingerprint=model.fingerprint,
-        query_sha256=hashlib.sha256(b"SELECT bounded_order_evidence").hexdigest(),
-        result_sha256=hashlib.sha256(payload).hexdigest(),
+        query_sha256=hashlib.sha256(sql.encode("utf-8")).hexdigest(),
+        result_sha256=hashlib.sha256(canonical_result).hexdigest(),
         executed_at=EVALUATED_AT,
-        output_bytes=len(payload),
+        output_bytes=output_bytes,
         truncated=False,
     )
     quality_source = QualitySource(
@@ -603,3 +619,63 @@ def test_metric_formula_is_typed_and_calendar_contract_is_explicit():
     calendar_payload["timezone"] = None
     with pytest.raises(ValueError, match="calendar bucketing requires a time dimension and timezone"):
         MetricDefinition.model_validate(calendar_payload)
+
+
+def test_metric_rejects_tampered_evidence_rows_even_when_quality_binding_is_unchanged():
+    rows = (
+        (1, Decimal("2"), Decimal("10"), "paid", "north", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
+    )
+    definition, model, snapshot, quality_source, quality_rules, evidence = _metric_fixture(rows)
+    quality = _quality_assessment(quality_source, quality_rules)
+    changed_row = (
+        evidence.rows[0][0],
+        evidence.rows[0][1],
+        Decimal("999"),
+        *evidence.rows[0][3:],
+    )
+    tampered_evidence = evidence.model_copy(update={"rows": (changed_row,)})
+
+    with pytest.raises(MetricEvaluationError, match="digest does not match"):
+        evaluate_metric(
+            definition,
+            semantic_model=model,
+            snapshot=snapshot,
+            dataset_fingerprint=DATASET_FINGERPRINT,
+            quality_assessment=quality,
+            source=MetricSourceData(source_relation=RELATION, evidence=tampered_evidence),
+            evaluated_at=EVALUATED_AT,
+        )
+
+
+def test_metric_rejects_unexecuted_source_mapping_transformations():
+    rows = (
+        (1, Decimal("2"), Decimal("10"), "paid", "north", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
+    )
+    definition, model, snapshot, quality_source, quality_rules, evidence = _metric_fixture(rows)
+    transformed_mapping = model.attribute_mappings[0].model_copy(
+        update={"transformation": "normalize-quantity", "transformation_version": "1.0.0"}
+    )
+    transformed_model = model.model_copy(
+        update={"attribute_mappings": (transformed_mapping, *model.attribute_mappings[1:])}
+    )
+    transformed_evidence = evidence.model_copy(
+        update={"semantic_fingerprint": transformed_model.fingerprint}
+    )
+    transformed_source = quality_source.model_copy(
+        update={
+            "semantic_fingerprint": transformed_model.fingerprint,
+            "relations": (QualityRelationData(relation=RELATION, evidence=transformed_evidence),),
+        }
+    )
+    quality = _quality_assessment(transformed_source, quality_rules)
+
+    with pytest.raises(MetricEvaluationError, match="cannot execute attribute mapping transformations"):
+        evaluate_metric(
+            definition,
+            semantic_model=transformed_model,
+            snapshot=snapshot,
+            dataset_fingerprint=DATASET_FINGERPRINT,
+            quality_assessment=quality,
+            source=MetricSourceData(source_relation=RELATION, evidence=transformed_evidence),
+            evaluated_at=EVALUATED_AT,
+        )

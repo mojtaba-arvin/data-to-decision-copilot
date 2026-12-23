@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from d2d.connectors.base import SchemaSnapshot
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.data_quality import QualityAssessment, QualityStatus
+from d2d.core.evidence_store import validate_evidence
 from d2d.core.semantic_model import (
     MappingStatus,
     MetricAggregate,
@@ -452,6 +453,12 @@ def evaluate_metric(
         or re.fullmatch(r"[0-9a-f]{64}", evidence.result_sha256) is None
     ):
         raise MetricEvaluationError("metric evidence digests are missing or invalid")
+    try:
+        validate_evidence(evidence)
+    except ValueError as exc:
+        raise MetricEvaluationError(
+            "metric evidence digest does not match its captured content"
+        ) from exc
 
     if not quality_assessment.complete or quality_assessment.status in {
         QualityStatus.FAIL,
@@ -523,6 +530,10 @@ def evaluate_metric(
     )
     if entity_mapping is None or entity_mapping.mapping_id not in required_mapping_ids:
         raise MetricEvaluationError("metric does not declare its approved source entity mapping")
+    if entity_mapping.transformation is not None:
+        raise MetricEvaluationError(
+            "metric evaluation cannot execute entity mapping transformations"
+        )
 
     column_indexes = {
         name.casefold(): index for index, name in enumerate(evidence.columns)
@@ -533,6 +544,10 @@ def evaluate_metric(
         if mapping.mapping_id not in required_mapping_ids:
             raise MetricEvaluationError(
                 f"metric does not declare the required mapping for {attribute_id}"
+            )
+        if mapping.transformation is not None:
+            raise MetricEvaluationError(
+                "metric evaluation cannot execute attribute mapping transformations"
             )
         index = column_indexes.get(mapping.source_field.casefold())
         if index is None:
