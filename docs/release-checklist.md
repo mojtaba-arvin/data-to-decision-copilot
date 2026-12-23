@@ -128,10 +128,11 @@ archive retention or deletion. Active Evidence and DecisionTrace SQLite
 journals remain append-only; immutable archive rotation, checkpoint advancement,
 crash recovery, startup trust, signed retained-prefix anchors, and redundant-copy
 verification are implemented (#37, #199, #194). Governed retention/deletion
-remains a separate gate (#149) and must stay disabled until #149's local
-policy, verification, executor, and crash-recovery gates pass. Issue #207 is
-closed as `not_planned`; independent AWS guard qualification is optional
-deployment-specific hardening, not a local product prerequisite. WAL
+is implemented in #149; automatic deletion remains disabled by default,
+and unattended execution requires explicit schema-v2 `policy_authorized`
+configuration plus the configured trusted local machine actor. Issue #207 is
+closed as `not_planned`; independent AWS guard qualification remains optional
+deployment-specific hardening and is not evidence of production anti-rollback. WAL
 sidecars are not included in this size.
 
 
@@ -160,9 +161,11 @@ and refuses to overwrite an existing backup. The report records the backup
 SHA-256, byte size, record count, and chain-head hash. This primitive does not delete, compact, or expire journal entries. Archive
 rotation and crash recovery are implemented separately (#37); signed
 retained-prefix anchors (#199) and redundant-copy verification (#194) are
-implemented. Governed retention/deletion remains disabled pending completion of #149.
-Issue #207 is closed as `not_planned`; an independently administered external
-guard is optional deployment-specific hardening.
+implemented. #149's local retention implementation is complete. Governed
+retention/deletion remains disabled by default; unattended execution requires
+explicit schema-v2 `policy_authorized` configuration and the configured trusted
+local machine actor. Issue #207 is closed as `not_planned`; its real cross-account
+AWS drill remains unexecuted and is optional deployment-specific hardening.
 
 
 ## Single-tenant operational readiness
@@ -305,7 +308,7 @@ recovery procedure is documented in
 - [x] Core paired-journal rotation, checkpoint advancement, crash recovery, restore, and startup trust are implemented (#37; PRs #183, #186, #187, #190, #193). Exact-head CI runs #46600798921 and #46604831262 passed all required jobs.
 - [x] Independently located redundant archive-copy verification is implemented in #194 (PR #196). Verification records operator-declared failure domains; it does not prove off-site placement or durability.
 - [x] Signed retained-prefix anchors (#199) and independently located redundant-copy verification (#194) are implemented.
-- [ ] Governed retention/deletion remains gated by #149's local policy, verified-copy, anchor, audit, executor, and crash-recovery acceptance. Issue #207 is closed as `not_planned`; external AWS anti-rollback qualification is optional deployment-specific hardening. No journal pruning or automatic deletion is enabled.
+- [x] #149's local policy, verified-copy, anchor, audit, executor, and crash-recovery implementation is complete. Automatic retention deletion remains disabled by default; unattended execution requires explicit schema-v2 `policy_authorized` configuration and the configured trusted local machine actor. Issue #207 is closed as `not_planned`; its real cross-account AWS anti-rollback drill remains unexecuted and is optional deployment-specific hardening. No automatic deletion is enabled in a deployment by default.
 
 
 ### REST shutdown and request logging implementation boundary
