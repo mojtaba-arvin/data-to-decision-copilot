@@ -531,7 +531,7 @@ class MetricDefinition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     metric_id: str = Field(pattern=r"^[a-z][a-z0-9_.-]{1,127}$")
-    version: str = Field(pattern=r"^\\d+\\.\\d+\\.\\d+$")
+    version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     names: tuple[SemanticName, ...] = ()
     synonyms: tuple[str, ...] = ()
     owner: str = Field(min_length=1, max_length=200)
@@ -556,7 +556,7 @@ class MetricDefinition(BaseModel):
     effective_to: datetime | None = None
     approved: bool = False
     compatibility: MetricCompatibility = MetricCompatibility.BACKWARD_COMPATIBLE
-    supersedes_version: str | None = Field(default=None, pattern=r"^\\d+\\.\\d+\\.\\d+$")
+    supersedes_version: str | None = Field(default=None, pattern=r"^\d+\.\d+\.\d+$")
     deprecated_at: datetime | None = None
     deprecation_message: str | None = Field(default=None, min_length=1, max_length=500)
 
