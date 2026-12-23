@@ -370,12 +370,24 @@ class SemanticModel(BaseModel):
         for metric in self.metrics:
             if any(item not in mapping_ids for item in metric.required_mapping_ids):
                 raise ValueError("metric references an unknown source mapping")
+        by_source_entity_key: dict[tuple[str, str], list[SemanticEntityMapping]] = {}
+        for mapping in self.entity_mappings:
+            key = (mapping.source_relation.casefold(), mapping.source_key.casefold())
+            by_source_entity_key.setdefault(key, []).append(mapping)
+        if any(
+            len(items) > 1 and any(item.status == MappingStatus.APPROVED for item in items)
+            for items in by_source_entity_key.values()
+        ):
+            raise ValueError("ambiguous source entity keys cannot have an approved mapping")
+
         by_source_field: dict[tuple[str, str], list[SemanticAttributeMapping]] = {}
         for mapping in self.attribute_mappings:
             key = (mapping.source_relation.casefold(), mapping.source_field.casefold())
             by_source_field.setdefault(key, []).append(mapping)
-        if any(len(items) > 1 and any(item.status == MappingStatus.APPROVED for item in items)
-               for items in by_source_field.values()):
+        if any(
+            len(items) > 1 and any(item.status == MappingStatus.APPROVED for item in items)
+            for items in by_source_field.values()
+        ):
             raise ValueError("ambiguous source fields cannot have an approved mapping")
         return self
 
@@ -500,8 +512,6 @@ class SemanticModel(BaseModel):
             source_family = _type_family(source_column.data_type)
             if source_family == CanonicalDataType.UNKNOWN:
                 raise ValueError("approved attribute mappings require a recognized source type")
-            if attribute.unit is not None and mapping.source_unit is None:
-                raise ValueError("approved unit mappings cannot infer an unknown source unit")
             if attribute.unit is not None and mapping.source_unit is None:
                 raise ValueError("approved unit mappings cannot infer an unknown source unit")
             if attribute.currency is not None and mapping.source_currency is None:
