@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: astral-sh/setup-uv@v5
       - name: Install locked development dependencies
         run: uv sync --frozen --all-extras
@@ -46,6 +46,7 @@ jobs:
                       "tests/test_adapter_conformance.py",
                       "tests/test_alerts.py",
                       "tests/test_anchor_aware_archive_copy_verification.py",
+                      "tests/test_application.py",
                   ]
               )
           )
