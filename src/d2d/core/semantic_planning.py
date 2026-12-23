@@ -19,8 +19,12 @@ from d2d.core.query_planning import (
     QueryPlanningResult,
     QueryPlanningRuntime,
 )
-from d2d.core.runtime import DecisionPolicy, DecisionRuntime, RuntimeResult
-from d2d.core.runtime import Planner as DecisionPlanner
+from d2d.core.runtime import (
+    DecisionPolicy,
+    DecisionRuntime,
+    Planner as DecisionPlanner,
+    RuntimeResult,
+)
 from d2d.core.semantic_layer import SemanticLayer
 from d2d.core.semantic_model import SemanticModel
 
