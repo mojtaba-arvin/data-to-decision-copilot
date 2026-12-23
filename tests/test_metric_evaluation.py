@@ -19,6 +19,7 @@ from d2d.core.data_quality import (
 from d2d.core.metric_evaluation import (
     MetricEvaluationError,
     MetricSourceData,
+    MetricTransformationReference,
     evaluate_metric,
 )
 from d2d.core.semantic_model import (
@@ -258,6 +259,7 @@ def _metric_fixture(
     required_quality_columns: tuple[str, ...] = ("order_id", "quantity"),
     metric_id: str = "sales.gross-revenue",
     unit: str = "currency",
+    query_plan_sha256: str | None = "f" * 64,
 ) -> tuple[MetricDefinition, SemanticModel, SchemaSnapshot, QualitySource, QualityRuleSet, Evidence]:
     snapshot = _snapshot()
     mapping_ids = (
@@ -318,6 +320,8 @@ def _metric_fixture(
         "output_bytes": output_bytes,
         "truncated": False,
     }
+    if query_plan_sha256 is not None:
+        result_payload["query_plan_sha256"] = query_plan_sha256
     canonical_result = json.dumps(
         result_payload,
         ensure_ascii=False,
@@ -337,6 +341,7 @@ def _metric_fixture(
         source_id="erp",
         schema_fingerprint=snapshot.fingerprint,
         semantic_fingerprint=model.fingerprint,
+        query_plan_sha256=query_plan_sha256,
         query_sha256=hashlib.sha256(sql.encode("utf-8")).hexdigest(),
         result_sha256=hashlib.sha256(canonical_result).hexdigest(),
         executed_at=EVALUATED_AT,
@@ -437,6 +442,13 @@ def test_metric_aggregates_filters_exclusions_and_local_calendar_days():
     assert result.semantic_model_version == model.version
     assert result.quality_result_sha256 == quality.result_sha256
     assert result.evidence_result_sha256 == evidence.result_sha256
+    assert result.query_plan_sha256 == evidence.query_plan_sha256
+    assert result.lineage_complete is True
+    assert result.verification_state == "complete"
+    assert result.entity_lineage.mapping_id == "mapping.orders.identity"
+    assert {item.canonical_attribute_id for item in result.field_lineage} == set(
+        definition.referenced_attribute_ids
+    )
     assert len(result.metric_definition_sha256) == 64
     assert len(result.result_sha256) == 64
     repeated = evaluate_metric(
@@ -449,6 +461,149 @@ def test_metric_aggregates_filters_exclusions_and_local_calendar_days():
         evaluated_at=EVALUATED_AT,
     )
     assert repeated.result_sha256 == result.result_sha256
+
+
+def test_metric_lineage_is_partial_when_query_plan_or_permitted_record_refs_are_missing():
+    rows = (
+        (1, Decimal("2"), Decimal("10"), "paid", "north", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
+    )
+    definition, model, snapshot, quality_source, quality_rules, evidence = _metric_fixture(
+        rows, query_plan_sha256=None
+    )
+    quality = _quality_assessment(quality_source, quality_rules)
+    result = evaluate_metric(
+        definition,
+        semantic_model=model,
+        snapshot=snapshot,
+        dataset_fingerprint=DATASET_FINGERPRINT,
+        quality_assessment=quality,
+        source=MetricSourceData(
+            source_relation=RELATION,
+            evidence=evidence,
+            source_record_refs_permitted=True,
+        ),
+        evaluated_at=EVALUATED_AT,
+    )
+    assert result.lineage_complete is False
+    assert result.verification_state == "partial"
+    assert result.missing_lineage == ("query_plan_sha256", "source_record_ref_hmacs")
+
+
+def test_metric_lineage_traces_fields_transformations_and_hmac_record_refs():
+    rows = (
+        (1, Decimal("2"), Decimal("10"), "paid", "north", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
+        (2, Decimal("3"), Decimal("10"), "paid", "south", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
+    )
+    definition, model, snapshot, quality_source, quality_rules, evidence = _metric_fixture(
+        rows,
+        dimensions=("order.region",),
+        time_dimension_id=None,
+        calendar=MetricCalendar.RAW,
+        timezone=None,
+    )
+    changed_mappings = tuple(
+        item.model_copy(update={
+            "transformation": "normalize-quantity",
+            "transformation_version": "1.2.0",
+        })
+        if item.mapping_id == "mapping.orders.quantity"
+        else item
+        for item in model.attribute_mappings
+    )
+    transformed_model = model.model_copy(update={"attribute_mappings": changed_mappings})
+    stale_quality = _quality_assessment(quality_source, quality_rules)
+    with pytest.raises(MetricEvaluationError, match="semantic fingerprint is stale"):
+        evaluate_metric(
+            definition,
+            semantic_model=transformed_model,
+            snapshot=snapshot,
+            dataset_fingerprint=DATASET_FINGERPRINT,
+            quality_assessment=stale_quality,
+            source=MetricSourceData(source_relation=RELATION, evidence=evidence),
+            evaluated_at=EVALUATED_AT,
+        )
+
+    transformed_evidence = evidence.model_copy(
+        update={"semantic_fingerprint": transformed_model.fingerprint}
+    )
+    transformed_quality_source = quality_source.model_copy(update={
+        "semantic_fingerprint": transformed_model.fingerprint,
+        "relations": (
+            QualityRelationData(relation=RELATION, evidence=transformed_evidence),
+        ),
+    })
+    quality = _quality_assessment(transformed_quality_source, quality_rules)
+    references = (
+        MetricTransformationReference(
+            mapping_id="mapping.orders.quantity",
+            transformation_id="normalize-quantity",
+            transformation_version="1.2.0",
+            execution_record_sha256="e" * 64,
+            source_dataset_fingerprint=DATASET_FINGERPRINT,
+            output_evidence_id=transformed_evidence.evidence_id,
+            output_result_sha256=transformed_evidence.result_sha256,
+        ),
+    )
+    source_refs = ("hmac-sha256:" + "a" * 64, "hmac-sha256:" + "b" * 64)
+    source = MetricSourceData(
+        source_relation=RELATION,
+        evidence=transformed_evidence,
+        source_record_refs_permitted=True,
+        source_record_ref_hmacs=source_refs,
+        transformation_references=references,
+    )
+    result = evaluate_metric(
+        definition,
+        semantic_model=transformed_model,
+        snapshot=snapshot,
+        dataset_fingerprint=DATASET_FINGERPRINT,
+        quality_assessment=quality,
+        source=source,
+        evaluated_at=EVALUATED_AT,
+    )
+    quantity = next(item for item in result.field_lineage if item.canonical_attribute_id == "order.quantity")
+    assert quantity.mapping_id == "mapping.orders.quantity"
+    assert quantity.source_field == "quantity"
+    assert quantity.transformation_id == "normalize-quantity"
+    assert quantity.transformation_version == "1.2.0"
+    assert quantity.transformation_reference_status == "caller_reference_unverified"
+    assert result.rows[0].source_record_ref_hmacs == (source_refs[0],)
+    assert result.rows[1].source_record_ref_hmacs == (source_refs[1],)
+    assert result.lineage_complete is False
+    assert result.verification_state == "partial"
+    assert result.missing_lineage == ("external_transformation_execution_verification",)
+    assert "customer-1" not in repr(result)
+    wrong_reference = references[0].model_copy(update={"transformation_version": "9.9.9"})
+    with pytest.raises(MetricEvaluationError, match="transformation reference is missing or mismatched"):
+        evaluate_metric(
+            definition,
+            semantic_model=transformed_model,
+            snapshot=snapshot,
+            dataset_fingerprint=DATASET_FINGERPRINT,
+            quality_assessment=quality,
+            source=source.model_copy(update={"transformation_references": (wrong_reference,)}),
+            evaluated_at=EVALUATED_AT,
+        )
+
+
+def test_metric_source_record_references_reject_raw_ids_and_unapproved_policy():
+    rows = (
+        (1, Decimal("2"), Decimal("10"), "paid", "north", datetime(2026, 1, 2, 0, 0, tzinfo=UTC)),
+    )
+    _, _, _, _, _, evidence = _metric_fixture(rows)
+    with pytest.raises(ValueError, match="opaque HMAC-SHA256"):
+        MetricSourceData(
+            source_relation=RELATION,
+            evidence=evidence,
+            source_record_refs_permitted=True,
+            source_record_ref_hmacs=("customer-1",),
+        )
+    with pytest.raises(ValueError, match="forbidden by the supplied policy"):
+        MetricSourceData(
+            source_relation=RELATION,
+            evidence=evidence,
+            source_record_ref_hmacs=("hmac-sha256:" + "a" * 64,),
+        )
 
 
 def test_metric_requires_the_exact_quality_assessed_evidence_and_passing_rules():
