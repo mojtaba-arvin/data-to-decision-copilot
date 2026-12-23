@@ -431,7 +431,7 @@ class AuthorizationAuditJournal:
                         "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
                     ).fetchall()
                     trigger_sql = {
-                        str(name): re.sub(r"\\s+", " ", str(sql).lower())
+                        str(name): re.sub(r"\s+", " ", str(sql).lower())
                         for name, sql in trigger_rows
                     }
                     if not _AUTHORIZATION_AUDIT_TRIGGERS.issubset(trigger_sql):
