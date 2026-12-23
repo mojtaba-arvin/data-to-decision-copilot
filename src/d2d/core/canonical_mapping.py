@@ -46,14 +46,32 @@ class AttributeMapping(BaseModel):
     canonical_attribute: str = Field(pattern=r"^[a-z][a-z0-9_.-]{0,127}$")
     source_type: str = Field(min_length=1, max_length=128)
     canonical_type: str = Field(min_length=1, max_length=128)
-    unit: str | None = Field(default=None, max_length=64)
-    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
-    timezone: str | None = Field(default=None, max_length=64)
+    source_unit: str | None = Field(default=None, max_length=64)
+    canonical_unit: str | None = Field(default=None, max_length=64)
+    source_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    canonical_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    source_timezone: str | None = Field(default=None, max_length=64)
+    canonical_timezone: str | None = Field(default=None, max_length=64)
     null_semantics: str = Field(min_length=1, max_length=64)
     grain: str = Field(min_length=1, max_length=256)
     transformation_version: str = Field(min_length=1, max_length=64)
     confidence: float = Field(ge=0.0, le=1.0)
     status: MappingStatus = MappingStatus.UNRESOLVED
+
+    @model_validator(mode="after")
+    def explicit_semantic_transformation(self) -> AttributeMapping:
+        pairs = (
+            (self.source_type, self.canonical_type, "data type"),
+            (self.source_unit, self.canonical_unit, "unit"),
+            (self.source_currency, self.canonical_currency, "currency"),
+            (self.source_timezone, self.canonical_timezone, "timezone"),
+        )
+        for source, canonical, label in pairs:
+            if (source is None) != (canonical is None):
+                raise ValueError(f"source and canonical {label} must be declared together")
+            if source != canonical and self.transformation_version == "identity-v1":
+                raise ValueError(f"{label} mismatch requires an explicit transformation version")
+        return self
 
 
 class CanonicalRelationship(BaseModel):
