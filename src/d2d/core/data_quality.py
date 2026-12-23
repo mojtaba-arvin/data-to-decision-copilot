@@ -267,6 +267,8 @@ class QualityLimits(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     max_rows_per_relation: int = Field(default=100_000, ge=1, le=1_000_000)
+    max_total_rows: int = Field(default=500_000, ge=1, le=10_000_000)
+    max_total_output_bytes: int = Field(default=64_000_000, ge=1, le=1_000_000_000)
     max_unique_keys: int = Field(default=100_000, ge=1, le=1_000_000)
     max_findings: int = Field(default=1_000, ge=1, le=10_000)
     max_rules: int = Field(default=500, ge=1, le=5_000)
@@ -284,6 +286,7 @@ class QualityEvidenceBinding(BaseModel):
     result_sha256: str | None
     status: EvidenceStatus
     captured_rows: int = Field(ge=0)
+    output_bytes: int | None = Field(default=None, ge=0)
     truncated: bool
 
 
@@ -411,6 +414,7 @@ def _binding(source: QualitySource) -> QualitySourceBinding:
             result_sha256=item.evidence.result_sha256,
             status=item.evidence.status,
             captured_rows=item.evidence.row_count,
+            output_bytes=item.evidence.output_bytes,
             truncated=item.evidence.truncated,
         )
         for item in sorted(source.relations, key=lambda value: value.relation.casefold())
@@ -969,26 +973,66 @@ def evaluate_quality(
     findings: list[QualityFinding] = []
     complete = True
     incomplete_reasons: set[str] = set()
-    for rule in sorted(rule_set.rules, key=lambda item: item.rule_id):
-        if len(findings) >= active_limits.max_findings:
-            complete = False
-            incomplete_reasons.add("finding_limit_exceeded")
-            break
-        finding = _evaluate_rule(rule, source_map, active_limits, evaluated_at.astimezone(UTC))
-        relation_names = {name.casefold() for name in finding.relations}
-        evidence_ids = tuple(sorted({
-            relation.evidence.evidence_id
-            for source_id in finding.source_ids
-            for source in (source_map.get(source_id),)
-            if source is not None
-            for relation in source.relations
-            if relation.relation.casefold() in relation_names
-        }))
-        findings.append(finding.model_copy(update={"evidence_ids": evidence_ids}))
-        if finding.status is QualityStatus.UNKNOWN:
-            complete = False
-            incomplete_reasons.add("one_or_more_rules_could_not_be_evaluated")
-    incomplete_reason = ",".join(sorted(incomplete_reasons)) or None
+    total_rows = sum(
+        relation.evidence.row_count
+        for source in sources
+        for relation in source.relations
+    )
+    total_output_bytes = sum(
+        relation.evidence.output_bytes or 0
+        for source in sources
+        for relation in source.relations
+    )
+    if total_rows > active_limits.max_total_rows:
+        incomplete_reasons.add("total_row_limit_exceeded")
+    if total_output_bytes > active_limits.max_total_output_bytes:
+        incomplete_reasons.add("total_output_bytes_limit_exceeded")
+    if incomplete_reasons:
+        complete = False
+        findings.append(QualityFinding(
+            rule_id="system.resource-limit",
+            rule_version="1.0.0",
+            kind="resource_limit",
+            severity=QualitySeverity.ERROR,
+            status=QualityStatus.UNKNOWN,
+            code="TOTAL_INPUT_LIMIT_EXCEEDED",
+            grain="dataset",
+            remediation_guidance="Reduce captured evidence volume or revise explicit limits after review.",
+            evidence_ids=tuple(sorted(
+                relation.evidence.evidence_id
+                for source in sources
+                for relation in source.relations
+            )),
+            source_ids=tuple(sorted(source_ids)),
+            relations=tuple(sorted(
+                relation.relation
+                for source in sources
+                for relation in source.relations
+            )),
+            columns=(),
+            affected_rows=total_rows,
+            detail="Captured evidence exceeds aggregate resource limits; no rules were evaluated.",
+        ))
+    else:
+        for rule in sorted(rule_set.rules, key=lambda item: item.rule_id):
+            if len(findings) >= active_limits.max_findings:
+                complete = False
+                incomplete_reasons.add("finding_limit_exceeded")
+                break
+            finding = _evaluate_rule(rule, source_map, active_limits, evaluated_at.astimezone(UTC))
+            relation_names = {name.casefold() for name in finding.relations}
+            evidence_ids = tuple(sorted({
+                relation.evidence.evidence_id
+                for source_id in finding.source_ids
+                for source in (source_map.get(source_id),)
+                if source is not None
+                for relation in source.relations
+                if relation.relation.casefold() in relation_names
+            }))
+            findings.append(finding.model_copy(update={"evidence_ids": evidence_ids}))
+            if finding.status is QualityStatus.UNKNOWN:
+                complete = False
+                incomplete_reasons.add("one_or_more_rules_could_not_be_evaluated")
     rendered_findings = tuple(sorted(findings, key=lambda item: item.rule_id))
     bindings = tuple(_binding(item) for item in sorted(sources, key=lambda value: value.source_id))
     normalized_time = evaluated_at.astimezone(UTC)
