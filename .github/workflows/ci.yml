@@ -42,6 +42,20 @@ jobs:
             uv.lock
       - name: Install project and development dependencies
         run: uv sync --locked --all-groups --extra mcp
+      - name: Diagnose anchor-aware archive regression before full suite
+        run: |
+          timeout 8m uv run python - <<'PY'
+          import faulthandler
+          import pytest
+
+          faulthandler.enable()
+          faulthandler.dump_traceback_later(30, repeat=True)
+          raise SystemExit(
+              pytest.main(
+                  ["-vv", "-s", "tests/test_anchor_aware_archive_copy_verification.py"]
+              )
+          )
+          PY
       - name: Run repository gates through Makefile
         run: make check
       - name: Verify every prior stable-release schema fixture against current code
