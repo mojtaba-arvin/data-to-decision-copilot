@@ -6,12 +6,12 @@ from uuid import uuid4
 
 import pytest
 
-from d2d.core.evidence_store import SQLiteEvidenceStore
-from d2d.core.journal_lock import journal_write_lock
 from d2d.core.authorization_audit import (
     AuthorizationAuditEvent,
     AuthorizationAuditJournal,
 )
+from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.journal_lock import journal_write_lock
 
 
 def _event(*, event_id: str | None = None, decision: str = "allow") -> AuthorizationAuditEvent:
