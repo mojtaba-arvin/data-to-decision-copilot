@@ -62,7 +62,7 @@ def create_execution_evidence(
         or any(character not in "0123456789abcdef" for character in query_plan_sha256)
     ):
         raise ValueError("query_plan_sha256 must be a lowercase SHA-256 digest")
-    result_payload = {
+    result_payload: dict[str, object] = {
         "columns": columns,
         "rows": rows,
         "captured_rows": result.captured_rows,
