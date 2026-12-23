@@ -13,7 +13,6 @@ from d2d.core.canonical_mapping import (
     MappingCardinality,
     MappingStatus,
     ReferentialIntegrityExpectation,
-    TimeRole,
 )
 
 
@@ -162,7 +161,6 @@ def test_duplicate_approved_source_fields_are_rejected_as_ambiguous() -> None:
             mapping_id="retail-v1",
             version="1.0.0",
             source_system_id="erp.primary",
-            source_system_id="retail-erp",
             dataset_id="sales",
             dataset_fingerprint="b" * 64,
             schema_fingerprint="a" * 64,
