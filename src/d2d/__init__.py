@@ -18,11 +18,14 @@ from d2d.core.decision_contracts import (
 )
 from d2d.core.metric_evaluation import (
     MetricDimensionValue,
+    MetricEntityLineage,
     MetricEvaluationError,
     MetricEvaluationLimits,
+    MetricFieldLineage,
     MetricResult,
     MetricResultRow,
     MetricSourceData,
+    MetricTransformationReference,
     evaluate_metric,
 )
 from d2d.core.model_contracts import ModelProviderIdentity, StructuredGenerationRequest
@@ -153,7 +156,10 @@ __all__ = [
     "MetricDefinition",
     "MetricExpression",
     "MetricDimensionValue",
+    "MetricEntityLineage",
+    "MetricFieldLineage",
     "MetricEvaluationError",
+    "MetricTransformationReference",
     "MetricEvaluationLimits",
     "MetricExclusion",
     "MetricFieldRef",
