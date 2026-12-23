@@ -141,7 +141,7 @@ A full authority-cluster restore must stop all application writers, restore the 
 - The architecture recommendation is accepted for the optional PostgreSQL-authoritative profile; implementation and topology qualification remain governed by the explicit limits below.
 
 
-## Implementation status and qualification boundary (2026-12-18)
+## Implementation status and qualification boundary (2026-12-23)
 
 The architecture decision is accepted and the repository now contains an opt-in PostgreSQL-backed persistence profile. The implementation is not equivalent to enabling active/active service replicas.
 
