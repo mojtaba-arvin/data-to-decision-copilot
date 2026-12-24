@@ -8,7 +8,7 @@ import pytest
 
 from d2d.connectors.base import SchemaSnapshot
 from d2d.connectors.duckdb import DuckDBConnector
-from d2d.core.evidence_store import SQLiteEvidenceStore
+from d2d.core.evidence_store import Evidence, SQLiteEvidenceStore
 from d2d.core.execution_evaluation import (
     ExecutionEvaluationCase,
     detect_response_language,
@@ -180,7 +180,10 @@ def test_missing_persisted_evidence_is_not_scored_as_grounded(
                 executor=DuckDBQueryExecutor(source_db),
                 evidence_store=store,
             )
-            monkeypatch.setattr(store, "get", lambda _evidence_id: str: None)
+            def missing_evidence(_evidence_id: str) -> Evidence | None:
+                return None
+
+            monkeypatch.setattr(store, "get", missing_evidence)
             case = ExecutionEvaluationCase(
                 case_id="missing-evidence",
                 question=question,
