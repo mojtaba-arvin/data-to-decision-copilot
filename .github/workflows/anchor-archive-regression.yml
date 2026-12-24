@@ -1,0 +1,65 @@
+name: Anchor archive and authorization regression
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/anchor-archive-regression.yml"
+      - "src/d2d/core/archive_copy_verification.py"
+      - "src/d2d/core/authorization_audit.py"
+      - "src/d2d/core/engine.py"
+      - "src/d2d/core/journal_quiescence.py"
+      - "src/d2d/core/journal_rotation_coordinator.py"
+      - "src/d2d/core/journal_lock.py"
+      - "tests/test_anchor_aware_archive_copy_verification.py"
+      - "tests/test_authorization_audit.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  anchor-archive-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - name: Install locked development dependencies
+        run: uv sync --frozen --all-extras
+      - name: Capture the actual pytest collection order
+        run: uv run pytest --collect-only -q | sed -n '1,80p'
+      - name: Run the full-suite leading prefix with periodic thread dumps
+        run: |
+          timeout 8m uv run python - <<'PY'
+          import faulthandler
+          import pytest
+
+          faulthandler.enable()
+          faulthandler.dump_traceback_later(30, repeat=True)
+          raise SystemExit(
+              pytest.main(
+                  [
+                      "-vv",
+                      "-s",
+                      "tests/test_adapter_capabilities.py",
+                      "tests/test_adapter_conformance.py",
+                      "tests/test_alerts.py",
+                      "tests/test_anchor_aware_archive_copy_verification.py",
+                      "tests/test_application.py",
+                  ]
+              )
+          )
+          PY
+      - name: Run authorization audit journal tests with periodic thread dumps
+        run: |
+          timeout 3m uv run python - <<'PY'
+          import faulthandler
+          import pytest
+
+          faulthandler.enable()
+          faulthandler.dump_traceback_later(30, repeat=True)
+          raise SystemExit(pytest.main(["-vv", "-s", "tests/test_authorization_audit.py"]))
+          PY

@@ -150,6 +150,22 @@ def _copy_durable(source: Path, destination: Path) -> None:
     fsync_file(destination)
 
 
+def _remove_staging_journal_lock_sidecars(directory: Path) -> None:
+    """Remove only ephemeral lock sidecars from the private, unpublished bundle stage.
+
+    Journal lock files are persistent beside live databases to avoid inode races.
+    The staging directory is private to this backup operation and is not published
+    until all verification is complete, so its lock sidecars must not enter the
+    immutable recovery artifact set.
+    """
+    for item in directory.iterdir():
+        if not item.name.endswith(".rotation.lock"):
+            continue
+        if item.is_symlink() or not item.is_file():
+            raise ValueError("recovery staging contains an unsafe journal lock sidecar")
+        item.unlink()
+
+
 def _manifest_digest(document: dict[str, object]) -> str:
     payload = {key: value for key, value in document.items() if key != "manifest_sha256"}
     return hashlib.sha256(_canonical(payload)).hexdigest()
@@ -300,6 +316,7 @@ def backup_runtime(
             raise ValueError("catalog schema fingerprint changed during backup")
 
         counts = _verify_sqlite_stores(staged)
+        _remove_staging_journal_lock_sidecars(staged)
         for role in ("evidence", "decision_trace", "query_history"):
             _finalize_sqlite_snapshot(paths[role])
         artifact_manifest = {
@@ -525,6 +542,7 @@ def restore_runtime(
                 raise ValueError("restored catalog schema fingerprint mismatch")
             fingerprint = legacy_fingerprint
         counts = _verify_sqlite_stores(staged)
+        _remove_staging_journal_lock_sidecars(staged)
         for role in ("evidence", "decision_trace", "query_history"):
             _finalize_sqlite_snapshot(staged / ARTIFACTS[role])
         expected_heads = cast(dict[str, dict[str, object]], manifest["journal_heads"])

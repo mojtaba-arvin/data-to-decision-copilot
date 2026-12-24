@@ -88,13 +88,13 @@ def test_public_engine_query_evidence_and_trace_verification(tmp_path: Path) -> 
         assert len(result.schema_fingerprint) == 64
         assert result.planner_reference
         assert result.created_at.tzinfo is not None
-        metrics = engine.runtime_metrics()
+        metrics = engine.runtime_metrics(context=context)
         assert metrics["tenant_id"] == "local"
         assert metrics["requests"]["total_requests"] == 1
         assert metrics["requests"]["completed_requests"] == 1
         assert metrics["requests"]["active_requests"] == 0
         assert metrics["requests"]["query_duration_ms"]["count"] == 1
-        assert metrics["process"]["cpu_time_seconds"]["status"] == "measured"
+        assert "process" not in metrics
 
         evidence = engine.get_evidence(result.evidence_id, context=context)
         assert evidence is not None
@@ -274,6 +274,29 @@ def test_engine_rejects_mismatched_tenant_forged_and_over_budget_contexts(
         )
         with pytest.raises(AuthorizationError, match="budget"):
             engine.query(QueryRequest("count rows in sales"), context=excessive)
+
+        audit = engine.authorization_audit_journal
+        assert audit is not None
+        records = audit.records()
+        assert any(
+            item.event.decision == "allow"
+            and item.event.subject_id == own_context.subject_id
+            and item.event.reason_code == "capability_granted"
+            for item in records
+        )
+        assert any(
+            item.event.decision == "deny"
+            and item.event.presented_tenant_id == "another-tenant"
+            and item.event.reason_code == "tenant_mismatch"
+            for item in records
+        )
+        assert any(
+            item.event.decision == "deny"
+            and item.event.reason_code == "context_untrusted"
+            and item.event.subject_id is None
+            for item in records
+        )
+        assert audit.verify().valid
     finally:
         engine.close()
 
@@ -283,7 +306,11 @@ def test_output_budget_fails_before_evidence_persistence(tmp_path: Path) -> None
     context = ExecutionContext(
         subject_id="budget-user",
         tenant_id="local",
-        capabilities=frozenset({EngineCapability.QUERY_EXECUTE, EngineCapability.EVIDENCE_VERIFY}),
+        capabilities=frozenset({
+            EngineCapability.QUERY_EXECUTE,
+            EngineCapability.EVIDENCE_VERIFY,
+            EngineCapability.SERVICE_READ,
+        }),
         budget=ExecutionBudget(max_output_bytes=1),
     )
     try:
@@ -292,7 +319,7 @@ def test_output_budget_fails_before_evidence_persistence(tmp_path: Path) -> None
         report = engine.verify_evidence(context=context)
         assert report.valid
         assert report.records_checked == 0
-        metrics = engine.runtime_metrics()
+        metrics = engine.runtime_metrics(context=context)
         assert metrics["requests"]["total_requests"] == 1
         assert metrics["requests"]["budget_denials"] == 1
         assert metrics["requests"]["failed_requests"] == 1
@@ -343,7 +370,7 @@ def test_per_subject_concurrency_budget_is_enforced() -> None:
         context = ExecutionContext(
             subject_id="same-user",
             tenant_id="local",
-            capabilities=frozenset({EngineCapability.QUERY_EXECUTE}),
+            capabilities=frozenset({EngineCapability.QUERY_EXECUTE, EngineCapability.SERVICE_READ}),
         )
         first = asyncio.create_task(
             engine.aquery(QueryRequest("count rows in sales"), context=context)
@@ -354,7 +381,7 @@ def test_per_subject_concurrency_budget_is_enforced() -> None:
         service.release.set()
         result = await first
         assert result.rows == ((2,),)
-        metrics = engine.runtime_metrics()
+        metrics = engine.runtime_metrics(context=context)
         assert metrics["requests"]["total_requests"] == 2
         assert metrics["requests"]["completed_requests"] == 1
         assert metrics["requests"]["budget_denials"] == 1

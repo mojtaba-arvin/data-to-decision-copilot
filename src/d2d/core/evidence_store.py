@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from d2d.core.authorization_audit import AuthorizationAuditJournal
 from d2d.core.contracts import Evidence, EvidenceStatus
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
@@ -82,6 +83,7 @@ class VerificationReport:
     valid: bool
     records_checked: int
     error: str | None = None
+    authorization_audit_checked: int = 0
 
 
 class SQLiteEvidenceStore:
@@ -371,10 +373,27 @@ class SQLiteEvidenceStore:
                 connection.execute("SELECT COUNT(*) FROM evidence_journal").fetchone()[0]
             )
         if count == 0 and checkpoint_sequence > 0:
-            return VerificationReport(True, 0)
-        return self.verify_segment(
-            start_sequence=checkpoint_sequence + 1,
-            previous_sha256=checkpoint_hash,
+            report = VerificationReport(True, 0)
+        else:
+            report = self.verify_segment(
+                start_sequence=checkpoint_sequence + 1,
+                previous_sha256=checkpoint_hash,
+            )
+        if not report.valid:
+            return report
+        audit_report = AuthorizationAuditJournal.verify_path(self.path)
+        if not audit_report.valid:
+            return VerificationReport(
+                False,
+                report.records_checked,
+                f"authorization audit journal: {audit_report.error}",
+                audit_report.records_checked,
+            )
+        return VerificationReport(
+            report.valid,
+            report.records_checked,
+            report.error,
+            audit_report.records_checked,
         )
 
     def verify_segment(

@@ -198,7 +198,8 @@ try {
   assert.equal(await page.locator("#query-section").isVisible(), false);
 
   const viewerSchema = await page.request.get(`${baseUrl}/api/schema`);
-  assert.equal(viewerSchema.status(), 200);
+  const viewerSchemaBody = await viewerSchema.text();
+  assert.equal(viewerSchema.status(), 200, `viewer schema request failed: ${viewerSchemaBody}`);
   const viewerQuery = await page.evaluate(async (csrf) => {
     const response = await fetch("/api/query", {
       method: "POST",
@@ -207,7 +208,7 @@ try {
     });
     return response.status;
   }, viewerLogin.body.csrf_token);
-  assert.equal(viewerQuery, 403, "viewer role must not execute queries");
+  assert.equal(viewerQuery, 403, `viewer role must not execute queries; received ${viewerQuery}`);
 
   const callerTenantOverride = await page.evaluate(async (csrf) => {
     const response = await fetch("/api/query", {

@@ -51,9 +51,31 @@ Existing Milestone #1 — M1 Single-Tenant Operational Readiness — is preserve
 A local user can create a private, queryable DuckDB catalog from authorized CSV/Parquet files using the CLI or official Docker image. This does not establish semantic correctness, representative data, hosted multi-user readiness, or decision quality.
 
 
-## Execution status — 2026-12-23
+## Execution status — 2026-12-24
 
-- **#506 — Canonical schema mapping:** complete. PR #522 is merged to `main` as `9b48b5450aa4cd643364ddf6af87cfbeb473d275`; post-merge CI and Docker install smoke passed.
-- **#507 — Domain-aware data quality:** complete. PR #507 is merged to `main` as `859d22ca199b353f5ad8a8e73d2d0cdcdf1caf96`; repository CI and the full Docker acceptance suite passed.
-- **#508 — Versioned business metrics:** implementation and validation in progress on the integration branch; it follows the completed canonical mapping and data-quality foundations.
-- **#512 — Field-level lineage:** next dependent capability after #508; its existing work branch is retained for reconciliation.
+### Completed foundations
+- **#506 — Canonical schema mapping:** complete in merged PR #522; exact-main CI and Docker acceptance passed.
+- **#507 — Domain-aware data quality:** complete in merged PR #507; exact-main CI and Docker acceptance passed.
+- **#508 — Versioned business metrics:** complete in merged PR #524.
+- **#512 — Field-level lineage:** complete in merged PR #526 as `59d62e660398f58a70b00bd9c07b18c70a672758`. Issue #512 is closed after main verification. The lineage contract records source fields, transformation references, dataset/schema identity, Evidence/result digests, and explicit partial-lineage state. The superseded original branch is retained by the annotated archive tag `archive/issue-512-field-level-lineage-4dedd59` pending Gateway ref cleanup.
+
+### Active implementation
+- **#517 — Authorization and governance:** PR #527 adds an append-only, hash-chained authorization audit journal, records allow/deny decisions from trusted host execution context, binds tenant runtime metrics to authorized context, and removes host-wide process measurements from tenant-facing metrics. The initial PR is still undergoing exact-head CI and Docker acceptance; do not close #517 from this slice alone.
+- **#516 — Evidence-backed natural-language analytics evaluation:** PR #525 is merged. It adds typed-plan exactness, safe abstention, false-rejection, incorrect-plan, and false-answer metrics. #516 remains open because execution-time Evidence completeness and language preservation are not yet measured; follow-on #528 tracks those criteria.
+- **#529 — Resource-level tenant isolation:** child work under #517 covers catalog/snapshot/query/cache/Evidence/trace/history/export/backup authorization and adversarial cross-tenant tests.
+- **#530 — Retention and privacy lifecycle:** child work under #517 covers versioned retention/deletion/redaction/export/backup semantics and secret-leak checks.
+
+### Ordered remaining roadmap
+1. Complete #517's initial authorization-audit PR #527, then finish #529 and #530 before claiming the governance boundary is complete.
+2. Complete #516 and #528 with deterministic offline golden evaluation and execution-derived Evidence checks.
+3. Implement #510 variance/contributor decomposition and #511 governed metric anomaly monitoring on the completed metric and lineage foundations.
+4. Implement #513 assumptions, alternatives, uncertainty, and host-owned review lifecycle; preserve immutable DecisionTrace identity and replay.
+5. Implement #514 bounded scenario comparison after metric, lineage, and decision-trace foundations.
+6. Implement #515 deterministic, redacted JSON/CSV decision reports after scenario and trace contracts.
+7. Complete #509 as a provider-neutral, read-only incremental-source protocol and conformance contract only. No provider-specific connector is authorized without a separate ADR, validated demand, exact permission scope, credential custody, and support owner.
+
+### Explicitly external or conditional gates
+- #136 remains an ongoing release-to-release schema compatibility gate; no later stable release cycle is claimed.
+- #276/#451 remain the external distributed-runtime/failover qualification gate. The supported runtime remains embedded DuckDB + SQLite by default and the optional single-owner PostgreSQL profile; do not claim multi-replica or active/active readiness.
+- #234 remains the parent maturity epic and must stay open while its release and distributed-runtime gates remain open.
+
