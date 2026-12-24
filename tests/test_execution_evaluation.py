@@ -180,7 +180,7 @@ def test_missing_persisted_evidence_is_not_scored_as_grounded(
                 executor=DuckDBQueryExecutor(source_db),
                 evidence_store=store,
             )
-            monkeypatch.setattr(store, "get", lambda _evidence_id: None)
+            monkeypatch.setattr(store, "get", lambda _evidence_id: str: None)
             case = ExecutionEvaluationCase(
                 case_id="missing-evidence",
                 question=question,
