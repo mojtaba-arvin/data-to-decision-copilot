@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 from uuid import uuid4
@@ -119,3 +120,51 @@ def test_authorization_audit_rejects_non_persistent_and_untrusted_inputs(tmp_pat
     document["raw_customer_record"] = "must-not-be-accepted"
     with pytest.raises(ValueError, match="unexpected schema"):
         AuthorizationAuditEvent.from_document(document)
+
+
+@pytest.mark.parametrize(
+    "sensitive_field",
+    (
+        "access_token",
+        "api_key",
+        "password",
+        "private_key",
+        "query_text",
+        "raw_customer_record",
+        "source_row",
+    ),
+)
+def test_authorization_audit_rejects_secret_and_source_data_fields(
+    sensitive_field: str,
+) -> None:
+    event = _event()
+    document = event.to_document()
+    document[sensitive_field] = "SENTINEL-DO-NOT-PERSIST-9f4d2a"
+    with pytest.raises(ValueError, match="unexpected schema"):
+        AuthorizationAuditEvent.from_document(document)
+
+
+def test_authorization_audit_serialization_is_an_allowlisted_privacy_projection() -> None:
+    event = _event()
+    document = event.to_document()
+    encoded = json.dumps(document, sort_keys=True)
+
+    assert set(document) == {
+        "event_id",
+        "occurred_at_utc",
+        "tenant_id",
+        "subject_id",
+        "presented_tenant_id",
+        "resource",
+        "action",
+        "decision",
+        "reason_code",
+        "policy_version",
+    }
+    for sentinel in (
+        "SENTINEL-ACCESS-TOKEN",
+        "SENTINEL-PRIVATE-KEY",
+        "SENTINEL-QUERY-TEXT",
+        "SENTINEL-CUSTOMER-ROW",
+    ):
+        assert sentinel not in encoded
