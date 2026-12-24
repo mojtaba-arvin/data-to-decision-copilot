@@ -262,6 +262,44 @@ def test_engine_rejects_mismatched_tenant_forged_and_over_budget_contexts(
             engine.list_traces(context=wrong_tenant)
         with pytest.raises(AuthorizationError, match="tenant"):
             engine.get_trace("trace-from-local-tenant", context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.verify_traces(context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.schema(context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.readiness(context=wrong_tenant)
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.runtime_metrics(context=wrong_tenant)
+
+        proposal = HumanProposalRequest(
+            question=result.question,
+            evidence_id=result.evidence_id,
+            decision=Decision(
+                action="Review current sales",
+                rationale="Use the observed sales baseline for manual review.",
+                evidence_ids=(result.evidence_id,),
+                confidence=Confidence.MEDIUM,
+                alternatives=(
+                    Alternative(
+                        action="Keep the current approach",
+                        trade_off="Could miss a change in demand.",
+                    ),
+                ),
+                reversal_conditions=(
+                    "Reconsider when the next observed sales result differs.",
+                ),
+            ),
+            claims=(
+                DecisionClaim(
+                    claim_id="sales-count",
+                    statement="The sales query returned a count of 2.",
+                    evidence_ids=(result.evidence_id,),
+                    kind=ClaimKind.FACT,
+                ),
+            ),
+        )
+        with pytest.raises(AuthorizationError, match="tenant"):
+            engine.submit_human_proposal(proposal, context=wrong_tenant)
         with pytest.raises(AuthorizationError, match="host-constructed"):
             engine.query(QueryRequest("count rows in sales"), context=object())  # type: ignore[arg-type]
         with pytest.raises(AuthorizationError, match="host-constructed"):
