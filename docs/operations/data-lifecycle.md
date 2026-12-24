@@ -11,6 +11,30 @@ CSV/Parquet/source files, deployment secrets, TLS keys, host configuration, or
 Ollama model artifacts. A paired-journal backup must never be described as a
 complete application backup.
 
+## Deletion, redaction, and export boundary
+
+The versioned [Data Lifecycle Contract](../specs/0022-data-lifecycle-contract.md)
+defines the current semantics for each persisted surface. In particular:
+
+- There is no public record-, dataset-, or tenant-level DELETE endpoint and no
+  in-place redaction API for Evidence, DecisionTrace, or authorization audit.
+- Evidence, DecisionTrace, and authorization audit are immutable integrity
+  records. Authorization audit shares the Evidence SQLite database and its
+  runtime-backup boundary.
+- Query history may be bounded by an explicit record-count limit; this is not
+  a time-based retention policy or a deletion/erasure guarantee.
+- The product has no general-purpose data export endpoint. Recovery bundles
+  are not redacted exports.
+- A backup made before an external erasure can reintroduce the value if
+  restored. Until a versioned deletion/tombstone workflow exists, operators
+  must quarantine old backups or reapply and verify the external erasure
+  before restoring them.
+
+Do not infer physical or cryptographic erasure from a missing row, deleted
+local directory, expired retention age, or successful restore test. Unsupported
+lifecycle operations must fail closed; source-system mutation and secret
+destruction remain host/operator responsibilities.
+
 ## Retention defaults
 
 - Query history is retained without automatic pruning by default. An operator
