@@ -306,7 +306,11 @@ def test_output_budget_fails_before_evidence_persistence(tmp_path: Path) -> None
     context = ExecutionContext(
         subject_id="budget-user",
         tenant_id="local",
-        capabilities=frozenset({EngineCapability.QUERY_EXECUTE, EngineCapability.EVIDENCE_VERIFY}),
+        capabilities=frozenset({
+            EngineCapability.QUERY_EXECUTE,
+            EngineCapability.EVIDENCE_VERIFY,
+            EngineCapability.SERVICE_READ,
+        }),
         budget=ExecutionBudget(max_output_bytes=1),
     )
     try:
@@ -366,7 +370,7 @@ def test_per_subject_concurrency_budget_is_enforced() -> None:
         context = ExecutionContext(
             subject_id="same-user",
             tenant_id="local",
-            capabilities=frozenset({EngineCapability.QUERY_EXECUTE}),
+            capabilities=frozenset({EngineCapability.QUERY_EXECUTE, EngineCapability.SERVICE_READ}),
         )
         first = asyncio.create_task(
             engine.aquery(QueryRequest("count rows in sales"), context=context)
