@@ -243,14 +243,15 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     first = manager.evaluate(baseline, first_observation)
     assert first.decision == "anomaly"
     assert first.alert_id is not None
-    alert = store.get_alert(first.alert_id)
+    alert_id = first.alert_id
+    alert = store.get_alert(alert_id)
     assert alert is not None
     assert alert.status == "open"
     assert alert.occurrence_count == 1
-    assert [event.event_type for event in store.history(first.alert_id)] == ["opened"]
+    assert [event.event_type for event in store.history(alert_id)] == ["opened"]
 
     manager.evaluate(baseline, first_observation)
-    assert store.get_alert(first.alert_id).occurrence_count == 1
+    assert store.get_alert(alert_id).occurrence_count == 1
     assert len(store.history(first.alert_id)) == 1
 
     repeated = manager.evaluate(
@@ -263,7 +264,7 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     assert alert.occurrence_count == 2
 
     store.acknowledge(
-        first.alert_id,
+        alert_id,
         actor_id="host-operator-7",
         occurred_at=datetime(2026, 6, 1, 10, 40, tzinfo=UTC),
     )
@@ -271,7 +272,7 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     assert acknowledged is not None and acknowledged.status == "acknowledged"
 
     store.suppress(
-        first.alert_id,
+        alert_id,
         actor_id="host-operator-7",
         until=datetime(2026, 6, 1, 11, 0, tzinfo=UTC),
         occurred_at=datetime(2026, 6, 1, 10, 45, tzinfo=UTC),
@@ -321,6 +322,7 @@ def test_baseline_version_change_supersedes_old_alert(tmp_path):
         _baseline(version="2.0.0", evidence_id="baseline-evidence-v2"),
         _observation("130", result_sha="2" * 64, dataset="2" * 64),
     )
+    assert first.alert_id is not None and second.alert_id is not None
     assert first.alert_id != second.alert_id
     superseded = store.get_alert(first.alert_id)
     assert superseded is not None and superseded.status == "recovered"
@@ -338,6 +340,7 @@ def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
         _observation("130", result_sha="1" * 64, dataset="1" * 64),
     )
     assert evaluation.alert_id is not None
+    alert_id = evaluation.alert_id
     assert store.verify().valid
     with sqlite3.connect(path) as connection:
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
