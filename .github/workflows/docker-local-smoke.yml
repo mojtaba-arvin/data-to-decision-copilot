@@ -406,7 +406,15 @@ jobs:
             fi
             sleep 1
           done
-          test "${ready}" -eq 1
+          if [ "${ready}" -ne 1 ]; then
+            echo "ERROR: previous image failed to start after rollback; container diagnostics follow" >&2
+            env D2D_IMAGE="${previous_image}" D2D_PULL_POLICY=never \
+              docker compose -f "${legacy_compose}" --project-name "${legacy_project}" \
+                logs --no-color --tail 100 copilot >&2 || true
+            docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' \
+              data-to-decision-copilot >&2 || true
+            exit 1
+          fi
           browser_output="$(D2D_E2E_CONTAINER=data-to-decision-copilot D2D_E2E_AUTH_DB=/data/auth.sqlite node tests/browser/host-auth.spec.mjs)"
           printf '%s\n' "${browser_output}"
           evidence_id="$(printf '%s\n' "${browser_output}" | sed -n 's/^COMPOSE_EVIDENCE_ID=//p')"
