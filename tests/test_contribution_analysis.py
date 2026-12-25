@@ -121,6 +121,7 @@ def test_decomposes_metric_delta_and_preserves_evidence_references():
 
     assert result.status == "complete"
     assert result.total_change == Decimal("30")
+    assert result.relative_change == Decimal("0.3")
     assert {item.dimensions[0].value: item.contribution for item in result.drivers} == {
         "north": Decimal("15"),
         "south": Decimal("5"),
@@ -159,6 +160,7 @@ def test_zero_and_negative_baselines_do_not_emit_percentage_interpretation():
         _segments("b" * 64, {"north": "10"}),
     )
     assert result.drivers[0].share_of_total_change == Decimal("1")
+    assert result.relative_change is None
 
     negative = _analyze(
         _total("a" * 64, "-10"),
@@ -167,6 +169,7 @@ def test_zero_and_negative_baselines_do_not_emit_percentage_interpretation():
         _segments("b" * 64, {"north": "5"}),
     )
     assert negative.drivers[0].share_of_total_change == Decimal("1")
+    assert negative.relative_change is None
     assert any("zero or negative" in item for item in negative.limitations)
 
 
