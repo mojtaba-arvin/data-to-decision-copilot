@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.core.contracts import DecisionAssumption, DecisionTrace
-from d2d.core.decision_trace import verify_decision_trace
+from d2d.core.decision_trace import decision_trace_digest, verify_decision_trace
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
 from d2d.protocols import AdapterCapabilities, EvidenceReader
@@ -62,6 +62,30 @@ def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
     payload["decision"].pop("constraints", None)
     payload.pop("assumptions", None)
     return payload
+
+
+def _parse_trace_payload(payload: str) -> tuple[DecisionTrace, bool]:
+    """Parse current or legacy journal payloads without rewriting immutable bytes."""
+    value = json.loads(payload)
+    if not isinstance(value, dict):
+        raise ValueError("decision trace payload must be a JSON object")
+    legacy = "trace_sha256" not in value
+    if legacy:
+        value = {**value, "trace_sha256": hashlib.sha256(_canonical(value)).hexdigest()}
+    return DecisionTrace.model_validate(value), legacy
+
+
+def _load_trace(
+    payload: str,
+    extension_payload: str | None,
+    extension_sha256: str | None,
+) -> DecisionTrace:
+    trace, legacy = _parse_trace_payload(payload)
+    if extension_payload is None and extension_sha256 is None:
+        if legacy:
+            return trace
+        raise ValueError(f"decision trace extension is missing: {trace.trace_id}")
+    return _attach_extension(trace, extension_payload, extension_sha256)
 
 
 class DecisionTraceExtension(BaseModel):
@@ -271,7 +295,9 @@ class SQLiteDecisionTraceStore:
             latest_row = connection.execute(
                 "SELECT COALESCE(MAX(sequence), 0) AS latest FROM decision_trace_journal"
             ).fetchone()
-            latest = int(latest_row["latest"])
+            latest_journal_sequence = int(latest_row["latest"])
+            trace_checkpoint_sequence, _ = _read_checkpoint(connection)
+            latest = max(latest_journal_sequence, trace_checkpoint_sequence)
             if checkpoint < 0 or latest < checkpoint:
                 raise RuntimeError("decision trace extension checkpoint is ahead of the journal")
             if latest > checkpoint:
@@ -290,7 +316,7 @@ class SQLiteDecisionTraceStore:
                             (row["trace_id"],),
                         ).fetchone()
                         if existing is None:
-                            trace = DecisionTrace.model_validate_json(row["payload"])
+                            trace, _legacy = _parse_trace_payload(row["payload"])
                             extension = _make_extension(trace)
                             payload = _canonical(extension.model_dump(mode="json")).decode("utf-8")
                             connection.execute(
@@ -342,7 +368,7 @@ class SQLiteDecisionTraceStore:
                 "SELECT payload FROM decision_trace_journal ORDER BY sequence"
             ).fetchall()
             for row in rows:
-                trace = DecisionTrace.model_validate_json(row["payload"])
+                trace, _legacy = _parse_trace_payload(row["payload"])
                 extension = _make_extension(trace)
                 payload = _canonical(extension.model_dump(mode="json")).decode("utf-8")
                 connection.execute(
@@ -355,7 +381,8 @@ class SQLiteDecisionTraceStore:
             latest_row = connection.execute(
                 "SELECT COALESCE(MAX(sequence), 0) AS latest FROM decision_trace_journal"
             ).fetchone()
-            latest = int(latest_row["latest"])
+            trace_checkpoint_sequence, _ = _read_checkpoint(connection)
+            latest = max(int(latest_row["latest"]), trace_checkpoint_sequence)
             connection.execute(
                 "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
                 ("extensions_schema_version", "1"),
@@ -668,16 +695,18 @@ class SQLiteDecisionTraceStore:
                 ORDER BY journal.sequence
                 """
             ).fetchall()
-            orphan_extensions = int(
-                connection.execute(
-                    """
-                    SELECT COUNT(*) FROM decision_trace_extensions AS extension
-                    LEFT JOIN decision_trace_journal AS journal
-                      ON journal.trace_id = extension.trace_id
-                    WHERE journal.trace_id IS NULL
-                    """
-                ).fetchone()[0]
-            )
+            orphan_extensions = 0
+            if start_sequence == 1 and previous_sha256 == GENESIS:
+                orphan_extensions = int(
+                    connection.execute(
+                        """
+                        SELECT COUNT(*) FROM decision_trace_extensions AS extension
+                        LEFT JOIN decision_trace_journal AS journal
+                          ON journal.trace_id = extension.trace_id
+                        WHERE journal.trace_id IS NULL
+                        """
+                    ).fetchone()[0]
+                )
 
         if orphan_extensions:
             return TraceStoreVerificationReport(
@@ -708,15 +737,6 @@ class SQLiteDecisionTraceStore:
             if trace.trace_id != row["trace_id"]:
                 return TraceStoreVerificationReport(
                     False, expected - start_sequence, evidence_checked, "trace ID mismatch"
-                )
-            try:
-                trace = _attach_extension(
-                    trace, row["extension_payload"], row["extension_sha256"]
-                )
-            except (ValueError, TypeError) as exc:
-                return TraceStoreVerificationReport(
-                    False, expected - start_sequence + 1, evidence_checked,
-                    f"trace extension invalid: {exc}",
                 )
             if _trace_digest(trace) != trace.trace_sha256:
                 return TraceStoreVerificationReport(
