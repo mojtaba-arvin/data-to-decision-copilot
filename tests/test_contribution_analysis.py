@@ -218,3 +218,19 @@ def test_missing_values_and_duplicate_segment_keys_fail_closed():
     assert result.status == "abstained"
     assert result.drivers == ()
     assert result.unexplained_residual is None
+
+
+def test_output_bound_is_enforced():
+    with pytest.raises(ContributionAnalysisError, match="output exceeds"):
+        analyze_metric_contributions(
+            baseline_total=_total("a" * 64, "10"),
+            comparison_total=_total("b" * 64, "20"),
+            baseline_segments=_segments("a" * 64, {"north": "10"}),
+            comparison_segments=_segments("b" * 64, {"north": "20"}),
+            segment_dimensions=("region",),
+            additivity_assumption="sum",
+            partition_assumption="disjoint_exhaustive",
+            baseline_window="2026-Q1",
+            comparison_window="2026-Q2",
+            max_output_bytes=1,
+        )
