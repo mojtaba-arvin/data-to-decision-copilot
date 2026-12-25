@@ -435,10 +435,20 @@ class SQLiteDecisionTraceStore:
         """Load a persisted trace by its stable identifier."""
         with closing(self._connect()) as connection:
             row = connection.execute(
-                "SELECT payload FROM decision_trace_journal WHERE trace_id = ?",
+                """
+                SELECT journal.payload, extension.payload AS extension_payload,
+                       extension.extension_sha256
+                FROM decision_trace_journal AS journal
+                LEFT JOIN decision_trace_extensions AS extension
+                  ON extension.trace_id = journal.trace_id
+                WHERE journal.trace_id = ?
+                """,
                 (trace_id,),
             ).fetchone()
-        return None if row is None else DecisionTrace.model_validate_json(row["payload"])
+        if row is None:
+            return None
+        trace = DecisionTrace.model_validate_json(row["payload"])
+        return _attach_extension(trace, row["extension_payload"], row["extension_sha256"])
 
     def count(self) -> int:
         with closing(self._connect()) as connection:
@@ -458,10 +468,24 @@ class SQLiteDecisionTraceStore:
             raise ValueError(f"decision trace journal verification failed: {report.error}")
         with closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT payload FROM decision_trace_journal ORDER BY sequence DESC LIMIT ?",
+                """
+                SELECT journal.payload, extension.payload AS extension_payload,
+                       extension.extension_sha256
+                FROM decision_trace_journal AS journal
+                LEFT JOIN decision_trace_extensions AS extension
+                  ON extension.trace_id = journal.trace_id
+                ORDER BY journal.sequence DESC LIMIT ?
+                """,
                 (limit,),
             ).fetchall()
-        return [DecisionTrace.model_validate_json(row["payload"]) for row in rows]
+        return [
+            _attach_extension(
+                DecisionTrace.model_validate_json(row["payload"]),
+                row["extension_payload"],
+                row["extension_sha256"],
+            )
+            for row in rows
+        ]
 
     def backup(self, destination: str | Path) -> JournalBackupReport:
         """Create a verified, atomic snapshot without modifying the live trace journal."""
@@ -541,8 +565,15 @@ class SQLiteDecisionTraceStore:
 
         with closing(self._connect()) as connection:
             rows = connection.execute(
-                "SELECT sequence, trace_id, payload, record_sha256, "
-                "previous_sha256, entry_sha256 FROM decision_trace_journal ORDER BY sequence"
+                """
+                SELECT journal.sequence, journal.trace_id, journal.payload,
+                       journal.record_sha256, journal.previous_sha256, journal.entry_sha256,
+                       extension.payload AS extension_payload, extension.extension_sha256
+                FROM decision_trace_journal AS journal
+                LEFT JOIN decision_trace_extensions AS extension
+                  ON extension.trace_id = journal.trace_id
+                ORDER BY journal.sequence
+                """
             ).fetchall()
 
         if not rows:
@@ -570,6 +601,15 @@ class SQLiteDecisionTraceStore:
             if trace.trace_id != row["trace_id"]:
                 return TraceStoreVerificationReport(
                     False, expected - start_sequence, evidence_checked, "trace ID mismatch"
+                )
+            try:
+                trace = _attach_extension(
+                    trace, row["extension_payload"], row["extension_sha256"]
+                )
+            except (ValueError, TypeError) as exc:
+                return TraceStoreVerificationReport(
+                    False, expected - start_sequence + 1, evidence_checked,
+                    f"trace extension invalid: {exc}",
                 )
             if _trace_digest(trace) != trace.trace_sha256:
                 return TraceStoreVerificationReport(
