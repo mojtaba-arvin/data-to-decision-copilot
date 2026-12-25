@@ -1,12 +1,5 @@
 """Data-to-Decision public Python package API."""
 
-from d2d.core.contribution_analysis import (
-    ContributionAnalysisError,
-    ContributionAnalysisResult,
-    ContributionDriver,
-    ContributionEvidenceReference,
-    analyze_metric_contributions,
-)
 from d2d.core.contracts import (
     Alternative,
     ClaimKind,
@@ -15,6 +8,13 @@ from d2d.core.contracts import (
     DecisionClaim,
     DecisionTrace,
     Evidence,
+)
+from d2d.core.contribution_analysis import (
+    ContributionAnalysisError,
+    ContributionAnalysisResult,
+    ContributionDriver,
+    ContributionEvidenceReference,
+    analyze_metric_contributions,
 )
 from d2d.core.decision_contracts import (
     DecisionPlan,
