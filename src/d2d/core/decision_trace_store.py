@@ -258,6 +258,57 @@ class SQLiteDecisionTraceStore:
                 "decision_trace_extensions_no_delete",
             }.issubset(triggers):
                 raise RuntimeError("decision trace extension append-only triggers are missing")
+            checkpoint_row = connection.execute(
+                "SELECT value FROM trace_store_meta "
+                "WHERE key = 'extensions_checkpoint_sequence'"
+            ).fetchone()
+            if checkpoint_row is None:
+                raise RuntimeError("decision trace extension checkpoint metadata is missing")
+            try:
+                checkpoint = int(checkpoint_row["value"])
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("decision trace extension checkpoint is invalid") from exc
+            latest_row = connection.execute(
+                "SELECT COALESCE(MAX(sequence), 0) AS latest FROM decision_trace_journal"
+            ).fetchone()
+            latest = int(latest_row["latest"])
+            if checkpoint < 0 or latest < checkpoint:
+                raise RuntimeError("decision trace extension checkpoint is ahead of the journal")
+            if latest > checkpoint:
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    rows = connection.execute(
+                        """
+                        SELECT sequence, trace_id, payload FROM decision_trace_journal
+                        WHERE sequence > ? ORDER BY sequence
+                        """,
+                        (checkpoint,),
+                    ).fetchall()
+                    for row in rows:
+                        existing = connection.execute(
+                            "SELECT 1 FROM decision_trace_extensions WHERE trace_id = ?",
+                            (row["trace_id"],),
+                        ).fetchone()
+                        if existing is None:
+                            trace = DecisionTrace.model_validate_json(row["payload"])
+                            extension = _make_extension(trace)
+                            payload = _canonical(extension.model_dump(mode="json")).decode("utf-8")
+                            connection.execute(
+                                """
+                                INSERT INTO decision_trace_extensions
+                                (trace_id, payload, extension_sha256) VALUES (?, ?, ?)
+                                """,
+                                (extension.trace_id, payload, _extension_digest(extension)),
+                            )
+                    connection.execute(
+                        "UPDATE trace_store_meta SET value = ? "
+                        "WHERE key = 'extensions_checkpoint_sequence'",
+                        (str(latest),),
+                    )
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
             return
         if table_exists:
             raise RuntimeError("decision trace extension schema metadata is missing")
@@ -301,9 +352,17 @@ class SQLiteDecisionTraceStore:
                     """,
                     (extension.trace_id, payload, _extension_digest(extension)),
                 )
+            latest_row = connection.execute(
+                "SELECT COALESCE(MAX(sequence), 0) AS latest FROM decision_trace_journal"
+            ).fetchone()
+            latest = int(latest_row["latest"])
             connection.execute(
                 "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
                 ("extensions_schema_version", "1"),
+            )
+            connection.execute(
+                "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
+                ("extensions_checkpoint_sequence", str(latest)),
             )
             connection.commit()
         except Exception:
