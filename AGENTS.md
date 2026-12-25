@@ -6,7 +6,7 @@ These instructions apply to automated agents and contributors working in this re
 
 Every Issue title must use `<type>(<scope>): <short, clear description>`. Use one lowercase Conventional Commit type: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `perf`, or `revert`. Scope must be concise lowercase kebab-case and identify the affected domain/component. Keep priority, milestone, epic/feature IDs, command IDs, phase numbers, agent/worker/supervisor identity, dates, and run metadata in labels, milestones, or the Issue body—not the title. Do not use bracketed prefixes, standalone priority codes, `Recover:`, or agent/worker/supervisor identity prefixes. Use `chore(roadmap): ...` for milestone bookkeeping and `chore(supervisor): ...` for run ledgers. Preserve all Issue metadata and relationships when renaming; change only the title.
 
-The complete shared contract defines allowed types, scope and description guidance, examples, rename safety, and supervisor validation responsibilities: [shared canonical Issue title contract](https://github.com/mojtaba-arvin/commands/blob/main/_shared/issue-title-contract.md). This repository retains this local summary so contributors can work from repository guidance; keep it consistent with the shared contract.
+This repository keeps the Issue-title convention self-contained in this file. Treat the local rules above as the working contract, and keep any future validator or test changes in this repository aligned with them.
 
 ## Branch naming policy
 
