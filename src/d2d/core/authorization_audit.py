@@ -36,7 +36,7 @@ _AUTHORIZATION_REASON_CODES = frozenset(
         "capability_granted",
     }
 )
-_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,127}$")
 _SAFE_ACTION = re.compile(r"^[a-z][a-z0-9:_-]{0,63}$")
 _SAFE_POLICY_VERSION = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 

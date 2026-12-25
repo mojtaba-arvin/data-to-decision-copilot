@@ -15,17 +15,28 @@ from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.core.journal_lock import journal_write_lock
 
 
-def _event(*, event_id: str | None = None, decision: str = "allow") -> AuthorizationAuditEvent:
+def _event(
+    *,
+    event_id: str | None = None,
+    decision: str = "allow",
+    subject_id: str = "subject-1",
+) -> AuthorizationAuditEvent:
     return AuthorizationAuditEvent(
         event_id=event_id or str(uuid4()),
         tenant_id="tenant-1",
-        subject_id="subject-1",
+        subject_id=subject_id,
         presented_tenant_id="tenant-1",
         resource="query",
         action="query:execute",
         decision=decision,  # type: ignore[arg-type]
         reason_code="capability_granted" if decision == "allow" else "capability_missing",
     )
+
+
+@pytest.mark.parametrize("subject_id", ("_opaque-user-id", "-opaque-user-id"))
+def test_authorization_audit_accepts_urlsafe_user_identifiers(subject_id: str) -> None:
+    event = _event(subject_id=subject_id)
+    assert event.subject_id == subject_id
 
 
 def test_authorization_audit_journal_appends_verifies_and_is_idempotent(tmp_path: Path) -> None:

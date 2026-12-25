@@ -205,9 +205,15 @@ try {
   await page.locator("#login-panel").waitFor({ state: "hidden" });
   assert.equal(await page.locator("#query-section").isVisible(), false);
 
-  const viewerSchema = await page.request.get(`${baseUrl}/api/schema`);
-  const viewerSchemaBody = await viewerSchema.text();
-  assert.equal(viewerSchema.status(), 200, `viewer schema request failed: ${viewerSchemaBody}`);
+  const viewerSchema = await page.evaluate(async () => {
+    const response = await fetch("/api/schema", { credentials: "same-origin" });
+    return { status: response.status, body: await response.json() };
+  });
+  assert.equal(
+    viewerSchema.status,
+    200,
+    `viewer schema request failed: ${JSON.stringify(viewerSchema.body)}`,
+  );
   const viewerQuery = await page.evaluate(async (csrf) => {
     const response = await fetch("/api/query", {
       method: "POST",
