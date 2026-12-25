@@ -58,7 +58,7 @@ def make_stores(tmp_path: Path):
     )
     trace_store = SQLiteDecisionTraceStore(tmp_path / "traces.sqlite")
     trace_store.append(trace)
-    review_store = SQLiteDecisionReviewStore(tmp_path / "reviews.sqlite")
+    review_store = SQLiteDecisionReviewStore(tmp_path / "reviews.sqlite", tenant_id="tenant-blue")
     return trace, trace_store, review_store
 
 
@@ -143,6 +143,11 @@ def test_review_rejects_trace_outside_current_tenant_store(tmp_path: Path):
 def test_review_history_is_append_only_and_detects_tampering(tmp_path: Path):
     trace, _, store = make_stores(tmp_path)
     now = datetime.now(timezone.utc)
+    with pytest.raises(PermissionError, match="tenant does not match"):
+        store.append(
+            trace_id=trace.trace_id, tenant_id="tenant-red", reviewer_id="host-user-17",
+            status="needs_changes", created_at=now,
+        )
     event = store.append(
         trace_id=trace.trace_id, tenant_id="tenant-blue", reviewer_id="host-user-17",
         status="needs_changes", created_at=now,
