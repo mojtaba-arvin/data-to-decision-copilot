@@ -26,3 +26,23 @@ Verification recomputes the trace digest, verifies the complete evidence journal
 ## Trust boundaries and limitations
 
 SHA-256 is an integrity checksum, not a signature or proof of who created the trace. The trace is an immutable data contract in application memory/serialized form; this phase does not persist decision traces, sign them, anchor them externally, or protect against a fully compromised process or database. Planner/policy version strings are caller-supplied identifiers and must be tied to immutable deployed artifacts by a future runtime registry. Schema freshness is only checked when the caller supplies current fingerprints. Evidence proves captured query execution metadata, not the semantic truth of a recommendation. Human review remains necessary for consequential decisions.
+
+
+## Assumptions and review lifecycle (D2D-08)
+
+Decision claims distinguish evidence-backed statements from explicit assumptions:
+
+- A claim with kind `assumption` has no evidence IDs. It is not presented as a verified fact.
+- Every fact, inference, or recommendation claim must reference at least one evidence ID.
+- The union of non-assumption claim evidence IDs must still exactly match the decision and trace evidence bindings.
+- Decision constraints are bounded, immutable inputs included in the trace digest. Existing serialized traces without the additive constraints field retain their original digest representation.
+
+Human review is an append-only event stream separate from the immutable DecisionTrace:
+
+- Review events bind the trace ID, tenant ID, host-authenticated reviewer ID, status, timestamp, optional bounded comment, and re-evaluation conditions.
+- The review store is tenant-scoped by the host and maintains a SHA-256 hash chain with append-only database guards and full-chain verification.
+- The host review entry point accepts an authenticated session, rejects inactive/expired sessions and non-administrator roles, and derives reviewer and tenant identity from that session. Callers cannot supply or override reviewer identity.
+- Supported outcomes are `approved`, `rejected`, `needs_changes`, and `withdrawn`. A review event never edits or re-signs the original trace.
+- Review status is advisory workflow metadata. It does not execute source-system writes, approve purchases, or authorize autonomous actions.
+
+The review store does not authenticate users itself. Its caller must be the authenticated host boundary and must provide the trace store already scoped to the session's tenant.
