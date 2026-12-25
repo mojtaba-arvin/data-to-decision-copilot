@@ -511,6 +511,11 @@ class SQLiteDecisionTraceStore:
                 """,
                 (trace.trace_id, extension_payload, _extension_digest(extension)),
             )
+            connection.execute(
+                "UPDATE trace_store_meta SET value = ? "
+                "WHERE key = 'extensions_checkpoint_sequence'",
+                (str(sequence),),
+            )
             connection.commit()
         return sequence
 
