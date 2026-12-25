@@ -14,7 +14,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from d2d.core.contracts import DecisionAssumption
-from d2d.core.metric_evaluation import MetricDimensionValue, MetricResult
+from d2d.core.metric_evaluation import (\n    MetricDimensionValue,\n    MetricResult,\n    metric_result_digest,\n    metric_result_fingerprint,\n)
 
 MAX_SCENARIOS = 12
 MAX_INPUTS_PER_SCENARIO = 64
@@ -48,59 +48,6 @@ def _canonical_json(value: Any) -> str:
 
 def _sha256(value: Any) -> str:
     return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
-
-
-def _metric_result_payload(result: MetricResult) -> dict[str, Any]:
-    """Rebuild the exact payload hashed by evaluate_metric."""
-    return {
-        "metric_id": result.metric_id,
-        "metric_version": result.metric_version,
-        "metric_definition_sha256": result.metric_definition_sha256,
-        "dataset_fingerprint": result.dataset_fingerprint,
-        "schema_fingerprint": result.schema_fingerprint,
-        "semantic_fingerprint": result.semantic_fingerprint,
-        "semantic_model_id": result.semantic_model_id,
-        "semantic_model_version": result.semantic_model_version,
-        "quality_result_sha256": result.quality_result_sha256,
-        "required_quality_rule_ids": result.required_quality_rule_ids,
-        "evidence_query_sha256": result.evidence_query_sha256,
-        "evidence_result_sha256": result.evidence_result_sha256,
-        "captured_rows": result.captured_rows,
-        "output_bytes": result.output_bytes,
-        "source_id": result.source_id,
-        "source_relation": result.source_relation,
-        "evidence_id": result.evidence_id,
-        "query_plan_sha256": result.query_plan_sha256,
-        "entity_lineage": result.entity_lineage.model_dump(mode="json"),
-        "field_lineage": [
-            item.model_dump(mode="json") for item in result.field_lineage
-        ],
-        "source_record_refs_permitted": result.source_record_refs_permitted,
-        "source_record_ref_count": result.source_record_ref_count,
-        "evaluated_at": result.evaluated_at.isoformat(),
-        "grain": result.grain,
-        "dimensions": result.dimensions,
-        "unit": result.unit,
-        "currency": result.currency,
-        "timezone": result.timezone,
-        "calendar": result.calendar.value,
-        "rows": [item.model_dump(mode="json") for item in result.rows],
-        "lineage_complete": result.lineage_complete,
-        "missing_lineage": result.missing_lineage,
-        "verification_state": result.verification_state,
-    }
-
-
-def metric_result_digest(result: MetricResult) -> str:
-    """Return the digest used by the metric evaluator for a MetricResult."""
-    return _sha256(_metric_result_payload(result))
-
-
-def _metric_result_fingerprint(result: MetricResult) -> str:
-    """Stable result identity excluding evaluation time and its time-sensitive digest."""
-    payload = _metric_result_payload(result)
-    payload.pop("evaluated_at")
-    return _sha256(payload)
 
 
 def _metric_key(observation: ScenarioMetricObservation) -> str:
@@ -408,7 +355,7 @@ def _normalized_request_payload(request: ScenarioComparisonRequest) -> dict[str,
     for scenario in sorted(request.scenarios, key=lambda item: item.scenario_id):
         metrics = [
             {
-                "metric_result_fingerprint": _metric_result_fingerprint(
+                "metric_result_fingerprint": metric_result_fingerprint(
                     observation.metric_result
                 ),
                 "row_index": observation.row_index,
@@ -731,10 +678,10 @@ def compare_scenarios(request: ScenarioComparisonRequest) -> ScenarioComparison:
                     status=delta_status,
                     baseline_metric_result_sha256=baseline_result.result_sha256,
                     alternative_metric_result_sha256=alternative_result.result_sha256,
-                    baseline_metric_result_fingerprint=_metric_result_fingerprint(
+                    baseline_metric_result_fingerprint=metric_result_fingerprint(
                         baseline_result
                     ),
-                    alternative_metric_result_fingerprint=_metric_result_fingerprint(
+                    alternative_metric_result_fingerprint=metric_result_fingerprint(
                         alternative_result
                     ),
                     baseline_dataset_fingerprint=baseline_result.dataset_fingerprint,
@@ -772,7 +719,7 @@ def compare_scenarios(request: ScenarioComparisonRequest) -> ScenarioComparison:
                     unit=observation.metric_result.unit,
                     currency=observation.metric_result.currency,
                     metric_result_sha256=observation.metric_result.result_sha256,
-                    metric_result_fingerprint=_metric_result_fingerprint(
+                    metric_result_fingerprint=metric_result_fingerprint(
                         observation.metric_result
                     ),
                     uncertainty=observation.uncertainty,
