@@ -1207,7 +1207,8 @@ def test_trace_extension_schema_migration_backfills_legacy_records(tmp_path: Pat
         connection.execute("DROP TRIGGER decision_trace_extensions_no_delete")
         connection.execute("DROP TABLE decision_trace_extensions")
         connection.execute(
-            "DELETE FROM trace_store_meta WHERE key = 'extensions_schema_version'"
+            "DELETE FROM trace_store_meta WHERE key IN "
+            "('extensions_schema_version', 'extensions_checkpoint_sequence')"
         )
         connection.commit()
 
