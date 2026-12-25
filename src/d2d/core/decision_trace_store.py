@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -59,9 +59,10 @@ def _read_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
 
 def _parse_trace_payload(payload: str) -> tuple[DecisionTrace, bool]:
     """Parse current or legacy journal payloads without rewriting immutable bytes."""
-    value: dict[str, Any] = json.loads(payload)
-    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
-        raise ValueError("decision trace payload must be a JSON object with string keys")
+    parsed: Any = json.loads(payload)
+    if not isinstance(parsed, dict):
+        raise ValueError("decision trace payload must be a JSON object")
+    value = cast(dict[str, Any], parsed)
     legacy = "trace_sha256" not in value
     if legacy:
         value = {**value, "trace_sha256": hashlib.sha256(_canonical(value)).hexdigest()}
