@@ -99,10 +99,25 @@ class MetricBaseline(BaseModel):
         )
         if any(value.tzinfo is None for value in timestamps):
             raise ValueError("baseline timestamps must be timezone-aware")
+        if self.center is not None and not self.center.is_finite():
+            raise ValueError("seasonal baseline center must be finite")
+        if self.median_absolute_deviation is not None and not self.median_absolute_deviation.is_finite():
+            raise ValueError("seasonal baseline MAD must be finite")
         if self.baseline_window_start >= self.baseline_window_end:
             raise ValueError("baseline window must have positive duration")
         if self.valid_from >= self.valid_until:
             raise ValueError("baseline validity window must have positive duration")
+        numeric_values = (
+            self.center,
+            self.median_absolute_deviation,
+            self.warning_score,
+            self.critical_score,
+            self.lower_bound,
+            self.upper_bound,
+            self.zero_mad_tolerance,
+        )
+        if any(value is not None and not value.is_finite() for value in numeric_values):
+            raise ValueError("baseline numeric values must be finite")
         if self.warning_score >= self.critical_score:
             raise ValueError("critical score must be greater than warning score")
         if self.lower_bound is not None and self.upper_bound is not None:
@@ -660,9 +675,9 @@ class SQLiteMetricAlertStore:
                             evidence_id=evaluation.evidence_id,
                             evidence_result_sha256=evaluation.evidence_result_sha256,
                             dimension_key_sha256=evaluation.dimension_key_sha256,
-                            direction=evaluation.direction or "above",
-                            severity=evaluation.severity or "warning",
-                            confidence=evaluation.confidence or "low",
+                            direction=evaluation.direction if evaluation.direction in ("above", "below") else "above",
+                            severity=evaluation.severity if evaluation.severity is not None else "warning",
+                            confidence=evaluation.confidence if evaluation.confidence is not None else "low",
                             status="open",
                             first_seen=occurred_at,
                             last_seen=occurred_at,
