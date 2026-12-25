@@ -1248,3 +1248,63 @@ def test_trace_store_detects_missing_extension_record(tmp_path: Path):
     report = store.verify(evidence_store=evidence_store)
     assert not report.valid
     assert "extension is missing" in (report.error or "")
+
+
+def test_trace_store_backfills_traces_appended_by_legacy_writer_after_rollback(
+    tmp_path: Path,
+):
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    first = make_trace(evidence_store, value=7)
+    second = make_trace(evidence_store, value=9)
+    path = tmp_path / "rollback-traces.sqlite"
+    store = SQLiteDecisionTraceStore(path)
+    store.append(first)
+
+    legacy_payload = second.model_dump(mode="json", exclude={"trace_sha256"})
+    legacy_payload["decision"].pop("constraints", None)
+    legacy_payload.pop("assumptions", None)
+    payload = json.dumps(
+        legacy_payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+        allow_nan=False,
+    )
+    record_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    with closing(sqlite3.connect(path)) as connection:
+        previous = connection.execute(
+            "SELECT entry_sha256 FROM decision_trace_journal ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()[0]
+        entry_hash = hashlib.sha256(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "sequence": 2,
+                    "trace_id": second.trace_id,
+                    "record_sha256": record_hash,
+                    "previous_sha256": previous,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                default=str,
+                allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        connection.execute(
+            """
+            INSERT INTO decision_trace_journal
+            (sequence, trace_id, payload, record_sha256, previous_sha256, entry_sha256)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (2, second.trace_id, payload, record_hash, previous, entry_hash),
+        )
+        connection.commit()
+
+    reopened = SQLiteDecisionTraceStore(path)
+    loaded = reopened.get(second.trace_id)
+    assert loaded is not None
+    assert loaded.assumptions == ()
+    assert loaded.decision.constraints == ()
+    assert reopened.verify(evidence_store=evidence_store).valid
