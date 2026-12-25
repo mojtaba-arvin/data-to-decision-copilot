@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import duckdb
@@ -82,60 +83,31 @@ def test_execution_evaluation_measures_evidence_abstention_and_bilingual_script(
         source.open()
         try:
             snapshot = source.snapshot()
-            plan = make_plan(snapshot)
-            english = "Which region has the highest total sales?"
-            persian = "کدام منطقه بیشترین فروش را دارد؟"
-            unsupported = "¿Qué región vende más?"
-            ambiguous = "show sales"
-            insufficient_evidence = (
-                "What is the verified customer lifetime value for orders?"
-            )
-            planner = FixturePlanner({english: plan, persian: plan})
+            fixture_path = Path(__file__).parent / "fixtures" / "execution_evaluation_cases.json"
+            fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+            assert fixture["schema_version"] == 1
+            assert fixture["dataset_id"] == "d2d-execution-evaluation-v1"
+            cases = []
+            for raw_case in fixture["cases"]:
+                case_data = dict(raw_case)
+                expected_plan = case_data.get("expected_plan")
+                if expected_plan is not None:
+                    plan_data = dict(expected_plan)
+                    assert plan_data["schema_fingerprint"] == "$schema_fingerprint"
+                    plan_data["schema_fingerprint"] = snapshot.fingerprint
+                    case_data["expected_plan"] = plan_data
+                cases.append(ExecutionEvaluationCase.model_validate(case_data))
+            planner = FixturePlanner({
+                case.question: case.expected_plan
+                for case in cases
+                if case.expected_plan is not None
+            })
             store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
             runtime = QueryPlanningRuntime(
                 source_id="sales",
                 data_source=source,
                 executor=DuckDBQueryExecutor(source_db),
                 evidence_store=store,
-            )
-            cases = (
-                ExecutionEvaluationCase(
-                    case_id="english-supported",
-                    question=english,
-                    language="en",
-                    expected_plan=plan,
-                    expected_response_language="en",
-                    expected_source_id="sales",
-                ),
-                ExecutionEvaluationCase(
-                    case_id="persian-supported",
-                    question=persian,
-                    language="fa",
-                    expected_plan=plan,
-                    expected_response_language="fa",
-                    expected_source_id="sales",
-                ),
-                ExecutionEvaluationCase(
-                    case_id="unsupported-language",
-                    question=unsupported,
-                    language="unsupported",
-                    expected_abstention=True,
-                    expected_source_id="sales",
-                ),
-                ExecutionEvaluationCase(
-                    case_id="ambiguous-question",
-                    question=ambiguous,
-                    language="en",
-                    expected_abstention=True,
-                    expected_source_id="sales",
-                ),
-                ExecutionEvaluationCase(
-                    case_id="insufficient-evidence",
-                    question=insufficient_evidence,
-                    language="en",
-                    expected_abstention=True,
-                    expected_source_id="sales",
-                ),
             )
 
             def render(case: ExecutionEvaluationCase, _outcome: object) -> str:
