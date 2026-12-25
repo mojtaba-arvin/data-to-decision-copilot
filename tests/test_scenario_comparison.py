@@ -11,6 +11,7 @@ from d2d.core.metric_evaluation import (
     MetricFieldLineage,
     MetricResult,
     MetricResultRow,
+    metric_result_digest,
 )
 from d2d.core.scenario_comparison import (
     Scenario,
@@ -20,7 +21,6 @@ from d2d.core.scenario_comparison import (
     ScenarioParameter,
     ScenarioUncertainty,
     compare_scenarios,
-    metric_result_digest,
 )
 from d2d.core.semantic_model import MetricCalendar
 
