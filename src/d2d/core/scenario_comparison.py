@@ -402,7 +402,7 @@ def _normalized_request_payload(request: ScenarioComparisonRequest) -> dict[str,
 
 
 def _comparison_digest(comparison: ScenarioComparison) -> str:
-    metric_deltas = [
+    metric_deltas: list[dict[str, Any]] = [
         item.model_dump(
             mode="json",
             exclude={
@@ -422,13 +422,13 @@ def _comparison_digest(comparison: ScenarioComparison) -> str:
             ),
         )
     ]
-    sensitivity_summaries = []
+    sensitivity_summaries: list[dict[str, Any]] = []
     for summary in sorted(
         comparison.sensitivity_summaries, key=lambda item: item.parameter_id
     ):
-        points = []
+        points: list[dict[str, Any]] = []
         for point in sorted(summary.points, key=lambda item: item.scenario_id):
-            metrics = [
+            metrics: list[dict[str, Any]] = [
                 item.model_dump(mode="json", exclude={"metric_result_sha256"})
                 for item in sorted(
                     point.metrics,
