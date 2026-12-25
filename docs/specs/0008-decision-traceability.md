@@ -30,14 +30,11 @@ SHA-256 is an integrity checksum, not a signature or proof of who created the tr
 
 ## Assumptions and review lifecycle (D2D-08)
 
-Decision claims distinguish evidence-backed statements from explicit assumptions:
+Decision claims remain evidence-backed: every fact, inference, or recommendation claim references at least one evidence ID, and the union of claim evidence references must exactly match the decision and trace evidence bindings. Planning assumptions are represented separately as bounded `DecisionAssumption` entries; they are not claims and are never presented as verified facts. Decision constraints are recorded alongside those assumptions.
 
-- A claim with kind `assumption` has no evidence IDs. It is not presented as a verified fact.
-- Every fact, inference, or recommendation claim must reference at least one evidence ID.
-- The union of non-assumption claim evidence IDs must still exactly match the decision and trace evidence bindings.
-- Decision constraints are bounded, immutable inputs included in the trace digest. Existing serialized traces without the additive constraints field retain their original digest representation.
+To preserve rollback compatibility with older supported images, assumptions and constraints are stored in an additive, versioned `decision_trace_extensions` table keyed by the immutable trace ID and base trace digest. The legacy `decision_trace_journal.payload` is unchanged and does not contain the new fields. Each extension has its own SHA-256 digest and append-only update/delete guards. Trace verification checks that every trace has exactly one valid extension and that its identity matches the base trace. Opening an older trace database installs the extension schema and backfills empty extensions without rewriting existing trace rows.
 
-Human review is an append-only event stream separate from the immutable DecisionTrace:
+Human review is a separate append-only event stream in the same SQLite database:
 
 - Review events bind the trace ID, tenant ID, host-authenticated reviewer ID, status, timestamp, optional bounded comment, and re-evaluation conditions.
 - The review journal is initialized for one tenant ID, persists that scope in its metadata, rejects cross-tenant appends/reopens, and is stored in the same SQLite database file as the DecisionTrace journal so existing trace backup/restore captures review history. It maintains a SHA-256 hash chain with append-only database guards and full-chain verification.
