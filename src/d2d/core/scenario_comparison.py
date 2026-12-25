@@ -267,7 +267,7 @@ class ScenarioComparisonRequest(BaseModel):
                     or result.semantic_fingerprint != baseline_result.semantic_fingerprint
                 ):
                     raise ValueError(
-                        "scenario metrics must use compatible units and semantic versions"
+                        "scenario metrics must use compatible units, source schemas, and semantic versions"
                     )
 
         total_rows = sum(
