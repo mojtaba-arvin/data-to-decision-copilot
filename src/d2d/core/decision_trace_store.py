@@ -599,7 +599,21 @@ class SQLiteDecisionTraceStore:
                 ORDER BY journal.sequence
                 """
             ).fetchall()
+            orphan_extensions = int(
+                connection.execute(
+                    """
+                    SELECT COUNT(*) FROM decision_trace_extensions AS extension
+                    LEFT JOIN decision_trace_journal AS journal
+                      ON journal.trace_id = extension.trace_id
+                    WHERE journal.trace_id IS NULL
+                    """
+                ).fetchone()[0]
+            )
 
+        if orphan_extensions:
+            return TraceStoreVerificationReport(
+                False, 0, 0, "orphan decision trace extension records"
+            )
         if not rows:
             if start_sequence == 1 and previous_sha256 == GENESIS:
                 return TraceStoreVerificationReport(True, 0, 0)
