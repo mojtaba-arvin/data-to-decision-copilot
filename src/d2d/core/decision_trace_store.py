@@ -101,7 +101,7 @@ class DecisionTraceExtension(BaseModel):
 
 
 def _trace_digest(trace: DecisionTrace) -> str:
-    return hashlib.sha256(_canonical(_trace_payload(trace))).hexdigest()
+    return decision_trace_digest(trace)
 
 
 def _make_extension(trace: DecisionTrace) -> DecisionTraceExtension:
@@ -567,8 +567,7 @@ class SQLiteDecisionTraceStore:
             ).fetchone()
         if row is None:
             return None
-        trace = DecisionTrace.model_validate_json(row["payload"])
-        return _attach_extension(trace, row["extension_payload"], row["extension_sha256"])
+        return _load_trace(row["payload"], row["extension_payload"], row["extension_sha256"])
 
     def count(self) -> int:
         with closing(self._connect()) as connection:
@@ -599,11 +598,7 @@ class SQLiteDecisionTraceStore:
                 (limit,),
             ).fetchall()
         return [
-            _attach_extension(
-                DecisionTrace.model_validate_json(row["payload"]),
-                row["extension_payload"],
-                row["extension_sha256"],
-            )
+            _load_trace(row["payload"], row["extension_payload"], row["extension_sha256"])
             for row in rows
         ]
 
