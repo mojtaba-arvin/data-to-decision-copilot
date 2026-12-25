@@ -82,7 +82,7 @@ def make_session(*, roles: tuple[str, ...] = ("admin",), active: bool = True,
 
 def test_review_uses_authenticated_host_identity_and_keeps_history(tmp_path: Path):
     trace, trace_store, review_store = make_stores(tmp_path)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     event = record_decision_review(
         session=make_session(),
         trace_id=trace.trace_id,
@@ -111,7 +111,7 @@ def test_review_uses_authenticated_host_identity_and_keeps_history(tmp_path: Pat
 
 def test_review_rejects_non_admin_or_inactive_or_expired_session(tmp_path: Path):
     trace, trace_store, review_store = make_stores(tmp_path)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     clock = FixedClock(now)
 
     with pytest.raises(PermissionError, match="role cannot review"):
@@ -147,7 +147,7 @@ def test_review_rejects_trace_outside_current_tenant_store(tmp_path: Path):
 
 def test_review_history_is_append_only_and_detects_tampering(tmp_path: Path):
     trace, _, store = make_stores(tmp_path)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with pytest.raises(PermissionError, match="tenant does not match"):
         store.append(
             trace_id=trace.trace_id, tenant_id="tenant-red", reviewer_id="host-user-17",
