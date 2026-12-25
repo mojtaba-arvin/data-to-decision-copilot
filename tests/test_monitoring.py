@@ -250,6 +250,14 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     assert alert.occurrence_count == 1
     assert [event.event_type for event in store.history(alert_id)] == ["opened"]
 
+    no_decision = manager.evaluate(
+        baseline, _observation(None, result_sha="9" * 64, dataset="9" * 64)
+    )
+    assert no_decision.decision == "no_decision"
+    still_open = store.get_alert(alert_id)
+    assert still_open is not None and still_open.status == "open"
+    assert len(store.history(alert_id)) == 1
+
     manager.evaluate(baseline, first_observation)
     deduplicated = store.get_alert(alert_id)
     assert deduplicated is not None and deduplicated.occurrence_count == 1
@@ -361,3 +369,22 @@ def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
     assert not report.valid
     assert report.error is not None
     assert "digest mismatch" in report.error
+
+
+def test_normal_observation_under_new_baseline_supersedes_old_alert(tmp_path):
+    store = SQLiteMetricAlertStore(tmp_path / "alerts.sqlite")
+    manager = MetricAlertManager(store)
+    first = manager.evaluate(
+        _baseline(version="1.0.0"),
+        _observation("130", result_sha="1" * 64, dataset="1" * 64),
+    )
+    second = manager.evaluate(
+        _baseline(version="2.0.0", evidence_id="baseline-evidence-v2"),
+        _observation("101", result_sha="2" * 64, dataset="2" * 64),
+    )
+    assert first.alert_id is not None
+    old_alert = store.get_alert(first.alert_id)
+    assert old_alert is not None and old_alert.status == "recovered"
+    assert old_alert.recovery_reason == "baseline_superseded"
+    assert store.history(first.alert_id)[-1].event_type == "baseline_superseded"
+    assert second.decision == "normal"
