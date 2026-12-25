@@ -9,6 +9,13 @@ from d2d.core.contracts import (
     DecisionTrace,
     Evidence,
 )
+from d2d.core.contribution_analysis import (
+    ContributionAnalysisError,
+    ContributionAnalysisResult,
+    ContributionDriver,
+    ContributionEvidenceReference,
+    analyze_metric_contributions,
+)
 from d2d.core.decision_contracts import (
     DecisionPlan,
     DecisionPolicy,
@@ -130,6 +137,10 @@ __all__ = [
     "AuthorizationError",
     "ClaimKind",
     "Confidence",
+    "ContributionAnalysisError",
+    "ContributionAnalysisResult",
+    "ContributionDriver",
+    "ContributionEvidenceReference",
     "Decision",
     "DecisionClaim",
     "Clock",
@@ -213,6 +224,7 @@ __all__ = [
     "TraceStore",
     "TraceVerification",
     "UnsupportedBackendError",
+    "analyze_metric_contributions",
     "evaluate_metric",
     "metric_result_claim_id",
     "parse_metric_result_claim_id",
