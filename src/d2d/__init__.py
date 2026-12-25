@@ -1,6 +1,6 @@
 """Data-to-Decision public Python package API."""
 
-from d2d.core.contracts import (
+from d2d.core.contribution_analysis import (\n    ContributionAnalysisError,\n    ContributionAnalysisResult,\n    ContributionDriver,\n    ContributionEvidenceReference,\n    analyze_metric_contributions,\n)\nfrom d2d.core.contracts import (
     Alternative,
     ClaimKind,
     Confidence,
@@ -129,7 +129,7 @@ __all__ = [
     "Alternative",
     "AuthorizationError",
     "ClaimKind",
-    "Confidence",
+    "Confidence",\n    "ContributionAnalysisError",\n    "ContributionAnalysisResult",\n    "ContributionDriver",\n    "ContributionEvidenceReference",
     "Decision",
     "DecisionClaim",
     "Clock",
@@ -213,7 +213,7 @@ __all__ = [
     "TraceStore",
     "TraceVerification",
     "UnsupportedBackendError",
-    "evaluate_metric",
+    "analyze_metric_contributions",\n    "evaluate_metric",
     "metric_result_claim_id",
     "parse_metric_result_claim_id",
 ]
