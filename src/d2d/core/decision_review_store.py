@@ -72,8 +72,11 @@ class DecisionReviewVerification:
 class SQLiteDecisionReviewStore:
     """Tenant-scoped append-only review history with a verifiable SHA-256 chain."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, tenant_id: str) -> None:
+        if not tenant_id.strip():
+            raise ValueError("review store tenant ID must be non-empty")
         self.path = str(path)
+        self.tenant_id = tenant_id
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection:
@@ -97,11 +100,21 @@ class SQLiteDecisionReviewStore:
                    VALUES ('schema_version', ?)""",
                 (str(SCHEMA_VERSION),),
             )
-            version = connection.execute(
-                "SELECT value FROM decision_review_meta WHERE key = 'schema_version'"
-            ).fetchone()
-            if version is None or version["value"] != str(SCHEMA_VERSION):
+            connection.execute(
+                """INSERT OR IGNORE INTO decision_review_meta(key, value)
+                   VALUES ('tenant_id', ?)""",
+                (tenant_id,),
+            )
+            metadata = {
+                str(row["key"]): str(row["value"])
+                for row in connection.execute(
+                    "SELECT key, value FROM decision_review_meta"
+                ).fetchall()
+            }
+            if metadata.get("schema_version") != str(SCHEMA_VERSION):
                 raise RuntimeError("unsupported decision review schema version")
+            if metadata.get("tenant_id") != tenant_id:
+                raise RuntimeError("decision review store belongs to a different tenant")
             connection.execute(
                 """CREATE TRIGGER IF NOT EXISTS decision_review_no_update
                    BEFORE UPDATE ON decision_review_events
@@ -127,6 +140,8 @@ class SQLiteDecisionReviewStore:
         re_evaluation_conditions: tuple[str, ...] = (),
     ) -> DecisionReviewEvent:
         """Append one review event; reviewer identity must come from the trusted host."""
+        if tenant_id != self.tenant_id:
+            raise PermissionError("review event tenant does not match the review store scope")
         with closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -195,6 +210,8 @@ class SQLiteDecisionReviewStore:
                 event = DecisionReviewEvent.model_validate_json(row["payload"])
                 if event.event_id != row["event_id"] or event.trace_id != row["trace_id"]:
                     raise ValueError("review event identity mismatch")
+                if event.tenant_id != self.tenant_id:
+                    raise ValueError("review event tenant scope mismatch")
                 if event.previous_sha256 != previous or row["previous_sha256"] != previous:
                     raise ValueError("review event chain predecessor mismatch")
                 digest = _event_digest(event)
