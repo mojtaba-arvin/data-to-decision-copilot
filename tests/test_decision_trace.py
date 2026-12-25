@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from d2d.core.contracts import (
+    ClaimKind,
     Confidence,
     Decision,
     DecisionClaim,
@@ -188,11 +189,57 @@ def test_trace_rejects_claim_without_evidence_binding(tmp_path: Path):
 
 
 def test_trace_rejects_empty_claim_evidence():
-    with pytest.raises(ValidationError, match="at least 1 item"):
+    with pytest.raises(ValidationError, match="every non-assumption claim"):
         DecisionClaim(
             claim_id="claim-1",
             statement="An unsupported statement.",
             evidence_ids=(),
+        )
+
+
+def test_assumptions_are_explicit_and_do_not_claim_evidence(tmp_path: Path):
+    store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    evidence = make_evidence()
+    store.append(evidence)
+    decision = Decision(
+        action="Review replenishment",
+        rationale="The evidence supports review, subject to declared assumptions.",
+        evidence_ids=(evidence.evidence_id,),
+        confidence=Confidence.MEDIUM,
+        constraints=("Do not mutate the source system.",),
+    )
+    supported = DecisionClaim(
+        claim_id="claim-evidence",
+        statement="The observed stock level is below threshold.",
+        evidence_ids=(evidence.evidence_id,),
+    )
+    assumption = DecisionClaim(
+        claim_id="assumption-lead-time",
+        statement="Supplier lead time remains within the declared planning window.",
+        evidence_ids=(),
+        kind=ClaimKind.ASSUMPTION,
+    )
+    trace = create_decision_trace(
+        question="Which items need replenishment review?",
+        decision=decision,
+        claims=(supported, assumption),
+        planner_version="planner-1.2.0",
+        policy_version="inventory-policy-3",
+        evidence_store=store,
+    )
+    assert trace.claims[1].kind is ClaimKind.ASSUMPTION
+    assert trace.claims[1].evidence_ids == ()
+    assert trace.decision.constraints == ("Do not mutate the source system.",)
+    assert verify_decision_trace(trace, evidence_store=store).valid
+
+
+def test_assumption_claim_cannot_be_misrepresented_as_evidence_backed():
+    with pytest.raises(ValidationError, match="assumption claims must not"):
+        DecisionClaim(
+            claim_id="assumption-1",
+            statement="This is an assumption.",
+            evidence_ids=("evidence-1",),
+            kind=ClaimKind.ASSUMPTION,
         )
 
 
