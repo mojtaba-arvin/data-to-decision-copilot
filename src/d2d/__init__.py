@@ -104,8 +104,8 @@ from d2d.monitoring import (
     MetricAnomalyEvaluation,
     MetricBaseline,
     MetricObservation,
-    SQLiteMetricAlertStore,
     SeasonalBaselineBucket,
+    SQLiteMetricAlertStore,
     evaluate_metric_anomaly,
 )
 from d2d.protocols import (
