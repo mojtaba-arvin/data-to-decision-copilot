@@ -783,8 +783,7 @@ class SQLiteMetricAlertStore:
         if evaluation.decision != "normal":
             raise ValueError("only normal evaluations can recover alerts")
         recovered: list[MetricAlert] = []
-        with journal_write_lock(self.path):
-            with closing(self._connect()) as connection:
+        with journal_write_lock(self.path), closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 try:
                     rows = connection.execute(
@@ -890,8 +889,7 @@ class SQLiteMetricAlertStore:
         reason: str | None,
         suppressed_until: datetime | None = None,
     ) -> MetricAlert:
-        with journal_write_lock(self.path):
-            with closing(self._connect()) as connection:
+        with journal_write_lock(self.path), closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 try:
                     row = connection.execute(
