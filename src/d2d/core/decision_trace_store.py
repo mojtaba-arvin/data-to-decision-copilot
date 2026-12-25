@@ -533,11 +533,13 @@ class SQLiteDecisionTraceStore:
         report = self.verify(
             evidence_store=evidence_store,
             expected_schema_fingerprints=expected_schema_fingerprints,
-            expected_planner_version=expected_planner_version,
-            expected_policy_version=expected_policy_version,
         )
         if not report.valid:
             raise ValueError(f"decision trace replay verification failed: {report.error}")
+        if expected_planner_version is not None and trace.planner_version != expected_planner_version:
+            raise ValueError("decision trace replay verification failed: planner version mismatch")
+        if expected_policy_version is not None and trace.policy_version != expected_policy_version:
+            raise ValueError("decision trace replay verification failed: policy version mismatch")
         return trace
 
 
