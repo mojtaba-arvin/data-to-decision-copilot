@@ -1089,3 +1089,23 @@ def test_decision_trace_store_rejects_malformed_table_columns_without_repair(
             for row in connection.execute("PRAGMA table_info(decision_trace_journal)")
         }
     assert "entry_sha256" not in columns
+
+
+def test_trace_replay_rejects_changed_planner_and_policy_versions(tmp_path: Path):
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    trace = make_trace(evidence_store)
+    trace_store = SQLiteDecisionTraceStore(tmp_path / "traces.sqlite")
+    trace_store.append(trace)
+
+    with pytest.raises(ValueError, match="planner version mismatch"):
+        trace_store.replay(
+            trace.trace_id,
+            evidence_store=evidence_store,
+            expected_planner_version="planner-2.0.0",
+        )
+    with pytest.raises(ValueError, match="policy version mismatch"):
+        trace_store.replay(
+            trace.trace_id,
+            evidence_store=evidence_store,
+            expected_policy_version="inventory-policy-4",
+        )
