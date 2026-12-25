@@ -5,7 +5,6 @@ import pytest
 from pydantic import ValidationError
 
 from d2d.core.contracts import (
-    ClaimKind,
     Confidence,
     Decision,
     DecisionAssumption,
