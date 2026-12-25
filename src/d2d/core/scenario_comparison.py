@@ -261,6 +261,7 @@ class ScenarioComparisonRequest(BaseModel):
                     or result.timezone != baseline_result.timezone
                     or result.calendar != baseline_result.calendar
                     or result.dimensions != baseline_result.dimensions
+                    or result.schema_fingerprint != baseline_result.schema_fingerprint
                     or result.semantic_model_id != baseline_result.semantic_model_id
                     or result.semantic_model_version != baseline_result.semantic_model_version
                     or result.semantic_fingerprint != baseline_result.semantic_fingerprint
