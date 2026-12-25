@@ -3,7 +3,8 @@
 **Status:** Implemented  
 **Contract version:** `1.0.0`  
 **Schema version:** `1`  
-**Canonical implementation:** `src/d2d/core/scenario_comparison.py`  
+**Canonical comparison implementation:** `src/d2d/core/scenario_comparison.py`  
+**Canonical metric-result digest authority:** `src/d2d/core/metric_evaluation.py`  
 **Tracking issue:** [#514](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/514)
 
 ## Purpose and boundary
@@ -98,6 +99,6 @@ The Python API is:
 - `ScenarioComparisonRequest` — versioned input contract;
 - `ScenarioComparison` — versioned, digest-validated output contract;
 - `compare_scenarios(request)` — deterministic comparison of already-evaluated results;
-- `metric_result_digest(result)` — the canonical metric evaluator digest verifier.
+- `metric_result_digest(result)` and `metric_result_fingerprint(result)` — the canonical helpers owned by `d2d.core.metric_evaluation` and reused by scenario comparison.
 
 The contract is implemented with frozen Pydantic models and rejects unknown fields. It is not a provider connector, query engine, optimizer, or decision policy.
