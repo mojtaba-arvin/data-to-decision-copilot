@@ -31,9 +31,9 @@ The residual is retained rather than silently distributed across segments. Contr
 
 ## 3. Population changes and missing data
 
-The default population policy requires exact segment-key equality. A changed population is incomparable under that policy and is rejected.
+The default population policy requires exact segment-key equality. A changed population is incomparable under that policy and produces an explicit abstained result with no segment drivers or residual claim.
 
-An explicit `zero_fill` policy may be used only when the caller knows that an absent segment means a true zero for that period. Entered and exited segments are represented explicitly, and the result is marked partial. A present segment with a null value is never treated as zero.
+An explicit `zero_fill` policy may be used only when the caller knows that an absent segment means a true zero for that period. Entered and exited segments are represented explicitly, and the result is marked partial. A present segment with a null value is never treated as zero and produces an explicit abstained result.
 
 ## 4. Baselines, uncertainty, and limitations
 
@@ -43,7 +43,7 @@ No statistical confidence interval or causal estimate is produced. The result ca
 
 ## 5. Determinism and bounds
 
-Segment count is bounded (default 10,000; maximum 100,000). Segment keys are canonically serialized, drivers are deterministically ordered, and the result digest covers all outputs, assumptions, limitations, and Evidence references.
+Segment count is bounded (default 10,000; maximum 100,000), and serialized output is bounded (default 8 MB; maximum 64 MB). Segment keys are canonically serialized, drivers are deterministically ordered, and the result digest covers all outputs, assumptions, limitations, and Evidence references.
 
 ## 6. Acceptance coverage
 
