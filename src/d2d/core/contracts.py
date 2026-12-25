@@ -23,6 +23,7 @@ class ClaimKind(StrEnum):
     FACT = "fact"
     INFERENCE = "inference"
     RECOMMENDATION = "recommendation"
+    ASSUMPTION = "assumption"
 
 
 class Evidence(BaseModel):
@@ -104,6 +105,7 @@ class Decision(BaseModel):
     alternatives: tuple[Alternative, ...] = ()
     reversal_conditions: tuple[str, ...] = ()
     caveats: tuple[str, ...] = ()
+    constraints: tuple[str, ...] = Field(default=(), max_length=8)
 
     @model_validator(mode="after")
     def validate_unique_evidence_ids(self) -> "Decision":
@@ -114,6 +116,8 @@ class Decision(BaseModel):
         ]
         if len(actions) != len(set(actions)):
             raise ValueError("decision alternatives must not duplicate the selected action")
+        if any(not item.strip() or len(item) > 500 for item in self.constraints):
+            raise ValueError("decision constraints must be non-empty and bounded")
         return self
 
 
@@ -147,13 +151,18 @@ class DecisionClaim(BaseModel):
 
     claim_id: str = Field(min_length=1)
     statement: str = Field(min_length=1)
-    evidence_ids: tuple[str, ...] = Field(min_length=1)
+    evidence_ids: tuple[str, ...] = Field(default=(), max_length=8)
     kind: ClaimKind = ClaimKind.INFERENCE
 
     @model_validator(mode="after")
     def validate_unique_evidence_ids(self) -> "DecisionClaim":
         if len(self.evidence_ids) != len(set(self.evidence_ids)):
             raise ValueError("claim evidence IDs must be unique")
+        if self.kind is ClaimKind.ASSUMPTION:
+            if self.evidence_ids:
+                raise ValueError("assumption claims must not present assumptions as evidence-backed facts")
+        elif not self.evidence_ids:
+            raise ValueError("every non-assumption claim must cite at least one evidence ID")
         return self
 
 
@@ -171,6 +180,15 @@ class EvidenceBinding(BaseModel):
 
 
 
+class DecisionAssumption(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    assumption_id: str = Field(min_length=1, max_length=80)
+    statement: str = Field(min_length=1, max_length=1_000)
+    confidence: Confidence = Confidence.MEDIUM
+    re_evaluation_condition: str | None = Field(default=None, max_length=1_000)
+
+
 class DecisionTrace(BaseModel):
     """Tamper-evident snapshot linking question, planner, claims, and evidence."""
 
@@ -183,6 +201,7 @@ class DecisionTrace(BaseModel):
     created_at: datetime
     decision: Decision
     claims: tuple[DecisionClaim, ...] = Field(min_length=1)
+    assumptions: tuple[DecisionAssumption, ...] = Field(default=(), max_length=20)
     evidence: tuple[EvidenceBinding, ...] = Field(min_length=1)
     trace_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -204,3 +223,4 @@ class DecisionTrace(BaseModel):
         if self.created_at.tzinfo is None:
             raise ValueError("trace timestamp must be timezone-aware")
         return self
+

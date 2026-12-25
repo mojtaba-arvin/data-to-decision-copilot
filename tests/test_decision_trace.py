@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from d2d.core.contracts import (
     Confidence,
     Decision,
+    DecisionAssumption,
     DecisionClaim,
     DecisionTrace,
     Evidence,
@@ -188,12 +189,48 @@ def test_trace_rejects_claim_without_evidence_binding(tmp_path: Path):
 
 
 def test_trace_rejects_empty_claim_evidence():
-    with pytest.raises(ValidationError, match="at least 1 item"):
+    with pytest.raises(ValidationError):
         DecisionClaim(
             claim_id="claim-1",
             statement="An unsupported statement.",
             evidence_ids=(),
         )
+
+
+def test_assumptions_and_constraints_are_explicit_trace_context(tmp_path: Path):
+    store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    evidence = make_evidence()
+    store.append(evidence)
+    decision = Decision(
+        action="Review replenishment",
+        rationale="The evidence supports review, subject to declared assumptions.",
+        evidence_ids=(evidence.evidence_id,),
+        confidence=Confidence.MEDIUM,
+        constraints=("Do not mutate the source system.",),
+    )
+    supported = DecisionClaim(
+        claim_id="claim-evidence",
+        statement="The observed stock level is below threshold.",
+        evidence_ids=(evidence.evidence_id,),
+    )
+    assumption = DecisionAssumption(
+        assumption_id="assumption-lead-time",
+        statement="Supplier lead time remains within the declared planning window.",
+        confidence=Confidence.MEDIUM,
+        re_evaluation_condition="Re-evaluate when the supplier commitment changes.",
+    )
+    trace = create_decision_trace(
+        question="Which items need replenishment review?",
+        decision=decision,
+        claims=(supported,),
+        assumptions=(assumption,),
+        planner_version="planner-1.2.0",
+        policy_version="inventory-policy-3",
+        evidence_store=store,
+    )
+    assert trace.assumptions == (assumption,)
+    assert trace.decision.constraints == ("Do not mutate the source system.",)
+    assert verify_decision_trace(trace, evidence_store=store).valid
 
 
 def test_verifier_detects_trace_mutation(tmp_path: Path):
@@ -233,3 +270,19 @@ def test_trace_creation_fails_when_journal_is_invalid(tmp_path: Path):
             policy_version="policy-1",
             evidence_store=store,
         )
+
+
+def test_verifier_detects_changed_planner_and_policy_versions(tmp_path: Path):
+    store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    _, trace = build_trace(store)
+
+    planner_report = verify_decision_trace(
+        trace, evidence_store=store, expected_planner_version="planner-2.0.0"
+    )
+    policy_report = verify_decision_trace(
+        trace, evidence_store=store, expected_policy_version="inventory-policy-4"
+    )
+    assert not planner_report.valid
+    assert planner_report.error == "planner version mismatch"
+    assert not policy_report.valid
+    assert policy_report.error == "policy version mismatch"

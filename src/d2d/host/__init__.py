@@ -3,6 +3,11 @@
 This package deliberately has no web-framework dependency. The browser HTTP adapter is provided separately by d2d.host.http.
 """
 
+from d2d.core.decision_review_store import (
+    DecisionReviewEvent,
+    DecisionReviewVerification,
+    SQLiteDecisionReviewStore,
+)
 from d2d.host.auth import (
     AuthenticatedSession,
     BootstrapAlreadyCompletedError,
@@ -18,9 +23,14 @@ from d2d.host.auth import (
     UserNotFoundError,
     capabilities_for_roles,
 )
+from d2d.host.decision_review import record_decision_review
 
 __all__ = [
     "AuthenticatedSession",
+    "DecisionReviewEvent",
+    "DecisionReviewVerification",
+    "SQLiteDecisionReviewStore",
+    "record_decision_review",
     "BootstrapAlreadyCompletedError",
     "HostAuthConfigurationError",
     "HostAuthError",

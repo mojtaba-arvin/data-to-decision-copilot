@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.core.contracts import (
     Decision,
+    DecisionAssumption,
     DecisionClaim,
     DecisionTrace,
     EvidenceBinding,
@@ -46,7 +47,16 @@ def _trace_digest(payload: dict[str, Any]) -> str:
 
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
-    return trace.model_dump(mode="json", exclude={"trace_sha256"})
+    payload = trace.model_dump(mode="json", exclude={"trace_sha256"})
+    # New optional context lives in the extension table so legacy readers can
+    # continue to parse the immutable base trace payload.
+    payload["decision"].pop("constraints", None)
+    payload.pop("assumptions", None)
+    return payload
+
+def decision_trace_digest(trace: DecisionTrace) -> str:
+    """Return the canonical digest for the legacy-compatible base trace payload."""
+    return _trace_digest(_trace_payload(trace))
 
 
 class MetricResultClaimReference(BaseModel):
@@ -97,6 +107,7 @@ def create_decision_trace(
     question: str,
     decision: Decision,
     claims: tuple[DecisionClaim, ...],
+    assumptions: tuple[DecisionAssumption, ...] = (),
     planner_version: str,
     policy_version: str,
     evidence_store: EvidenceStore,
@@ -135,10 +146,11 @@ def create_decision_trace(
         created_at=(clock or SystemClock()).now(),
         decision=decision,
         claims=claims,
+        assumptions=assumptions,
         evidence=tuple(bindings),
         trace_sha256="0" * 64,
     )
-    return trace.model_copy(update={"trace_sha256": _trace_digest(_trace_payload(trace))})
+    return trace.model_copy(update={"trace_sha256": decision_trace_digest(trace)})
 
 
 def verify_decision_trace(
@@ -146,9 +158,11 @@ def verify_decision_trace(
     *,
     evidence_store: EvidenceStore,
     expected_schema_fingerprints: Mapping[str, str] | None = None,
+    expected_planner_version: str | None = None,
+    expected_policy_version: str | None = None,
 ) -> TraceVerificationReport:
     """Verify trace integrity, journal integrity, evidence identity, and schema freshness."""
-    if _trace_digest(_trace_payload(trace)) != trace.trace_sha256:
+    if decision_trace_digest(trace) != trace.trace_sha256:
         return TraceVerificationReport(False, 0, "decision trace digest mismatch")
 
     journal_report = evidence_store.verify()
@@ -156,6 +170,11 @@ def verify_decision_trace(
         return TraceVerificationReport(
             False, 0, f"evidence journal verification failed: {journal_report.error}"
         )
+
+    if expected_planner_version is not None and trace.planner_version != expected_planner_version:
+        return TraceVerificationReport(False, 0, "planner version mismatch")
+    if expected_policy_version is not None and trace.policy_version != expected_policy_version:
+        return TraceVerificationReport(False, 0, "policy version mismatch")
 
     checked = 0
     for binding in trace.evidence:
