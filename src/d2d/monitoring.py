@@ -247,6 +247,7 @@ class AlertHistoryEvent(BaseModel):
     actor_id: str | None
     reason: str | None
     observation_result_sha256: str | None
+    state_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     record_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     previous_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     entry_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -462,7 +463,7 @@ class SQLiteMetricAlertStore:
                         "SELECT name FROM sqlite_master WHERE type='trigger'"
                     )
                 }
-                if not {"metric_alert_history_no_update", "metric_alert_history_no_delete"}.issubset(triggers):
+                if not {"metric_alerts_no_delete", "metric_alert_history_no_update", "metric_alert_history_no_delete"}.issubset(triggers):
                     raise RuntimeError("metric alert history append-only triggers are missing")
             else:
                 connection.execute("BEGIN IMMEDIATE")
@@ -494,6 +495,13 @@ class SQLiteMetricAlertStore:
                             previous_sha256 TEXT NOT NULL,
                             entry_sha256 TEXT NOT NULL
                         )
+                        """
+                    )
+                    connection.execute(
+                        """
+                        CREATE TRIGGER metric_alerts_no_delete
+                        BEFORE DELETE ON metric_alerts
+                        BEGIN SELECT RAISE(ABORT, 'metric alert state cannot be deleted'); END
                         """
                     )
                     connection.execute(
@@ -542,6 +550,7 @@ class SQLiteMetricAlertStore:
         actor_id: str | None = None,
         reason: str | None = None,
         observation_result_sha256: str | None = None,
+        state: MetricAlert,
     ) -> AlertHistoryEvent:
         last = connection.execute(
             "SELECT sequence, entry_sha256 FROM metric_alert_history ORDER BY sequence DESC LIMIT 1"
@@ -558,6 +567,7 @@ class SQLiteMetricAlertStore:
             "actor_id": actor_id,
             "reason": reason,
             "observation_result_sha256": observation_result_sha256,
+            "state_sha256": _digest(state.model_dump(mode="json")),
         }
         record_hash = _digest(payload)
         event_id = _digest({"sequence": sequence, "payload": payload})
@@ -597,6 +607,7 @@ class SQLiteMetricAlertStore:
             actor_id=actor_id,
             reason=reason,
             observation_result_sha256=observation_result_sha256,
+            state_sha256=str(payload["state_sha256"]),
             record_sha256=record_hash,
             previous_sha256=previous,
             entry_sha256=entry_hash,
@@ -662,6 +673,7 @@ class SQLiteMetricAlertStore:
                                 occurred_at=occurred_at,
                                 reason="baseline_superseded",
                                 observation_result_sha256=observation.metric_result.result_sha256,
+                                state=superseded,
                             )
                     current_row = connection.execute(
                         "SELECT payload FROM metric_alerts WHERE alert_id=?",
@@ -750,6 +762,7 @@ class SQLiteMetricAlertStore:
                         to_status=alert.status,
                         occurred_at=occurred_at,
                         observation_result_sha256=observation.metric_result.result_sha256,
+                        state=alert,
                     )
                     connection.commit()
                     return alert
@@ -795,6 +808,7 @@ class SQLiteMetricAlertStore:
                             occurred_at=observation.observed_at,
                             reason="within_baseline",
                             observation_result_sha256=observation.metric_result.result_sha256,
+                            state=alert,
                         )
                         recovered.append(alert)
                     connection.commit()
@@ -892,6 +906,7 @@ class SQLiteMetricAlertStore:
                         occurred_at=occurred_at,
                         actor_id=actor_id,
                         reason=reason,
+                        state=alert,
                     )
                     connection.commit()
                     return alert
@@ -946,6 +961,7 @@ class SQLiteMetricAlertStore:
                     actor_id=payload["actor_id"],
                     reason=payload["reason"],
                     observation_result_sha256=payload["observation_result_sha256"],
+                    state_sha256=payload["state_sha256"],
                     record_sha256=str(row["record_sha256"]),
                     previous_sha256=str(row["previous_sha256"]),
                     entry_sha256=str(row["entry_sha256"]),
