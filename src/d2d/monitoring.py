@@ -971,11 +971,34 @@ class SQLiteMetricAlertStore:
 
     def verify(self) -> AlertStoreVerificationReport:
         with closing(self._connect()) as connection:
-            alert_rows = connection.execute("SELECT payload FROM metric_alerts").fetchall()
+            alert_rows = connection.execute(
+                "SELECT alert_id,series_key,payload FROM metric_alerts"
+            ).fetchall()
+            history_alert_ids = {
+                str(row["alert_id"])
+                for row in connection.execute("SELECT DISTINCT alert_id FROM metric_alert_history")
+            }
+            latest_state_hashes: dict[str, str] = {}
+            for alert_id in history_alert_ids:
+                latest = connection.execute(
+                    "SELECT payload FROM metric_alert_history WHERE alert_id=? ORDER BY sequence DESC LIMIT 1",
+                    (alert_id,),
+                ).fetchone()
+                if latest is not None:
+                    latest_state_hashes[alert_id] = str(json.loads(latest["payload"])["state_sha256"])
             try:
+                state_ids: set[str] = set()
                 for alert_row in alert_rows:
-                    MetricAlert.model_validate_json(alert_row["payload"])
-            except ValueError as exc:
+                    alert = MetricAlert.model_validate_json(alert_row["payload"])
+                    alert_id = str(alert_row["alert_id"])
+                    if alert.alert_id != alert_id or alert.series_key != alert_row["series_key"]:
+                        return AlertStoreVerificationReport(False, 0, "current alert key mismatch")
+                    if latest_state_hashes.get(alert_id) != _digest(alert.model_dump(mode="json")):
+                        return AlertStoreVerificationReport(False, 0, "current alert state digest mismatch")
+                    state_ids.add(alert_id)
+                if state_ids != history_alert_ids:
+                    return AlertStoreVerificationReport(False, 0, "alert state/history identity mismatch")
+            except (ValueError, KeyError, TypeError) as exc:
                 return AlertStoreVerificationReport(False, 0, f"invalid current alert state: {exc}")
             rows = connection.execute(
                 "SELECT sequence,event_id,alert_id,payload,record_sha256,previous_sha256,entry_sha256 "
