@@ -22,7 +22,7 @@ from d2d.core.contracts import (
     EvidenceBinding,
     EvidenceStatus,
 )
-from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.decision_trace import decision_trace_digest\nfrom d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.query_history import (
     QueryHistoryItem,
@@ -166,11 +166,7 @@ def capture_fixtures(
             evidence=(binding,),
             trace_sha256="0" * 64,
         )
-        trace = trace.model_copy(update={
-            "trace_sha256": _canonical_digest(
-                trace.model_dump(mode="json", exclude={"trace_sha256"})
-            )
-        })
+        trace = trace.model_copy(update={"trace_sha256": decision_trace_digest(trace)})
         trace_store.append(trace)
         trace_report = trace_store.verify(evidence_store=evidence_store)
         if not trace_report.valid or trace_report.records_checked != 1:
