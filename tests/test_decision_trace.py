@@ -8,6 +8,7 @@ from d2d.core.contracts import (
     ClaimKind,
     Confidence,
     Decision,
+    DecisionAssumption,
     DecisionClaim,
     DecisionTrace,
     Evidence,
@@ -189,7 +190,7 @@ def test_trace_rejects_claim_without_evidence_binding(tmp_path: Path):
 
 
 def test_trace_rejects_empty_claim_evidence():
-    with pytest.raises(ValidationError, match="every non-assumption claim"):
+    with pytest.raises(ValidationError):
         DecisionClaim(
             claim_id="claim-1",
             statement="An unsupported statement.",
@@ -197,7 +198,7 @@ def test_trace_rejects_empty_claim_evidence():
         )
 
 
-def test_assumptions_are_explicit_and_do_not_claim_evidence(tmp_path: Path):
+def test_assumptions_and_constraints_are_explicit_trace_context(tmp_path: Path):
     store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
     evidence = make_evidence()
     store.append(evidence)
@@ -213,34 +214,24 @@ def test_assumptions_are_explicit_and_do_not_claim_evidence(tmp_path: Path):
         statement="The observed stock level is below threshold.",
         evidence_ids=(evidence.evidence_id,),
     )
-    assumption = DecisionClaim(
-        claim_id="assumption-lead-time",
+    assumption = DecisionAssumption(
+        assumption_id="assumption-lead-time",
         statement="Supplier lead time remains within the declared planning window.",
-        evidence_ids=(),
-        kind=ClaimKind.ASSUMPTION,
+        confidence=Confidence.MEDIUM,
+        re_evaluation_condition="Re-evaluate when the supplier commitment changes.",
     )
     trace = create_decision_trace(
         question="Which items need replenishment review?",
         decision=decision,
-        claims=(supported, assumption),
+        claims=(supported,),
+        assumptions=(assumption,),
         planner_version="planner-1.2.0",
         policy_version="inventory-policy-3",
         evidence_store=store,
     )
-    assert trace.claims[1].kind is ClaimKind.ASSUMPTION
-    assert trace.claims[1].evidence_ids == ()
+    assert trace.assumptions == (assumption,)
     assert trace.decision.constraints == ("Do not mutate the source system.",)
     assert verify_decision_trace(trace, evidence_store=store).valid
-
-
-def test_assumption_claim_cannot_be_misrepresented_as_evidence_backed():
-    with pytest.raises(ValidationError, match="assumption claims must not"):
-        DecisionClaim(
-            claim_id="assumption-1",
-            statement="This is an assumption.",
-            evidence_ids=("evidence-1",),
-            kind=ClaimKind.ASSUMPTION,
-        )
 
 
 def test_verifier_detects_trace_mutation(tmp_path: Path):
