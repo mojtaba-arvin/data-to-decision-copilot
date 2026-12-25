@@ -21,7 +21,7 @@ The union of non-assumption claim evidence references must exactly equal both th
 
 Construction first verifies the evidence journal, then resolves each decision evidence ID from the journal and captures its provenance. It never accepts model-authored query/result digests or source metadata.
 
-Verification recomputes the trace digest, verifies the complete evidence journal, resolves every evidence binding, and compares all captured provenance fields. Callers may supply current schema fingerprints by source ID; missing or changed fingerprints are treated as stale and invalidate the trace.
+Verification recomputes the trace digest, verifies the complete evidence journal, resolves every evidence binding, and compares all captured provenance fields. Callers may supply current schema fingerprints by source ID and expected planner/policy artifact references; missing or changed fingerprints and planner/policy references are treated as stale and invalidate replay of the selected trace.
 
 ## Trust boundaries and limitations
 
