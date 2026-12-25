@@ -33,7 +33,7 @@ Exactly one scenario is the baseline. Scenario IDs, input IDs, assumption IDs, c
 
 A metric observation embeds the immutable `MetricResult` and a row index. The evaluator's result digest is recomputed and verified before the observation is accepted. A comparison requires every scenario to provide the same metric ID, metric version, metric-definition digest, and dimension key.
 
-Comparable metrics must also share units, currency, grain, timezone, calendar, dimensions, and semantic-model identity, version, and fingerprint. Dataset and evidence fingerprints may differ between scenarios; those differences remain visible in the comparison output.
+Comparable metrics must also share units, currency, grain, timezone, calendar, dimensions, source schema fingerprint, and semantic-model identity, version, and fingerprint. Dataset and evidence fingerprints may differ between scenarios; those differences remain visible in the comparison output.
 
 The output preserves each side's metric-result digest, stable result fingerprint, dataset fingerprint, and evidence-result digest. This makes the comparison traceable without copying source records or credentials into the contract.
 
