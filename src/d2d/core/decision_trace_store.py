@@ -9,7 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from d2d.core.contracts import DecisionTrace
+from pydantic import BaseModel, ConfigDict, Field
+
+from d2d.core.contracts import DecisionAssumption, DecisionTrace
 from d2d.core.decision_trace import verify_decision_trace
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
@@ -57,15 +59,52 @@ def _read_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
     payload = trace.model_dump(mode="json", exclude={"trace_sha256"})
-    # Preserve pre-constraints trace digests: older serialized Decision objects
-    # did not contain this additive field.
-    if "constraints" not in trace.decision.model_fields_set:
-        payload["decision"].pop("constraints", None)
+    payload["decision"].pop("constraints", None)
+    payload.pop("assumptions", None)
     return payload
+
+
+class DecisionTraceExtension(BaseModel):
+    """Versioned context stored beside, not inside, the legacy-compatible trace payload."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: int = Field(default=1, ge=1, le=1)
+    trace_id: str = Field(min_length=1, max_length=80)
+    trace_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    assumptions: tuple[DecisionAssumption, ...] = Field(default=(), max_length=20)
+    constraints: tuple[str, ...] = Field(default=(), max_length=20)
 
 
 def _trace_digest(trace: DecisionTrace) -> str:
     return hashlib.sha256(_canonical(_trace_payload(trace))).hexdigest()
+
+
+def _make_extension(trace: DecisionTrace) -> DecisionTraceExtension:
+    return DecisionTraceExtension(
+        trace_id=trace.trace_id,
+        trace_sha256=trace.trace_sha256,
+        assumptions=trace.assumptions,
+        constraints=trace.decision.constraints,
+    )
+
+
+def _extension_digest(extension: DecisionTraceExtension) -> str:
+    return hashlib.sha256(_canonical(extension.model_dump(mode="json"))).hexdigest()
+
+
+def _attach_extension(
+    trace: DecisionTrace, payload: str | None, extension_sha256: str | None
+) -> DecisionTrace:
+    if payload is None or extension_sha256 is None:
+        raise ValueError(f"decision trace extension is missing: {trace.trace_id}")
+    extension = DecisionTraceExtension.model_validate_json(payload)
+    if extension.trace_id != trace.trace_id or extension.trace_sha256 != trace.trace_sha256:
+        raise ValueError(f"decision trace extension identity mismatch: {trace.trace_id}")
+    if _extension_digest(extension) != extension_sha256:
+        raise ValueError(f"decision trace extension digest mismatch: {trace.trace_id}")
+    decision = trace.decision.model_copy(update={"constraints": extension.constraints})
+    return trace.model_copy(update={"assumptions": extension.assumptions, "decision": decision})
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +227,64 @@ class SQLiteDecisionTraceStore:
                 except Exception:
                     connection.rollback()
                     raise
+            self._ensure_extension_schema(connection)
+
+    def _ensure_extension_schema(self, connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS decision_trace_extensions (
+                trace_id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                extension_sha256 TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS decision_trace_extensions_no_update
+            BEFORE UPDATE ON decision_trace_extensions
+            BEGIN SELECT RAISE(ABORT, 'decision trace extensions are append-only'); END
+            """
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS decision_trace_extensions_no_delete
+            BEFORE DELETE ON decision_trace_extensions
+            BEGIN SELECT RAISE(ABORT, 'decision trace extensions are append-only'); END
+            """
+        )
+        version = connection.execute(
+            "SELECT value FROM trace_store_meta WHERE key = 'extensions_schema_version'"
+        ).fetchone()
+        if version is not None:
+            if version["value"] != "1":
+                raise RuntimeError("unsupported decision trace extension schema version")
+            return
+
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            rows = connection.execute(
+                "SELECT payload FROM decision_trace_journal ORDER BY sequence"
+            ).fetchall()
+            for row in rows:
+                trace = DecisionTrace.model_validate_json(row["payload"])
+                extension = _make_extension(trace)
+                payload = _canonical(extension.model_dump(mode="json")).decode("utf-8")
+                connection.execute(
+                    """
+                    INSERT OR IGNORE INTO decision_trace_extensions
+                    (trace_id, payload, extension_sha256) VALUES (?, ?, ?)
+                    """,
+                    (extension.trace_id, payload, _extension_digest(extension)),
+                )
+            connection.execute(
+                "INSERT INTO trace_store_meta(key, value) VALUES (?, ?)",
+                ("extensions_schema_version", "1"),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
 
     @property
     def capabilities(self) -> AdapterCapabilities:
