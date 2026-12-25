@@ -242,8 +242,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     first_observation = _observation("130", result_sha="1" * 64, dataset="1" * 64)
     first = manager.evaluate(baseline, first_observation)
     assert first.decision == "anomaly"
-    assert first.alert_id is not None
-    alert_id = first.alert_id
+    assert alert_id is not None
+    alert_id = alert_id
     alert = store.get_alert(alert_id)
     assert alert is not None
     assert alert.status == "open"
@@ -279,7 +279,7 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
         occurred_at=datetime(2026, 6, 1, 10, 45, tzinfo=UTC),
         reason="approved maintenance window",
     )
-    suppressed = store.get_alert(first.alert_id)
+    suppressed = store.get_alert(alert_id)
     assert suppressed is not None and suppressed.status == "suppressed"
 
     manager.evaluate(
@@ -291,10 +291,10 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
             observed_at=datetime(2026, 6, 1, 11, 1, tzinfo=UTC),
         ),
     )
-    reopened = store.get_alert(first.alert_id)
+    reopened = store.get_alert(alert_id)
     assert reopened is not None and reopened.status == "open"
     assert "suppression_expired" in [
-        event.event_type for event in store.history(first.alert_id)
+        event.event_type for event in store.history(alert_id)
     ]
 
     manager.evaluate(
@@ -306,9 +306,9 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
             observed_at=datetime(2026, 6, 1, 11, 10, tzinfo=UTC),
         ),
     )
-    recovered = store.get_alert(first.alert_id)
+    recovered = store.get_alert(alert_id)
     assert recovered is not None and recovered.status == "recovered"
-    assert store.history(first.alert_id)[-1].event_type == "recovered"
+    assert store.history(alert_id)[-1].event_type == "recovered"
     assert store.verify().valid
 
 
