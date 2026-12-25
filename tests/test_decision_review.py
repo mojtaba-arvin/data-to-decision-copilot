@@ -103,6 +103,10 @@ def test_review_uses_authenticated_host_identity_and_keeps_history(tmp_path: Pat
     assert review_store.verify().valid
     assert trace_store.get(trace.trace_id) == trace
     assert SQLiteDecisionTraceStore(trace_store.path).get(trace.trace_id) == trace
+    backup_path = tmp_path / "trace-review-backup.sqlite"
+    trace_store.backup(backup_path)
+    restored_reviews = SQLiteDecisionReviewStore(backup_path, tenant_id="tenant-blue")
+    assert restored_reviews.list_for_trace(trace.trace_id) == (event,)
 
 
 def test_review_rejects_non_admin_or_inactive_or_expired_session(tmp_path: Path):
