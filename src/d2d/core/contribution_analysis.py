@@ -298,8 +298,35 @@ def analyze_metric_contributions(
     evidence_refs = tuple(
         ContributionEvidenceReference.model_validate(item) for item in evidence_payload
     )
+    status: Literal["complete", "partial", "abstained"] = (
+        "abstained" if abstained else "partial" if changed_population else "complete"
+    )
     return ContributionAnalysisResult(
-        **{key: value for key, value in payload.items() if key != "evidence"},
+        metric_id=baseline_total.metric_id,
+        metric_version=baseline_total.metric_version,
+        metric_definition_sha256=baseline_total.metric_definition_sha256,
+        semantic_model_id=baseline_total.semantic_model_id,
+        semantic_model_version=baseline_total.semantic_model_version,
+        semantic_fingerprint=baseline_total.semantic_fingerprint,
+        schema_fingerprint=baseline_total.schema_fingerprint,
+        source_id=baseline_total.source_id,
+        source_relation=baseline_total.source_relation,
+        baseline_dataset_fingerprint=baseline_total.dataset_fingerprint,
+        comparison_dataset_fingerprint=comparison_total.dataset_fingerprint,
+        baseline_window=baseline_window,
+        comparison_window=comparison_window,
+        segment_dimensions=segment_dimensions,
+        unit=baseline_total.unit,
+        currency=baseline_total.currency,
+        baseline_total=baseline_value,
+        comparison_total=comparison_value,
+        total_change=total_change,
+        relative_change=total_change / baseline_value if baseline_value > 0 else None,
+        drivers=tuple(drivers),
+        unexplained_residual=residual,
+        status=status,
+        assumptions=assumptions,
+        limitations=limitations,
         evidence=evidence_refs,
         result_sha256=digest,
     )
