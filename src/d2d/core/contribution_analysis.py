@@ -63,6 +63,7 @@ class ContributionAnalysisResult(BaseModel):
     baseline_total: Decimal
     comparison_total: Decimal
     total_change: Decimal
+    relative_change: Decimal | None
     drivers: tuple[ContributionDriver, ...]
     unexplained_residual: Decimal
     status: Literal["complete", "partial", "abstained"]
@@ -274,6 +275,7 @@ def analyze_metric_contributions(
         "baseline_total": baseline_value,
         "comparison_total": comparison_value,
         "total_change": total_change,
+        "relative_change": total_change / baseline_value if baseline_value > 0 else None,
         "drivers": [item.model_dump(mode="json") for item in drivers],
         "unexplained_residual": residual,
         "status": "partial" if changed_population else "complete",
