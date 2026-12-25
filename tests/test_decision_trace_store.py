@@ -1217,3 +1217,34 @@ def test_trace_extension_schema_migration_backfills_legacy_records(tmp_path: Pat
     assert loaded.assumptions == ()
     assert loaded.decision.constraints == ()
     assert migrated.verify(evidence_store=evidence_store).valid
+
+
+def test_trace_store_rejects_missing_extension_trigger_without_repair(tmp_path: Path):
+    path = tmp_path / "missing-extension-trigger.sqlite"
+    SQLiteDecisionTraceStore(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TRIGGER decision_trace_extensions_no_delete")
+        connection.commit()
+
+    with pytest.raises(RuntimeError, match="extension append-only triggers are missing"):
+        SQLiteDecisionTraceStore(path)
+
+
+def test_trace_store_detects_missing_extension_record(tmp_path: Path):
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    trace = make_trace(evidence_store)
+    path = tmp_path / "missing-extension.sqlite"
+    store = SQLiteDecisionTraceStore(path)
+    store.append(trace)
+
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TRIGGER decision_trace_extensions_no_delete")
+        connection.execute(
+            "DELETE FROM decision_trace_extensions WHERE trace_id = ?",
+            (trace.trace_id,),
+        )
+        connection.commit()
+
+    report = store.verify(evidence_store=evidence_store)
+    assert not report.valid
+    assert "extension is missing" in (report.error or "")
