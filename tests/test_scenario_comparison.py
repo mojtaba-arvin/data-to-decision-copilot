@@ -272,7 +272,7 @@ def test_unit_mismatch_is_rejected_even_when_metric_ids_match() -> None:
         metric_result=_metric_result(Decimal("125"), unit="EUR", currency="EUR"),
     )
 
-    with pytest.raises(ValidationError, match="compatible units and semantic versions"):
+    with pytest.raises(ValidationError, match="compatible units, source schemas, and semantic versions"):
         _request(baseline, alternative)
 
 
