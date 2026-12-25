@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -64,7 +64,7 @@ def make_stores(tmp_path: Path):
 
 def make_session(*, roles: tuple[str, ...] = ("admin",), active: bool = True,
                  expires_at: int | None = None) -> AuthenticatedSession:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     user = LocalUser(
         user_id="host-user-17",
         username="reviewer",
