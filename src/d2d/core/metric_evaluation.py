@@ -216,6 +216,69 @@ class MetricResult(BaseModel):
         return self
 
 
+def _metric_result_payload(result: MetricResult) -> dict[str, Any]:
+    """Build the canonical payload shared by result creation and verification."""
+    return {
+        "metric_id": result.metric_id,
+        "metric_version": result.metric_version,
+        "metric_definition_sha256": result.metric_definition_sha256,
+        "dataset_fingerprint": result.dataset_fingerprint,
+        "schema_fingerprint": result.schema_fingerprint,
+        "semantic_fingerprint": result.semantic_fingerprint,
+        "semantic_model_id": result.semantic_model_id,
+        "semantic_model_version": result.semantic_model_version,
+        "quality_result_sha256": result.quality_result_sha256,
+        "required_quality_rule_ids": result.required_quality_rule_ids,
+        "evidence_query_sha256": result.evidence_query_sha256,
+        "evidence_result_sha256": result.evidence_result_sha256,
+        "captured_rows": result.captured_rows,
+        "output_bytes": result.output_bytes,
+        "source_id": result.source_id,
+        "source_relation": result.source_relation,
+        "evidence_id": result.evidence_id,
+        "query_plan_sha256": result.query_plan_sha256,
+        "entity_lineage": result.entity_lineage.model_dump(mode="json"),
+        "field_lineage": [item.model_dump(mode="json") for item in result.field_lineage],
+        "source_record_refs_permitted": result.source_record_refs_permitted,
+        "source_record_ref_count": result.source_record_ref_count,
+        "evaluated_at": result.evaluated_at.isoformat(),
+        "grain": result.grain,
+        "dimensions": result.dimensions,
+        "unit": result.unit,
+        "currency": result.currency,
+        "timezone": result.timezone,
+        "calendar": result.calendar.value,
+        "rows": [item.model_dump(mode="json") for item in result.rows],
+        "lineage_complete": result.lineage_complete,
+        "missing_lineage": result.missing_lineage,
+        "verification_state": result.verification_state,
+    }
+
+
+def _metric_result_payload_sha256(payload: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def metric_result_digest(result: MetricResult) -> str:
+    """Return the canonical evaluator digest for an immutable MetricResult."""
+    return _metric_result_payload_sha256(_metric_result_payload(result))
+
+
+def metric_result_fingerprint(result: MetricResult) -> str:
+    """Return a stable content/lineage fingerprint excluding evaluation time."""
+    payload = _metric_result_payload(result)
+    payload.pop("evaluated_at")
+    return _metric_result_payload_sha256(payload)
+
+
 def _expression_shape(expression: MetricExpression, depth: int = 1) -> tuple[int, int]:
     if isinstance(expression, (MetricFieldRef, MetricLiteral)):
         return depth, 1
@@ -803,38 +866,6 @@ def evaluate_metric(
             separators=(",", ":"), allow_nan=False,
         ).encode("utf-8")
     ).hexdigest()
-    payload: dict[str, object] = {
-        "metric_id": definition.metric_id,
-        "metric_version": definition.version,
-        "metric_definition_sha256": definition_sha,
-        "dataset_fingerprint": dataset_fingerprint,
-        "schema_fingerprint": snapshot.fingerprint,
-        "semantic_fingerprint": semantic_model.fingerprint,
-        "semantic_model_id": semantic_model.model_id,
-        "semantic_model_version": semantic_model.version,
-        "quality_result_sha256": quality_assessment.result_sha256,
-        "required_quality_rule_ids": definition.required_quality_rule_ids,
-        "evidence_query_sha256": evidence.query_sha256,
-        "evidence_result_sha256": evidence.result_sha256,
-        "captured_rows": evidence.row_count,
-        "output_bytes": evidence.output_bytes,
-        "source_id": semantic_model.source_system_id,
-        "source_relation": definition.source_relation,
-        "evidence_id": evidence.evidence_id,
-        "query_plan_sha256": evidence.query_plan_sha256,
-        "entity_lineage": entity_lineage.model_dump(mode="json"),
-        "field_lineage": [item.model_dump(mode="json") for item in field_lineage],
-        "source_record_refs_permitted": source.source_record_refs_permitted,
-        "source_record_ref_count": len(source.source_record_ref_hmacs),
-        "evaluated_at": normalized_time.isoformat(),
-        "grain": definition.grain,
-        "dimensions": definition.dimensions,
-        "unit": definition.unit,
-        "currency": definition.currency,
-        "timezone": definition.timezone,
-        "calendar": definition.calendar.value,
-        "rows": [item.model_dump(mode="json") for item in result_rows],
-    }
     missing_lineage: list[str] = []
     if evidence.query_plan_sha256 is None:
         missing_lineage.append("query_plan_sha256")
@@ -842,16 +873,7 @@ def evaluate_metric(
         missing_lineage.append("source_record_ref_hmacs")
     if transformation_references:
         missing_lineage.append("external_transformation_execution_verification")
-    payload["lineage_complete"] = not missing_lineage
-    payload["missing_lineage"] = missing_lineage
-    payload["verification_state"] = "complete" if not missing_lineage else "partial"
-    result_sha = hashlib.sha256(
-        json.dumps(
-            payload, ensure_ascii=False, sort_keys=True,
-            separators=(",", ":"), allow_nan=False,
-        ).encode("utf-8")
-    ).hexdigest()
-    return MetricResult(
+    provisional = MetricResult(
         metric_id=definition.metric_id,
         metric_version=definition.version,
         metric_definition_sha256=definition_sha,
@@ -885,7 +907,10 @@ def evaluate_metric(
         timezone=definition.timezone,
         calendar=definition.calendar,
         rows=result_rows,
-        result_sha256=result_sha,
+        result_sha256="0" * 64,
+    )
+    return provisional.model_copy(
+        update={"result_sha256": metric_result_digest(provisional)}
     )
 
 
