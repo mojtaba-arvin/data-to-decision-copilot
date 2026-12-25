@@ -22,7 +22,8 @@ from d2d.core.contracts import (
     EvidenceBinding,
     EvidenceStatus,
 )
-from d2d.core.decision_trace import decision_trace_digest\nfrom d2d.core.decision_trace_store import SQLiteDecisionTraceStore
+from d2d.core.decision_trace import decision_trace_digest
+from d2d.core.decision_trace_store import SQLiteDecisionTraceStore
 from d2d.core.evidence_store import SQLiteEvidenceStore
 from d2d.query_history import (
     QueryHistoryItem,
