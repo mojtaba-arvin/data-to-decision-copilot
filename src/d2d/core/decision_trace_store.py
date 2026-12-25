@@ -724,7 +724,7 @@ class SQLiteDecisionTraceStore:
                     False, expected - start_sequence, evidence_checked, "previous-entry link mismatch"
                 )
             try:
-                trace = DecisionTrace.model_validate_json(row["payload"])
+                trace = _load_trace(row["payload"], row["extension_payload"], row["extension_sha256"])
             except (ValueError, TypeError) as exc:
                 return TraceStoreVerificationReport(
                     False, expected - start_sequence, evidence_checked, f"invalid trace: {exc}"
