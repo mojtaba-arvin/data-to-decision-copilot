@@ -656,136 +656,136 @@ class SQLiteMetricAlertStore:
             raise ValueError("anomaly evaluation is missing direction, severity, or confidence")
         occurred_at = observation.observed_at
         with journal_write_lock(self.path), closing(self._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-            active_rows = connection.execute(
-            "SELECT payload FROM metric_alerts WHERE series_key=?",
-            (evaluation.series_key,),
-            ).fetchall()
-            for row in active_rows:
-            old = MetricAlert.model_validate_json(row["payload"])
-            if old.status != "recovered" and (
-                old.baseline_id != baseline.baseline_id
-                or old.baseline_version != baseline.version
-            ):
-                superseded = old.model_copy(
-                    update={
-                        "status": "recovered",
-                        "last_seen": occurred_at,
-                        "recovery_reason": "baseline_superseded",
-                    }
-                )
-                self._save_alert(connection, superseded)
-                self._append_event(
-                    connection,
-                    alert_id=old.alert_id,
-                    event_type="baseline_superseded",
-                    from_status=old.status,
-                    to_status="recovered",
-                    occurred_at=occurred_at,
-                    reason="baseline_superseded",
-                    observation_result_sha256=observation.metric_result.result_sha256,
-                    state=superseded,
-                )
-            current_row = connection.execute(
-            "SELECT payload FROM metric_alerts WHERE alert_id=?",
-            (evaluation.alert_id,),
-            ).fetchone()
-            if current_row is None:
-            alert = MetricAlert(
-                alert_id=evaluation.alert_id,
-                series_key=evaluation.series_key,
-                metric_id=baseline.metric_id,
-                metric_version=baseline.metric_version,
-                metric_definition_sha256=baseline.metric_definition_sha256,
-                baseline_id=baseline.baseline_id,
-                baseline_version=baseline.version,
-                baseline_dataset_fingerprint=baseline.dataset_fingerprint,
-                baseline_evidence_id=baseline.evidence_id,
-                baseline_evidence_query_sha256=baseline.evidence_query_sha256,
-                baseline_evidence_result_sha256=baseline.evidence_result_sha256,
-                dataset_fingerprint=evaluation.dataset_fingerprint,
-                evidence_id=evaluation.evidence_id,
-                evidence_query_sha256=evaluation.evidence_query_sha256,
-                evidence_result_sha256=evaluation.evidence_result_sha256,
-                dimension_key_sha256=evaluation.dimension_key_sha256,
-                direction=evaluation.direction if evaluation.direction in ("above", "below") else "above",
-                severity=evaluation.severity,
-                confidence=evaluation.confidence,
-                status="open",
-                first_seen=occurred_at,
-                last_seen=occurred_at,
-                updated_at=occurred_at,
-                occurrence_count=1,
-                last_observation_result_sha256=observation.metric_result.result_sha256,
-            )
-            event_type: Literal["opened", "repeated", "reopened", "suppression_expired"] = "opened"
-            from_status: str | None = None
-            else:
-            current = MetricAlert.model_validate_json(current_row["payload"])
-            event_type = "reopened" if current.status == "recovered" else "repeated"
-            from_status = current.status
-            next_status: Literal["open", "acknowledged", "suppressed", "recovered"] = current.status
-            suppressed_until = current.suppressed_until
-            if current.status == "suppressed" and (
-                suppressed_until is None or occurred_at >= suppressed_until
-            ):
-                next_status = "open"
-                event_type = "suppression_expired"
-                from_status = "suppressed"
-                suppressed_until = None
-            elif (
-                current.last_observation_result_sha256
-                == observation.metric_result.result_sha256
-                and current.status != "recovered"
-            ):
-                connection.commit()
-                return current
-            if current.status == "recovered":
-                next_status = "open"
-            alert = current.model_copy(
-                update={
-                    "dataset_fingerprint": evaluation.dataset_fingerprint,
-                    "evidence_id": evaluation.evidence_id,
-                    "evidence_query_sha256": evaluation.evidence_query_sha256,
-                    "evidence_result_sha256": evaluation.evidence_result_sha256,
-                    "direction": evaluation.direction if evaluation.direction in ("above", "below") else current.direction,
-                    "severity": (
-                        "critical"
-                        if current.severity == "critical" or evaluation.severity == "critical"
-                        else "warning"
-                    ),
-                    "confidence": evaluation.confidence or current.confidence,
-                    "status": next_status,
-                    "last_seen": occurred_at,
-                    "updated_at": occurred_at,
-                    "occurrence_count": current.occurrence_count + 1,
-                    "last_observation_result_sha256": observation.metric_result.result_sha256,
-                    "acknowledged_by": (
-                        current.acknowledged_by if next_status == "acknowledged" else None
-                    ),
-                    "suppressed_until": (
-                        suppressed_until if next_status == "suppressed" else None
-                    ),
-                    "recovery_reason": None,
-                }
-            )
-            self._save_alert(connection, alert)
-            self._append_event(
-            connection,
-            alert_id=alert.alert_id,
-            event_type=event_type,
-            from_status=from_status,
-            to_status=alert.status,
-            occurred_at=occurred_at,
-            observation_result_sha256=observation.metric_result.result_sha256,
-            state=alert,
-            )
-            connection.commit()
-            return alert
-            except Exception:
-            connection.rollback()
-            raise
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    active_rows = connection.execute(
+                        "SELECT payload FROM metric_alerts WHERE series_key=?",
+                        (evaluation.series_key,),
+                    ).fetchall()
+                    for row in active_rows:
+                        old = MetricAlert.model_validate_json(row["payload"])
+                        if old.status != "recovered" and (
+                            old.baseline_id != baseline.baseline_id
+                            or old.baseline_version != baseline.version
+                        ):
+                            superseded = old.model_copy(
+                                update={
+                                    "status": "recovered",
+                                    "last_seen": occurred_at,
+                                    "recovery_reason": "baseline_superseded",
+                                }
+                            )
+                            self._save_alert(connection, superseded)
+                            self._append_event(
+                                connection,
+                                alert_id=old.alert_id,
+                                event_type="baseline_superseded",
+                                from_status=old.status,
+                                to_status="recovered",
+                                occurred_at=occurred_at,
+                                reason="baseline_superseded",
+                                observation_result_sha256=observation.metric_result.result_sha256,
+                                state=superseded,
+                            )
+                    current_row = connection.execute(
+                        "SELECT payload FROM metric_alerts WHERE alert_id=?",
+                        (evaluation.alert_id,),
+                    ).fetchone()
+                    if current_row is None:
+                        alert = MetricAlert(
+                            alert_id=evaluation.alert_id,
+                            series_key=evaluation.series_key,
+                            metric_id=baseline.metric_id,
+                            metric_version=baseline.metric_version,
+                            metric_definition_sha256=baseline.metric_definition_sha256,
+                            baseline_id=baseline.baseline_id,
+                            baseline_version=baseline.version,
+                            baseline_dataset_fingerprint=baseline.dataset_fingerprint,
+                            baseline_evidence_id=baseline.evidence_id,
+                            baseline_evidence_query_sha256=baseline.evidence_query_sha256,
+                            baseline_evidence_result_sha256=baseline.evidence_result_sha256,
+                            dataset_fingerprint=evaluation.dataset_fingerprint,
+                            evidence_id=evaluation.evidence_id,
+                            evidence_query_sha256=evaluation.evidence_query_sha256,
+                            evidence_result_sha256=evaluation.evidence_result_sha256,
+                            dimension_key_sha256=evaluation.dimension_key_sha256,
+                            direction=evaluation.direction if evaluation.direction in ("above", "below") else "above",
+                            severity=evaluation.severity,
+                            confidence=evaluation.confidence,
+                            status="open",
+                            first_seen=occurred_at,
+                            last_seen=occurred_at,
+                            updated_at=occurred_at,
+                            occurrence_count=1,
+                            last_observation_result_sha256=observation.metric_result.result_sha256,
+                        )
+                        event_type: Literal["opened", "repeated", "reopened", "suppression_expired"] = "opened"
+                        from_status: str | None = None
+                    else:
+                        current = MetricAlert.model_validate_json(current_row["payload"])
+                        event_type = "reopened" if current.status == "recovered" else "repeated"
+                        from_status = current.status
+                        next_status: Literal["open", "acknowledged", "suppressed", "recovered"] = current.status
+                        suppressed_until = current.suppressed_until
+                        if current.status == "suppressed" and (
+                            suppressed_until is None or occurred_at >= suppressed_until
+                        ):
+                            next_status = "open"
+                            event_type = "suppression_expired"
+                            from_status = "suppressed"
+                            suppressed_until = None
+                        elif (
+                            current.last_observation_result_sha256
+                            == observation.metric_result.result_sha256
+                            and current.status != "recovered"
+                        ):
+                            connection.commit()
+                            return current
+                        if current.status == "recovered":
+                            next_status = "open"
+                        alert = current.model_copy(
+                            update={
+                                "dataset_fingerprint": evaluation.dataset_fingerprint,
+                                "evidence_id": evaluation.evidence_id,
+                                "evidence_query_sha256": evaluation.evidence_query_sha256,
+                                "evidence_result_sha256": evaluation.evidence_result_sha256,
+                                "direction": evaluation.direction if evaluation.direction in ("above", "below") else current.direction,
+                                "severity": (
+                                    "critical"
+                                    if current.severity == "critical" or evaluation.severity == "critical"
+                                    else "warning"
+                                ),
+                                "confidence": evaluation.confidence or current.confidence,
+                                "status": next_status,
+                                "last_seen": occurred_at,
+                                "updated_at": occurred_at,
+                                "occurrence_count": current.occurrence_count + 1,
+                                "last_observation_result_sha256": observation.metric_result.result_sha256,
+                                "acknowledged_by": (
+                                    current.acknowledged_by if next_status == "acknowledged" else None
+                                ),
+                                "suppressed_until": (
+                                    suppressed_until if next_status == "suppressed" else None
+                                ),
+                                "recovery_reason": None,
+                            }
+                        )
+                    self._save_alert(connection, alert)
+                    self._append_event(
+                        connection,
+                        alert_id=alert.alert_id,
+                        event_type=event_type,
+                        from_status=from_status,
+                        to_status=alert.status,
+                        occurred_at=occurred_at,
+                        observation_result_sha256=observation.metric_result.result_sha256,
+                        state=alert,
+                    )
+                    connection.commit()
+                    return alert
+                except Exception:
+                    connection.rollback()
+                    raise
 
     def record_recovery(
         self,
@@ -796,52 +796,52 @@ class SQLiteMetricAlertStore:
             raise ValueError("only normal evaluations can recover alerts")
         recovered: list[MetricAlert] = []
         with journal_write_lock(self.path), closing(self._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-            rows = connection.execute(
-                "SELECT payload FROM metric_alerts WHERE series_key=?",
-                (evaluation.series_key,),
-            ).fetchall()
-            for row in rows:
-                current = MetricAlert.model_validate_json(row["payload"])
-                if current.status == "recovered":
-                    continue
-                alert = current.model_copy(
-                    update={
-                        "status": "recovered",
-                        "last_seen": observation.observed_at,
-                        "updated_at": observation.observed_at,
-                        "recovery_reason": "within_baseline",
-                        "suppressed_until": None,
-                    }
-                )
-                superseded = (
-                    current.baseline_id != evaluation.baseline_id
-                    or current.baseline_version != evaluation.baseline_version
-                )
-                event_type: Literal["recovered", "baseline_superseded"] = (
-                    "baseline_superseded" if superseded else "recovered"
-                )
-                recovery_reason = "baseline_superseded" if superseded else "within_baseline"
-                alert = alert.model_copy(update={"recovery_reason": recovery_reason})
-                self._save_alert(connection, alert)
-                self._append_event(
-                    connection,
-                    alert_id=alert.alert_id,
-                    event_type=event_type,
-                    from_status=current.status,
-                    to_status="recovered",
-                    occurred_at=observation.observed_at,
-                    reason=recovery_reason,
-                    observation_result_sha256=observation.metric_result.result_sha256,
-                    state=alert,
-                )
-                recovered.append(alert)
-            connection.commit()
-            return tuple(recovered)
-            except Exception:
-            connection.rollback()
-            raise
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    rows = connection.execute(
+                        "SELECT payload FROM metric_alerts WHERE series_key=?",
+                        (evaluation.series_key,),
+                    ).fetchall()
+                    for row in rows:
+                        current = MetricAlert.model_validate_json(row["payload"])
+                        if current.status == "recovered":
+                            continue
+                        alert = current.model_copy(
+                            update={
+                                "status": "recovered",
+                                "last_seen": observation.observed_at,
+                                "updated_at": observation.observed_at,
+                                "recovery_reason": "within_baseline",
+                                "suppressed_until": None,
+                            }
+                        )
+                        superseded = (
+                            current.baseline_id != evaluation.baseline_id
+                            or current.baseline_version != evaluation.baseline_version
+                        )
+                        event_type: Literal["recovered", "baseline_superseded"] = (
+                            "baseline_superseded" if superseded else "recovered"
+                        )
+                        recovery_reason = "baseline_superseded" if superseded else "within_baseline"
+                        alert = alert.model_copy(update={"recovery_reason": recovery_reason})
+                        self._save_alert(connection, alert)
+                        self._append_event(
+                            connection,
+                            alert_id=alert.alert_id,
+                            event_type=event_type,
+                            from_status=current.status,
+                            to_status="recovered",
+                            occurred_at=observation.observed_at,
+                            reason=recovery_reason,
+                            observation_result_sha256=observation.metric_result.result_sha256,
+                            state=alert,
+                        )
+                        recovered.append(alert)
+                    connection.commit()
+                    return tuple(recovered)
+                except Exception:
+                    connection.rollback()
+                    raise
 
     def acknowledge(
         self,
@@ -902,42 +902,42 @@ class SQLiteMetricAlertStore:
         suppressed_until: datetime | None = None,
     ) -> MetricAlert:
         with journal_write_lock(self.path), closing(self._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            try:
-                row = connection.execute(
-                    "SELECT payload FROM metric_alerts WHERE alert_id=?",
-                    (alert_id,),
-                ).fetchone()
-                if row is None:
-                    raise KeyError("metric alert does not exist")
-                current = MetricAlert.model_validate_json(row["payload"])
-                if current.status == "recovered":
-                    raise ValueError("recovered alerts cannot be acknowledged or suppressed")
-                alert = current.model_copy(
-                    update={
-                        "status": target,
-                        "acknowledged_by": actor_id if target == "acknowledged" else None,
-                        "suppressed_until": suppressed_until,
-                        "updated_at": occurred_at,
-                    }
-                )
-                self._save_alert(connection, alert)
-                self._append_event(
-                    connection,
-                    alert_id=alert_id,
-                    event_type=event_type,
-                    from_status=current.status,
-                    to_status=target,
-                    occurred_at=occurred_at,
-                    actor_id=actor_id,
-                    reason=reason,
-                    state=alert,
-                )
-                connection.commit()
-                return alert
-            except Exception:
-                connection.rollback()
-                raise
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    row = connection.execute(
+                        "SELECT payload FROM metric_alerts WHERE alert_id=?",
+                        (alert_id,),
+                    ).fetchone()
+                    if row is None:
+                        raise KeyError("metric alert does not exist")
+                    current = MetricAlert.model_validate_json(row["payload"])
+                    if current.status == "recovered":
+                        raise ValueError("recovered alerts cannot be acknowledged or suppressed")
+                    alert = current.model_copy(
+                        update={
+                            "status": target,
+                            "acknowledged_by": actor_id if target == "acknowledged" else None,
+                            "suppressed_until": suppressed_until,
+                            "updated_at": occurred_at,
+                        }
+                    )
+                    self._save_alert(connection, alert)
+                    self._append_event(
+                        connection,
+                        alert_id=alert_id,
+                        event_type=event_type,
+                        from_status=current.status,
+                        to_status=target,
+                        occurred_at=occurred_at,
+                        actor_id=actor_id,
+                        reason=reason,
+                        state=alert,
+                    )
+                    connection.commit()
+                    return alert
+                except Exception:
+                    connection.rollback()
+                    raise
 
     def get_alert(self, alert_id: str) -> MetricAlert | None:
         with closing(self._connect()) as connection:
