@@ -175,3 +175,8 @@ def test_review_history_is_append_only_and_detects_tampering(tmp_path: Path):
     report = store.verify()
     assert not report.valid
     assert "digest mismatch" in (report.error or "")
+
+
+def test_review_store_rejects_a_standalone_database(tmp_path: Path):
+    with pytest.raises(RuntimeError, match="must share an initialized decision trace database"):
+        SQLiteDecisionReviewStore(tmp_path / "reviews.sqlite", tenant_id="tenant-blue")
