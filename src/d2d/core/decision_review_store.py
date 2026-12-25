@@ -13,7 +13,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from d2d.core.contracts import DecisionTrace
 
 GENESIS = "0" * 64
 SCHEMA_VERSION = 1
