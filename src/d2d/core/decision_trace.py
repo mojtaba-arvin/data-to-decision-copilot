@@ -46,7 +46,12 @@ def _trace_digest(payload: dict[str, Any]) -> str:
 
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
-    return trace.model_dump(mode="json", exclude={"trace_sha256"})
+    payload = trace.model_dump(mode="json", exclude={"trace_sha256"})
+    # Preserve pre-constraints trace digests: older serialized Decision objects
+    # did not contain this additive field.
+    if "constraints" not in trace.decision.model_fields_set:
+        payload["decision"].pop("constraints", None)
+    return payload
 
 
 class MetricResultClaimReference(BaseModel):
