@@ -33,6 +33,7 @@ def _metric_result(
     unit: str | None = "USD",
     currency: str | None = "USD",
     partial: bool = False,
+    schema_fingerprint: str = "c" * 64,
 ) -> MetricResult:
     missing_lineage = ("query_plan_sha256",) if partial else ()
     result = MetricResult(
@@ -40,7 +41,7 @@ def _metric_result(
         metric_version=metric_version,
         metric_definition_sha256="a" * 64,
         dataset_fingerprint="b" * 64,
-        schema_fingerprint="c" * 64,
+        schema_fingerprint=schema_fingerprint,
         semantic_fingerprint="d" * 64,
         semantic_model_id="sales",
         semantic_model_version="1.0.0",
@@ -274,6 +275,22 @@ def test_unit_mismatch_is_rejected_even_when_metric_ids_match() -> None:
     with pytest.raises(ValidationError, match="compatible units and semantic versions"):
         _request(baseline, alternative)
 
+
+
+def test_source_schema_fingerprint_mismatch_is_rejected() -> None:
+    baseline = _scenario("baseline", "baseline", Decimal("100"), Decimal("10"))
+    alternative = _scenario(
+        "higher-price",
+        "alternative",
+        Decimal("125"),
+        Decimal("12"),
+        metric_result=_metric_result(
+            Decimal("125"), schema_fingerprint="9" * 64
+        ),
+    )
+
+    with pytest.raises(ValidationError, match="source schemas"):
+        _request(baseline, alternative)
 
 def test_unsupported_constraint_must_be_explicitly_not_evaluated() -> None:
     with pytest.raises(ValidationError, match="unsupported constraints"):
