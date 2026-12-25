@@ -56,7 +56,12 @@ def _read_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
 
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
-    return trace.model_dump(mode="json", exclude={"trace_sha256"})
+    payload = trace.model_dump(mode="json", exclude={"trace_sha256"})
+    # Preserve pre-constraints trace digests: older serialized Decision objects
+    # did not contain this additive field.
+    if "constraints" not in trace.decision.model_fields_set:
+        payload["decision"].pop("constraints", None)
+    return payload
 
 
 def _trace_digest(trace: DecisionTrace) -> str:
