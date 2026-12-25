@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 
 import pytest
 from pydantic import ValidationError
@@ -91,13 +92,13 @@ def _metric_result(
 
 def _scenario(
     scenario_id: str,
-    role: str,
+    role: Literal["baseline", "alternative"],
     metric_value: Decimal | None,
     price: Decimal,
     *,
     metric_result: MetricResult | None = None,
-    assumption_state: str = "none_declared",
-    constraint_state: str = "none_declared",
+    assumption_state: Literal["declared", "none_declared", "not_assessed"] = "none_declared",
+    constraint_state: Literal["assessed", "none_declared", "not_assessed"] = "none_declared",
     constraints: tuple[ScenarioConstraintAssessment, ...] = (),
     uncertainty: ScenarioUncertainty | None = None,
 ) -> Scenario:
@@ -117,7 +118,7 @@ def _scenario(
         scenario_id=scenario_id,
         version="1.0.0",
         label=scenario_id.replace("-", " ").title(),
-        role=role,  # type: ignore[arg-type]
+        role=role,
         inputs=(
             ScenarioParameter(
                 parameter_id="price",
@@ -127,9 +128,9 @@ def _scenario(
                 origin="user_input",
             ),
         ),
-        assumption_state=assumption_state,  # type: ignore[arg-type]
+        assumption_state=assumption_state,
         assumptions=assumptions,
-        constraint_state=constraint_state,  # type: ignore[arg-type]
+        constraint_state=constraint_state,
         constraints=constraints,
         metrics=(
             ScenarioMetricObservation(
@@ -367,11 +368,10 @@ def test_partial_metric_lineage_is_not_silently_reported_as_complete() -> None:
 def test_missing_sensitivity_parameter_is_rejected() -> None:
     baseline = _scenario("baseline", "baseline", Decimal("100"), Decimal("10"))
     alternative = _scenario("higher-price", "alternative", Decimal("125"), Decimal("12"))
-    request = ScenarioComparisonRequest(
-        comparison_id="sales-plan-comparison",
-        version="1.0.0",
-        scenarios=(baseline, alternative),
-        sensitivity_dimensions=("discount_rate",),
-    )
-
-    assert request is not None
+    with pytest.raises(ValidationError, match="sensitivity dimension"):
+        ScenarioComparisonRequest(
+            comparison_id="sales-plan-comparison",
+            version="1.0.0",
+            scenarios=(baseline, alternative),
+            sensitivity_dimensions=("discount_rate",),
+        )
