@@ -507,6 +507,39 @@ def _comparison_digest(comparison: ScenarioComparison) -> str:
     )
 
 
+def _comparison_status(
+    request: ScenarioComparisonRequest,
+    metric_deltas: tuple[ScenarioMetricDelta, ...] | list[ScenarioMetricDelta],
+) -> Literal["complete", "partial"]:
+    partial = any(
+        scenario.assumption_state == "not_assessed"
+        or scenario.constraint_state == "not_assessed"
+        or any(
+            constraint.support_status == "unsupported"
+            or constraint.evaluation_status == "not_evaluated"
+            for constraint in scenario.constraints
+        )
+        or any(
+            observation.metric_result.verification_state == "partial"
+            or observation.metric_result.rows[observation.row_index].value is None
+            for observation in scenario.metrics
+        )
+        for scenario in request.scenarios
+    ) or any(item.status != "comparable" for item in metric_deltas)
+    return "partial" if partial else "complete"
+
+
+def _delta_key(delta: ScenarioMetricDelta) -> str:
+    return _canonical_json(
+        {
+            "metric_id": delta.metric_id,
+            "metric_version": delta.metric_version,
+            "metric_definition_sha256": delta.metric_definition_sha256,
+            "dimensions": [item.model_dump(mode="json") for item in delta.dimensions],
+        }
+    )
+
+
 class ScenarioComparison(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -534,6 +567,59 @@ class ScenarioComparison(BaseModel):
         )
         if len(self.metric_deltas) != expected_delta_count:
             raise ValueError("comparison must include every alternative/metric delta")
+        expected_delta_keys = {
+            (scenario.scenario_id, _metric_key(observation))
+            for scenario in self.request.scenarios
+            if scenario.role == "alternative"
+            for observation in next(
+                item for item in self.request.scenarios if item.role == "baseline"
+            ).metrics
+        }
+        actual_delta_keys = {
+            (item.alternative_scenario_id, _delta_key(item))
+            for item in self.metric_deltas
+        }
+        if actual_delta_keys != expected_delta_keys:
+            raise ValueError("comparison metric deltas do not match the request scenarios")
+        if self.status != _comparison_status(self.request, self.metric_deltas):
+            raise ValueError("comparison status must expose incomplete assumptions, constraints, or metrics")
+        expected_sensitivity_ids = set(self.request.sensitivity_dimensions)
+        actual_sensitivity_ids = {item.parameter_id for item in self.sensitivity_summaries}
+        if actual_sensitivity_ids != expected_sensitivity_ids:
+            raise ValueError("comparison sensitivity summaries must match requested dimensions")
+        scenario_by_id = {item.scenario_id: item for item in self.request.scenarios}
+        for summary in self.sensitivity_summaries:
+            point_ids = {item.scenario_id for item in summary.points}
+            if point_ids != set(scenario_by_id):
+                raise ValueError("sensitivity summaries must include every scenario")
+            for point in summary.points:
+                scenario = scenario_by_id[point.scenario_id]
+                expected_parameter = next(
+                    item for item in scenario.inputs if item.parameter_id == summary.parameter_id
+                )
+                if point.parameter != expected_parameter:
+                    raise ValueError("sensitivity point parameter must match its scenario input")
+                expected_metric_keys = {_metric_key(item) for item in scenario.metrics}
+                actual_metric_keys = {
+                    _canonical_json(
+                        {
+                            "metric_id": item.metric_id,
+                            "metric_version": item.metric_version,
+                            "metric_definition_sha256": next(
+                                observation.metric_result.metric_definition_sha256
+                                for observation in scenario.metrics
+                                if observation.metric_result.metric_id == item.metric_id
+                                and observation.metric_result.metric_version == item.metric_version
+                                and [dimension.model_dump(mode="json") for dimension in observation.metric_result.rows[observation.row_index].dimensions]
+                                == [dimension.model_dump(mode="json") for dimension in item.dimensions]
+                            ),
+                            "dimensions": [dimension.model_dump(mode="json") for dimension in item.dimensions],
+                        }
+                    )
+                    for item in point.metrics
+                }
+                if actual_metric_keys != expected_metric_keys:
+                    raise ValueError("sensitivity metric values must match scenario metric outputs")
         if _comparison_digest(self) != self.comparison_sha256:
             raise ValueError("scenario comparison digest does not match its payload")
         return self
@@ -696,22 +782,7 @@ def compare_scenarios(request: ScenarioComparisonRequest) -> ScenarioComparison:
             )
         )
 
-    partial = any(
-        scenario.assumption_state == "not_assessed"
-        or scenario.constraint_state == "not_assessed"
-        or any(
-            constraint.support_status == "unsupported"
-            or constraint.evaluation_status == "not_evaluated"
-            for constraint in scenario.constraints
-        )
-        or any(
-            observation.metric_result.verification_state == "partial"
-            or observation.metric_result.rows[observation.row_index].value is None
-            for observation in scenario.metrics
-        )
-        for scenario in normalized_request.scenarios
-    ) or any(item.status != "comparable" for item in metric_deltas)
-    status: Literal["complete", "partial"] = "partial" if partial else "complete"
+    status = _comparison_status(normalized_request, metric_deltas)
 
     provisional = ScenarioComparison.model_construct(
         request=normalized_request,
