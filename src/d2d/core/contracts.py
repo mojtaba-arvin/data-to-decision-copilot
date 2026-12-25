@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Confidence(StrEnum):
@@ -23,7 +23,6 @@ class ClaimKind(StrEnum):
     FACT = "fact"
     INFERENCE = "inference"
     RECOMMENDATION = "recommendation"
-    ASSUMPTION = "assumption"
 
 
 class Evidence(BaseModel):
@@ -180,6 +179,15 @@ class EvidenceBinding(BaseModel):
 
 
 
+class DecisionAssumption(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    assumption_id: str = Field(min_length=1, max_length=80)
+    statement: str = Field(min_length=1, max_length=1_000)
+    confidence: Confidence = Confidence.MEDIUM
+    re_evaluation_condition: str | None = Field(default=None, max_length=1_000)
+
+
 class DecisionTrace(BaseModel):
     """Tamper-evident snapshot linking question, planner, claims, and evidence."""
 
@@ -214,9 +222,3 @@ class DecisionTrace(BaseModel):
             raise ValueError("trace timestamp must be timezone-aware")
         return self
 
-    @model_serializer(mode="wrap")
-    def serialize(self, handler: Any) -> dict[str, Any]:
-        payload = handler(self)
-        if "constraints" not in self.decision.model_fields_set:
-            payload["decision"].pop("constraints", None)
-        return payload
