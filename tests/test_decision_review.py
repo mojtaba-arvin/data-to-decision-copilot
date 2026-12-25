@@ -58,7 +58,7 @@ def make_stores(tmp_path: Path):
     )
     trace_store = SQLiteDecisionTraceStore(tmp_path / "traces.sqlite")
     trace_store.append(trace)
-    review_store = SQLiteDecisionReviewStore(tmp_path / "reviews.sqlite", tenant_id="tenant-blue")
+    review_store = SQLiteDecisionReviewStore(tmp_path / "traces.sqlite", tenant_id="tenant-blue")
     return trace, trace_store, review_store
 
 
@@ -102,6 +102,7 @@ def test_review_uses_authenticated_host_identity_and_keeps_history(tmp_path: Pat
     assert review_store.list_for_trace(trace.trace_id) == (event,)
     assert review_store.verify().valid
     assert trace_store.get(trace.trace_id) == trace
+    assert SQLiteDecisionTraceStore(trace_store.path).get(trace.trace_id) == trace
 
 
 def test_review_rejects_non_admin_or_inactive_or_expired_session(tmp_path: Path):
