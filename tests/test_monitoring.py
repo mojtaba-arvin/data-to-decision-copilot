@@ -242,8 +242,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     first_observation = _observation("130", result_sha="1" * 64, dataset="1" * 64)
     first = manager.evaluate(baseline, first_observation)
     assert first.decision == "anomaly"
-    assert alert_id is not None
-    alert_id = alert_id
+    assert first.alert_id is not None
+    alert_id = first.alert_id
     alert = store.get_alert(alert_id)
     assert alert is not None
     assert alert.status == "open"
@@ -259,7 +259,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
         baseline, _observation("132", result_sha="2" * 64, dataset="2" * 64)
     )
     assert repeated.alert_id is not None
-    alert = store.get_alert(repeated.alert_id)
+    repeated_alert_id = repeated.alert_id
+    alert = store.get_alert(repeated_alert_id)
     assert alert is not None
     assert alert.status == "open"
     assert alert.occurrence_count == 2
@@ -325,9 +326,10 @@ def test_baseline_version_change_supersedes_old_alert(tmp_path):
     )
     assert first.alert_id is not None and second.alert_id is not None
     assert first.alert_id != second.alert_id
-    superseded = store.get_alert(first.alert_id)
+    first_alert_id = first.alert_id
+    superseded = store.get_alert(first_alert_id)
     assert superseded is not None and superseded.status == "recovered"
-    assert store.history(first.alert_id)[-1].event_type == "baseline_superseded"
+    assert store.history(first_alert_id)[-1].event_type == "baseline_superseded"
     current = store.get_alert(second.alert_id)
     assert current is not None and current.status == "open"
 
