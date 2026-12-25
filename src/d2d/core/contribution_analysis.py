@@ -219,7 +219,12 @@ def analyze_metric_contributions(
             new_value = new[1] if new is not None else Decimal(0)
             assert old_value is not None and new_value is not None
             contribution = new_value - old_value
-            dimensions = new[0] if new is not None else old[0]  # type: ignore[index]
+            if new is not None:
+                dimensions = new[0]
+            elif old is not None:
+                dimensions = old[0]
+            else:
+                raise ContributionAnalysisError("segment union unexpectedly contained an empty key")
             drivers.append(
                 ContributionDriver(
                     dimensions=dimensions,
