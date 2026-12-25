@@ -27,7 +27,7 @@
 | Release transaction and publication evidence | `.agents/skills/versioning-and-release-engineering/references/release-lifecycle.md` | Release validators, protected tag/Release workflows and versioning Skill | Owns source snapshot, reviewed PR head, final release commit, publication read-back, and consumer acceptance procedure; links to version policy for semantics. |
 | Agent Skill discovery | `.agents/skills/README.md` | Host-specific Skill discovery and Bootstrap manifest | Individual Skills define their own trigger and responsibility; the catalog is the only public discovery index. |
 | Consumer Gateway operation routing | `docs/gateway-operation-routing.md` and the locked Gateway Skill/configuration | Consumer `.github/agent-capabilities.md` and Gateway Issue Inbox | Bootstrap documents the boundary; Gateway owns privileged operation semantics. |
-| Scenario comparison input/output contract | `docs/specs/0026-scenario-comparison-contract.md` | `src/d2d/core/scenario_comparison.py`, scenario comparison consumers and tests | The spec owns versioning, comparability, uncertainty, lineage, deterministic hashing, and resource limits; the Pydantic module is the executable implementation. |
+| Scenario comparison input/output contract | `docs/specs/0026-scenario-comparison-contract.md` | `src/d2d/core/scenario_comparison.py`, canonical `MetricResult` digest/fingerprint helpers in `src/d2d/core/metric_evaluation.py`, scenario comparison consumers and tests | The spec owns versioning, comparability, uncertainty, lineage, deterministic hashing, and resource limits; comparison logic and metric-result identity each have one executable authority. |
 
 ## Source-of-truth rules
 
