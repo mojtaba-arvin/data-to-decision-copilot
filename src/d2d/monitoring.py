@@ -217,6 +217,7 @@ class MetricAlert(BaseModel):
     baseline_evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_id: str
+    evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dimension_key_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     direction: Literal["above", "below"]
