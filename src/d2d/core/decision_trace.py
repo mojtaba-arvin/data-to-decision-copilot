@@ -54,6 +54,10 @@ def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
     payload.pop("assumptions", None)
     return payload
 
+def decision_trace_digest(trace: DecisionTrace) -> str:
+    """Return the canonical digest for the legacy-compatible base trace payload."""
+    return _trace_digest(_trace_payload(trace))
+
 
 class MetricResultClaimReference(BaseModel):
     """Opaque metric-result reference carried in the legacy-compatible claim_id."""
@@ -146,7 +150,7 @@ def create_decision_trace(
         evidence=tuple(bindings),
         trace_sha256="0" * 64,
     )
-    return trace.model_copy(update={"trace_sha256": _trace_digest(_trace_payload(trace))})
+    return trace.model_copy(update={"trace_sha256": decision_trace_digest(trace)})
 
 
 def verify_decision_trace(
@@ -158,7 +162,7 @@ def verify_decision_trace(
     expected_policy_version: str | None = None,
 ) -> TraceVerificationReport:
     """Verify trace integrity, journal integrity, evidence identity, and schema freshness."""
-    if _trace_digest(_trace_payload(trace)) != trace.trace_sha256:
+    if decision_trace_digest(trace) != trace.trace_sha256:
         return TraceVerificationReport(False, 0, "decision trace digest mismatch")
 
     journal_report = evidence_store.verify()
