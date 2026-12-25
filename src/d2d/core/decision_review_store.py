@@ -79,6 +79,20 @@ class SQLiteDecisionReviewStore:
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection:
+            tables = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            if not {
+                "trace_store_meta",
+                "decision_trace_journal",
+                "decision_trace_extensions",
+            }.issubset(tables):
+                raise RuntimeError(
+                    "decision review journal must share an initialized decision trace database"
+                )
             connection.execute(
                 """CREATE TABLE IF NOT EXISTS decision_review_meta (
                     key TEXT PRIMARY KEY, value TEXT NOT NULL
