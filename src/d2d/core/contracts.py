@@ -23,6 +23,7 @@ class ClaimKind(StrEnum):
     FACT = "fact"
     INFERENCE = "inference"
     RECOMMENDATION = "recommendation"
+    ASSUMPTION = "assumption"
 
 
 class Evidence(BaseModel):
@@ -104,6 +105,7 @@ class Decision(BaseModel):
     alternatives: tuple[Alternative, ...] = ()
     reversal_conditions: tuple[str, ...] = ()
     caveats: tuple[str, ...] = ()
+    constraints: tuple[str, ...] = Field(default=(), max_length=8)
 
     @model_validator(mode="after")
     def validate_unique_evidence_ids(self) -> "Decision":
@@ -114,6 +116,8 @@ class Decision(BaseModel):
         ]
         if len(actions) != len(set(actions)):
             raise ValueError("decision alternatives must not duplicate the selected action")
+        if any(not item.strip() or len(item) > 500 for item in self.constraints):
+            raise ValueError("decision constraints must be non-empty and bounded")
         return self
 
 
@@ -147,13 +151,18 @@ class DecisionClaim(BaseModel):
 
     claim_id: str = Field(min_length=1)
     statement: str = Field(min_length=1)
-    evidence_ids: tuple[str, ...] = Field(min_length=1)
+    evidence_ids: tuple[str, ...] = Field(default=(), max_length=8)
     kind: ClaimKind = ClaimKind.INFERENCE
 
     @model_validator(mode="after")
     def validate_unique_evidence_ids(self) -> "DecisionClaim":
         if len(self.evidence_ids) != len(set(self.evidence_ids)):
             raise ValueError("claim evidence IDs must be unique")
+        if self.kind is ClaimKind.ASSUMPTION:
+            if self.evidence_ids:
+                raise ValueError("assumption claims must not present assumptions as evidence-backed facts")
+        elif not self.evidence_ids:
+            raise ValueError("every non-assumption claim must cite at least one evidence ID")
         return self
 
 
