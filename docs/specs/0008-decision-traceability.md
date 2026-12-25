@@ -40,7 +40,7 @@ Decision claims distinguish evidence-backed statements from explicit assumptions
 Human review is an append-only event stream separate from the immutable DecisionTrace:
 
 - Review events bind the trace ID, tenant ID, host-authenticated reviewer ID, status, timestamp, optional bounded comment, and re-evaluation conditions.
-- The review store is initialized for one tenant ID, persists that scope in its metadata, rejects cross-tenant appends/reopens, and maintains a SHA-256 hash chain with append-only database guards and full-chain verification.
+- The review journal is initialized for one tenant ID, persists that scope in its metadata, rejects cross-tenant appends/reopens, and is stored in the same SQLite database file as the DecisionTrace journal so existing trace backup/restore captures review history. It maintains a SHA-256 hash chain with append-only database guards and full-chain verification.
 - The host review entry point accepts an authenticated session, rejects inactive/expired sessions and non-administrator roles, and derives reviewer and tenant identity from that session. Callers cannot supply or override reviewer identity.
 - Supported outcomes are `approved`, `rejected`, `needs_changes`, and `withdrawn`. A review event never edits or re-signs the original trace.
 - Review status is advisory workflow metadata. It does not execute source-system writes, approve purchases, or authorize autonomous actions.
