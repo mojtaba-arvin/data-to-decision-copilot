@@ -1,9 +1,8 @@
 import sqlite3
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any
 from decimal import Decimal
-from typing import Literal
+from pathlib import Path
+from typing import Any, Literal
 
 import pytest
 
