@@ -50,6 +50,12 @@ class SeasonalBaselineBucket(BaseModel):
     median_absolute_deviation: Decimal = Field(ge=0)
     sample_count: int = Field(ge=0)
 
+    @model_validator(mode="after")
+    def validate_finite_values(self) -> SeasonalBaselineBucket:
+        if not self.center.is_finite() or not self.median_absolute_deviation.is_finite():
+            raise ValueError("seasonal baseline numeric values must be finite")
+        return self
+
 
 class MetricBaseline(BaseModel):
     """Versioned baseline bound to one exact governed metric and source contract."""
@@ -622,6 +628,8 @@ class SQLiteMetricAlertStore:
     ) -> MetricAlert:
         if evaluation.decision != "anomaly" or evaluation.alert_id is None:
             raise ValueError("only anomaly evaluations can open or update alerts")
+        if evaluation.direction not in ("above", "below") or evaluation.severity is None or evaluation.confidence is None:
+            raise ValueError("anomaly evaluation is missing direction, severity, or confidence")
         occurred_at = observation.observed_at
         with journal_write_lock(self.path):
             with closing(self._connect()) as connection:
@@ -684,8 +692,8 @@ class SQLiteMetricAlertStore:
                             occurrence_count=1,
                             last_observation_result_sha256=observation.metric_result.result_sha256,
                         )
-                        event_type: Literal["opened", "reopened"] = "opened"
-                        from_status = None
+                        event_type: Literal["opened", "repeated", "reopened", "suppression_expired"] = "opened"
+                        from_status: str | None = None
                     else:
                         current = MetricAlert.model_validate_json(current_row["payload"])
                         event_type = "reopened" if current.status == "recovered" else "repeated"
@@ -713,7 +721,7 @@ class SQLiteMetricAlertStore:
                                 "dataset_fingerprint": evaluation.dataset_fingerprint,
                                 "evidence_id": evaluation.evidence_id,
                                 "evidence_result_sha256": evaluation.evidence_result_sha256,
-                                "direction": evaluation.direction or current.direction,
+                                "direction": evaluation.direction if evaluation.direction in ("above", "below") else current.direction,
                                 "severity": (
                                     "critical"
                                     if current.severity == "critical" or evaluation.severity == "critical"
@@ -947,6 +955,12 @@ class SQLiteMetricAlertStore:
 
     def verify(self) -> AlertStoreVerificationReport:
         with closing(self._connect()) as connection:
+            alert_rows = connection.execute("SELECT payload FROM metric_alerts").fetchall()
+            try:
+                for alert_row in alert_rows:
+                    MetricAlert.model_validate_json(alert_row["payload"])
+            except ValueError as exc:
+                return AlertStoreVerificationReport(False, 0, f"invalid current alert state: {exc}")
             rows = connection.execute(
                 "SELECT sequence,event_id,alert_id,payload,record_sha256,previous_sha256,entry_sha256 "
                 "FROM metric_alert_history ORDER BY sequence"
