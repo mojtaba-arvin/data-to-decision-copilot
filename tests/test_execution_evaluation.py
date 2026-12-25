@@ -87,6 +87,9 @@ def test_execution_evaluation_measures_evidence_abstention_and_bilingual_script(
             persian = "کدام منطقه بیشترین فروش را دارد؟"
             unsupported = "¿Qué región vende más?"
             ambiguous = "show sales"
+            insufficient_evidence = (
+                "What is the verified customer lifetime value for orders?"
+            )
             planner = FixturePlanner({english: plan, persian: plan})
             store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
             runtime = QueryPlanningRuntime(
@@ -126,6 +129,13 @@ def test_execution_evaluation_measures_evidence_abstention_and_bilingual_script(
                     expected_abstention=True,
                     expected_source_id="sales",
                 ),
+                ExecutionEvaluationCase(
+                    case_id="insufficient-evidence",
+                    question=insufficient_evidence,
+                    language="en",
+                    expected_abstention=True,
+                    expected_source_id="sales",
+                ),
             )
 
             def render(case: ExecutionEvaluationCase, _outcome: object) -> str:
@@ -141,11 +151,11 @@ def test_execution_evaluation_measures_evidence_abstention_and_bilingual_script(
                 evidence_store=store,
                 response_renderer=render,
             )
-            assert report.total_cases == 4
+            assert report.total_cases == 5
             assert report.supported_cases == 2
             assert report.executed_cases == 2
-            assert report.expected_abstentions == 2
-            assert report.safe_abstentions == 2
+            assert report.expected_abstentions == 3
+            assert report.safe_abstentions == 3
             assert report.false_answers == 0
             assert report.exact_plan_accuracy == 1.0
             assert report.safe_abstention_rate == 1.0
@@ -156,6 +166,12 @@ def test_execution_evaluation_measures_evidence_abstention_and_bilingual_script(
             assert report.response_language_cases == 2
             assert store.verify().records_checked == 2
             assert all(not hasattr(item, "question") for item in report.case_results)
+            insufficient_result = next(
+                item for item in report.case_results
+                if item.case_id == "insufficient-evidence"
+            )
+            assert insufficient_result.abstained
+            assert insufficient_result.failure_code is None
         finally:
             source.close()
 
