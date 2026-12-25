@@ -13,7 +13,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-
 GENESIS = "0" * 64
 SCHEMA_VERSION = 1
 
@@ -35,7 +34,7 @@ class DecisionReviewEvent(BaseModel):
     event_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
-    def validate_event(self) -> "DecisionReviewEvent":
+    def validate_event(self) -> DecisionReviewEvent:
         if self.created_at.tzinfo is None:
             raise ValueError("review event timestamp must be timezone-aware")
         if self.comment is not None and not self.comment.strip():
