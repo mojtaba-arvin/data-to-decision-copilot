@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -84,13 +85,15 @@ def test_execution_evaluation_measures_evidence_abstention_and_bilingual_script(
         try:
             snapshot = source.snapshot()
             fixture_path = Path(__file__).parent / "fixtures" / "execution_evaluation_cases.json"
-            fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+            fixture: dict[str, Any] = json.loads(
+                fixture_path.read_text(encoding="utf-8")
+            )
             assert fixture["schema_version"] == 1
             assert fixture["dataset_id"] == "d2d-execution-evaluation-v1"
-            cases = []
+            cases: list[ExecutionEvaluationCase] = []
             for raw_case in fixture["cases"]:
-                case_data = dict(raw_case)
-                expected_plan = case_data.get("expected_plan")
+                case_data: dict[str, Any] = dict(raw_case)
+                expected_plan: dict[str, Any] | None = case_data.get("expected_plan")
                 if expected_plan is not None:
                     plan_data = dict(expected_plan)
                     assert plan_data["schema_fingerprint"] == "$schema_fingerprint"
