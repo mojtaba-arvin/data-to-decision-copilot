@@ -105,6 +105,8 @@ def _analyze(
         baseline_segments=baseline_segments,
         comparison_segments=comparison_segments,
         segment_dimensions=("region",),
+        additivity_assumption="sum",
+        partition_assumption="disjoint_exhaustive",
         baseline_window="2026-Q1",
         comparison_window="2026-Q2",
         population_policy=population_policy,  # type: ignore[arg-type]
