@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 import sqlite3
 
 import pytest
@@ -86,7 +87,7 @@ def _metric_result(
 def _baseline(
     *,
     version: str = "1.0.0",
-    method: str = "robust_mad",
+    method: Literal["robust_mad", "seasonal_robust_mad"] = "robust_mad",
     sample_count: int = 36,
     evidence_id: str = "baseline-evidence",
 ) -> MetricBaseline:
@@ -143,7 +144,7 @@ def _observation(
     result_sha: str = "f" * 64,
     dataset: str = "b" * 64,
     observed_at: datetime | None = None,
-    data_quality_status: str = "passed",
+    data_quality_status: Literal["passed", "warning", "failed", "unknown"] = "passed",
     seasonal_bucket: str | None = None,
     schema_fingerprint: str = "a" * 64,
 ) -> MetricObservation:
@@ -160,7 +161,7 @@ def _observation(
         expected_at=datetime(2026, 6, 1, 10, 0, tzinfo=UTC),
         deadline_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
         seasonal_bucket=seasonal_bucket,
-        data_quality_status=data_quality_status,  # type: ignore[arg-type]
+        data_quality_status=data_quality_status,
     )
 
 
@@ -255,7 +256,9 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     repeated = manager.evaluate(
         baseline, _observation("132", result_sha="2" * 64, dataset="2" * 64)
     )
+    assert repeated.alert_id is not None
     alert = store.get_alert(repeated.alert_id)
+    assert alert is not None
     assert alert.status == "open"
     assert alert.occurrence_count == 2
 
@@ -264,7 +267,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
         actor_id="host-operator-7",
         occurred_at=datetime(2026, 6, 1, 10, 40, tzinfo=UTC),
     )
-    assert store.get_alert(first.alert_id).status == "acknowledged"
+    acknowledged = store.get_alert(first.alert_id)
+    assert acknowledged is not None and acknowledged.status == "acknowledged"
 
     store.suppress(
         first.alert_id,
@@ -273,7 +277,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
         occurred_at=datetime(2026, 6, 1, 10, 45, tzinfo=UTC),
         reason="approved maintenance window",
     )
-    assert store.get_alert(first.alert_id).status == "suppressed"
+    suppressed = store.get_alert(first.alert_id)
+    assert suppressed is not None and suppressed.status == "suppressed"
 
     manager.evaluate(
         baseline,
@@ -284,7 +289,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
             observed_at=datetime(2026, 6, 1, 11, 1, tzinfo=UTC),
         ),
     )
-    assert store.get_alert(first.alert_id).status == "open"
+    reopened = store.get_alert(first.alert_id)
+    assert reopened is not None and reopened.status == "open"
     assert "suppression_expired" in [
         event.event_type for event in store.history(first.alert_id)
     ]
@@ -298,7 +304,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
             observed_at=datetime(2026, 6, 1, 11, 10, tzinfo=UTC),
         ),
     )
-    assert store.get_alert(first.alert_id).status == "recovered"
+    recovered = store.get_alert(first.alert_id)
+    assert recovered is not None and recovered.status == "recovered"
     assert store.history(first.alert_id)[-1].event_type == "recovered"
     assert store.verify().valid
 
@@ -315,9 +322,11 @@ def test_baseline_version_change_supersedes_old_alert(tmp_path):
         _observation("130", result_sha="2" * 64, dataset="2" * 64),
     )
     assert first.alert_id != second.alert_id
-    assert store.get_alert(first.alert_id).status == "recovered"
+    superseded = store.get_alert(first.alert_id)
+    assert superseded is not None and superseded.status == "recovered"
     assert store.history(first.alert_id)[-1].event_type == "baseline_superseded"
-    assert store.get_alert(second.alert_id).status == "open"
+    current = store.get_alert(second.alert_id)
+    assert current is not None and current.status == "open"
 
 
 def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
@@ -341,4 +350,5 @@ def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
         )
     report = store.verify()
     assert not report.valid
+    assert report.error is not None
     assert "digest mismatch" in report.error
