@@ -251,8 +251,9 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     assert [event.event_type for event in store.history(alert_id)] == ["opened"]
 
     manager.evaluate(baseline, first_observation)
-    assert store.get_alert(alert_id).occurrence_count == 1
-    assert len(store.history(first.alert_id)) == 1
+    deduplicated = store.get_alert(alert_id)
+    assert deduplicated is not None and deduplicated.occurrence_count == 1
+    assert len(store.history(alert_id)) == 1
 
     repeated = manager.evaluate(
         baseline, _observation("132", result_sha="2" * 64, dataset="2" * 64)
@@ -268,7 +269,7 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
         actor_id="host-operator-7",
         occurred_at=datetime(2026, 6, 1, 10, 40, tzinfo=UTC),
     )
-    acknowledged = store.get_alert(first.alert_id)
+    acknowledged = store.get_alert(alert_id)
     assert acknowledged is not None and acknowledged.status == "acknowledged"
 
     store.suppress(
