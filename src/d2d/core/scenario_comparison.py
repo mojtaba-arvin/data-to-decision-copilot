@@ -14,7 +14,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from d2d.core.contracts import DecisionAssumption
-from d2d.core.metric_evaluation import (\n    MetricDimensionValue,\n    MetricResult,\n    metric_result_digest,\n    metric_result_fingerprint,\n)
+from d2d.core.metric_evaluation import (
+    MetricDimensionValue,
+    MetricResult,
+    metric_result_digest,
+    metric_result_fingerprint,
+)
 
 MAX_SCENARIOS = 12
 MAX_INPUTS_PER_SCENARIO = 64
