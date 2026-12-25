@@ -280,3 +280,19 @@ def test_trace_creation_fails_when_journal_is_invalid(tmp_path: Path):
             policy_version="policy-1",
             evidence_store=store,
         )
+
+
+def test_verifier_detects_changed_planner_and_policy_versions(tmp_path: Path):
+    store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    _, trace = build_trace(store)
+
+    planner_report = verify_decision_trace(
+        trace, evidence_store=store, expected_planner_version="planner-2.0.0"
+    )
+    policy_report = verify_decision_trace(
+        trace, evidence_store=store, expected_policy_version="inventory-policy-4"
+    )
+    assert not planner_report.valid
+    assert planner_report.error == "planner version mismatch"
+    assert not policy_report.valid
+    assert policy_report.error == "policy version mismatch"
