@@ -126,9 +126,12 @@ class MetricBaseline(BaseModel):
             raise ValueError("baseline numeric values must be finite")
         if self.warning_score >= self.critical_score:
             raise ValueError("critical score must be greater than warning score")
-        if self.lower_bound is not None and self.upper_bound is not None:
-            if self.lower_bound > self.upper_bound:
-                raise ValueError("lower bound cannot exceed upper bound")
+        if (
+            self.lower_bound is not None
+            and self.upper_bound is not None
+            and self.lower_bound > self.upper_bound
+        ):
+            raise ValueError("lower bound cannot exceed upper bound")
         if self.method == "robust_mad":
             if self.center is None or self.median_absolute_deviation is None:
                 raise ValueError("robust MAD baseline requires center and MAD")
@@ -643,8 +646,7 @@ class SQLiteMetricAlertStore:
         if evaluation.direction not in ("above", "below") or evaluation.severity is None or evaluation.confidence is None:
             raise ValueError("anomaly evaluation is missing direction, severity, or confidence")
         occurred_at = observation.observed_at
-        with journal_write_lock(self.path):
-            with closing(self._connect()) as connection:
+        with journal_write_lock(self.path), closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 try:
                     active_rows = connection.execute(
