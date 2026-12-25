@@ -30,6 +30,8 @@ def record_decision_review(
         raise PermissionError("an active authenticated session is required")
     if "admin" not in session.user.roles:
         raise PermissionError("the authenticated host role cannot review decisions")
+    if review_store.path != trace_store.path:
+        raise ValueError("review history must share the trace database to inherit its backup boundary")
     if trace_store.get(trace_id) is None:
         raise ValueError("decision trace does not exist in the authenticated tenant scope")
     return review_store.append(
