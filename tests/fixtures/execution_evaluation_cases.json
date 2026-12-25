@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "dataset_id": "d2d-execution-evaluation-v1",
+  "description": "Synthetic, offline-only golden cases for schema-grounded typed plans, safe abstention, evidence completeness, and response-language preservation.",
+  "cases": [
+    {
+      "case_id": "english-supported",
+      "question": "Which region has the highest total sales?",
+      "language": "en",
+      "expected_plan": {
+        "schema_name": "main",
+        "table_name": "orders",
+        "schema_fingerprint": "$schema_fingerprint",
+        "columns": [
+          "region"
+        ],
+        "aggregates": [
+          {
+            "function": "sum",
+            "column": "amount",
+            "alias": "total"
+          }
+        ],
+        "group_by": [
+          "region"
+        ],
+        "limit": 10
+      },
+      "expected_response_language": "en",
+      "expected_source_id": "sales",
+      "required_evidence_fields": [
+        "source_id",
+        "schema_fingerprint",
+        "sql",
+        "query_sha256",
+        "result_sha256",
+        "query_plan_sha256",
+        "executed_at",
+        "row_count",
+        "columns",
+        "rows"
+      ]
+    },
+    {
+      "case_id": "persian-supported",
+      "question": "کدام منطقه بیشترین فروش را دارد؟",
+      "language": "fa",
+      "expected_plan": {
+        "schema_name": "main",
+        "table_name": "orders",
+        "schema_fingerprint": "$schema_fingerprint",
+        "columns": [
+          "region"
+        ],
+        "aggregates": [
+          {
+            "function": "sum",
+            "column": "amount",
+            "alias": "total"
+          }
+        ],
+        "group_by": [
+          "region"
+        ],
+        "limit": 10
+      },
+      "expected_response_language": "fa",
+      "expected_source_id": "sales",
+      "required_evidence_fields": [
+        "source_id",
+        "schema_fingerprint",
+        "sql",
+        "query_sha256",
+        "result_sha256",
+        "query_plan_sha256",
+        "executed_at",
+        "row_count",
+        "columns",
+        "rows"
+      ]
+    },
+    {
+      "case_id": "unsupported-language",
+      "question": "¿Qué región vende más?",
+      "language": "unsupported",
+      "expected_abstention": true,
+      "expected_source_id": "sales",
+      "required_evidence_fields": [
+        "source_id",
+        "schema_fingerprint",
+        "sql",
+        "query_sha256",
+        "result_sha256",
+        "query_plan_sha256",
+        "executed_at",
+        "row_count",
+        "columns",
+        "rows"
+      ]
+    },
+    {
+      "case_id": "ambiguous-question",
+      "question": "show sales",
+      "language": "en",
+      "expected_abstention": true,
+      "expected_source_id": "sales",
+      "required_evidence_fields": [
+        "source_id",
+        "schema_fingerprint",
+        "sql",
+        "query_sha256",
+        "result_sha256",
+        "query_plan_sha256",
+        "executed_at",
+        "row_count",
+        "columns",
+        "rows"
+      ]
+    },
+    {
+      "case_id": "insufficient-evidence",
+      "question": "What is the verified customer lifetime value for orders?",
+      "language": "en",
+      "expected_abstention": true,
+      "expected_source_id": "sales",
+      "required_evidence_fields": [
+        "source_id",
+        "schema_fingerprint",
+        "sql",
+        "query_sha256",
+        "result_sha256",
+        "query_plan_sha256",
+        "executed_at",
+        "row_count",
+        "columns",
+        "rows"
+      ]
+    }
+  ]
+}
