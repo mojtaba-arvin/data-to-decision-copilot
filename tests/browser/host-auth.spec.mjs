@@ -91,7 +91,13 @@ try {
   assert.equal(csrfRejected, 403, "state-changing routes must require CSRF tokens");
 
   await page.locator("#question").fill("count rows in sales");
+  const uiQueryResponsePromise = page.waitForResponse(
+    (response) => response.url().endsWith("/api/query") && response.request().method() === "POST",
+  );
   await page.locator("#query-form button[type=submit]").click();
+  const uiQueryResponse = await uiQueryResponsePromise;
+  const uiQueryBody = await uiQueryResponse.text();
+  assert.equal(uiQueryResponse.status(), 200, `query UI request failed: ${uiQueryBody}`);
   await page.waitForFunction(() => document.querySelector("#query-result")?.textContent?.includes('"rows"'));
   assert.match(await page.locator("#query-result").innerText(), /4/);
 
