@@ -58,6 +58,8 @@ class ContributionAnalysisResult(BaseModel):
     baseline_window: str
     comparison_window: str
     segment_dimensions: tuple[str, ...]
+    additivity_assumption: Literal["sum"]
+    partition_assumption: Literal["disjoint_exhaustive"]
     unit: str | None
     currency: str | None
     baseline_total: Decimal
@@ -160,6 +162,8 @@ def analyze_metric_contributions(
     baseline_segments: MetricResult,
     comparison_segments: MetricResult,
     segment_dimensions: tuple[str, ...],
+    additivity_assumption: Literal["sum"],
+    partition_assumption: Literal["disjoint_exhaustive"],
     baseline_window: str,
     comparison_window: str,
     population_policy: Literal["require_match", "zero_fill"] = "require_match",
@@ -174,6 +178,8 @@ def analyze_metric_contributions(
     independently verified fact. Missing segment keys are rejected by default;
     zero_fill treats them as entry/exit at zero and marks the result partial.
     """
+    if additivity_assumption != "sum" or partition_assumption != "disjoint_exhaustive":
+        raise ContributionAnalysisError("only an explicitly declared SUM metric over disjoint exhaustive segments is supported")
     if not baseline_window.strip() or not comparison_window.strip():
         raise ContributionAnalysisError("both comparison windows must be explicitly named")
     if baseline_window == comparison_window:
@@ -231,8 +237,8 @@ def analyze_metric_contributions(
     explained_change = sum((item.contribution for item in drivers), Decimal(0))
     residual = None if abstained else total_change - explained_change
     assumptions = (
-        "The selected metric is additive (SUM-like) across the declared segment dimensions.",
-        "The segment keys are mutually exclusive and collectively exhaustive for each comparison window.",
+        "Caller declared a SUM aggregation across the selected segment dimensions.",
+        "Caller declared the selected segment dimensions to be mutually exclusive and collectively exhaustive for each comparison window.",
         "Segment membership and zero-fill semantics are defined consistently across both windows.",
     )
     limitations = (
@@ -278,6 +284,8 @@ def analyze_metric_contributions(
         "baseline_window": baseline_window,
         "comparison_window": comparison_window,
         "segment_dimensions": segment_dimensions,
+        "additivity_assumption": additivity_assumption,
+        "partition_assumption": partition_assumption,
         "unit": baseline_total.unit,
         "currency": baseline_total.currency,
         "baseline_total": baseline_value,
@@ -316,6 +324,8 @@ def analyze_metric_contributions(
         baseline_window=baseline_window,
         comparison_window=comparison_window,
         segment_dimensions=segment_dimensions,
+        additivity_assumption=additivity_assumption,
+        partition_assumption=partition_assumption,
         unit=baseline_total.unit,
         currency=baseline_total.currency,
         baseline_total=baseline_value,
