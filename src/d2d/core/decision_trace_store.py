@@ -364,7 +364,7 @@ class SQLiteDecisionTraceStore:
         """Append a self-consistent trace atomically and return its sequence."""
         if _trace_digest(trace) != trace.trace_sha256:
             raise ValueError("decision trace digest mismatch")
-        payload = _canonical(trace.model_dump(mode="json")).decode("utf-8")
+        payload = _canonical(_trace_payload(trace)).decode("utf-8")
         record_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         with closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -418,6 +418,15 @@ class SQLiteDecisionTraceStore:
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (sequence, trace.trace_id, payload, record_hash, previous, entry_hash),
+            )
+            extension = _make_extension(trace)
+            extension_payload = _canonical(extension.model_dump(mode="json")).decode("utf-8")
+            connection.execute(
+                """
+                INSERT INTO decision_trace_extensions (trace_id, payload, extension_sha256)
+                VALUES (?, ?, ?)
+                """,
+                (trace.trace_id, extension_payload, _extension_digest(extension)),
             )
             connection.commit()
         return sequence
