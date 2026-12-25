@@ -375,6 +375,8 @@ class SQLiteDecisionTraceStore:
         *,
         evidence_store: EvidenceReader | None = None,
         expected_schema_fingerprints: dict[str, str] | None = None,
+        expected_planner_version: str | None = None,
+        expected_policy_version: str | None = None,
     ) -> TraceStoreVerificationReport:
         """Verify the active decision-trace journal from its predecessor checkpoint."""
         with closing(self._connect()) as connection:
@@ -402,6 +404,8 @@ class SQLiteDecisionTraceStore:
             previous_sha256=checkpoint_hash,
             evidence_store=evidence_store,
             expected_schema_fingerprints=expected_schema_fingerprints,
+            expected_planner_version=expected_planner_version,
+            expected_policy_version=expected_policy_version,
         )
 
     def verify_segment(
@@ -411,6 +415,8 @@ class SQLiteDecisionTraceStore:
         previous_sha256: str,
         evidence_store: EvidenceReader | None = None,
         expected_schema_fingerprints: dict[str, str] | None = None,
+        expected_planner_version: str | None = None,
+        expected_policy_version: str | None = None,
     ) -> TraceStoreVerificationReport:
         """Verify a trace segment against an explicit predecessor checkpoint.
 
@@ -483,11 +489,23 @@ class SQLiteDecisionTraceStore:
                 return TraceStoreVerificationReport(
                     False, expected - start_sequence, evidence_checked, "entry digest mismatch"
                 )
+            if expected_planner_version is not None and trace.planner_version != expected_planner_version:
+                return TraceStoreVerificationReport(
+                    False, expected - start_sequence + 1, evidence_checked,
+                    f"trace {trace.trace_id}: planner version mismatch",
+                )
+            if expected_policy_version is not None and trace.policy_version != expected_policy_version:
+                return TraceStoreVerificationReport(
+                    False, expected - start_sequence + 1, evidence_checked,
+                    f"trace {trace.trace_id}: policy version mismatch",
+                )
             if evidence_store is not None:
                 report = verify_decision_trace(
                     trace,
                     evidence_store=evidence_store,
                     expected_schema_fingerprints=expected_schema_fingerprints,
+                    expected_planner_version=expected_planner_version,
+                    expected_policy_version=expected_policy_version,
                 )
                 if not report.valid:
                     return TraceStoreVerificationReport(
@@ -505,6 +523,8 @@ class SQLiteDecisionTraceStore:
         *,
         evidence_store: EvidenceReader,
         expected_schema_fingerprints: dict[str, str] | None = None,
+        expected_planner_version: str | None = None,
+        expected_policy_version: str | None = None,
     ) -> DecisionTrace:
         """Retrieve and verify a historical trace without re-running its SQL or planner."""
         trace = self.get(trace_id)
@@ -513,6 +533,8 @@ class SQLiteDecisionTraceStore:
         report = self.verify(
             evidence_store=evidence_store,
             expected_schema_fingerprints=expected_schema_fingerprints,
+            expected_planner_version=expected_planner_version,
+            expected_policy_version=expected_policy_version,
         )
         if not report.valid:
             raise ValueError(f"decision trace replay verification failed: {report.error}")
