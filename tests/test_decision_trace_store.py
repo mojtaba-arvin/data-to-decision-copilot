@@ -10,7 +10,14 @@ import pytest
 
 import d2d.core.journal_restore as journal_restore
 from d2d.cli import main
-from d2d.core.contracts import Confidence, Decision, DecisionClaim, DecisionTrace, Evidence
+from d2d.core.contracts import (
+    Confidence,
+    Decision,
+    DecisionAssumption,
+    DecisionClaim,
+    DecisionTrace,
+    Evidence,
+)
 from d2d.core.decision_trace import (
     create_decision_trace,
     metric_result_claim_id,
@@ -1109,3 +1116,104 @@ def test_trace_replay_rejects_changed_planner_and_policy_versions(tmp_path: Path
             evidence_store=evidence_store,
             expected_policy_version="inventory-policy-4",
         )
+
+
+def test_trace_extensions_round_trip_without_changing_legacy_payload(tmp_path: Path):
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    base = make_trace(evidence_store)
+    decision = base.decision.model_copy(
+        update={"constraints": ("Never write to the source system.",)}
+    )
+    assumption = DecisionAssumption(
+        assumption_id="supplier-lead-time",
+        statement="Supplier lead time remains within the planning window.",
+        confidence=Confidence.MEDIUM,
+    )
+    trace = create_decision_trace(
+        question=base.question,
+        decision=decision,
+        claims=base.claims,
+        assumptions=(assumption,),
+        planner_version=base.planner_version,
+        policy_version=base.policy_version,
+        evidence_store=evidence_store,
+    )
+    path = tmp_path / "traces.sqlite"
+    store = SQLiteDecisionTraceStore(path)
+    store.append(trace)
+
+    with closing(sqlite3.connect(path)) as connection:
+        payload = json.loads(
+            connection.execute(
+                "SELECT payload FROM decision_trace_journal WHERE trace_id = ?",
+                (trace.trace_id,),
+            ).fetchone()[0]
+        )
+        assert "assumptions" not in payload
+        assert "constraints" not in payload["decision"]
+        assert connection.execute(
+            "SELECT COUNT(*) FROM decision_trace_extensions WHERE trace_id = ?",
+            (trace.trace_id,),
+        ).fetchone()[0] == 1
+
+    loaded = store.get(trace.trace_id)
+    assert loaded is not None
+    assert loaded.assumptions == (assumption,)
+    assert loaded.decision.constraints == ("Never write to the source system.",)
+    assert store.verify(evidence_store=evidence_store).valid
+
+
+def test_trace_extension_tampering_is_detected(tmp_path: Path):
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    base = make_trace(evidence_store)
+    assumption = DecisionAssumption(
+        assumption_id="supplier-lead-time",
+        statement="Supplier lead time remains within the planning window.",
+    )
+    trace = create_decision_trace(
+        question=base.question,
+        decision=base.decision,
+        claims=base.claims,
+        assumptions=(assumption,),
+        planner_version=base.planner_version,
+        policy_version=base.policy_version,
+        evidence_store=evidence_store,
+    )
+    path = tmp_path / "traces.sqlite"
+    store = SQLiteDecisionTraceStore(path)
+    store.append(trace)
+
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TRIGGER decision_trace_extensions_no_update")
+        connection.execute(
+            "UPDATE decision_trace_extensions SET payload = replace(payload, 'planning window', 'new window')"
+        )
+        connection.commit()
+
+    report = store.verify(evidence_store=evidence_store)
+    assert not report.valid
+    assert "extension digest mismatch" in (report.error or "")
+
+
+def test_trace_extension_schema_migration_backfills_legacy_records(tmp_path: Path):
+    evidence_store = SQLiteEvidenceStore(tmp_path / "evidence.sqlite")
+    trace = make_trace(evidence_store)
+    path = tmp_path / "legacy-traces.sqlite"
+    store = SQLiteDecisionTraceStore(path)
+    store.append(trace)
+
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("DROP TRIGGER decision_trace_extensions_no_update")
+        connection.execute("DROP TRIGGER decision_trace_extensions_no_delete")
+        connection.execute("DROP TABLE decision_trace_extensions")
+        connection.execute(
+            "DELETE FROM trace_store_meta WHERE key = 'extensions_schema_version'"
+        )
+        connection.commit()
+
+    migrated = SQLiteDecisionTraceStore(path)
+    loaded = migrated.get(trace.trace_id)
+    assert loaded is not None
+    assert loaded.assumptions == ()
+    assert loaded.decision.constraints == ()
+    assert migrated.verify(evidence_store=evidence_store).valid
