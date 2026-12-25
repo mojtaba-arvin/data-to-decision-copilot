@@ -371,6 +371,7 @@ class ScenarioSensitivityMetricValue(BaseModel):
 
     metric_id: str
     metric_version: str
+    metric_definition_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dimensions: tuple[MetricDimensionValue, ...]
     value: Decimal | None
     unit: str | None
@@ -540,6 +541,19 @@ def _delta_key(delta: ScenarioMetricDelta) -> str:
     )
 
 
+def _sensitivity_metric_key(metric: ScenarioSensitivityMetricValue) -> str:
+    return _canonical_json(
+        {
+            "metric_id": metric.metric_id,
+            "metric_version": metric.metric_version,
+            "metric_definition_sha256": metric.metric_definition_sha256,
+            "dimensions": [
+                item.model_dump(mode="json") for item in metric.dimensions
+            ],
+        }
+    )
+
+
 class ScenarioComparison(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -590,7 +604,7 @@ class ScenarioComparison(BaseModel):
         scenario_by_id = {item.scenario_id: item for item in self.request.scenarios}
         for summary in self.sensitivity_summaries:
             point_ids = {item.scenario_id for item in summary.points}
-            if point_ids != set(scenario_by_id):
+            if len(point_ids) != len(summary.points) or point_ids != set(scenario_by_id):
                 raise ValueError("sensitivity summaries must include every scenario")
             for point in summary.points:
                 scenario = scenario_by_id[point.scenario_id]
@@ -600,24 +614,7 @@ class ScenarioComparison(BaseModel):
                 if point.parameter != expected_parameter:
                     raise ValueError("sensitivity point parameter must match its scenario input")
                 expected_metric_keys = {_metric_key(item) for item in scenario.metrics}
-                actual_metric_keys = {
-                    _canonical_json(
-                        {
-                            "metric_id": item.metric_id,
-                            "metric_version": item.metric_version,
-                            "metric_definition_sha256": next(
-                                observation.metric_result.metric_definition_sha256
-                                for observation in scenario.metrics
-                                if observation.metric_result.metric_id == item.metric_id
-                                and observation.metric_result.metric_version == item.metric_version
-                                and [dimension.model_dump(mode="json") for dimension in observation.metric_result.rows[observation.row_index].dimensions]
-                                == [dimension.model_dump(mode="json") for dimension in item.dimensions]
-                            ),
-                            "dimensions": [dimension.model_dump(mode="json") for dimension in item.dimensions],
-                        }
-                    )
-                    for item in point.metrics
-                }
+                actual_metric_keys = {_sensitivity_metric_key(item) for item in point.metrics}
                 if actual_metric_keys != expected_metric_keys:
                     raise ValueError("sensitivity metric values must match scenario metric outputs")
         if _comparison_digest(self) != self.comparison_sha256:
@@ -754,6 +751,7 @@ def compare_scenarios(request: ScenarioComparisonRequest) -> ScenarioComparison:
                 ScenarioSensitivityMetricValue(
                     metric_id=observation.metric_result.metric_id,
                     metric_version=observation.metric_result.metric_version,
+                    metric_definition_sha256=observation.metric_result.metric_definition_sha256,
                     dimensions=observation.metric_result.rows[
                         observation.row_index
                     ].dimensions,
