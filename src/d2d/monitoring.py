@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from d2d.core.journal_backup import JournalBackupReport, create_verified_backup
 from d2d.core.journal_lock import journal_write_lock
 from d2d.core.metric_evaluation import MetricResult
+from d2d.core.semantic_model import MetricCalendar
 
 SCHEMA_VERSION = 1
 GENESIS = "0" * 64
@@ -68,7 +69,7 @@ class MetricBaseline(BaseModel):
     unit: str | None = None
     currency: str | None = None
     timezone: str | None = None
-    calendar: str = Field(min_length=1, max_length=32)
+    calendar: MetricCalendar
     method: Literal["robust_mad", "seasonal_robust_mad"]
     sample_count: int = Field(ge=0)
     minimum_sample_count: int = Field(default=12, ge=3, le=100_000)
@@ -311,7 +312,7 @@ def evaluate_metric_anomaly(
         or result.unit != baseline.unit
         or result.currency != baseline.currency
         or result.timezone != baseline.timezone
-        or result.calendar.value != baseline.calendar
+        or result.calendar != baseline.calendar
     ):
         return no_decision("baseline_incompatible")
     if not result.lineage_complete or result.verification_state != "complete":
@@ -353,7 +354,9 @@ def evaluate_metric_anomaly(
     observed_value = row.value
     delta = observed_value - center
     direction: Literal["above", "below", "within"] = (
-        "above" if delta > 0 else "below" if delta < 0 else "within"
+        "below" if baseline.lower_bound is not None and observed_value < baseline.lower_bound
+        else "above" if baseline.upper_bound is not None and observed_value > baseline.upper_bound
+        else "above" if delta > 0 else "below" if delta < 0 else "within"
     )
     robust_score = (
         abs(delta) / (Decimal("1.4826") * mad) if mad > 0 else None
@@ -413,8 +416,9 @@ class SQLiteMetricAlertStore:
 
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        if self.path == ":memory:":
+            raise ValueError("metric alert history requires a durable SQLite file")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection:
             tables = {
                 str(row[0])
@@ -669,13 +673,6 @@ class SQLiteMetricAlertStore:
                         from_status = None
                     else:
                         current = MetricAlert.model_validate_json(current_row["payload"])
-                        if (
-                            current.last_observation_result_sha256
-                            == observation.metric_result.result_sha256
-                            and current.status != "recovered"
-                        ):
-                            connection.commit()
-                            return current
                         event_type = "reopened" if current.status == "recovered" else "repeated"
                         from_status = current.status
                         next_status: Literal["open", "acknowledged", "suppressed", "recovered"] = current.status
@@ -685,17 +682,15 @@ class SQLiteMetricAlertStore:
                         ):
                             next_status = "open"
                             event_type = "suppression_expired"
+                            from_status = "suppressed"
                             suppressed_until = None
-                            self._append_event(
-                                connection,
-                                alert_id=current.alert_id,
-                                event_type="suppression_expired",
-                                from_status="suppressed",
-                                to_status="open",
-                                occurred_at=occurred_at,
-                                reason="suppression_window_elapsed",
-                                observation_result_sha256=observation.metric_result.result_sha256,
-                            )
+                        elif (
+                            current.last_observation_result_sha256
+                            == observation.metric_result.result_sha256
+                            and current.status != "recovered"
+                        ):
+                            connection.commit()
+                            return current
                         if current.status == "recovered":
                             next_status = "open"
                         alert = current.model_copy(
