@@ -235,7 +235,7 @@ class Scenario(BaseModel):
     version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
     label: str = Field(min_length=1, max_length=200)
     role: Literal["baseline", "alternative"]
-    inputs: tuple[ScenarioParameter, ...] = Field(max_length=MAX_INPUTS_PER_SCENARIO)
+    inputs: tuple[ScenarioParameter, ...] = Field(min_length=1, max_length=MAX_INPUTS_PER_SCENARIO)
     assumption_state: Literal["declared", "none_declared", "not_assessed"]
     assumptions: tuple[DecisionAssumption, ...] = Field(
         default=(), max_length=MAX_ASSUMPTIONS_PER_SCENARIO
@@ -599,7 +599,7 @@ class ScenarioComparison(BaseModel):
             raise ValueError("comparison status must expose incomplete assumptions, constraints, or metrics")
         expected_sensitivity_ids = set(self.request.sensitivity_dimensions)
         actual_sensitivity_ids = {item.parameter_id for item in self.sensitivity_summaries}
-        if actual_sensitivity_ids != expected_sensitivity_ids:
+        if len(actual_sensitivity_ids) != len(self.sensitivity_summaries) or actual_sensitivity_ids != expected_sensitivity_ids:
             raise ValueError("comparison sensitivity summaries must match requested dimensions")
         scenario_by_id = {item.scenario_id: item for item in self.request.scenarios}
         for summary in self.sensitivity_summaries:
@@ -615,7 +615,7 @@ class ScenarioComparison(BaseModel):
                     raise ValueError("sensitivity point parameter must match its scenario input")
                 expected_metric_keys = {_metric_key(item) for item in scenario.metrics}
                 actual_metric_keys = {_sensitivity_metric_key(item) for item in point.metrics}
-                if actual_metric_keys != expected_metric_keys:
+                if len(actual_metric_keys) != len(point.metrics) or actual_metric_keys != expected_metric_keys:
                     raise ValueError("sensitivity metric values must match scenario metric outputs")
         if _comparison_digest(self) != self.comparison_sha256:
             raise ValueError("scenario comparison digest does not match its payload")
