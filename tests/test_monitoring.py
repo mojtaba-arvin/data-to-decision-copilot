@@ -311,6 +311,9 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     assert recovered is not None and recovered.status == "recovered"
     assert store.history(alert_id)[-1].event_type == "recovered"
     assert store.verify().valid
+    backup = store.backup(tmp_path / "alerts-backup.sqlite")
+    assert backup.records == len(store.history(alert_id))
+    assert SQLiteMetricAlertStore(backup.path).verify().valid
 
 
 def test_baseline_version_change_supersedes_old_alert(tmp_path):
