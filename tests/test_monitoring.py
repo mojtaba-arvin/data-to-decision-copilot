@@ -355,7 +355,7 @@ def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
             )
         connection.execute("DROP TRIGGER metric_alert_history_no_update")
         connection.execute(
-            "UPDATE metric_alert_history SET payload='{}' WHERE sequence=1"
+            "UPDATE metric_alert_history SET record_sha256='0000000000000000000000000000000000000000000000000000000000000000' WHERE sequence=1"
         )
     report = store.verify()
     assert not report.valid
