@@ -201,6 +201,7 @@ class DecisionTrace(BaseModel):
     created_at: datetime
     decision: Decision
     claims: tuple[DecisionClaim, ...] = Field(min_length=1)
+    assumptions: tuple[DecisionAssumption, ...] = Field(default=(), max_length=32)
     evidence: tuple[EvidenceBinding, ...] = Field(min_length=1)
     trace_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
