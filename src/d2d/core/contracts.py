@@ -23,6 +23,7 @@ class ClaimKind(StrEnum):
     FACT = "fact"
     INFERENCE = "inference"
     RECOMMENDATION = "recommendation"
+    ASSUMPTION = "assumption"
 
 
 class Evidence(BaseModel):
