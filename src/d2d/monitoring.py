@@ -802,7 +802,6 @@ class SQLiteMetricAlertStore:
                                 "suppressed_until": None,
                             }
                         )
-                        self._save_alert(connection, alert)
                         superseded = (
                             current.baseline_id != evaluation.baseline_id
                             or current.baseline_version != evaluation.baseline_version
