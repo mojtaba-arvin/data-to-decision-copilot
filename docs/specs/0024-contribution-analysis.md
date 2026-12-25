@@ -13,7 +13,7 @@ Total results must each contain exactly one ungrouped numeric value. Segment res
 
 ## 2. Additive decomposition
 
-Version 1 is limited to a SUM-like additive metric across a caller-declared set of mutually exclusive and collectively exhaustive segment dimensions. The analysis does not infer that a metric is additive or independently prove that the segments form a partition. Both are explicit caller assumptions and remain visible in every result.
+Version 1 is limited to a SUM-like additive metric across a caller-declared set of mutually exclusive and collectively exhaustive segment dimensions. The analysis does not infer that a metric is additive or independently prove that the segments form a partition. Both are mandatory typed caller declarations (`additivity_assumption='sum'` and `partition_assumption='disjoint_exhaustive'`) and remain visible in every result. These declarations are not represented as independently verified facts.
 
 For each segment (s):
 
