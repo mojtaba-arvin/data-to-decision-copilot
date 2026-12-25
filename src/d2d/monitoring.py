@@ -93,6 +93,7 @@ class MetricBaseline(BaseModel):
     valid_until: datetime
     dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_id: str = Field(min_length=1, max_length=200)
+    evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
@@ -192,9 +193,11 @@ class MetricAnomalyEvaluation(BaseModel):
     observed_at: datetime
     dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_id: str
+    evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     baseline_dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     baseline_evidence_id: str
+    baseline_evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     baseline_evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -210,6 +213,7 @@ class MetricAlert(BaseModel):
     baseline_version: str
     baseline_dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     baseline_evidence_id: str
+    baseline_evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     baseline_evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_id: str
@@ -320,9 +324,11 @@ def evaluate_metric_anomaly(
             observed_at=observation.observed_at,
             dataset_fingerprint=result.dataset_fingerprint,
             evidence_id=result.evidence_id,
+            evidence_query_sha256=result.evidence_query_sha256,
             evidence_result_sha256=result.result_sha256,
             baseline_dataset_fingerprint=baseline.dataset_fingerprint,
             baseline_evidence_id=baseline.evidence_id,
+            baseline_evidence_query_sha256=baseline.evidence_query_sha256,
             baseline_evidence_result_sha256=baseline.evidence_result_sha256,
         )
 
@@ -430,9 +436,11 @@ def evaluate_metric_anomaly(
         observed_at=observation.observed_at,
         dataset_fingerprint=result.dataset_fingerprint,
         evidence_id=result.evidence_id,
+        evidence_query_sha256=result.evidence_query_sha256,
         evidence_result_sha256=result.result_sha256,
         baseline_dataset_fingerprint=baseline.dataset_fingerprint,
         baseline_evidence_id=baseline.evidence_id,
+        baseline_evidence_query_sha256=baseline.evidence_query_sha256,
         baseline_evidence_result_sha256=baseline.evidence_result_sha256,
     )
 
@@ -693,9 +701,11 @@ class SQLiteMetricAlertStore:
                             baseline_version=baseline.version,
                             baseline_dataset_fingerprint=baseline.dataset_fingerprint,
                             baseline_evidence_id=baseline.evidence_id,
+                            baseline_evidence_query_sha256=baseline.evidence_query_sha256,
                             baseline_evidence_result_sha256=baseline.evidence_result_sha256,
                             dataset_fingerprint=evaluation.dataset_fingerprint,
                             evidence_id=evaluation.evidence_id,
+                            evidence_query_sha256=evaluation.evidence_query_sha256,
                             evidence_result_sha256=evaluation.evidence_result_sha256,
                             dimension_key_sha256=evaluation.dimension_key_sha256,
                             direction=evaluation.direction if evaluation.direction in ("above", "below") else "above",
@@ -736,6 +746,7 @@ class SQLiteMetricAlertStore:
                             update={
                                 "dataset_fingerprint": evaluation.dataset_fingerprint,
                                 "evidence_id": evaluation.evidence_id,
+                                "evidence_query_sha256": evaluation.evidence_query_sha256,
                                 "evidence_result_sha256": evaluation.evidence_result_sha256,
                                 "direction": evaluation.direction if evaluation.direction in ("above", "below") else current.direction,
                                 "severity": (
