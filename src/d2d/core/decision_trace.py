@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from d2d.core.contracts import (
     Decision,
+    DecisionAssumption,
     DecisionClaim,
     DecisionTrace,
     EvidenceBinding,
@@ -47,10 +48,10 @@ def _trace_digest(payload: dict[str, Any]) -> str:
 
 def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
     payload = trace.model_dump(mode="json", exclude={"trace_sha256"})
-    # Preserve pre-constraints trace digests: older serialized Decision objects
-    # did not contain this additive field.
-    if "constraints" not in trace.decision.model_fields_set:
-        payload["decision"].pop("constraints", None)
+    # New optional context lives in the extension table so legacy readers can
+    # continue to parse the immutable base trace payload.
+    payload["decision"].pop("constraints", None)
+    payload.pop("assumptions", None)
     return payload
 
 
@@ -102,6 +103,7 @@ def create_decision_trace(
     question: str,
     decision: Decision,
     claims: tuple[DecisionClaim, ...],
+    assumptions: tuple[DecisionAssumption, ...] = (),
     planner_version: str,
     policy_version: str,
     evidence_store: EvidenceStore,
@@ -140,6 +142,7 @@ def create_decision_trace(
         created_at=(clock or SystemClock()).now(),
         decision=decision,
         claims=claims,
+        assumptions=assumptions,
         evidence=tuple(bindings),
         trace_sha256="0" * 64,
     )
