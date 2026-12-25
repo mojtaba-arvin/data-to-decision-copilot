@@ -317,7 +317,9 @@ class ScenarioComparisonRequest(BaseModel):
                     or result.semantic_model_version != baseline_result.semantic_model_version
                     or result.semantic_fingerprint != baseline_result.semantic_fingerprint
                 ):
-                    raise ValueError("scenario metrics must use compatible units and semantic versions")
+                    raise ValueError(
+                        "scenario metrics must use compatible units and semantic versions"
+                    )
 
         total_rows = sum(
             len(item.metric_result.rows)
@@ -333,7 +335,8 @@ class ScenarioComparisonRequest(BaseModel):
             raise ValueError("scenario comparison exceeds its total metric-row limit")
         if total_output_bytes > MAX_TOTAL_METRIC_OUTPUT_BYTES:
             raise ValueError("scenario comparison exceeds its metric-output byte limit")
-        if len(_canonical_json(self.model_dump(mode="json")).encode("utf-8")) > MAX_COMPARISON_BYTES:
+        request_size = len(_canonical_json(self.model_dump(mode="json")).encode("utf-8"))
+        if request_size > MAX_COMPARISON_BYTES:
             raise ValueError("scenario comparison request exceeds its serialized size limit")
         return self
 
@@ -464,7 +467,9 @@ def _comparison_digest(comparison: ScenarioComparison) -> str:
                 item.alternative_scenario_id,
                 item.metric_id,
                 item.metric_version,
-                _canonical_json([dimension.model_dump(mode="json") for dimension in item.dimensions]),
+                _canonical_json(
+                    [dimension.model_dump(mode="json") for dimension in item.dimensions]
+                ),
             ),
         )
     ]
@@ -596,10 +601,15 @@ class ScenarioComparison(BaseModel):
         if actual_delta_keys != expected_delta_keys:
             raise ValueError("comparison metric deltas do not match the request scenarios")
         if self.status != _comparison_status(self.request, self.metric_deltas):
-            raise ValueError("comparison status must expose incomplete assumptions, constraints, or metrics")
+            raise ValueError(
+                "comparison status must expose incomplete assumptions, constraints, or metrics"
+            )
         expected_sensitivity_ids = set(self.request.sensitivity_dimensions)
         actual_sensitivity_ids = {item.parameter_id for item in self.sensitivity_summaries}
-        if len(actual_sensitivity_ids) != len(self.sensitivity_summaries) or actual_sensitivity_ids != expected_sensitivity_ids:
+        if (
+            len(actual_sensitivity_ids) != len(self.sensitivity_summaries)
+            or actual_sensitivity_ids != expected_sensitivity_ids
+        ):
             raise ValueError("comparison sensitivity summaries must match requested dimensions")
         scenario_by_id = {item.scenario_id: item for item in self.request.scenarios}
         for summary in self.sensitivity_summaries:
@@ -615,7 +625,10 @@ class ScenarioComparison(BaseModel):
                     raise ValueError("sensitivity point parameter must match its scenario input")
                 expected_metric_keys = {_metric_key(item) for item in scenario.metrics}
                 actual_metric_keys = {_sensitivity_metric_key(item) for item in point.metrics}
-                if len(actual_metric_keys) != len(point.metrics) or actual_metric_keys != expected_metric_keys:
+                if (
+                    len(actual_metric_keys) != len(point.metrics)
+                    or actual_metric_keys != expected_metric_keys
+                ):
                     raise ValueError("sensitivity metric values must match scenario metric outputs")
         if _comparison_digest(self) != self.comparison_sha256:
             raise ValueError("scenario comparison digest does not match its payload")
