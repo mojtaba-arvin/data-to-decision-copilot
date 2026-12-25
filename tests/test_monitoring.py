@@ -16,8 +16,8 @@ from d2d.monitoring import (
     MetricAlertManager,
     MetricBaseline,
     MetricObservation,
-    SQLiteMetricAlertStore,
     SeasonalBaselineBucket,
+    SQLiteMetricAlertStore,
     evaluate_metric_anomaly,
 )
 
@@ -354,7 +354,6 @@ def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
         _observation("130", result_sha="1" * 64, dataset="1" * 64),
     )
     assert evaluation.alert_id is not None
-    alert_id = evaluation.alert_id
     assert store.verify().valid
     with sqlite3.connect(path) as connection:
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
