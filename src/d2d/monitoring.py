@@ -987,60 +987,57 @@ class SQLiteMetricAlertStore:
             alert_rows = connection.execute(
                 "SELECT alert_id,series_key,payload FROM metric_alerts"
             ).fetchall()
-            history_alert_ids = {
-                str(row["alert_id"])
-                for row in connection.execute("SELECT DISTINCT alert_id FROM metric_alert_history")
-            }
-            latest_state_hashes: dict[str, str] = {}
-            for alert_id in history_alert_ids:
-                latest = connection.execute(
-                    "SELECT payload FROM metric_alert_history WHERE alert_id=? ORDER BY sequence DESC LIMIT 1",
-                    (alert_id,),
-                ).fetchone()
-                if latest is not None:
-                    latest_state_hashes[alert_id] = str(json.loads(latest["payload"])["state_sha256"])
-            try:
-                state_ids: set[str] = set()
-                for alert_row in alert_rows:
-                    alert = MetricAlert.model_validate_json(alert_row["payload"])
-                    alert_id = str(alert_row["alert_id"])
-                    if alert.alert_id != alert_id or alert.series_key != alert_row["series_key"]:
-                        return AlertStoreVerificationReport(False, 0, "current alert key mismatch")
-                    if latest_state_hashes.get(alert_id) != _digest(alert.model_dump(mode="json")):
-                        return AlertStoreVerificationReport(False, 0, "current alert state digest mismatch")
-                    state_ids.add(alert_id)
-                if state_ids != history_alert_ids:
-                    return AlertStoreVerificationReport(False, 0, "alert state/history identity mismatch")
-            except (ValueError, KeyError, TypeError) as exc:
-                return AlertStoreVerificationReport(False, 0, f"invalid current alert state: {exc}")
             rows = connection.execute(
                 "SELECT sequence,event_id,alert_id,payload,record_sha256,previous_sha256,entry_sha256 "
                 "FROM metric_alert_history ORDER BY sequence"
             ).fetchall()
+        try:
+            history_alert_ids = {str(row["alert_id"]) for row in rows}
+            latest_state_hashes: dict[str, str] = {}
+            for row in rows:
+                payload = json.loads(row["payload"])
+                latest_state_hashes[str(row["alert_id"])] = str(payload["state_sha256"])
+            state_ids: set[str] = set()
+            for alert_row in alert_rows:
+                alert = MetricAlert.model_validate_json(alert_row["payload"])
+                alert_id = str(alert_row["alert_id"])
+                if alert.alert_id != alert_id or alert.series_key != alert_row["series_key"]:
+                    return AlertStoreVerificationReport(False, 0, "current alert key mismatch")
+                if latest_state_hashes.get(alert_id) != _digest(alert.model_dump(mode="json")):
+                    return AlertStoreVerificationReport(False, 0, "current alert state digest mismatch")
+                state_ids.add(alert_id)
+            if state_ids != history_alert_ids:
+                return AlertStoreVerificationReport(False, 0, "alert state/history identity mismatch")
+        except (ValueError, KeyError, TypeError) as exc:
+            return AlertStoreVerificationReport(False, 0, f"invalid alert state or history payload: {exc}")
+
         previous = GENESIS
         for expected, row in enumerate(rows, start=1):
-            if int(row["sequence"]) != expected:
-                return AlertStoreVerificationReport(False, expected - 1, "non-contiguous history sequence")
-            if str(row["previous_sha256"]) != previous:
-                return AlertStoreVerificationReport(False, expected - 1, "history predecessor mismatch")
-            payload = json.loads(row["payload"])
-            if _digest(payload) != row["record_sha256"]:
-                return AlertStoreVerificationReport(False, expected - 1, "history record digest mismatch")
-            event_id = _digest({"sequence": expected, "payload": payload})
-            if event_id != row["event_id"]:
-                return AlertStoreVerificationReport(False, expected - 1, "history event ID mismatch")
-            entry = _digest(
-                {
-                    "schema_version": SCHEMA_VERSION,
-                    "sequence": expected,
-                    "event_id": event_id,
-                    "record_sha256": row["record_sha256"],
-                    "previous_sha256": previous,
-                }
-            )
-            if entry != row["entry_sha256"]:
-                return AlertStoreVerificationReport(False, expected - 1, "history entry digest mismatch")
-            previous = entry
+            try:
+                if int(row["sequence"]) != expected:
+                    return AlertStoreVerificationReport(False, expected - 1, "non-contiguous history sequence")
+                if str(row["previous_sha256"]) != previous:
+                    return AlertStoreVerificationReport(False, expected - 1, "history predecessor mismatch")
+                payload = json.loads(row["payload"])
+                if _digest(payload) != row["record_sha256"]:
+                    return AlertStoreVerificationReport(False, expected - 1, "history record digest mismatch")
+                event_id = _digest({"sequence": expected, "payload": payload})
+                if event_id != row["event_id"]:
+                    return AlertStoreVerificationReport(False, expected - 1, "history event ID mismatch")
+                entry = _digest(
+                    {
+                        "schema_version": SCHEMA_VERSION,
+                        "sequence": expected,
+                        "event_id": event_id,
+                        "record_sha256": row["record_sha256"],
+                        "previous_sha256": previous,
+                    }
+                )
+                if entry != row["entry_sha256"]:
+                    return AlertStoreVerificationReport(False, expected - 1, "history entry digest mismatch")
+                previous = entry
+            except (ValueError, KeyError, TypeError) as exc:
+                return AlertStoreVerificationReport(False, expected - 1, f"invalid history record: {exc}")
         return AlertStoreVerificationReport(True, len(rows))
 
     def backup(self, destination: str | Path) -> JournalBackupReport:
