@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 
 class Confidence(StrEnum):
@@ -213,3 +213,10 @@ class DecisionTrace(BaseModel):
         if self.created_at.tzinfo is None:
             raise ValueError("trace timestamp must be timezone-aware")
         return self
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: Any) -> dict[str, Any]:
+        payload = handler(self)
+        if "constraints" not in self.decision.model_fields_set:
+            payload["decision"].pop("constraints", None)
+        return payload
