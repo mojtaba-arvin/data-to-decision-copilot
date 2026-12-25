@@ -137,8 +137,10 @@ def test_changed_population_requires_explicit_zero_fill_and_is_partial():
     baseline_segments = _segments("a" * 64, {"north": "60", "south": "40"})
     comparison_segments = _segments("b" * 64, {"north": "70", "east": "40"})
 
-    with pytest.raises(ContributionAnalysisError, match="populations differ"):
-        _analyze(baseline_total, comparison_total, baseline_segments, comparison_segments)
+    abstained = _analyze(baseline_total, comparison_total, baseline_segments, comparison_segments)
+    assert abstained.status == "abstained"
+    assert abstained.drivers == ()
+    assert abstained.unexplained_residual is None
 
     result = _analyze(
         baseline_total,
@@ -205,10 +207,12 @@ def test_missing_values_and_duplicate_segment_keys_fail_closed():
             value=None,
         ),),
     )
-    with pytest.raises(ContributionAnalysisError, match="missing segment values"):
-        _analyze(
-            _total("a" * 64, "10"),
-            _total("b" * 64, "20"),
-            _segments("a" * 64, {"north": "10"}),
-            missing,
-        )
+    result = _analyze(
+        _total("a" * 64, "10"),
+        _total("b" * 64, "20"),
+        _segments("a" * 64, {"north": "10"}),
+        missing,
+    )
+    assert result.status == "abstained"
+    assert result.drivers == ()
+    assert result.unexplained_residual is None
