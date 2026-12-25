@@ -151,6 +151,8 @@ def verify_decision_trace(
     *,
     evidence_store: EvidenceStore,
     expected_schema_fingerprints: Mapping[str, str] | None = None,
+    expected_planner_version: str | None = None,
+    expected_policy_version: str | None = None,
 ) -> TraceVerificationReport:
     """Verify trace integrity, journal integrity, evidence identity, and schema freshness."""
     if _trace_digest(_trace_payload(trace)) != trace.trace_sha256:
@@ -161,6 +163,11 @@ def verify_decision_trace(
         return TraceVerificationReport(
             False, 0, f"evidence journal verification failed: {journal_report.error}"
         )
+
+    if expected_planner_version is not None and trace.planner_version != expected_planner_version:
+        return TraceVerificationReport(False, 0, "planner version mismatch")
+    if expected_policy_version is not None and trace.policy_version != expected_policy_version:
+        return TraceVerificationReport(False, 0, "policy version mismatch")
 
     checked = 0
     for binding in trace.evidence:
