@@ -1,5 +1,7 @@
 import sqlite3
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 from decimal import Decimal
 from typing import Literal
 
@@ -91,7 +93,7 @@ def _baseline(
     sample_count: int = 36,
     evidence_id: str = "baseline-evidence",
 ) -> MetricBaseline:
-    common = dict(
+    common: dict[str, Any] = dict(
         baseline_id="sales-baseline",
         version=version,
         metric_id="sales.net-revenue",
@@ -235,7 +237,7 @@ def test_zero_mad_and_absolute_thresholds_are_explicit():
     assert outside.robust_score is None
 
 
-def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_path):
+def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_path: Path):
     store = SQLiteMetricAlertStore(tmp_path / "alerts.sqlite")
     manager = MetricAlertManager(store)
     baseline = _baseline()
@@ -327,7 +329,7 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     assert SQLiteMetricAlertStore(backup.path).verify().valid
 
 
-def test_baseline_version_change_supersedes_old_alert(tmp_path):
+def test_baseline_version_change_supersedes_old_alert(tmp_path: Path):
     store = SQLiteMetricAlertStore(tmp_path / "alerts.sqlite")
     manager = MetricAlertManager(store)
     first = manager.evaluate(
@@ -348,7 +350,7 @@ def test_baseline_version_change_supersedes_old_alert(tmp_path):
     assert current is not None and current.status == "open"
 
 
-def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
+def test_alert_history_is_append_only_and_detects_tampering(tmp_path: Path):
     path = tmp_path / "alerts.sqlite"
     store = SQLiteMetricAlertStore(path)
     manager = MetricAlertManager(store)
@@ -373,7 +375,7 @@ def test_alert_history_is_append_only_and_detects_tampering(tmp_path):
     assert "digest mismatch" in report.error
 
 
-def test_normal_observation_under_new_baseline_supersedes_old_alert(tmp_path):
+def test_normal_observation_under_new_baseline_supersedes_old_alert(tmp_path: Path):
     store = SQLiteMetricAlertStore(tmp_path / "alerts.sqlite")
     manager = MetricAlertManager(store)
     first = manager.evaluate(
