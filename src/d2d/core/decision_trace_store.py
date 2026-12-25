@@ -447,7 +447,12 @@ class SQLiteDecisionTraceStore:
         """Append a self-consistent trace atomically and return its sequence."""
         if _trace_digest(trace) != trace.trace_sha256:
             raise ValueError("decision trace digest mismatch")
-        payload = _canonical(_trace_payload(trace)).decode("utf-8")
+        payload_data = trace.model_dump(mode="json")
+        # Persist the digest alongside the legacy-compatible base payload so
+        # readers can validate the record before attaching versioned extensions.
+        payload_data["decision"].pop("constraints", None)
+        payload_data.pop("assumptions", None)
+        payload = _canonical(payload_data).decode("utf-8")
         record_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         with closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
