@@ -230,9 +230,41 @@ class SQLiteDecisionTraceStore:
             self._ensure_extension_schema(connection)
 
     def _ensure_extension_schema(self, connection: sqlite3.Connection) -> None:
+        table_exists = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'decision_trace_extensions'"
+        ).fetchone() is not None
+        version = connection.execute(
+            "SELECT value FROM trace_store_meta WHERE key = 'extensions_schema_version'"
+        ).fetchone()
+        if version is not None:
+            if version["value"] != "1" or not table_exists:
+                raise RuntimeError("unsupported or incomplete decision trace extension schema")
+            expected_columns = {"trace_id", "payload", "extension_sha256"}
+            actual_columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(decision_trace_extensions)")
+            }
+            if actual_columns != expected_columns:
+                raise RuntimeError("decision trace extension schema mismatch")
+            triggers = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+                )
+            }
+            if not {
+                "decision_trace_extensions_no_update",
+                "decision_trace_extensions_no_delete",
+            }.issubset(triggers):
+                raise RuntimeError("decision trace extension append-only triggers are missing")
+            return
+        if table_exists:
+            raise RuntimeError("decision trace extension schema metadata is missing")
+
         connection.execute(
             """
-            CREATE TABLE IF NOT EXISTS decision_trace_extensions (
+            CREATE TABLE decision_trace_extensions (
                 trace_id TEXT PRIMARY KEY,
                 payload TEXT NOT NULL,
                 extension_sha256 TEXT NOT NULL
@@ -241,26 +273,18 @@ class SQLiteDecisionTraceStore:
         )
         connection.execute(
             """
-            CREATE TRIGGER IF NOT EXISTS decision_trace_extensions_no_update
+            CREATE TRIGGER decision_trace_extensions_no_update
             BEFORE UPDATE ON decision_trace_extensions
             BEGIN SELECT RAISE(ABORT, 'decision trace extensions are append-only'); END
             """
         )
         connection.execute(
             """
-            CREATE TRIGGER IF NOT EXISTS decision_trace_extensions_no_delete
+            CREATE TRIGGER decision_trace_extensions_no_delete
             BEFORE DELETE ON decision_trace_extensions
             BEGIN SELECT RAISE(ABORT, 'decision trace extensions are append-only'); END
             """
         )
-        version = connection.execute(
-            "SELECT value FROM trace_store_meta WHERE key = 'extensions_schema_version'"
-        ).fetchone()
-        if version is not None:
-            if version["value"] != "1":
-                raise RuntimeError("unsupported decision trace extension schema version")
-            return
-
         connection.execute("BEGIN IMMEDIATE")
         try:
             rows = connection.execute(
@@ -272,7 +296,7 @@ class SQLiteDecisionTraceStore:
                 payload = _canonical(extension.model_dump(mode="json")).decode("utf-8")
                 connection.execute(
                     """
-                    INSERT OR IGNORE INTO decision_trace_extensions
+                    INSERT INTO decision_trace_extensions
                     (trace_id, payload, extension_sha256) VALUES (?, ?, ?)
                     """,
                     (extension.trace_id, payload, _extension_digest(extension)),
