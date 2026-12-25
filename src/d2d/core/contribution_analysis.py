@@ -65,7 +65,7 @@ class ContributionAnalysisResult(BaseModel):
     total_change: Decimal
     relative_change: Decimal | None
     drivers: tuple[ContributionDriver, ...]
-    unexplained_residual: Decimal
+    unexplained_residual: Decimal | None
     status: Literal["complete", "partial", "abstained"]
     assumptions: tuple[str, ...]
     limitations: tuple[str, ...]
@@ -132,7 +132,7 @@ def _segment_map(
     result: MetricResult,
     dimensions: tuple[str, ...],
     max_segments: int,
-) -> dict[tuple[str, ...], tuple[tuple[MetricDimensionValue, ...], Decimal]]:
+) -> dict[tuple[str, ...], tuple[tuple[MetricDimensionValue, ...], Decimal | None]]:
     if len(result.rows) > max_segments:
         raise ContributionAnalysisError("segment count exceeds the configured bound")
     available = set(result.dimensions)
@@ -140,7 +140,7 @@ def _segment_map(
         raise ContributionAnalysisError("segment dimensions must be non-empty and unique")
     if not set(dimensions).issubset(available):
         raise ContributionAnalysisError("every segment dimension must be declared by the metric result")
-    values: dict[tuple[str, ...], tuple[tuple[MetricDimensionValue, ...], Decimal]] = {}
+    values: dict[tuple[str, ...], tuple[tuple[MetricDimensionValue, ...], Decimal | None]] = {}
     for row in result.rows:
         by_id = {item.attribute_id: item for item in row.dimensions}
         if len(by_id) != len(row.dimensions) or set(by_id) != available:
@@ -149,8 +149,6 @@ def _segment_map(
         key = tuple(_canonical(item.value).decode("utf-8") for item in selected)
         if key in values:
             raise ContributionAnalysisError("duplicate segment key makes the population ambiguous")
-        if row.value is None:
-            raise ContributionAnalysisError("missing segment values cannot be treated as zero")
         values[key] = (selected, row.value)
     return values
 
@@ -166,6 +164,7 @@ def analyze_metric_contributions(
     comparison_window: str,
     population_policy: Literal["require_match", "zero_fill"] = "require_match",
     max_segments: int = 10_000,
+    max_output_bytes: int = 8_000_000,
 ) -> ContributionAnalysisResult:
     """Decompose a metric delta into descriptive segment contributions.
 
@@ -181,6 +180,8 @@ def analyze_metric_contributions(
         raise ContributionAnalysisError("baseline and comparison windows must differ")
     if not 1 <= max_segments <= 100_000:
         raise ContributionAnalysisError("max_segments is outside the supported bound")
+    if not 1 <= max_output_bytes <= 64_000_000:
+        raise ContributionAnalysisError("max_output_bytes is outside the supported bound")
     _validate_comparable(
         baseline_total, comparison_total, baseline_segments, comparison_segments
     )
@@ -193,39 +194,42 @@ def analyze_metric_contributions(
     baseline_keys = set(baseline)
     comparison_keys = set(comparison)
     changed_population = baseline_keys != comparison_keys
-    if changed_population and population_policy == "require_match":
-        raise ContributionAnalysisError(
-            "segment populations differ; use zero_fill only when absent segments are known to mean zero"
-        )
+    abstained = changed_population and population_policy == "require_match"
+    missing_segment_values = any(
+        item[1] is None for item in (*baseline.values(), *comparison.values())
+    )
+    abstained = abstained or missing_segment_values
 
     baseline_value = baseline_total.rows[0].value
     comparison_value = comparison_total.rows[0].value
     assert baseline_value is not None and comparison_value is not None
     total_change = comparison_value - baseline_value
     drivers: list[ContributionDriver] = []
-    for key in sorted(baseline_keys | comparison_keys):
-        old = baseline.get(key)
-        new = comparison.get(key)
-        old_value = old[1] if old is not None else Decimal(0)
-        new_value = new[1] if new is not None else Decimal(0)
-        contribution = new_value - old_value
-        dimensions = new[0] if new is not None else old[0]  # type: ignore[index]
-        drivers.append(
-            ContributionDriver(
-                dimensions=dimensions,
-                baseline_value=old_value,
-                comparison_value=new_value,
-                contribution=contribution,
-                population_change=(
-                    "entered" if old is None else "exited" if new is None else "retained"
-                ),
-                share_of_total_change=(
-                    contribution / total_change if total_change != 0 else None
-                ),
+    if not abstained:
+        for key in sorted(baseline_keys | comparison_keys):
+            old = baseline.get(key)
+            new = comparison.get(key)
+            old_value = old[1] if old is not None else Decimal(0)
+            new_value = new[1] if new is not None else Decimal(0)
+            assert old_value is not None and new_value is not None
+            contribution = new_value - old_value
+            dimensions = new[0] if new is not None else old[0]  # type: ignore[index]
+            drivers.append(
+                ContributionDriver(
+                    dimensions=dimensions,
+                    baseline_value=old_value,
+                    comparison_value=new_value,
+                    contribution=contribution,
+                    population_change=(
+                        "entered" if old is None else "exited" if new is None else "retained"
+                    ),
+                    share_of_total_change=(
+                        contribution / total_change if total_change != 0 else None
+                    ),
+                )
             )
-        )
     explained_change = sum((item.contribution for item in drivers), Decimal(0))
-    residual = total_change - explained_change
+    residual = None if abstained else total_change - explained_change
     assumptions = (
         "The selected metric is additive (SUM-like) across the declared segment dimensions.",
         "The segment keys are mutually exclusive and collectively exhaustive for each comparison window.",
@@ -236,8 +240,12 @@ def analyze_metric_contributions(
         "Partition and additivity assumptions are caller-declared and are not independently verified.",
         "No statistical uncertainty interval is estimated by this deterministic decomposition.",
     )
-    if changed_population:
+    if changed_population and population_policy == "zero_fill":
         limitations += ("Missing segment keys were treated as zero under the explicit zero_fill policy.",)
+    if changed_population and population_policy == "require_match":
+        limitations += ("Segment populations differ; decomposition was abstained rather than treating missing segments as zero.",)
+    if missing_segment_values:
+        limitations += ("At least one segment value is missing; decomposition was abstained.",)
     if baseline_value <= 0:
         limitations += ("Relative percentage change is not reported because the baseline is zero or negative.",)
     evidence_payload = [
@@ -278,12 +286,15 @@ def analyze_metric_contributions(
         "relative_change": total_change / baseline_value if baseline_value > 0 else None,
         "drivers": [item.model_dump(mode="json") for item in drivers],
         "unexplained_residual": residual,
-        "status": "partial" if changed_population else "complete",
+        "status": "abstained" if abstained else "partial" if changed_population else "complete",
         "assumptions": assumptions,
         "limitations": limitations,
         "evidence": evidence_payload,
     }
-    digest = hashlib.sha256(_canonical(payload)).hexdigest()
+    encoded_payload = _canonical(payload)
+    if len(encoded_payload) > max_output_bytes:
+        raise ContributionAnalysisError("contribution output exceeds the configured byte bound")
+    digest = hashlib.sha256(encoded_payload).hexdigest()
     evidence_refs = tuple(
         ContributionEvidenceReference.model_validate(item) for item in evidence_payload
     )
