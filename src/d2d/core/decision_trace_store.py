@@ -57,18 +57,11 @@ def _read_checkpoint(connection: sqlite3.Connection) -> tuple[int, str]:
     return sequence, digest
 
 
-def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
-    payload = trace.model_dump(mode="json", exclude={"trace_sha256"})
-    payload["decision"].pop("constraints", None)
-    payload.pop("assumptions", None)
-    return payload
-
-
 def _parse_trace_payload(payload: str) -> tuple[DecisionTrace, bool]:
     """Parse current or legacy journal payloads without rewriting immutable bytes."""
-    value = json.loads(payload)
-    if not isinstance(value, dict):
-        raise ValueError("decision trace payload must be a JSON object")
+    value: dict[str, Any] = json.loads(payload)
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        raise ValueError("decision trace payload must be a JSON object with string keys")
     legacy = "trace_sha256" not in value
     if legacy:
         value = {**value, "trace_sha256": hashlib.sha256(_canonical(value)).hexdigest()}
