@@ -201,6 +201,8 @@ try {
   const viewerLogin = await signIn(viewerUsername, viewerPassword);
   assert.equal(viewerLogin.status, 200);
   assert.equal(viewerLogin.body.user.roles.includes("viewer"), true);
+  await page.locator("#app-panel").waitFor({ state: "visible" });
+  await page.locator("#login-panel").waitFor({ state: "hidden" });
   assert.equal(await page.locator("#query-section").isVisible(), false);
 
   const viewerSchema = await page.request.get(`${baseUrl}/api/schema`);
