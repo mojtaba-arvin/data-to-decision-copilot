@@ -218,6 +218,7 @@ class MetricAlert(BaseModel):
     status: Literal["open", "acknowledged", "suppressed", "recovered"]
     first_seen: datetime
     last_seen: datetime
+    updated_at: datetime
     occurrence_count: int = Field(ge=1)
     last_observation_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     acknowledged_by: str | None = None
@@ -627,7 +628,7 @@ class SQLiteMetricAlertStore:
                 alert.alert_id,
                 alert.series_key,
                 _canonical(alert.model_dump(mode="json")).decode("utf-8"),
-                alert.last_seen.isoformat(),
+                alert.updated_at.isoformat(),
             ),
         )
 
@@ -701,6 +702,7 @@ class SQLiteMetricAlertStore:
                             status="open",
                             first_seen=occurred_at,
                             last_seen=occurred_at,
+                            updated_at=occurred_at,
                             occurrence_count=1,
                             last_observation_result_sha256=observation.metric_result.result_sha256,
                         )
@@ -742,6 +744,7 @@ class SQLiteMetricAlertStore:
                                 "confidence": evaluation.confidence or current.confidence,
                                 "status": next_status,
                                 "last_seen": occurred_at,
+                                "updated_at": occurred_at,
                                 "occurrence_count": current.occurrence_count + 1,
                                 "last_observation_result_sha256": observation.metric_result.result_sha256,
                                 "acknowledged_by": (
@@ -794,19 +797,30 @@ class SQLiteMetricAlertStore:
                             update={
                                 "status": "recovered",
                                 "last_seen": observation.observed_at,
+                                "updated_at": observation.observed_at,
                                 "recovery_reason": "within_baseline",
                                 "suppressed_until": None,
                             }
                         )
                         self._save_alert(connection, alert)
+                        superseded = (
+                            current.baseline_id != evaluation.baseline_id
+                            or current.baseline_version != evaluation.baseline_version
+                        )
+                        event_type: Literal["recovered", "baseline_superseded"] = (
+                            "baseline_superseded" if superseded else "recovered"
+                        )
+                        recovery_reason = "baseline_superseded" if superseded else "within_baseline"
+                        alert = alert.model_copy(update={"recovery_reason": recovery_reason})
+                        self._save_alert(connection, alert)
                         self._append_event(
                             connection,
                             alert_id=alert.alert_id,
-                            event_type="recovered",
+                            event_type=event_type,
                             from_status=current.status,
                             to_status="recovered",
                             occurred_at=observation.observed_at,
-                            reason="within_baseline",
+                            reason=recovery_reason,
                             observation_result_sha256=observation.metric_result.result_sha256,
                             state=alert,
                         )
@@ -893,7 +907,7 @@ class SQLiteMetricAlertStore:
                             "status": target,
                             "acknowledged_by": actor_id if target == "acknowledged" else None,
                             "suppressed_until": suppressed_until,
-                            "last_seen": occurred_at,
+                            "updated_at": occurred_at,
                         }
                     )
                     self._save_alert(connection, alert)
