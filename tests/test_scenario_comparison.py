@@ -375,3 +375,52 @@ def test_missing_sensitivity_parameter_is_rejected() -> None:
             scenarios=(baseline, alternative),
             sensitivity_dimensions=("discount_rate",),
         )
+
+
+
+def test_metric_result_digest_mismatch_is_rejected() -> None:
+    result = _metric_result(Decimal("100")).model_copy(
+        update={"result_sha256": "0" * 64}
+    )
+
+    with pytest.raises(ValidationError, match="metric result digest"):
+        ScenarioMetricObservation(
+            metric_result=result,
+            row_index=0,
+            uncertainty=ScenarioUncertainty(
+                status="not_quantified",
+                rationale="No uncertainty interval was supplied.",
+            ),
+        )
+
+
+def test_scenario_count_is_bounded() -> None:
+    baseline = _scenario("baseline", "baseline", Decimal("100"), Decimal("10"))
+    alternatives = tuple(
+        _scenario(
+            f"alternative-{index}",
+            "alternative",
+            Decimal(100 + index),
+            Decimal(10 + index),
+        )
+        for index in range(12)
+    )
+
+    with pytest.raises(ValidationError, match="at most 12"):
+        ScenarioComparisonRequest(
+            comparison_id="bounded-comparison",
+            version="1.0.0",
+            scenarios=(baseline, *alternatives),
+            sensitivity_dimensions=("price",),
+        )
+
+
+def test_comparison_digest_detects_output_tampering() -> None:
+    baseline = _scenario("baseline", "baseline", Decimal("100"), Decimal("10"))
+    alternative = _scenario("higher-price", "alternative", Decimal("125"), Decimal("12"))
+    comparison = compare_scenarios(_request(baseline, alternative))
+    tampered = comparison.model_dump(mode="python")
+    tampered["comparison_sha256"] = "0" * 64
+
+    with pytest.raises(ValidationError, match="digest does not match"):
+        type(comparison).model_validate(tampered)
