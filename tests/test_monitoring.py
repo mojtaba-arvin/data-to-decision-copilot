@@ -117,6 +117,7 @@ def _baseline(
         valid_until=datetime(2027, 1, 1, tzinfo=UTC),
         dataset_fingerprint="9" * 64,
         evidence_id=evidence_id,
+        evidence_query_sha256="7" * 64,
         evidence_result_sha256="8" * 64,
     )
     if method == "seasonal_robust_mad":
@@ -248,6 +249,8 @@ def test_alert_lifecycle_deduplicates_acknowledges_suppresses_and_recovers(tmp_p
     assert alert is not None
     assert alert.status == "open"
     assert alert.occurrence_count == 1
+    assert alert.evidence_query_sha256 == "e" * 64
+    assert alert.baseline_evidence_query_sha256 == "7" * 64
     assert [event.event_type for event in store.history(alert_id)] == ["opened"]
 
     no_decision = manager.evaluate(
