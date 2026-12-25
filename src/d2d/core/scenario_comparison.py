@@ -36,10 +36,6 @@ MAX_EVIDENCE_IDS = 32
 ScenarioScalar = Decimal | str | bool | None
 
 
-class ScenarioComparisonError(ValueError):
-    """Raised when a comparison cannot be made without losing semantic integrity."""
-
-
 def _canonical_json(value: Any) -> str:
     return json.dumps(
         value,
