@@ -11,11 +11,11 @@ A decision trace contains:
 - planner and decision-policy version identifiers;
 - a timezone-aware creation timestamp;
 - the immutable decision contract;
-- individually identified claims, each requiring one or more evidence IDs;
+- individually identified claims: evidence-backed claims require evidence IDs, while assumptions are explicitly typed and carry none;
 - evidence bindings containing evidence ID, query/result digests, source ID, schema fingerprint, and optional data version;
 - a canonical SHA-256 digest over the complete trace payload (excluding the digest field itself).
 
-The union of claim evidence references must exactly equal both the decision evidence IDs and trace evidence bindings. A claim without evidence, an unreferenced binding, duplicate IDs, or an absent binding fails closed.
+The union of non-assumption claim evidence references must exactly equal both the decision evidence IDs and trace evidence bindings. A non-assumption claim without evidence, an unreferenced binding, duplicate IDs, or an absent binding fails closed.
 
 ## Construction and verification
 
