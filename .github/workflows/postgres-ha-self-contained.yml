@@ -1,0 +1,50 @@
+name: PostgreSQL HA self-contained qualification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d2d-postgres-ha-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-contained-ha:
+    name: Disposable PostgreSQL partition and promotion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Run isolated primary/standby qualification
+        env:
+          D2D_HA_RUN_ID: ${{ github.run_id }}
+        run: bash scripts/run_postgres_ha_ci.sh
+
+      - name: Publish qualification summary
+        if: always()
+        run: |
+          if [[ -f artifacts/postgres-ha-self-contained.json ]]; then
+            cat artifacts/postgres-ha-self-contained.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f artifacts/postgres-ha-compose.log ]]; then
+            echo "Compose logs were captured as a workflow artifact." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: postgres-ha-self-contained-${{ github.run_id }}
+          path: artifacts/postgres-ha-*
+          if-no-files-found: warn
+          retention-days: 30
