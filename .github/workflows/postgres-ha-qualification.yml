@@ -1,5 +1,5 @@
-name: PostgreSQL HA qualification
-run-name: PostgreSQL HA qualification / ${{ github.run_id }}
+name: PostgreSQL external HA qualification
+run-name: PostgreSQL external HA qualification / ${{ github.run_id }}
 
 on:
   workflow_dispatch:
