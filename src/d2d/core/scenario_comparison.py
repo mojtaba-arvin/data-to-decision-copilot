@@ -267,7 +267,8 @@ class ScenarioComparisonRequest(BaseModel):
                     or result.semantic_fingerprint != baseline_result.semantic_fingerprint
                 ):
                     raise ValueError(
-                        "scenario metrics must use compatible units, source schemas, and semantic versions"
+                        "scenario metrics must use compatible units, source schemas, "
+                        "and semantic versions"
                     )
 
         total_rows = sum(
@@ -671,7 +672,8 @@ class ScenarioComparison(BaseModel):
                         or metric.uncertainty != observation.uncertainty
                     ):
                         raise ValueError(
-                            "sensitivity metric lineage references do not match scenario metric results"
+                            "sensitivity metric lineage references do not match "
+                            "scenario metric results"
                         )
         if _comparison_digest(self) != self.comparison_sha256:
             raise ValueError("scenario comparison digest does not match its payload")
