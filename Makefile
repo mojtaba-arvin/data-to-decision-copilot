@@ -60,18 +60,7 @@ test:
 
 build:
 	rm -rf dist
-	@if command -v "$(UV)" >/dev/null 2>&1; then \\
-	  $(UV) build; \\
-	else \\
-	  bootstrap_uv="$(UV_BOOTSTRAP_DIR)/bin/uv"; \\
-	  if [ ! -x "$bootstrap_uv" ]; then \\
-	    mkdir -p "$(dir $(UV_BOOTSTRAP_DIR))"; \\
-	    $(PYTHON) -m venv "$(UV_BOOTSTRAP_DIR)"; \\
-	    "$(UV_BOOTSTRAP_DIR)/bin/python" -m pip install --disable-pip-version-check "uv==$(UV_BOOTSTRAP_VERSION)"; \\
-	  fi; \\
-	  "$bootstrap_uv" build; \\
-	fi
-
+	@if command -v "$(UV)" >/dev/null 2>&1; then $(UV) build; else bootstrap_uv="$(UV_BOOTSTRAP_DIR)/bin/uv"; if [ ! -x "$$bootstrap_uv" ]; then mkdir -p "$(dir $(UV_BOOTSTRAP_DIR))"; $(PYTHON) -m venv "$(UV_BOOTSTRAP_DIR)"; "$(UV_BOOTSTRAP_DIR)/bin/python" -m pip install --disable-pip-version-check "uv==$(UV_BOOTSTRAP_VERSION)"; fi; "$$bootstrap_uv" build; fi
 verify-dist: build
 	$(PYTHON) scripts/verify_distribution_contents.py dist/
 
