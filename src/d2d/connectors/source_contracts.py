@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from types import MappingProxyType
-from typing import Literal, Protocol, runtime_checkable
+from typing import Literal, Protocol, cast, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
 
@@ -51,8 +51,9 @@ def _freeze_json_value(value: object) -> object:
             raise ValueError("source payload numbers must be finite")
         return value
     if isinstance(value, Mapping):
+        mapping_value = cast(Mapping[object, object], value)
         frozen: dict[str, object] = {}
-        for key, item in value.items():
+        for key, item in mapping_value.items():
             if not isinstance(key, str) or not key:
                 raise ValueError("source payload keys must be non-empty strings")
             frozen[key] = _freeze_json_value(item)
