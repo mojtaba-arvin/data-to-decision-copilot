@@ -1,5 +1,5 @@
 name: Docker local install smoke
-run-name: Docker local install smoke / ${{ inputs.gateway_request_id || github.event.pull_request.number || github.ref_name }}
+run-name: Docker local install smoke / ${{ inputs.gateway_request_id }}${{ github.event_name != 'workflow_dispatch' && format('({0})', github.ref_name) || '' }}
 
 on:
   pull_request:
