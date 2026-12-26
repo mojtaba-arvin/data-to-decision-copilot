@@ -208,9 +208,9 @@ Define a generic scenario envelope with versioned inputs, constraints, assumptio
 ### D2D-10 — Report and export interfaces
 **Class:** Extension.
 
-Provide structured report models and bounded export surfaces for tables, metric summaries, evidence references, decision traces, scenario comparisons, and limitations. JSON/CSV are candidate formats; document/PDF export requires a dependency and privacy decision.
+Provide structured report models and bounded export surfaces for tables, metric summaries, evidence references, decision traces, scenario comparisons, assumptions, and limitations. The implementation contract is defined in [Spec 0027](specs/0027-decision-report-exports.md): schema v1 with deterministic JSON/CSV format v1, digest-bound references, classification-aware projection, conservative text sanitization, and bounded/streamable output. PDF/document export remains excluded pending a separate dependency and privacy decision.
 
-**Acceptance:** exports are deterministic and versioned; links/reference IDs remain valid; sensitive fields are excluded/redacted by policy; large outputs are bounded and streaming behavior is tested where applicable.
+**Acceptance:** exports are deterministic and versioned; links/reference IDs remain valid; sensitive fields are excluded/redacted by policy; large outputs are bounded and streaming behavior is tested. Implementation candidate: PR #547; completion requires exact-head tests and main verification.
 
 ### D2D-11 — Evidence-backed natural-language analytics evaluation
 **Class:** Extension to existing bounded planner.
