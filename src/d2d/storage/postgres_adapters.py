@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from d2d.core.contracts import DecisionTrace, Evidence
-from d2d.core.decision_trace import verify_decision_trace
+from d2d.core.decision_trace import decision_trace_digest, verify_decision_trace
 from d2d.core.decision_trace_store import TraceStoreVerificationReport
 from d2d.core.evidence_store import VerificationReport, validate_evidence
 from d2d.protocols import AdapterCapabilities, EvidenceReader
@@ -67,7 +67,7 @@ def _trace_payload(trace: DecisionTrace) -> dict[str, Any]:
 
 
 def _trace_digest(trace: DecisionTrace) -> str:
-    return _digest(trace.model_dump(mode="json", exclude={"trace_sha256"}))
+    return decision_trace_digest(trace)
 
 
 class PostgresLeaseKeeper:
