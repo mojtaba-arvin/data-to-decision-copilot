@@ -1806,7 +1806,7 @@ def iter_report_csv_rows(
                         else "[REDACTED]"
                     ),
                     value=assumption.confidence.value,
-                    status=assumption.re_evaluation_condition if visible else "[REDACTED]",
+                    status=(assumption.re_evaluation_condition or "") if visible else "[REDACTED]",
                     classification=assumption.classification,
                     redacted=assumption.redacted or not visible,
                 )
