@@ -11,6 +11,11 @@ on:
         description: "Correlation ID injected by the central Gateway"
         type: string
         required: true
+      ruff_fix_preview:
+        description: "Emit a non-mutating Ruff autofix diff for the selected files"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -56,6 +61,10 @@ jobs:
               )
           )
           PY
+      - name: Emit non-mutating Ruff autofix preview
+        if: inputs.ruff_fix_preview == true
+        continue-on-error: true
+        run: uv run --locked ruff check --fix --diff src/d2d/__init__.py src/d2d/core/decision_reporting.py tests/test_decision_reporting.py
       - name: Run repository gates through Makefile
         run: make check
       - name: Verify every prior stable-release schema fixture against current code
