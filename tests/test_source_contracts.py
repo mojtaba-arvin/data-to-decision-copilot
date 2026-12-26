@@ -320,16 +320,29 @@ def test_change_contract_preserves_late_effective_time_and_tombstones():
     assert deletion.change_type == "delete"
     assert deletion.payload is None
     assert deletion.previous_version == "1"
+    bad_delete_provenance = SourceProvenance(
+        source_id=IDENTITY.source_id,
+        provider_id=IDENTITY.provider_id,
+        provider_version=IDENTITY.provider_version,
+        snapshot_id=SNAPSHOT_ID,
+        schema_fingerprint=SCHEMA_FINGERPRINT,
+        record_id="bad-delete",
+        record_version="2",
+        request_id=incremental.request_id,
+        idempotency_key=incremental.idempotency_key,
+        observed_at=NOW,
+        effective_at=NOW,
+    )
     with pytest.raises(ValueError, match="deletions require"):
-        source._record(
-            incremental,
+        SourceRecordChange(
             record_id="bad-delete",
-            record_version="2",
             change_type="delete",
+            record_version="2",
+            previous_version="1",
+            payload={"unexpected": True},
             effective_at=NOW,
             observed_at=NOW,
-            payload={"unexpected": True},
-            previous_version="1",
+            provenance=bad_delete_provenance,
         )
 
 
