@@ -93,7 +93,7 @@ partition_deadline=$((SECONDS + 300))
 while (( SECONDS < partition_deadline )); do
   owner_state="$(docker inspect --format '{{.State.Status}}' "$owner_id" 2>/dev/null || printf 'missing')"
   takeover_state="$(docker inspect --format '{{.State.Status}}' "$takeover_id" 2>/dev/null || printf 'missing')"
-  if [[ "$owner_state" != running && "$takeover_state" != running ]]; then
+  if [[ "$owner_state" =~ ^(exited|dead)$ && "$takeover_state" =~ ^(exited|dead)$ ]]; then
     break
   fi
   sleep 2
