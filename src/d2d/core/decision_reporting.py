@@ -85,8 +85,6 @@ class ReportExportLimitError(ValueError):
 
 def sanitize_report_text(value: str, *, max_length: int = MAX_REPORT_TEXT_LENGTH) -> str:
     """Redact obvious secrets, contact details, and local paths from report text."""
-    if not isinstance(value, str):
-        raise TypeError("report text must be a string")
     sanitized = value.replace("\r\n", "\n").replace("\r", "\n").strip()
     sanitized = _BEARER_TOKEN.sub("Bearer [REDACTED_SECRET]", sanitized)
     sanitized = _SECRET_ASSIGNMENT.sub(r"\1=[REDACTED_SECRET]", sanitized)
@@ -1679,7 +1677,7 @@ def iter_report_csv_rows(
             assumption.assumption_id,
             label=assumption.statement if visible and assumption.statement else "[REDACTED]",
             value=assumption.confidence.value,
-            status=assumption.re_evaluation_condition if visible else "[REDACTED]",
+            status=(assumption.re_evaluation_condition or "") if visible else "[REDACTED]",
             classification=assumption.classification,
             redacted=assumption.redacted or not visible,
         )
