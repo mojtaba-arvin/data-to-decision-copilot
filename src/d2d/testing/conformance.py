@@ -6,6 +6,7 @@ public protocol contract; this module does not import pytest.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -16,6 +17,11 @@ from typing import Any
 from pydantic import ValidationError
 
 from d2d.connectors.base import SchemaSnapshot
+from d2d.connectors.source_contracts import (
+    IncrementalSource,
+    SourceReadError,
+    SourceReadRequest,
+)
 from d2d.core.contracts import DecisionTrace, Evidence
 from d2d.core.decision_contracts import DecisionPlan, PlannerRequest
 from d2d.core.model_contracts import StructuredGenerationRequest
@@ -404,10 +410,294 @@ def assert_trace_store_conforms(
     )
 
 
+
+async def _read_source_pages(
+    source: IncrementalSource,
+    request: SourceReadRequest,
+    *,
+    max_pages: int,
+) -> tuple[int, tuple[str, ...]]:
+    capabilities = source.capabilities
+    seen_record_ids: set[str] = set()
+    checks = [
+        "bounded-read",
+        "request-snapshot-binding",
+        "record-provenance",
+        "change-semantics",
+        "rate-limit-metadata",
+    ]
+    if capabilities.idempotency:
+        checks.append("idempotent-replay")
+    if capabilities.pagination:
+        checks.extend(("pagination", "cursor-ownership"))
+    page_count = 0
+    current = request
+    while page_count < max_pages:
+        try:
+            page = await asyncio.wait_for(
+                source.read_page(current),
+                timeout=current.timeout_seconds,
+            )
+        except TimeoutError as exc:
+            raise ConformanceError(
+                type(source).__name__,
+                "timeout-bound",
+                "read_page exceeded the request timeout",
+            ) from exc
+        except SourceReadError as exc:
+            raise ConformanceError(
+                type(source).__name__,
+                "typed-source-read",
+                f"{exc.code}: {exc.safe_message}",
+            ) from exc
+        if (
+            page.source_id != current.source_id
+            or page.snapshot_id != current.snapshot_id
+            or page.schema_fingerprint != current.schema_fingerprint
+            or page.request_id != current.request_id
+            or page.idempotency_key != current.idempotency_key
+        ):
+            raise ConformanceError(
+                type(source).__name__,
+                "request-snapshot-binding",
+                "page identity does not match the request",
+            )
+        if page.page_sequence != current.expected_page_sequence:
+            raise ConformanceError(
+                type(source).__name__,
+                "page-sequence",
+                "page sequence does not match the owned cursor",
+            )
+        if capabilities.idempotency:
+            try:
+                replay = await asyncio.wait_for(
+                    source.read_page(current),
+                    timeout=current.timeout_seconds,
+                )
+            except TimeoutError as exc:
+                raise ConformanceError(
+                    type(source).__name__,
+                    "idempotent-replay",
+                    "replay exceeded the request timeout",
+                ) from exc
+            if replay != page:
+                raise ConformanceError(
+                    type(source).__name__,
+                    "idempotent-replay",
+                    "replaying the same idempotency key changed the page",
+                )
+        for record in page.records:
+            if record.record_id in seen_record_ids:
+                raise ConformanceError(
+                    type(source).__name__,
+                    "pagination-duplicates",
+                    "a record ID appeared in more than one page",
+                )
+            seen_record_ids.add(record.record_id)
+            provenance = record.provenance
+            if (
+                provenance.provider_id != source.identity.provider_id
+                or provenance.provider_version != source.identity.provider_version
+                or provenance.source_id != source.identity.source_id
+                or provenance.snapshot_id != page.snapshot_id
+                or provenance.schema_fingerprint != page.schema_fingerprint
+                or provenance.request_id != page.request_id
+                or provenance.idempotency_key != page.idempotency_key
+            ):
+                raise ConformanceError(
+                    type(source).__name__,
+                    "record-provenance",
+                    "record provenance is not bound to the source request and snapshot",
+                )
+            if (
+                provenance.cursor_sha256 is not None
+                and current.cursor is not None
+                and provenance.cursor_sha256 != current.cursor.token_sha256
+            ):
+                raise ConformanceError(
+                    type(source).__name__,
+                    "cursor-provenance",
+                    "record provenance does not identify the request cursor",
+                )
+            if record.change_type == "delete" and not capabilities.deletions:
+                raise ConformanceError(
+                    type(source).__name__,
+                    "deletion-capability",
+                    "source emitted a deletion without declaring deletion support",
+                )
+            if record.change_type == "correction" and not capabilities.corrections:
+                raise ConformanceError(
+                    type(source).__name__,
+                    "correction-capability",
+                    "source emitted a correction without declaring correction support",
+                )
+        if page.rate_limit_remaining is not None and page.rate_limit_remaining < 0:
+            raise ConformanceError(
+                type(source).__name__,
+                "rate-limit-metadata",
+                "rate limit remaining cannot be negative",
+            )
+        page_count += 1
+        if not page.has_more:
+            break
+        if not capabilities.pagination:
+            raise ConformanceError(
+                type(source).__name__,
+                "pagination-capability",
+                "source returned a cursor without declaring pagination support",
+            )
+        if page.next_cursor is None:
+            raise ConformanceError(
+                type(source).__name__,
+                "cursor-ownership",
+                "page declared more data without a next cursor",
+            )
+        try:
+            current = current.for_next_page(page.next_cursor)
+        except ValueError as exc:
+            raise ConformanceError(
+                type(source).__name__,
+                "cursor-ownership",
+                str(exc),
+            ) from exc
+    else:
+        raise ConformanceError(
+            type(source).__name__,
+            "pagination-bound",
+            f"source exceeded the configured maximum of {max_pages} pages",
+        )
+    return len(seen_record_ids), tuple(checks)
+
+
+async def assert_incremental_source_conforms(
+    source: IncrementalSource,
+    *,
+    full_request: SourceReadRequest | None = None,
+    incremental_request: SourceReadRequest | None = None,
+    max_pages: int = 100,
+) -> ConformanceReport:
+    """Check deterministic identity, bounded pages, replay, changes and provenance.
+
+    The caller supplies source-owned requests so the testkit never invents a
+    provider cursor, watermark, tenant identity or idempotency key.
+    """
+    _require_protocol(source, IncrementalSource, "IncrementalSource")
+    if max_pages < 1:
+        raise ValueError("max_pages must be positive")
+    identity = source.identity
+    capabilities = source.capabilities
+    if not identity.source_id.strip() or not identity.provider_id.strip():
+        raise ConformanceError(
+            type(source).__name__,
+            "source-identity",
+            "source and provider identity must be non-empty",
+        )
+    if full_request is None and incremental_request is None:
+        raise ValueError("at least one full or incremental request is required")
+    if capabilities.full_read and full_request is None:
+        raise ConformanceError(
+            type(source).__name__,
+            "full-read-request",
+            "full_read is declared but no full request was supplied",
+        )
+    if not capabilities.full_read and full_request is not None:
+        raise ConformanceError(
+            type(source).__name__,
+            "full-read-capability",
+            "full request supplied without full_read support",
+        )
+    first_snapshot = source.source_snapshot()
+    second_snapshot = source.source_snapshot()
+    if first_snapshot.identity != identity or second_snapshot.identity != identity:
+        raise ConformanceError(
+            type(source).__name__,
+            "source-identity",
+            "snapshot identity does not match the adapter identity",
+        )
+    if (
+        first_snapshot.snapshot_id != second_snapshot.snapshot_id
+        or first_snapshot.schema.fingerprint != second_snapshot.schema.fingerprint
+        or first_snapshot.watermark != second_snapshot.watermark
+    ):
+        raise ConformanceError(
+            type(source).__name__,
+            "snapshot-stability",
+            "an unchanged source produced different snapshot identities",
+        )
+    checks = [
+        "protocol-shape",
+        "source-identity",
+        "capability-declaration",
+        "snapshot-stability",
+    ]
+    records_checked = 0
+    if full_request is not None:
+        if (
+            full_request.mode != "full"
+            or full_request.source_id != identity.source_id
+            or full_request.snapshot_id != first_snapshot.snapshot_id
+            or full_request.schema_fingerprint != first_snapshot.schema.fingerprint
+            or full_request.page_size > capabilities.max_page_size
+            or full_request.timeout_seconds > capabilities.max_timeout_seconds
+        ):
+            raise ConformanceError(
+                type(source).__name__,
+                "full-request-binding",
+                "full request does not match source capabilities and snapshot",
+            )
+        full_count, full_checks = await _read_source_pages(
+            source,
+            full_request,
+            max_pages=max_pages,
+        )
+        records_checked += full_count
+        checks.extend(("full-read", *full_checks))
+    if capabilities.incremental_read:
+        if incremental_request is None:
+            raise ConformanceError(
+                type(source).__name__,
+                "incremental-request",
+                "incremental_read is declared but no incremental request was supplied",
+            )
+    elif incremental_request is not None:
+        raise ConformanceError(
+            type(source).__name__,
+            "incremental-capability",
+            "incremental request supplied without incremental_read support",
+        )
+    if incremental_request is not None:
+        if (
+            incremental_request.mode != "incremental"
+            or incremental_request.source_id != identity.source_id
+            or incremental_request.snapshot_id != first_snapshot.snapshot_id
+            or incremental_request.schema_fingerprint != first_snapshot.schema.fingerprint
+            or incremental_request.page_size > capabilities.max_page_size
+            or incremental_request.timeout_seconds > capabilities.max_timeout_seconds
+        ):
+            raise ConformanceError(
+                type(source).__name__,
+                "incremental-request-binding",
+                "incremental request does not match source capabilities and snapshot",
+            )
+        incremental_count, incremental_checks = await _read_source_pages(
+            source,
+            incremental_request,
+            max_pages=max_pages,
+        )
+        records_checked += incremental_count
+        checks.extend(("incremental-read", *incremental_checks))
+    return ConformanceReport(
+        adapter=type(source).__name__,
+        checks=tuple(dict.fromkeys(checks)),
+        records_checked=records_checked,
+    )
+
+
 __all__ = [
     "ConformanceError",
     "ConformanceReport",
     "assert_data_source_conforms",
+    "assert_incremental_source_conforms",
     "assert_evidence_store_conforms",
     "assert_query_executor_conforms",
     "assert_query_history_store_conforms",

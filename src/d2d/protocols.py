@@ -11,6 +11,22 @@ from datetime import datetime
 from typing import Literal, Protocol, runtime_checkable
 
 from d2d.connectors.base import DataSource, SchemaSnapshot
+from d2d.connectors.source_contracts import (
+    IncrementalSource,
+    SourceCapabilities,
+    SourceChangeType,
+    SourceCursor,
+    SourceIdentity,
+    SourceProvenance,
+    SourceReadError,
+    SourceReadErrorCode,
+    SourceReadMode,
+    SourceReadPage,
+    SourceReadRequest,
+    SourceRecordChange,
+    SourceSnapshot,
+    source_snapshot_digest,
+)
 from d2d.core.contracts import DecisionTrace, Evidence
 from d2d.core.decision_contracts import DecisionPlan, PlannerIdentity, PlannerRequest, PolicyReport
 from d2d.core.model_contracts import StructuredGenerationRequest
@@ -306,6 +322,20 @@ __all__ = [
     "Clock",
     "HasAdapterCapabilities",
     "DataSource",
+    "IncrementalSource",
+    "SourceCapabilities",
+    "SourceChangeType",
+    "SourceCursor",
+    "SourceIdentity",
+    "SourceProvenance",
+    "SourceReadError",
+    "SourceReadErrorCode",
+    "SourceReadMode",
+    "SourceReadPage",
+    "SourceReadRequest",
+    "SourceRecordChange",
+    "SourceSnapshot",
+    "source_snapshot_digest",
     "DecisionPlan",
     "DecisionPlanner",
     "EventSink",
