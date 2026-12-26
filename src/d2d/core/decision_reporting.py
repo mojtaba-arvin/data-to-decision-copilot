@@ -221,7 +221,9 @@ class ReportMetric(BaseModel):
     @model_validator(mode="after")
     def validate_redaction(self) -> ReportMetric:
         if self.classification == "restricted" and (
-            self.value is not None or self.source_id is not None or self.dataset_fingerprint is not None
+            self.value is not None
+            or self.source_id is not None
+            or self.dataset_fingerprint is not None
             or not self.redacted
         ):
             raise ValueError("restricted metric values and source identifiers must be omitted")
@@ -458,7 +460,10 @@ class ReportDecisionTraceReference(BaseModel):
             for claim in self.claim_references
         ):
             raise ValueError("claim evidence references must be present in the decision trace")
-        if tuple(sorted(self.claim_references, key=lambda item: item.claim_id)) != self.claim_references:
+        if (
+            tuple(sorted(self.claim_references, key=lambda item: item.claim_id))
+            != self.claim_references
+        ):
             raise ValueError("claim references must use canonical ID order")
         if tuple(sorted(self.evidence_ids)) != self.evidence_ids:
             raise ValueError("decision trace evidence IDs must use canonical order")
@@ -525,7 +530,9 @@ class ReportAssumption(BaseModel):
             or not self.redacted
         ):
             raise ValueError("restricted assumption text must be omitted and marked redacted")
-        if self.redacted and (self.statement is not None or self.re_evaluation_condition is not None):
+        if self.redacted and (
+            self.statement is not None or self.re_evaluation_condition is not None
+        ):
             raise ValueError("redacted assumptions cannot retain source text")
         if self.classification != "restricted" and self.statement is None:
             raise ValueError("non-restricted assumptions require a statement")
@@ -567,7 +574,9 @@ class ReportLimitation(BaseModel):
 
     @model_validator(mode="after")
     def validate_redaction(self) -> ReportLimitation:
-        if self.classification == "restricted" and (self.statement is not None or not self.redacted):
+        if self.classification == "restricted" and (
+            self.statement is not None or not self.redacted
+        ):
             raise ValueError("restricted limitation text must be omitted and marked redacted")
         if self.redacted and self.statement is not None:
             raise ValueError("redacted limitations cannot retain source text")
@@ -840,7 +849,9 @@ class ReportScenarioComparisonReference(BaseModel):
                     item.alternative_scenario_id,
                     item.metric_id,
                     item.metric_version,
-                    _canonical_json([dimension.model_dump(mode="json") for dimension in item.dimensions]),
+                    _canonical_json(
+                        [dimension.model_dump(mode="json") for dimension in item.dimensions]
+                    ),
                 ),
             )
         )
@@ -919,7 +930,9 @@ class ReportScenarioComparisonReference(BaseModel):
                     unit=delta.unit,
                     currency=delta.currency,
                     baseline_metric_result_fingerprint=delta.baseline_metric_result_fingerprint,
-                    alternative_metric_result_fingerprint=delta.alternative_metric_result_fingerprint,
+                    alternative_metric_result_fingerprint=(
+                        delta.alternative_metric_result_fingerprint
+                    ),
                     baseline_evidence_id=baseline_result.evidence_id,
                     alternative_evidence_id=alternative_result.evidence_id,
                     baseline_evidence_result_sha256=baseline_result.evidence_result_sha256,
@@ -935,7 +948,9 @@ class ReportScenarioComparisonReference(BaseModel):
                     item.alternative_scenario_id,
                     item.metric_id,
                     item.metric_version,
-                    _canonical_json([dimension.model_dump(mode="json") for dimension in item.dimensions]),
+                    _canonical_json(
+                    [dimension.model_dump(mode="json") for dimension in item.dimensions]
+                ),
                 ),
             )
         )
@@ -1046,7 +1061,10 @@ class DecisionReport(BaseModel):
             raise ValueError("report generation timestamps must be timezone-aware")
         if (self.decision_trace_state == "present") != (self.decision_trace is not None):
             raise ValueError("decision trace state must match the supplied trace reference")
-        if self.decision_trace_state == "not_available" and self.summary.limitation_state != "declared":
+        if (
+            self.decision_trace_state == "not_available"
+            and self.summary.limitation_state != "declared"
+        ):
             raise ValueError("an unavailable decision trace must be documented as a limitation")
         if len({item.evidence_id for item in self.evidence}) != len(self.evidence):
             raise ValueError("report evidence IDs must be unique")
@@ -1081,7 +1099,9 @@ class DecisionReport(BaseModel):
                     and evidence.dataset_fingerprint != metric.dataset_fingerprint
                 )
             ):
-                raise ValueError("report metric evidence metadata does not match its evidence reference")
+                raise ValueError(
+                    "report metric evidence metadata does not match its evidence reference"
+                )
         evidence_ids = set(evidence_by_id)
         if self.decision_trace is not None:
             if not set(self.decision_trace.evidence_ids).issubset(evidence_ids):
@@ -1096,9 +1116,14 @@ class DecisionReport(BaseModel):
                     baseline_evidence is None
                     or alternative_evidence is None
                     or baseline_evidence.result_sha256 != delta.baseline_evidence_result_sha256
-                    or alternative_evidence.result_sha256 != delta.alternative_evidence_result_sha256
+                    or (
+                        alternative_evidence.result_sha256
+                        != delta.alternative_evidence_result_sha256
+                    )
                 ):
-                    raise ValueError("scenario delta evidence references do not match report evidence")
+                    raise ValueError(
+                        "scenario delta evidence references do not match report evidence"
+                    )
         if tuple(sorted(self.metrics, key=_report_metric_key)) != self.metrics:
             raise ValueError("report metrics must use canonical order")
         if tuple(sorted(self.evidence, key=lambda item: item.evidence_id)) != self.evidence:
@@ -1110,7 +1135,9 @@ class DecisionReport(BaseModel):
             for scenario in comparison.scenarios:
                 for constraint in scenario.constraints:
                     if not set(constraint.evidence_ids).issubset(evidence_ids):
-                        raise ValueError("scenario constraint evidence must be included in the report")
+                        raise ValueError(
+                            "scenario constraint evidence must be included in the report"
+                        )
         if tuple(
             sorted(self.scenario_comparisons, key=lambda item: item.comparison_id)
         ) != self.scenario_comparisons:
@@ -1502,7 +1529,9 @@ def _project_report(
                     "unit": delta.unit,
                     "currency": delta.currency,
                     "baseline_metric_result_fingerprint": delta.baseline_metric_result_fingerprint,
-                    "alternative_metric_result_fingerprint": delta.alternative_metric_result_fingerprint,
+                    "alternative_metric_result_fingerprint": (
+                        delta.alternative_metric_result_fingerprint
+                    ),
                     "baseline_evidence_id": delta.baseline_evidence_id,
                     "alternative_evidence_id": delta.alternative_evidence_id,
                     "baseline_evidence_result_sha256": delta.baseline_evidence_result_sha256,
@@ -1621,7 +1650,10 @@ def iter_report_csv_rows(
             if overview_visible and report.summary.overview
             else "[REDACTED]"
         ),
-        status=f"assumptions:{report.summary.assumption_state};limitations:{report.summary.limitation_state}",
+        status=(
+            f"assumptions:{report.summary.assumption_state};"
+            f"limitations:{report.summary.limitation_state}"
+        ),
         classification=report.summary.overview_classification,
         sha256=report.report_sha256,
         redacted=report.summary.overview_redacted
@@ -1689,7 +1721,8 @@ def iter_report_csv_rows(
                 parent_id=f"{metric.metric_id}@{metric.metric_version}",
                 value=dimension.value if dimension_visible else "[REDACTED]",
                 classification=dimension.classification,
-                redacted=dimension.redacted or (dimension.value is not None and not dimension_visible),
+                redacted=dimension.redacted
+                or (dimension.value is not None and not dimension_visible),
             )
     for evidence in report.evidence:
         visible = _visible(evidence.classification, export_policy.classification_ceiling)
@@ -1757,7 +1790,10 @@ def iter_report_csv_rows(
                 parent_id=comparison.comparison_id,
                 label=scenario.role,
                 value=scenario.version,
-                status=f"assumptions:{scenario.assumption_state};constraints:{scenario.constraint_state}",
+                status=(
+                    f"assumptions:{scenario.assumption_state};"
+                    f"constraints:{scenario.constraint_state}"
+                ),
             )
             for assumption in scenario.assumptions:
                 visible = _visible(assumption.classification, export_policy.classification_ceiling)
@@ -1766,7 +1802,11 @@ def iter_report_csv_rows(
                     "assumption",
                     assumption.assumption_id,
                     parent_id=scenario.scenario_id,
-                    label=assumption.statement if visible and assumption.statement else "[REDACTED]",
+                    label=(
+                        assumption.statement
+                        if visible and assumption.statement
+                        else "[REDACTED]"
+                    ),
                     value=assumption.confidence.value,
                     status=assumption.re_evaluation_condition if visible else "[REDACTED]",
                     classification=assumption.classification,
@@ -1779,7 +1819,11 @@ def iter_report_csv_rows(
                     "constraint",
                     constraint.constraint_id,
                     parent_id=scenario.scenario_id,
-                    label=constraint.description if visible and constraint.description else "[REDACTED]",
+                    label=(
+                        constraint.description
+                        if visible and constraint.description
+                        else "[REDACTED]"
+                    ),
                     value=constraint.support_status,
                     status=constraint.evaluation_status,
                     classification=constraint.classification,
