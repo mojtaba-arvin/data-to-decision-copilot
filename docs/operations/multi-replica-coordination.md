@@ -64,7 +64,7 @@ Multi-replica/active-active remains disabled until all applicable gates are impl
 - Recovery and outbox qualification for every supported artifact destination. Current local-filesystem behavior does not imply S3/object-store semantics.
 - A complete topology/storage support matrix and exact-image acceptance before any multi-replica enablement.
 
-The dedicated PostgreSQL workflow and its current evidence are tracked by [#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451); the broader capability gate is [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276). Keep those Issues open while any required gate remains incomplete.
+The self-contained PostgreSQL software qualification is complete in PR #551 and recorded in closed [#451](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/451). The optional secret-backed two-runner workflow remains deployment-specific for physical cross-host/managed-service evidence. The broader capability gate is [#276](https://github.com/mojtaba-arvin/data-to-decision-copilot/issues/276); keep multi-replica/active-active disabled until its target-specific requirements pass.
 
 ## Operational guidance
 
