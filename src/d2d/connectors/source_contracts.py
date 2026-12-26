@@ -51,7 +51,7 @@ def _freeze_json_value(value: object) -> object:
             raise ValueError("source payload numbers must be finite")
         return value
     if isinstance(value, Mapping):
-        mapping_value = cast(Mapping[object, object], value)
+        mapping_value = cast(Mapping[str, object], value)
         frozen: dict[str, object] = {}
         for key, item in mapping_value.items():
             if not isinstance(key, str) or not key:
