@@ -1,10 +1,11 @@
-"""Two-runner PostgreSQL fencing proof under a real host-local firewall partition.
+"""PostgreSQL fencing proof with owner/takeover clients in isolated network namespaces.
 
-Run this script from two independent GitHub Actions runners against one isolated
-PostgreSQL 17 endpoint. The owner runner pauses while holding the tenant fence
-row and drops its outbound PostgreSQL traffic. The takeover runner terminates
-the orphaned backend, advances the lease generation, and verifies that the
-reconnected stale owner cannot commit.
+The owner client pauses while holding the tenant fence row and drops its outbound
+PostgreSQL traffic. The takeover client terminates the orphaned backend, advances
+the lease generation, and verifies that the reconnected stale owner cannot
+commit. Clients may run on separate hosts or in separate containers; the
+self-contained CI topology uses two Docker network namespaces on one runner and
+does not claim physical cross-host or managed-service qualification.
 """
 from __future__ import annotations
 
@@ -147,11 +148,14 @@ def _firewall_addresses() -> tuple[list[str], int]:
 
 
 def _firewall_rule(action: str, address: str, port: int) -> None:
+    command = [
+        "iptables", action, "OUTPUT",
+        "-p", "tcp", "-d", address, "--dport", str(port), "-j", "DROP",
+    ]
+    if os.geteuid() != 0:
+        command.insert(0, "sudo")
     subprocess.run(
-        [
-            "sudo", "iptables", action, "OUTPUT",
-            "-p", "tcp", "-d", address, "--dport", str(port), "-j", "DROP",
-        ],
+        command,
         check=True,
         capture_output=True,
         text=True,
@@ -248,8 +252,8 @@ def _owner_host() -> None:
         with _connect() as connection:
             connection.execute(f"DELETE FROM {TABLE} WHERE run_id = %s", (RUN_ID,))
         print(
-            "PASS: independent runner hosts; firewall partition; backend termination; "
-            "monotonic takeover; stale reconnect rejected."
+            "PASS: isolated owner/takeover network namespaces; firewall partition; "
+            "backend termination; monotonic takeover; stale reconnect rejected."
         )
     finally:
         for address in reversed(installed):
