@@ -43,14 +43,20 @@ def _is_sha256(value: str) -> bool:
     return len(value) == 64 and all(character in "0123456789abcdef" for character in value)
 
 
-def _freeze_payload_mapping(value: Mapping[str, object]) -> Mapping[str, object]:
-    frozen: dict[str, object] = {}
-    for key in value:
-        if not key:
-            raise ValueError("source payload keys must be non-empty strings")
-        item: object = value[key]
-        frozen[key] = _freeze_json_value(item)
-    return MappingProxyType(frozen)
+def _freeze_json_tree(value: object) -> object:
+    if isinstance(value, dict):
+        mapping = cast(dict[str, object], value)
+        frozen: dict[str, object] = {}
+        for key in mapping:
+            if not key:
+                raise ValueError("source payload keys must be non-empty strings")
+            item: object = mapping[key]
+            frozen[key] = _freeze_json_tree(item)
+        return MappingProxyType(frozen)
+    if isinstance(value, list):
+        items = cast(list[object], value)
+        return tuple(_freeze_json_tree(item) for item in items)
+    return value
 
 
 def _freeze_json_value(value: object) -> object:
@@ -61,10 +67,26 @@ def _freeze_json_value(value: object) -> object:
             raise ValueError("source payload numbers must be finite")
         return value
     if isinstance(value, Mapping):
-        return _freeze_payload_mapping(cast(Mapping[str, object], value))
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze_json_value(item) for item in value)
-    raise TypeError("source payload values must be JSON-compatible")
+        mapping = cast(Mapping[str, object], value)
+        encoded = json.dumps(
+            dict(mapping),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    elif isinstance(value, (list, tuple)):
+        encoded = json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    else:
+        raise TypeError("source payload values must be JSON-compatible")
+    decoded: object = json.loads(encoded)
+    return _freeze_json_tree(decoded)
 
 
 @dataclass(frozen=True, slots=True)
