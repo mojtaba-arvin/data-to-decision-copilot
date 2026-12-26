@@ -44,7 +44,7 @@ The optional [external PostgreSQL HA workflow](../../.github/workflows/postgres-
 | Stale-owner rejection | Local process exclusion only | Enforced inside Evidence, DecisionTrace, Query History, and paired-rotation/head PostgreSQL transactions |
 | Artifact publication | Local journal/filesystem protocol | Immutable filesystem outbox; single-file and paired-journal manifests advance only through fenced PostgreSQL head transitions |
 | Authority restore | Operator-controlled single-process recovery | Verified PostgreSQL recovery bundle and authority-epoch rotation |
-| Network partition | Unsupported; stop writes | Same-runner disconnect/blackhole cases tested; cross-host firewall partition unqualified |
+| Network partition | Unsupported; stop writes | Same-runner isolated-client namespace TCP partition and stale-owner rejection tested; physical cross-host firewall partition unqualified |
 | HA failover | Unsupported | PostgreSQL 17 standby promotion and former-primary read-only fencing pass in same-runner software CI; physical cross-host split-brain prevention and managed-service failover remain unqualified |
 | Supported owner count | One active process per tenant root | One active owner per tenant |
 
