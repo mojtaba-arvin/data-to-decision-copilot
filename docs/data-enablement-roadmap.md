@@ -10,9 +10,9 @@
 - The semantic model and evidence boundary in #250 is complete. A technically importable catalog remains distinct from semantically qualified business meaning.
 - Host-owned identity and single-process tenant partitioning are complete in #252/#236. Browser session/MCP identity issues #237/#238 were closed as host-boundary decisions; they do not imply that the Engine core is an identity provider.
 - The opt-in PostgreSQL profile now includes commit-time fenced relational writes, PostgreSQL-native paired journal rotation, and PostgreSQL backup/restore with authority-epoch recovery. It remains single-owner against one PostgreSQL primary; the default DuckDB + SQLite tenant runtime remains single-process.
-- #451 now has an automated self-contained PostgreSQL 17 primary/standby and isolated-client network-namespace qualification; it does not claim physical cross-host or managed-service failover. #276 remains the separate capability-specific gate for any multi-replica/active-active support, which remains disabled. No hosted workspace or additional connectors are authorized by this roadmap.
+- #451 is complete in merged PR #551: automated self-contained PostgreSQL 17 primary/standby and isolated-client network-namespace qualification passed. It does not claim physical cross-host or managed-service failover. #276 remains the separate capability-specific gate for any multi-replica/active-active support, which remains disabled. No hosted workspace or additional connectors are authorized by this roadmap.
 
-## Capability execution reconciliation — 2026-12-23
+## Capability execution reconciliation — 2026-12-26
 
 The canonical capability architecture is [docs/EXECUTION-SPECIFICATION.md](EXECUTION-SPECIFICATION.md), introduced in [PR #505](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/505) and extended for authorization/governance in [PR #519](https://github.com/mojtaba-arvin/data-to-decision-copilot/pull/519). The following Issues reflect the live backlog and verified implementation state; an open Issue or PR is not treated as complete until its merge and exact-main validation are verified:
 
@@ -67,12 +67,12 @@ A local user can create a private, queryable DuckDB catalog from authorized CSV/
 - **#513 — Decision assumptions and review lifecycle:** complete in merged PR #545; review identity remains host-owned, with no autonomous approval or source-system write.
 
 ### Ordered remaining roadmap
-1. Complete #515 deterministic, redacted JSON/CSV decision reports on the merged scenario and trace contracts (implementation candidate: PR #547).
-2. Complete the self-contained #451 PostgreSQL partition/standby-promotion CI qualification; keep the external two-runner workflow optional and deployment-specific. Multi-replica serving remains disabled until #276 is explicitly qualified.
+
+No currently executable implementation task remains for the supported local-intake and single-owner PostgreSQL profiles. The remaining items are ongoing release compatibility (#136) and the opt-in multi-replica capability gate (#276); neither widens the current support boundary without its required evidence.
 
 ### Explicitly external or conditional gates
 - **#136** remains an ongoing release-to-release schema compatibility gate; its next-release fixture cycle must follow a future supported stable release and is not a circular prerequisite for the already-published v0.1.0 baseline.
-- **#451** has an automated self-contained CI path using PostgreSQL 17 primary/standby containers and two isolated client network namespaces. This proves software-level partition, stale-owner rejection, streaming replication, and standby promotion for the tested topology; it does not prove physical cross-host routing or a managed-service failover controller. The optional external two-runner workflow remains deployment-specific.
+- **#451** is complete in merged PR #551. Its automated self-contained CI uses PostgreSQL 17 primary/standby containers and two isolated client network namespaces; it proves software-level partition, stale-owner rejection, streaming replication, and standby promotion for the tested topology. It does not prove physical cross-host routing or a managed-service failover controller. The optional external two-runner workflow remains deployment-specific and is not a blocker for the current single-owner profile.
 - **#276** remains the capability-specific multi-replica gate. The supported runtime remains embedded DuckDB + SQLite by default and the optional single-owner PostgreSQL profile; do not claim multi-replica or active/active readiness until every mutation family, recovery path, and exact-image topology is qualified.
 - **#234** remains the parent maturity epic and must stay open while its release and distributed-runtime gates remain open.
 
@@ -81,4 +81,5 @@ A local user can create a private, queryable DuckDB catalog from authorized CSV/
 
 - **#515 — Evidence-backed reporting:** complete in merged PR #547. Exact PR-head CI passed (1,261 passed, 54 skipped, 4 subtests); Docker local-install acceptance passed; exact-main CI, Docker acceptance, GHCR publication, and Task-v1 test passed on main SHA `5eaf8a84e554b9012b96d179e6188f8565d8245c`. The merged branch was automatically deleted and the branch inventory now contains only `main`.
 - **#509 — Provider-neutral incremental source contract:** complete in merged PR #549; exact-main CI, Docker acceptance, and Task-v1 validation passed on `71412c7f3f31f0019071ea1b28808cd0113baf72` (1,268 passed, 54 skipped, 4 subtests). Spec 0028 defines the read-only, tenant-scoped protocol; no provider-specific connector is included or authorized.
-- **#451 — PostgreSQL HA software qualification:** self-contained primary/standby and isolated-client CI implementation is in progress on `feat/issue-451-self-contained-ha-qualification`. The external two-runner/managed-service workflow remains optional and does not block the supported single-owner profile.
+- **#451 — PostgreSQL HA software qualification:** complete in merged PR #551. Exact-head self-contained HA workflow passed (partition/stale-owner rejection, streaming replication, standby promotion, former-primary read-only fencing); PostgreSQL fencing workflow passed 67 integration tests, the 304-second six-process lease-renewal soak, restart proof, and independent-process fencing proof. Docker acceptance and exact-head CI also passed. Physical cross-host/managed-service qualification remains optional and deployment-specific.
+- **#136 — Release compatibility:** current main passed the prior stable-release schema fixture gate (v0.1.0, including paired backup/restore and query-history backup/restore); the issue remains open for every future stable release.
