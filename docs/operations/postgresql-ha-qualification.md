@@ -13,7 +13,7 @@ It creates:
 - Separate owner and takeover client containers, each with its own Docker network namespace.
 - A disposable client image containing the repository package, PostgreSQL driver, test runner, and `iptables`.
 
-The owner client pauses while holding the tenant fence-row lock and installs an outbound TCP firewall drop to the primary. The takeover client remains independently connected, terminates the orphaned backend, advances the lease generation, and verifies that the reconnecting stale owner cannot commit. The workflow then verifies streaming replication, fences the former primary read-only, promotes the standby, and checks that the promoted node is writable and no longer in recovery.
+The owner client pauses while holding the tenant fence-row lock and installs an outbound TCP firewall drop to the primary. The takeover client remains independently connected, terminates the orphaned backend, advances the lease generation, and verifies that the reconnecting stale owner cannot commit. The workflow then verifies streaming replication, fences the former primary read-only, calls PostgreSQL `pg_promote()` to promote the standby, and checks that the promoted node is writable and no longer in recovery.
 
 The workflow uploads `postgres-ha-self-contained.json` and Compose logs as a run-scoped artifact. The evidence explicitly records `physical_cross_host=false` and the deployment properties it does not claim. All containers and the standby volume are removed by the runner script's cleanup trap.
 
