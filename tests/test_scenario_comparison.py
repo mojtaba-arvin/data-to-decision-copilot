@@ -441,3 +441,28 @@ def test_comparison_digest_detects_output_tampering() -> None:
 
     with pytest.raises(ValidationError, match="digest does not match"):
         type(comparison).model_validate(tampered)
+
+
+
+def test_comparison_rejects_tampered_metric_result_references() -> None:
+    baseline = _scenario("baseline", "baseline", Decimal("100"), Decimal("10"))
+    alternative = _scenario("higher-price", "alternative", Decimal("125"), Decimal("12"))
+    comparison = compare_scenarios(_request(baseline, alternative))
+    tampered = comparison.model_dump(mode="python")
+    tampered["metric_deltas"][0]["baseline_metric_result_sha256"] = "0" * 64
+
+    with pytest.raises(ValidationError, match="metric delta lineage references"):
+        type(comparison).model_validate(tampered)
+
+
+def test_comparison_rejects_tampered_sensitivity_result_references() -> None:
+    baseline = _scenario("baseline", "baseline", Decimal("100"), Decimal("10"))
+    alternative = _scenario("higher-price", "alternative", Decimal("125"), Decimal("12"))
+    comparison = compare_scenarios(_request(baseline, alternative))
+    tampered = comparison.model_dump(mode="python")
+    tampered["sensitivity_summaries"][0]["points"][0]["metrics"][0][
+        "metric_result_sha256"
+    ] = "0" * 64
+
+    with pytest.raises(ValidationError, match="sensitivity metric lineage references"):
+        type(comparison).model_validate(tampered)
