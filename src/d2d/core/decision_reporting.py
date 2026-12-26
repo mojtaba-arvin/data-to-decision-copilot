@@ -26,7 +26,13 @@ from d2d.core.metric_evaluation import (
     metric_result_digest,
     metric_result_fingerprint,
 )
-from d2d.core.scenario_comparison import Scenario, ScenarioComparison, ScenarioMetricDelta
+from d2d.core.scenario_comparison import (
+    Scenario,
+    ScenarioComparison,
+    ScenarioConstraintAssessment,
+    ScenarioMetricDelta,
+    ScenarioMetricObservation,
+)
 
 
 ReportClassification = Literal["public", "internal", "restricted"]
@@ -221,6 +227,11 @@ class ReportMetric(BaseModel):
             raise ValueError("restricted metric values and source identifiers must be omitted")
         if self.redacted and self.value is not None:
             raise ValueError("redacted metric values cannot retain their source value")
+        dimension_ids = [item.attribute_id for item in self.dimensions]
+        if len(set(dimension_ids)) != len(dimension_ids):
+            raise ValueError("report metric dimension IDs must be unique")
+        if tuple(sorted(self.dimensions, key=lambda item: item.attribute_id)) != self.dimensions:
+            raise ValueError("report metric dimensions must use canonical ID order")
         return self
 
     @classmethod
@@ -599,7 +610,7 @@ class ReportConstraint(BaseModel):
     @classmethod
     def from_constraint(
         cls,
-        constraint: Any,
+        constraint: ScenarioConstraintAssessment,
         *,
         classification: ReportClassification = "internal",
     ) -> ReportConstraint:
@@ -757,6 +768,22 @@ class ReportScenarioComparisonReference(BaseModel):
             raise ValueError("report deltas must reference declared alternative scenarios")
         if len(set(self.evidence_ids)) != len(self.evidence_ids):
             raise ValueError("report comparison evidence IDs must be unique")
+        referenced_evidence_ids = {
+            evidence_id
+            for scenario in self.scenarios
+            for constraint in scenario.constraints
+            for evidence_id in constraint.evidence_ids
+        }
+        referenced_evidence_ids.update(
+            evidence_id
+            for delta in self.deltas
+            for evidence_id in (
+                delta.baseline_evidence_id,
+                delta.alternative_evidence_id,
+            )
+        )
+        if not referenced_evidence_ids.issubset(set(self.evidence_ids)):
+            raise ValueError("scenario context and delta evidence must be included in the comparison")
         if tuple(sorted(self.scenarios, key=lambda item: item.scenario_id)) != self.scenarios:
             raise ValueError("report scenarios must use canonical ID order")
         delta_order = tuple(
@@ -881,7 +908,7 @@ class ReportScenarioComparisonReference(BaseModel):
 def _find_scenario_observation(
     scenario: Scenario,
     delta: ScenarioMetricDelta,
-) -> Any:
+) -> ScenarioMetricObservation:
     for observation in scenario.metrics:
         result = observation.metric_result
         row = result.rows[observation.row_index]
@@ -1029,6 +1056,14 @@ class DecisionReport(BaseModel):
             raise ValueError("report metrics must use canonical order")
         if tuple(sorted(self.evidence, key=lambda item: item.evidence_id)) != self.evidence:
             raise ValueError("report evidence must use canonical ID order")
+        comparison_ids = [item.comparison_id for item in self.scenario_comparisons]
+        if len(set(comparison_ids)) != len(comparison_ids):
+            raise ValueError("report scenario comparison IDs must be unique")
+        for comparison in self.scenario_comparisons:
+            for scenario in comparison.scenarios:
+                for constraint in scenario.constraints:
+                    if not set(constraint.evidence_ids).issubset(evidence_ids):
+                        raise ValueError("scenario constraint evidence must be included in the report")
         if tuple(
             sorted(self.scenario_comparisons, key=lambda item: item.comparison_id)
         ) != self.scenario_comparisons:
@@ -1080,7 +1115,7 @@ def build_decision_report(
         }
     )
     normalized_metrics = tuple(sorted(metrics, key=_report_metric_key))
-    normalized_evidence = tuple(sorted(evidence, key=lambda item: item.evidence_id))
+    normalized_evidence = merge_report_evidence(list(evidence))
     normalized_comparisons = tuple(
         sorted(scenario_comparisons, key=lambda item: item.comparison_id)
     )
@@ -1121,7 +1156,7 @@ class ReportExportPolicy(BaseModel):
     version: str = Field(default="1.0.0", pattern=r"^\d+\.\d+\.\d+$")
     classification_ceiling: Literal["public", "internal"] = "public"
     max_bytes: int = Field(default=4_000_000, ge=1, le=MAX_REPORT_EXPORT_BYTES)
-    max_rows: int = Field(default=MAX_REPORT_CSV_ROWS, ge=2, le=MAX_REPORT_CSV_ROWS)
+    max_rows: int = Field(default=MAX_REPORT_CSV_ROWS, ge=3, le=MAX_REPORT_CSV_ROWS)
 
 
 def _redact_text(
@@ -1746,7 +1781,7 @@ def write_report_csv(
     row_count = 0
     for row in iter_report_csv_rows(report, policy=export_policy):
         row_count += 1
-        if row_count + 2 > export_policy.max_rows:
+        if row_count + 3 > export_policy.max_rows:
             raise ReportExportLimitError("CSV report exceeds the configured row limit")
         row_digest.update(_canonical_json(row).encode("utf-8"))
         row_digest.update(b"\n")
