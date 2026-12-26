@@ -280,6 +280,7 @@ class PostgresFencedStore:
         """Upgrade v1 records to checkpoint-linked v2 hash chains without rewriting payloads."""
         cursor.execute("SELECT tenant_id FROM d2d_tenant_fence ORDER BY tenant_id")
         from d2d.core.contracts import DecisionTrace, Evidence
+        from d2d.core.decision_trace import decision_trace_digest
         from d2d.core.evidence_store import validate_evidence
 
         tenants = [str(row[0]) for row in cursor.fetchall()]
@@ -354,9 +355,7 @@ class PostgresFencedStore:
                         evidence_sequences[record_id] = sequence
                     else:
                         trace = DecisionTrace.model_validate(payload)
-                        trace_digest = _canonical_payload(
-                            trace.model_dump(mode="json", exclude={"trace_sha256"})
-                        )[1]
+                        trace_digest = decision_trace_digest(trace)
                         if trace.trace_id != record_id or trace.trace_sha256 != trace_digest:
                             raise RuntimeError("DecisionTrace integrity mismatch during schema migration")
                     expected_entry = _entry_digest(
