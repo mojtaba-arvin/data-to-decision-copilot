@@ -1105,9 +1105,8 @@ class DecisionReport(BaseModel):
                     "report metric evidence metadata does not match its evidence reference"
                 )
         evidence_ids = set(evidence_by_id)
-        if self.decision_trace is not None:
-            if not set(self.decision_trace.evidence_ids).issubset(evidence_ids):
-                raise ValueError("decision trace evidence must be included in the report")
+        if self.decision_trace is not None and not set(self.decision_trace.evidence_ids).issubset(evidence_ids):
+            raise ValueError("decision trace evidence must be included in the report")
         for comparison in self.scenario_comparisons:
             if not set(comparison.evidence_ids).issubset(evidence_ids):
                 raise ValueError("scenario comparison evidence must be included in the report")
@@ -1916,9 +1915,7 @@ def write_report_csv(
         _canonical_json(export_policy.model_dump(mode="json")).encode("utf-8")
     )
     row_digest.update(b"\n")
-    row_count = 0
-    for row in iter_report_csv_rows(report, policy=export_policy):
-        row_count += 1
+    for row_count, row in enumerate(iter_report_csv_rows(report, policy=export_policy), start=1):
         if row_count + 3 > export_policy.max_rows:
             raise ReportExportLimitError("CSV report exceeds the configured row limit")
         row_digest.update(_canonical_json(row).encode("utf-8"))
