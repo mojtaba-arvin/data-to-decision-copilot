@@ -1560,16 +1560,24 @@ def iter_report_csv_rows(
     policy: ReportExportPolicy | None = None,
 ) -> Iterator[tuple[str, ...]]:
     export_policy = policy or ReportExportPolicy()
+    overview_visible = _visible(
+        report.summary.overview_classification,
+        export_policy.classification_ceiling,
+    )
     yield _csv_row(
         "summary",
         "summary",
         report.report_id,
-        label=report.summary.overview or "[REDACTED]",
+        label=(
+            report.summary.overview
+            if overview_visible and report.summary.overview
+            else "[REDACTED]"
+        ),
         status=f"assumptions:{report.summary.assumption_state};limitations:{report.summary.limitation_state}",
         classification=report.summary.overview_classification,
         sha256=report.report_sha256,
         redacted=report.summary.overview_redacted
-        or not _visible(report.summary.overview_classification, export_policy.classification_ceiling),
+        or not overview_visible,
     )
     yield _csv_row(
         "summary",
@@ -1731,20 +1739,51 @@ def iter_report_csv_rows(
                 )
         for delta in comparison.deltas:
             visible = _visible(delta.classification, export_policy.classification_ceiling)
-            yield _csv_row(
-                "scenarios",
-                "metric-delta",
-                f"{delta.metric_id}@{delta.metric_version}",
-                parent_id=delta.alternative_scenario_id,
-                label=delta.metric_id,
-                value=delta.absolute_delta if visible else "[REDACTED]",
-                unit=delta.unit or "",
-                status=delta.status,
-                classification=delta.classification,
-                reference=f"{delta.baseline_evidence_id};{delta.alternative_evidence_id}",
-                sha256=delta.alternative_metric_result_fingerprint,
-                redacted=delta.redacted or (delta.absolute_delta is not None and not visible),
+            delta_id = f"{delta.metric_id}@{delta.metric_version}"
+            evidence_reference = (
+                f"{delta.baseline_evidence_id};{delta.alternative_evidence_id}"
             )
+            for record_type, value in (
+                ("baseline-value", delta.baseline_value),
+                ("alternative-value", delta.alternative_value),
+                ("absolute-delta", delta.absolute_delta),
+                ("relative-delta", delta.relative_delta),
+            ):
+                yield _csv_row(
+                    "scenarios",
+                    record_type,
+                    delta_id,
+                    parent_id=delta.alternative_scenario_id,
+                    label=delta.metric_id,
+                    value=value if visible else "[REDACTED]",
+                    unit=delta.unit or "",
+                    status=(
+                        delta.relative_delta_status
+                        if record_type == "relative-delta"
+                        else delta.status
+                    ),
+                    classification=delta.classification,
+                    reference=evidence_reference,
+                    sha256=delta.alternative_metric_result_fingerprint,
+                    redacted=delta.redacted or (value is not None and not visible),
+                )
+            for dimension in delta.dimensions:
+                dimension_visible = _visible(
+                    dimension.classification,
+                    export_policy.classification_ceiling,
+                )
+                yield _csv_row(
+                    "scenarios",
+                    "metric-dimension",
+                    dimension.attribute_id,
+                    parent_id=f"{delta.alternative_scenario_id}/{delta_id}",
+                    value=(
+                        dimension.value if dimension_visible else "[REDACTED]"
+                    ),
+                    classification=dimension.classification,
+                    redacted=dimension.redacted
+                    or (dimension.value is not None and not dimension_visible),
+                )
         for dimension in comparison.sensitivity_dimensions:
             yield _csv_row(
                 "scenarios",
