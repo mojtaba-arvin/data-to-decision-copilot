@@ -146,7 +146,7 @@ def _scalar_text(value: Any) -> str:
 class ReportMetricDimension(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    attribute_id: str = Field(min_length=2, max_length=200)
+    attribute_id: str = Field(min_length=1, max_length=200)
     value: ReportScalar
     classification: ReportClassification = "internal"
     redacted: bool = False
@@ -188,7 +188,7 @@ class ReportMetricDimension(BaseModel):
 class ReportMetric(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    metric_id: str = Field(min_length=2, max_length=200)
+    metric_id: str = Field(min_length=1, max_length=200)
     metric_version: str = Field(min_length=1, max_length=64)
     metric_definition_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     label: str = Field(min_length=1, max_length=200)
@@ -203,8 +203,8 @@ class ReportMetric(BaseModel):
     dataset_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     semantic_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
-    source_id: str | None = Field(default=None, min_length=2, max_length=200)
-    evidence_id: str = Field(min_length=2, max_length=200)
+    source_id: str | None = Field(default=None, min_length=1, max_length=200)
+    evidence_id: str = Field(min_length=1, max_length=200)
     evidence_query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -289,10 +289,10 @@ class ReportMetric(BaseModel):
 class ReportEvidenceReference(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    evidence_id: str = Field(min_length=2, max_length=200)
+    evidence_id: str = Field(min_length=1, max_length=200)
     query_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    source_id: str | None = Field(default=None, min_length=2, max_length=200)
+    source_id: str | None = Field(default=None, min_length=1, max_length=200)
     schema_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     dataset_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     data_version: str | None = Field(default=None, min_length=1, max_length=128)
@@ -409,7 +409,7 @@ def merge_report_evidence(
 class ReportClaimReference(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    claim_id: str = Field(min_length=2, max_length=200)
+    claim_id: str = Field(min_length=1, max_length=200)
     kind: str = Field(min_length=1, max_length=64)
     evidence_ids: tuple[str, ...] = Field(max_length=8)
 
@@ -423,7 +423,7 @@ class ReportClaimReference(BaseModel):
 class ReportDecisionTraceReference(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    trace_id: str = Field(min_length=2, max_length=200)
+    trace_id: str = Field(min_length=1, max_length=200)
     trace_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     created_at: datetime
     planner_version: str = Field(min_length=1, max_length=64)
@@ -505,7 +505,7 @@ class ReportDecisionTraceReference(BaseModel):
 class ReportAssumption(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    assumption_id: str = Field(min_length=2, max_length=200)
+    assumption_id: str = Field(min_length=1, max_length=200)
     statement: str | None = Field(default=None, max_length=1_000)
     confidence: Confidence
     re_evaluation_condition: str | None = Field(default=None, max_length=1_000)
@@ -554,7 +554,7 @@ class ReportAssumption(BaseModel):
 class ReportLimitation(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    limitation_id: str = Field(min_length=2, max_length=200)
+    limitation_id: str = Field(min_length=1, max_length=200)
     statement: str | None = Field(default=None, max_length=1_000)
     severity: Literal["info", "warning", "critical"] = "warning"
     classification: ReportClassification = "public"
@@ -579,7 +579,7 @@ class ReportLimitation(BaseModel):
 class ReportConstraint(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    constraint_id: str = Field(min_length=2, max_length=200)
+    constraint_id: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=1_000)
     support_status: Literal["supported", "unsupported"]
     evaluation_status: Literal["satisfied", "violated", "not_evaluated"]
@@ -630,7 +630,7 @@ class ReportConstraint(BaseModel):
 class ReportScenarioContext(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    scenario_id: str = Field(min_length=2, max_length=128)
+    scenario_id: str = Field(min_length=1, max_length=128)
     version: str = Field(min_length=1, max_length=64)
     role: Literal["baseline", "alternative"]
     assumption_state: ReportAssumptionState
@@ -701,8 +701,8 @@ class ReportScenarioContext(BaseModel):
 class ReportScenarioDelta(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    alternative_scenario_id: str = Field(min_length=2, max_length=128)
-    metric_id: str = Field(min_length=2, max_length=200)
+    alternative_scenario_id: str = Field(min_length=1, max_length=128)
+    metric_id: str = Field(min_length=1, max_length=200)
     metric_version: str = Field(min_length=1, max_length=64)
     metric_definition_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     dimensions: tuple[ReportMetricDimension, ...] = Field(max_length=MAX_REPORT_DIMENSIONS)
@@ -716,8 +716,8 @@ class ReportScenarioDelta(BaseModel):
     currency: str | None
     baseline_metric_result_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     alternative_metric_result_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
-    baseline_evidence_id: str = Field(min_length=2, max_length=200)
-    alternative_evidence_id: str = Field(min_length=2, max_length=200)
+    baseline_evidence_id: str = Field(min_length=1, max_length=200)
+    alternative_evidence_id: str = Field(min_length=1, max_length=200)
     baseline_evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     alternative_evidence_result_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     classification: ReportClassification = "internal"
@@ -737,15 +737,46 @@ class ReportScenarioDelta(BaseModel):
             raise ValueError("restricted scenario values must be omitted and marked redacted")
         if self.redacted and any(item is not None for item in values):
             raise ValueError("redacted scenario values cannot retain source values")
+        dimension_ids = [item.attribute_id for item in self.dimensions]
+        if len(set(dimension_ids)) != len(dimension_ids):
+            raise ValueError("scenario report dimension IDs must be unique")
+        if tuple(sorted(self.dimensions, key=lambda item: item.attribute_id)) != self.dimensions:
+            raise ValueError("scenario report dimensions must use canonical ID order")
+        if not self.redacted:
+            if self.baseline_value is None or self.alternative_value is None:
+                if (
+                    self.status != "not_comparable"
+                    or self.absolute_delta is not None
+                    or self.relative_delta is not None
+                    or self.relative_delta_status != "not_comparable"
+                ):
+                    raise ValueError("missing scenario values must be explicitly not comparable")
+            else:
+                expected_absolute = self.alternative_value - self.baseline_value
+                if self.absolute_delta != expected_absolute:
+                    raise ValueError("scenario absolute delta does not match its values")
+                if self.baseline_value == 0:
+                    if (
+                        self.relative_delta is not None
+                        or self.relative_delta_status != "baseline_zero"
+                    ):
+                        raise ValueError("zero baseline requires an explicit relative-delta state")
+                elif (
+                    self.relative_delta != expected_absolute / abs(self.baseline_value)
+                    or self.relative_delta_status != "available"
+                ):
+                    raise ValueError("scenario relative delta does not match its values")
+                if self.status == "not_comparable":
+                    raise ValueError("present scenario values cannot be marked not comparable")
         return self
 
 
 class ReportScenarioComparisonReference(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    comparison_id: str = Field(min_length=2, max_length=128)
+    comparison_id: str = Field(min_length=1, max_length=128)
     version: str = Field(min_length=1, max_length=64)
-    baseline_scenario_id: str = Field(min_length=2, max_length=128)
+    baseline_scenario_id: str = Field(min_length=1, max_length=128)
     status: Literal["complete", "partial"]
     comparison_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     scenarios: tuple[ReportScenarioContext, ...] = Field(min_length=2, max_length=12)
@@ -783,7 +814,23 @@ class ReportScenarioComparisonReference(BaseModel):
             )
         )
         if not referenced_evidence_ids.issubset(set(self.evidence_ids)):
-            raise ValueError("scenario context and delta evidence must be included in the comparison")
+            raise ValueError(
+                "scenario context and delta evidence must be included in the comparison"
+            )
+        delta_keys = [
+            (
+                item.alternative_scenario_id,
+                item.metric_id,
+                item.metric_version,
+                item.metric_definition_sha256,
+                _canonical_json(
+                    [dimension.model_dump(mode="json") for dimension in item.dimensions]
+                ),
+            )
+            for item in self.deltas
+        ]
+        if len(set(delta_keys)) != len(delta_keys):
+            raise ValueError("report scenario delta keys must be unique")
         if tuple(sorted(self.scenarios, key=lambda item: item.scenario_id)) != self.scenarios:
             raise ValueError("report scenarios must use canonical ID order")
         delta_order = tuple(
@@ -1817,6 +1864,10 @@ def write_report_csv(
     """Stream CSV rows to a text writer and return the canonical data-row digest."""
     export_policy = policy or ReportExportPolicy()
     row_digest = hashlib.sha256()
+    row_digest.update(
+        _canonical_json(export_policy.model_dump(mode="json")).encode("utf-8")
+    )
+    row_digest.update(b"\n")
     row_count = 0
     for row in iter_report_csv_rows(report, policy=export_policy):
         row_count += 1
