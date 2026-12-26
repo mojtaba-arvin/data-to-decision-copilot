@@ -1,3 +1,4 @@
+"""Regression tests for offline bundle artifact identity and workflow retries."""
 from __future__ import annotations
 
 import importlib.util
