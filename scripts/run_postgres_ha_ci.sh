@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "$BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-export D2D_HA_RUN_ID="$GITHUB_RUN_ID:-local-451}"
+export D2D_HA_RUN_ID="${GITHUB_RUN_ID:-local-451}"
 PROJECT_SUFFIX="$(printf '%s' "$D2D_HA_RUN_ID" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g')"
 COMPOSE_PROJECT_NAME="d2d-ha-$PROJECT_SUFFIX"
 COMPOSE_FILE="ci/postgres-ha/compose.yml"
-ARTIFACT_DIR="$GITHUB_WORKSPACE:-$ROOT_DIR"
-ARTIFACT_DIR="$ARTIFACT_DIR/artifacts"
+ARTIFACT_DIR="${GITHUB_WORKSPACE:-$ROOT_DIR}"
+ARTIFACT_DIR="${ARTIFACT_DIR}/artifacts"
 mkdir -p "$ARTIFACT_DIR"
 
 compose() {
