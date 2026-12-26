@@ -42,6 +42,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: d2d
+      PGPASSFILE: /var/lib/postgresql/.pgpass
     volumes:
       - standby-data:/var/lib/postgresql/data
     command: ["postgres", "-c", "hot_standby=on"]
