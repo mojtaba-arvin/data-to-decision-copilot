@@ -32,6 +32,28 @@ def test_multi_replica_fencing_contract_covers_every_durable_mutation() -> None:
     assert "stale generation" in document
     assert "Do not enable active/active" in document
 
+    coordination = Path("docs/operations/multi-replica-coordination.md").read_text(
+        encoding="utf-8"
+    )
+    mutation_inventory = Path(
+        "docs/operations/fencing-mutation-path-inventory.md"
+    ).read_text(encoding="utf-8")
+    postgres_adapter = Path("docs/operations/postgresql-storage-adapter.md").read_text(
+        encoding="utf-8"
+    )
+
+    # Keep the self-contained software proof distinct from deployment-specific
+    # physical cross-host and managed-service qualification.
+    assert "postgres-ha-self-contained.yml" in coordination
+    assert "same-runner software qualification" in coordination
+    assert "physical cross-host firewall partition unqualified" in coordination
+    assert "PostgreSQL 17 standby promotion and former-primary read-only fencing" in coordination
+    assert "self-contained HA run" in mutation_inventory
+    assert "PR #551" in mutation_inventory
+    assert "paired rotation plus verified PostgreSQL backup/restore" in postgres_adapter
+    assert "does not yet provide:" not in postgres_adapter
+    assert "remaining #479 lifecycle integration" not in postgres_adapter
+
 
 def test_postgres_ha_qualification_fails_closed_without_old_primary_fencing() -> None:
     adr = Path("docs/adr/0026-postgresql-transactional-fencing.md").read_text(
