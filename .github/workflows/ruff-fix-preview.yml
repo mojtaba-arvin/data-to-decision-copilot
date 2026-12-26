@@ -1,0 +1,40 @@
+name: Ruff fix preview
+run-name: Ruff fix preview / ${{ inputs.gateway_request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the central Gateway
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - name: Produce non-mutating Ruff autofix preview
+        run: |
+          set +e
+          uv run --locked ruff check --fix --diff src/d2d/__init__.py src/d2d/core/decision_reporting.py tests/test_decision_reporting.py > ruff-fix.patch
+          result=$?
+          set -e
+          cat ruff-fix.patch
+          echo "ruff_exit_code=$result" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ruff-fix-preview-${{ github.sha }}
+          path: ruff-fix.patch
+          if-no-files-found: error
+          retention-days: 2
