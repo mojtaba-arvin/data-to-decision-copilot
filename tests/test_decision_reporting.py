@@ -7,9 +7,9 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from d2d.core.contracts import Confidence
 from d2d import DecisionReport as PublicDecisionReport
 from d2d import export_report_json as public_export_report_json
+from d2d.core.contracts import Confidence
 from d2d.core.decision_reporting import (
     DecisionReport,
     ReportAssumption,
