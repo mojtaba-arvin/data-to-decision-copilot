@@ -51,13 +51,12 @@ def _freeze_json_value(value: object) -> object:
             raise ValueError("source payload numbers must be finite")
         return value
     if isinstance(value, Mapping):
-        mapping_value = cast(Mapping[object, object], value)
-        frozen: dict[str, object] = {}
-        for raw_key in mapping_value:
+        raw_mapping = cast(Mapping[object, object], value)
+        for raw_key in raw_mapping.keys():
             if not isinstance(raw_key, str) or not raw_key:
                 raise ValueError("source payload keys must be non-empty strings")
-            item = cast(object, mapping_value[raw_key])
-            frozen[raw_key] = _freeze_json_value(item)
+        mapping_value = cast(Mapping[str, object], value)
+        frozen = {key: _freeze_json_value(mapping_value[key]) for key in mapping_value}
         return MappingProxyType(frozen)
     if isinstance(value, (list, tuple)):
         return tuple(_freeze_json_value(item) for item in value)
