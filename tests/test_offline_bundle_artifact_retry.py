@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = ROOT / "scripts" / "smoke_offline_bundle.py"
 SPEC = importlib.util.spec_from_file_location("smoke_offline_bundle", SCRIPT_PATH)
