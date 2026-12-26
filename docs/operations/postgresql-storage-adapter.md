@@ -96,7 +96,7 @@ This profile fences Evidence, DecisionTrace, and Query History and can coordinat
 
 Before switching a tenant with existing SQLite files, stop every SQLite writer and keep it stopped through the cutover, then run the verified import. At startup, if any of the three SQLite source databases or sidecars exists, all three must exist and their current snapshot digests must match the sole verified migration manifest stored for that tenant in PostgreSQL. Missing manifests, partial source sets, or any post-import SQLite write make startup fail closed. The startup check is not a substitute for quiescing legacy writers while the service is running. A new tenant with no SQLite source files may initialize an empty PostgreSQL profile. After a verified import, all three source files may be moved or removed together once separately archived.
 
-Multi-replica/active-active remains disabled pending #276 and follow-up gates #450-#451. The standalone MCP host is intentionally unsupported until it has a trusted tenant-pool lifecycle.
+Multi-replica/active-active remains disabled pending #276 and target-specific external topology qualification. The self-contained software gate in #451 is complete but does not prove physical cross-host/managed-service failover. The standalone MCP host is intentionally unsupported until it has a trusted tenant-pool lifecycle.
 
 ## Runtime injection
 
@@ -229,7 +229,7 @@ new_token = restore_postgres_recovery_bundle(
 )
 ```
 
-The PostgreSQL 17 integration round-trip injects process-failure boundaries after database restore, after artifact publication, before the authority commit, and after the authority commit acknowledgement is lost; each retry must converge on the same restored tenant and recovery ID. This qualifies the single-database backup/restore controller and its byte-integrity/epoch-transition path. It does not qualify PostgreSQL standby promotion, cross-host failover, silent partition recovery without process termination, managed-service failover, multi-tenant cluster restore, or active/active operation. Keep the one-active-process-per-tenant-root restriction until #451 and every other #276 gate pass.
+The PostgreSQL 17 integration round-trip injects process-failure boundaries after database restore, after artifact publication, before the authority commit, and after the authority commit acknowledgement is lost; each retry must converge on the same restored tenant and recovery ID. This qualifies the single-database backup/restore controller and its byte-integrity/epoch-transition path. It does not qualify PostgreSQL standby promotion, cross-host failover, silent partition recovery without process termination, managed-service failover, multi-tenant cluster restore, or active/active operation. Keep the one-active-process-per-tenant-root restriction until every applicable #276 gate and target-specific external qualification pass; #451's self-contained software qualification is complete but does not change this restriction.
 
 
 ## Paired journal artifact integrity at startup
