@@ -40,11 +40,11 @@ The embedded DuckDB + SQLite profile remains the default. The CLI's `query` and 
 
 Evidence and trace verification checks checkpoint-linked SHA-256 chains, canonical record digests, model integrity, and trace-to-evidence links. Migration accepts full genesis-based SQLite snapshots. If the source pair has been rotated, first reconstruct the full pair with the verified paired-archive restore workflow; a non-genesis active segment without its verified archive is rejected. Query History imports metadata only and checks that its source row count fits the requested PostgreSQL retention bound.
 
-Do not enable multiple application replicas, switch a tenant's authority, or claim PostgreSQL production readiness from these adapters alone. The PostgreSQL outbox now coordinates immutable single-file archive-manifest publication, but it does not yet provide:
+Do not enable multiple application replicas, switch a tenant's authority, or claim distributed PostgreSQL readiness from these adapters alone. The current PostgreSQL profile now includes PostgreSQL-native paired Evidence/DecisionTrace rotation, digest-bound immutable paired manifests, verified PostgreSQL backup/restore, restartable recovery, and authority-epoch rotation. The remaining capability limits are:
 
-- PostgreSQL coordination of paired journal rotation or multi-artifact backup/restore.
-- Authority-epoch rotation and qualified PostgreSQL failover/network-partition recovery.
-- A separately qualified S3/object-store publication adapter.
+- Physical cross-host partition, distinct simultaneous application owners, split-brain prevention, and managed-service failover are not qualified by the same-runner software workflow.
+- Remote S3/object-store publication and recovery semantics remain unqualified; the current outbox is local-filesystem only.
+- The exact storage/network topology and image must be qualified before any multi-replica deployment is advertised.
 
 No dual writes are introduced. The existing embedded profile remains unchanged and supported. The filesystem outbox stages immutable objects outside PostgreSQL, commits the outbox intent and pending-head reservation in one fenced transaction, publishes with a digest-verified no-overwrite link, then advances the published head and acknowledges the event in a second fenced transaction. PostgreSQL and filesystem operations are not represented as one cross-resource transaction.
 
@@ -92,7 +92,7 @@ d2d serve --identity-file ./identities.json \
 
 The tenant ID is resolved from the protected resource registry after authenticated Engine context selection. Do not send tenant IDs, owner IDs, authority epochs, or generations in request bodies. Owner identity and initial authority epoch are generated server-side. The pool keeps its local process-owner lock, and the PostgreSQL lease independently rejects a second active owner. A clean shutdown stops lease renewal; the lease remains valid until expiry, so a replacement process may need to wait up to the configured lease duration before acquiring it.
 
-This profile fences Evidence, DecisionTrace, and Query History and can coordinate single-file archive-manifest publication through the PostgreSQL outbox. The DuckDB source catalog remains read-only and local; paired rotation, multi-artifact backup, restore, and authority recovery are not yet coordinated by PostgreSQL. Do not use the SQLite recovery/rotation commands as PostgreSQL backup or recovery procedures.
+This profile fences Evidence, DecisionTrace, and Query History; coordinates single-file and paired-journal immutable artifact publication through the PostgreSQL outbox; and provides PostgreSQL-native paired rotation plus verified PostgreSQL backup/restore and authority-epoch recovery. The DuckDB source catalog remains read-only and local. The embedded SQLite rotation and full DuckDB/SQLite runtime backup/restore workflows remain separate single-process procedures; do not use them as PostgreSQL-profile backup or recovery procedures.
 
 Before switching a tenant with existing SQLite files, stop every SQLite writer and keep it stopped through the cutover, then run the verified import. At startup, if any of the three SQLite source databases or sidecars exists, all three must exist and their current snapshot digests must match the sole verified migration manifest stored for that tenant in PostgreSQL. Missing manifests, partial source sets, or any post-import SQLite write make startup fail closed. The startup check is not a substitute for quiescing legacy writers while the service is running. A new tenant with no SQLite source files may initialize an empty PostgreSQL profile. After a verified import, all three source files may be moved or removed together once separately archived.
 
@@ -229,7 +229,7 @@ new_token = restore_postgres_recovery_bundle(
 )
 ```
 
-The PostgreSQL 17 integration round-trip injects process-failure boundaries after database restore, after artifact publication, before the authority commit, and after the authority commit acknowledgement is lost; each retry must converge on the same restored tenant and recovery ID. This qualifies the single-database backup/restore controller and its byte-integrity/epoch-transition path. It does not qualify PostgreSQL standby promotion, cross-host failover, silent partition recovery without process termination, managed-service failover, multi-tenant cluster restore, or active/active operation. Keep the one-active-process-per-tenant-root restriction until every applicable #276 gate and target-specific external qualification pass; #451's self-contained software qualification is complete but does not change this restriction.
+The PostgreSQL 17 integration round-trip injects process-failure boundaries after database restore, after artifact publication, before the authority commit, and after the authority commit acknowledgement is lost; each retry must converge on the same restored tenant and recovery ID. This qualifies the single-database backup/restore controller and its byte-integrity/epoch-transition path. Separately, the self-contained HA workflow in closed #451 / PR #551 proves same-runner PostgreSQL 17 streaming replication, isolated-client partition, stale-owner rejection, former-primary read-only fencing, and standby promotion. Neither test qualifies physical cross-host routing, distinct simultaneous owners on independent hosts, silent partition recovery without process termination, managed-service failover, multi-tenant cluster restore, or active/active operation. Keep the one-active-process-per-tenant-root restriction until every applicable #276 target-specific gate passes.
 
 
 ## Paired journal artifact integrity at startup
@@ -249,11 +249,12 @@ staged events remain non-authoritative and are reported by reconciliation; they
 are not silently promoted or deleted. A tenant with no completed rotation must
 have a genesis paired head and genesis checkpoints.
 
-This startup gate verifies the latest authoritative pair. It does not yet
-connect the existing embedded SQLite rotation command to PostgreSQL snapshot
-creation or enable multi-replica/active-active serving. The embedded
+This startup gate verifies the latest authoritative pair. It does not connect
+the existing embedded SQLite rotation command to PostgreSQL snapshot creation
+and does not enable multi-replica/active-active serving. PostgreSQL-native
+paired rotation is complete in PR #499 / Issue #479. The embedded
 DuckDB + SQLite profile is unchanged, and the PostgreSQL profile remains
-single-owner pending the remaining #479 lifecycle integration and #276 gates.
+single-owner pending the remaining target-specific #276 gates.
 
 
 ## PostgreSQL-native paired rotation
