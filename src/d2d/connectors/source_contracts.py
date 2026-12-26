@@ -52,7 +52,7 @@ def _freeze_json_value(value: object) -> object:
         return value
     if isinstance(value, Mapping):
         raw_mapping = cast(Mapping[object, object], value)
-        for raw_key in raw_mapping.keys():
+        for raw_key in raw_mapping:
             if not isinstance(raw_key, str) or not raw_key:
                 raise ValueError("source payload keys must be non-empty strings")
         mapping_value = cast(Mapping[str, object], value)
