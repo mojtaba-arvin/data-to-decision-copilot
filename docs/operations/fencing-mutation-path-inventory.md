@@ -102,13 +102,13 @@ The PostgreSQL profile remains single-owner against one primary. These increment
 
 ## Remaining implementation and qualification gates
 
-1. **External topology qualification:** run #451's two-runner cross-host partition, remote lease-renewal, and standby-promotion/old-primary-fencing workflow only against explicitly confirmed disposable PostgreSQL endpoints. Managed-service failover and physical fencing require evidence for each specifically supported service/topology.
+1. **Optional external topology qualification:** the secret-backed two-runner workflow remains available for physical cross-host partition, remote lease-renewal, and managed-service standby-promotion evidence, only against explicitly confirmed disposable PostgreSQL endpoints. This target-specific capability gate is tracked by #276. The self-contained software qualification is complete in PR #551.
 2. **Multiple-owner safety:** prove split-brain prevention and simultaneous distinct owner/replica behavior, including takeover and stale reconnect, under the exact supported network and database topology.
 3. **Remote artifact destinations:** remote S3/object-store publication and recovery semantics remain unsupported/unqualified; keep those destinations out of the supported PostgreSQL topology until generation-bound manifest/head, retry, orphan, and stale-publisher behavior is independently proven.
 4. **Exact deployment acceptance:** retain the topology/storage support matrix, PostgreSQL version/configuration, exact image digest, and acceptance evidence for each topology that will be advertised. Do not generalize one test topology to all managed PostgreSQL services.
 5. Keep the embedded DuckDB + SQLite default single-process and the optional PostgreSQL profile single-owner until every applicable implementation and external qualification gate passes. Do not enable active/active from local-container or single-primary evidence alone.
 
-The software-only paired-rotation increment is complete in PR #499. The remaining cross-host/standby qualification is owner-controlled under #451; no destructive external workflow may be dispatched until its endpoints are confirmed disposable and the explicit confirmation is supplied. #276 and #451 remain open for those external and topology-specific gates.
+The software-only paired-rotation increment is complete in PR #499, and #451's self-contained PostgreSQL software qualification is complete in PR #551. Physical cross-host/managed-service qualification remains optional and target-specific under #276; the secret-backed workflow must only be dispatched against explicitly disposable endpoints after the required confirmation. #451 is closed and is not an external-topology approval.
 
 ## Source inventory guard
 

@@ -32,7 +32,7 @@ was required.
 ### Changed
 - Embedded DuckDB + SQLite remains the default. PostgreSQL runtime support is not included in the published 0.1.0 wheel and does not authorize multi-replica/active-active deployment.
 - PostgreSQL REST serving requires the protected tenant resource map and identity registry; the standalone MCP host remains on the embedded profile.
-- PostgreSQL-backed archive publication, paired rotation, backup/restore, authority recovery, and failover remain separately gated by #276 and #449-#451.
+- PostgreSQL-backed archive publication, paired rotation, backup/restore, authority recovery, and multi-replica failover remain separately gated by #276 and target-specific external qualification. The self-contained software qualification in #451 is complete but does not enable active/active.
 
 ## [0.1.0] - 2026-12-13
 

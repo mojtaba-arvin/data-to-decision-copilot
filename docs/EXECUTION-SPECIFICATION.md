@@ -65,7 +65,7 @@ Reuse:
 - Host-owned identity, tenant scope, execution budgets, and current local runtime model.
 - Optional PostgreSQL profile with single-owner semantics.
 
-Runtime boundaries remain explicit: default DuckDB + SQLite is single-process; opt-in PostgreSQL remains single-owner against one primary. Issues #276/#451 are a separate external distributed-topology qualification gate. No multi-replica/active-active claim is permitted until those gates and applicable evidence pass.
+Runtime boundaries remain explicit: default DuckDB + SQLite is single-process; opt-in PostgreSQL remains single-owner against one primary. #451's self-contained software qualification is complete; #276 remains the separate external distributed-topology gate for any multi-replica/active-active claim. No multi-replica/active-active claim is permitted until the applicable #276 evidence passes.
 
 The data-enablement roadmap excludes broad external connectors and hosted workspace from the current Level 1 path. This specification adds a provider-neutral connector contract/evaluation workstream, not blanket authorization for every provider.
 
@@ -226,7 +226,7 @@ Complete tenant/resource authorization across catalog discovery, dataset snapsho
 
 **Acceptance:** adversarial tests cover forged/missing identity and cross-tenant access across every persisted/execution surface; audit events are verifiable without raw sensitive data; retention/deletion/redaction semantics are versioned and tested; secret-leak checks pass; read-only/resource limits remain enforced. The work must not imply SSO, hosted identity, multi-replica, or active/active support.
 
-**Dependencies:** existing host execution-context and evidence foundations; D2D-01 canonical mapping and D2D-07 lineage. Keep #276/#451 as separate external distributed-topology gates. Implementation is tracked in #517.
+**Dependencies:** existing host execution-context and evidence foundations; D2D-01 canonical mapping and D2D-07 lineage. Keep #276 as the external distributed-topology gate; #451's self-contained software qualification is complete and does not replace target-specific physical cross-host evidence. Implementation is tracked in #517.
 
 ## 7. Priorities and milestone sequence
 
@@ -244,7 +244,7 @@ Dependencies:
 - D2D-08 and D2D-09 consume evidence/metric contracts; they do not own domain-specific optimization.
 - D2D-04 is independent of local CSV/Parquet support and must not block core Engine improvements.
 
-Existing #234 remains the parent roadmap epic. Existing #136 is the future-release compatibility gate. Existing #276/#451 remain the external distributed-runtime gate; they are not silently absorbed into this analytics capability roadmap.
+Existing #234 remains the parent roadmap epic. Existing #136 is the future-release compatibility gate. #276 remains the external distributed-runtime gate; #451's self-contained software qualification is complete but does not authorize multi-replica operation. It is not silently absorbed into this analytics capability roadmap.
 
 ## 8. Non-functional requirements
 

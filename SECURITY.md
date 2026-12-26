@@ -44,8 +44,7 @@ startup requires the exact source digests to match the fenced PostgreSQL
 migration manifest; partial, missing-manifest, or modified sources fail
 closed. No dual-write or mixed-profile operation is supported. The REST tenant
 pool retains its local process-owner lock. This profile does not qualify
-multi-replica/active-active operation; that remains gated by #276 and follow-ups
-#449-#451. The published 0.1.0 wheel predates this source-tree runtime
+multi-replica/active-active operation; that remains gated by #276 and target-specific external qualification. The self-contained software qualification in #451 is complete but does not prove physical cross-host/managed-service failover. The published 0.1.0 wheel predates this source-tree runtime
 integration.
 
 The standalone MCP host does not support the PostgreSQL profile. Browser
