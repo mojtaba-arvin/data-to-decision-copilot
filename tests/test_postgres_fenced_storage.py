@@ -2256,6 +2256,10 @@ def test_build_service_postgres_profile_persists_query_evidence_trace_and_histor
     finally:
         service.close()
 
+    # Schema re-entry must use the same legacy-compatible digest as trace
+    # creation/verification, including when optional context fields are present.
+    PostgresFencedStore(DSN).apply_schema()
+
     with _connect() as connection:
         evidence_count = connection.execute(
             "SELECT COUNT(*) FROM d2d_evidence_records WHERE tenant_id = %s",
