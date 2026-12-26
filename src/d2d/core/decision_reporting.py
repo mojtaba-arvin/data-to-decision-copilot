@@ -1332,8 +1332,11 @@ def _project_report(
     metrics: list[dict[str, Any]] = []
     for item in report.metrics:
         visible = _visible(item.classification, policy.classification_ceiling)
-        if not visible and item.value is not None:
-            counter["redacted_fields"] += 1
+        if not visible:
+            counter["redacted_fields"] += sum(
+                value is not None
+                for value in (item.value, item.source_id, item.dataset_fingerprint)
+            )
         dimensions: list[dict[str, Any]] = []
         for dimension in item.dimensions:
             dimension_visible = _visible(
@@ -1466,32 +1469,30 @@ def _project_report(
                         delta.relative_delta,
                     )
                 )
+            delta_dimensions: list[dict[str, Any]] = []
+            for dimension in delta.dimensions:
+                dimension_visible = _visible(
+                    dimension.classification,
+                    policy.classification_ceiling,
+                )
+                if not dimension_visible and dimension.value is not None:
+                    counter["redacted_fields"] += 1
+                delta_dimensions.append(
+                    {
+                        "attribute_id": dimension.attribute_id,
+                        "value": dimension.value if dimension_visible else None,
+                        "classification": dimension.classification,
+                        "redacted": dimension.redacted
+                        or (dimension.value is not None and not dimension_visible),
+                    }
+                )
             deltas.append(
                 {
                     "alternative_scenario_id": delta.alternative_scenario_id,
                     "metric_id": delta.metric_id,
                     "metric_version": delta.metric_version,
                     "metric_definition_sha256": delta.metric_definition_sha256,
-                    "dimensions": [
-                        {
-                            "attribute_id": dimension.attribute_id,
-                            "value": (
-                                dimension.value
-                                if _visible(dimension.classification, policy.classification_ceiling)
-                                else None
-                            ),
-                            "classification": dimension.classification,
-                            "redacted": dimension.redacted
-                            or (
-                                dimension.value is not None
-                                and not _visible(
-                                    dimension.classification,
-                                    policy.classification_ceiling,
-                                )
-                            ),
-                        }
-                        for dimension in delta.dimensions
-                    ],
+                    "dimensions": delta_dimensions,
                     "baseline_value": delta.baseline_value if visible else None,
                     "alternative_value": delta.alternative_value if visible else None,
                     "absolute_delta": delta.absolute_delta if visible else None,
@@ -1755,6 +1756,7 @@ def iter_report_csv_rows(
                 scenario.scenario_id,
                 parent_id=comparison.comparison_id,
                 label=scenario.role,
+                value=scenario.version,
                 status=f"assumptions:{scenario.assumption_state};constraints:{scenario.constraint_state}",
             )
             for assumption in scenario.assumptions:
