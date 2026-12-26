@@ -1,0 +1,97 @@
+x-client: &client
+  build:
+    context: ../..
+    dockerfile: ci/postgres-ha/Dockerfile
+  image: d2d-postgres-ha-client:ci
+  working_dir: /workspace
+  environment:
+    D2D_CONFIRM_DISPOSABLE_POSTGRES_HA: "true"
+    D2D_TEST_POSTGRES_DSN: postgresql://postgres:postgres@postgres-primary:5432/d2d
+    D2D_HA_RUN_ID: ${D2D_HA_RUN_ID:-local-451}
+  depends_on:
+    postgres-primary:
+      condition: service_healthy
+
+services:
+  postgres-primary:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: d2d
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - hot_standby=on
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d d2d"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+
+  postgres-standby:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: d2d
+      PGPASSFILE: /var/lib/postgresql/.pgpass
+    volumes:
+      - standby-data:/var/lib/postgresql/data
+    command: ["postgres", "-c", "hot_standby=on"]
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d d2d"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+
+  owner:
+    <<: *client
+    cap_add:
+      - NET_ADMIN
+    command: ["python", "scripts/postgres_cross_host_partition.py"]
+    environment:
+      D2D_CONFIRM_DISPOSABLE_POSTGRES_HA: "true"
+      D2D_TEST_POSTGRES_DSN: postgresql://postgres:postgres@postgres-primary:5432/d2d
+      D2D_HA_RUN_ID: ${D2D_HA_RUN_ID:-local-451}
+      D2D_HA_ROLE: owner
+
+  takeover:
+    <<: *client
+    command: ["python", "scripts/postgres_cross_host_partition.py"]
+    environment:
+      D2D_CONFIRM_DISPOSABLE_POSTGRES_HA: "true"
+      D2D_TEST_POSTGRES_DSN: postgresql://postgres:postgres@postgres-primary:5432/d2d
+      D2D_HA_RUN_ID: ${D2D_HA_RUN_ID:-local-451}
+      D2D_HA_ROLE: takeover
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      owner:
+        condition: service_started
+
+  promotion:
+    <<: *client
+    command: ["python", "scripts/postgres_standby_promotion_qualification.py"]
+    environment:
+      D2D_CONFIRM_DISPOSABLE_POSTGRES_HA: "true"
+      D2D_TEST_POSTGRES_PRIMARY_DSN: postgresql://postgres:postgres@postgres-primary:5432/d2d
+      D2D_TEST_POSTGRES_STANDBY_DSN: postgresql://postgres:postgres@postgres-standby:5432/d2d
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+      postgres-standby:
+        condition: service_healthy
+
+volumes:
+  standby-data:

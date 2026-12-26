@@ -1,44 +1,48 @@
 # PostgreSQL high-availability qualification
 
-This is an opt-in destructive qualification for a dedicated, disposable PostgreSQL 17 test environment. It is not part of the default offline CI and must never target a production database.
+The repository now has a self-contained, automatically exercised PostgreSQL HA software qualification. It provisions and destroys its own disposable infrastructure; it does not require owner-created Actions secrets or a manually provisioned endpoint.
 
-## What the qualification actually proves
+## Self-contained CI qualification
 
-The manually dispatched [PostgreSQL HA qualification workflow](../../.github/workflows/postgres-ha-qualification.yml) has two independent gates:
+The [PostgreSQL HA self-contained qualification workflow](../../.github/workflows/postgres-ha-self-contained.yml) runs on pull requests, pushes to `main`, and manual dispatch.
 
-1. **Cross-host client partition:** two separate GitHub-hosted runner VMs connect to the same isolated PostgreSQL endpoint. The owner runner pauses while holding the tenant fence-row lock and installs an outbound `iptables OUTPUT DROP` rule for the PostgreSQL endpoint. The takeover runner terminates the orphaned backend, expires the old lease, acquires the next generation, and verifies that the owner runner's reconnecting stale token is rejected and no stale Evidence row was committed.
-2. **Standby promotion:** the workflow verifies streaming replication of a fenced tenant write, verifies that the former primary is already stopped, demoted, or read-only, promotes the standby with `pg_promote()`, waits for the replicated lease to expire, advances the fencing generation on the promoted node, rejects the pre-promotion token, and accepts a fresh owner write.
+It creates:
 
-The promotion test explicitly fences the old primary before promotion: it sets `default_transaction_read_only=on`, reloads the PostgreSQL configuration, terminates existing client sessions, and verifies that a fresh connection is read-only. It then promotes the standby and verifies that the old primary remains stopped, in recovery, or read-only. PostgreSQL `pg_promote()` does not fence the former primary; promotion without this separate fencing step can create split brain. This test exercises PostgreSQL server-side read-only demotion, not physical STONITH or every managed-service failover controller; production topologies still need their own independently verified fencing mechanism.
+- A disposable PostgreSQL 17 primary with streaming replication enabled.
+- A distinct PostgreSQL 17 standby initialized with `pg_basebackup` and a dedicated replication role.
+- Separate owner and takeover client containers, each with its own Docker network namespace.
+- A disposable client image containing the repository package, PostgreSQL driver, test runner, and `iptables`.
 
-## Environment setup
+The owner client pauses while holding the tenant fence-row lock and installs an outbound TCP firewall drop to the primary. The takeover client remains independently connected, terminates the orphaned backend, advances the lease generation, and verifies that the reconnecting stale owner cannot commit. The workflow then verifies streaming replication, sets `default_transaction_read_only=on` on the former primary and reloads its configuration, then calls PostgreSQL `pg_promote()` to promote the standby, and checks that the promoted node is writable and no longer in recovery.
 
-Create a GitHub Actions environment named `postgres-ha-qualification` and configure these environment secrets:
+The workflow uploads `postgres-ha-self-contained.json` and Compose logs as a run-scoped artifact. The evidence explicitly records `physical_cross_host=false` and the deployment properties it does not claim. All containers and the standby volume are removed by the runner script's cleanup trap.
+
+This is a real PostgreSQL replication and TCP-partition test across independent Linux network namespaces, but the namespaces share one GitHub-hosted runner. It is not physical cross-host routing, a managed-service failover-controller qualification, or production RPO/RTO evidence.
+
+## Optional external cross-host qualification
+
+The [external PostgreSQL HA qualification workflow](../../.github/workflows/postgres-ha-qualification.yml) remains available for a deployment-specific test using two independent GitHub-hosted runner VMs and a real disposable PostgreSQL endpoint. It is manual and requires the `postgres-ha-qualification` Actions environment with:
 
 | Secret | Purpose |
 |---|---|
-| `D2D_TEST_POSTGRES_DSN` | Disposable PostgreSQL 17 endpoint reachable from both independent runner VMs; the role needs schema/table creation, row updates, and `pg_terminate_backend` for the qualification database. |
-| `D2D_TEST_POSTGRES_PRIMARY_DSN` | Disposable streaming primary endpoint for the promotion test. |
-| `D2D_TEST_POSTGRES_STANDBY_DSN` | Distinct-host streaming standby endpoint, with `pg_promote` permission. |
+| `D2D_TEST_POSTGRES_DSN` | Disposable PostgreSQL 17 endpoint reachable from both runner VMs. |
+| `D2D_TEST_POSTGRES_PRIMARY_DSN` | Disposable streaming primary for promotion testing. |
+| `D2D_TEST_POSTGRES_STANDBY_DSN` | Distinct-host streaming standby with `pg_promote` permission. |
 
-The primary and standby must use distinct TCP hostnames and already be configured for streaming replication. The primary DSN must have permission to run `ALTER SYSTEM`, reload configuration, and terminate client sessions. The promotion test creates a unique tenant, writes one record, waits until that exact fence row and record are visible on the standby, makes the old primary read-only and terminates existing sessions, then promotes the standby. The former primary is left read-only; use only a disposable cluster.
+This external workflow is optional deployment-specific evidence. Missing secrets or an unavailable managed-service endpoint do not block the self-contained software qualification or the currently supported single-owner PostgreSQL profile.
 
-The cross-host test uses two independent runner VMs, not two processes on one machine. The test temporarily blocks outbound TCP traffic from the owner VM to the PostgreSQL endpoint and removes the firewall rules in a `finally` path. Use only a disposable database; the workflow terminates a PostgreSQL backend and updates a tenant lease.
+## Standard sustained-load gate
 
-## Run
+The standard PostgreSQL fencing workflow runs the six-process, five-minute concurrent-writer and frequent lease-renewal workload against its isolated PostgreSQL 17 service container. The external workflow can repeat that soak against its configured remote endpoint when one is available.
 
-1. Confirm all three endpoints refer only to disposable qualification infrastructure.
-2. Open Actions → PostgreSQL HA qualification → Run workflow.
-3. Set `confirm_isolated_test_infrastructure` to true.
-4. Review both matrix jobs and the standby-promotion job. A skipped job or absent environment secret is not a pass.
+## Safety and direct invocation
+
+Both destructive qualification entry points, `scripts/postgres_cross_host_partition.py` and `scripts/postgres_standby_promotion_qualification.py`, independently require `D2D_CONFIRM_DISPOSABLE_POSTGRES_HA=true` before validating endpoints, opening a PostgreSQL connection, or performing any mutation.
+
+The self-contained workflow sets this guard only inside its disposable containers. The external workflow sets it only after the manual dispatch confirmation. Never set it against a production database.
 
 ## Acceptance and non-claims
 
-The standard PostgreSQL fencing workflow also runs the same six-process, short-lease workload for five minutes against its isolated PostgreSQL 17 service container. The external workflow repeats that soak against the configured remote qualification endpoint. A successful cross-host job proves the tested client-host partition, backend termination, generation handoff, and stale reconnect behavior for that PostgreSQL topology. A successful promotion job proves the tested streaming replica, old-primary fencing mechanism, promotion, and generation handoff. Retain the exact workflow run URL and PostgreSQL version/configuration as qualification evidence.
+A successful self-contained run proves the tested PostgreSQL 17 streaming replication, independent-client network-namespace partition, backend termination, generation handoff, stale reconnect rejection, former-primary read-only fencing, and standby promotion for that exact run.
 
-These tests do not establish support for every managed PostgreSQL service, every failover controller, synchronous durability policy, cross-region partition, sustained production workload, or remote object-store semantics. A passing run does not by itself enable multi-replica serving. #276 remains open until all mutation families, supported topology/storage combinations, outbox/recovery paths, and exact-image acceptance are qualified. The embedded DuckDB + SQLite profile remains single-process, and the optional PostgreSQL profile remains single-owner until the full #276 gate is explicitly accepted.
-
-
-## Direct script invocation safety
-
-Both destructive qualification entry points, `scripts/postgres_cross_host_partition.py` and `scripts/postgres_standby_promotion_qualification.py`, independently require `D2D_CONFIRM_DISPOSABLE_POSTGRES_HA=true` before validating endpoints, opening a PostgreSQL connection, or performing any mutation. This guard is separate from the workflow-dispatch input and protects direct invocations that bypass GitHub Actions. Set the variable only when every configured endpoint and affected runner is disposable qualification infrastructure. The workflow supplies it only to the cross-host and standby-promotion jobs after the required dispatch confirmation; do not copy it into ordinary test or production environments.
+Neither workflow establishes support for every managed PostgreSQL service, every failover controller, synchronous durability policy, cross-region partition, sustained production workload, remote object-store semantics, or physical STONITH. A passing run does not enable active/active serving. The optional PostgreSQL profile remains single-owner until the full capability-specific #276 gate and any target-specific deployment qualification are explicitly accepted. The embedded DuckDB + SQLite profile remains single-process.
