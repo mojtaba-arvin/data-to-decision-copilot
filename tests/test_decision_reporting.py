@@ -1,12 +1,13 @@
-from datetime import UTC, datetime
-from decimal import Decimal
 import csv
 import io
 import json
+from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
+from d2d import DecisionReport as PublicDecisionReport, export_report_json as public_export_report_json
 from d2d.core.decision_reporting import (
     DecisionReport,
     ReportEvidenceReference,
@@ -84,6 +85,8 @@ def test_report_digest_and_json_export_are_deterministic():
     second = export_report_json(report)
 
     assert first == second
+    assert PublicDecisionReport is DecisionReport
+    assert public_export_report_json(report) == first
     payload = json.loads(first)
     assert payload["format"] == {"name": "d2d-decision-report-json", "version": 1}
     assert payload["report"]["report_sha256"] == decision_report_digest(report)
