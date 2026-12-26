@@ -34,7 +34,6 @@ from d2d.core.scenario_comparison import (
     ScenarioMetricObservation,
 )
 
-
 ReportClassification = Literal["public", "internal", "restricted"]
 ReportScalar = Decimal | str | bool | None
 ReportAssumptionState = Literal["declared", "none_declared", "not_assessed"]
