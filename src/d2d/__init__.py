@@ -136,6 +136,9 @@ from d2d.monitoring import (
     evaluate_metric_anomaly,
 )
 from d2d.protocols import (
+    AdapterCapabilities,
+    AdapterIsolationScope,
+    Clock,
     DataSource,
     DecisionPlanner,
     EventSink,
