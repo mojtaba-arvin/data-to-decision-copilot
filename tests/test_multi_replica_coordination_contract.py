@@ -9,7 +9,7 @@ def test_multi_replica_fencing_contract_covers_every_durable_mutation() -> None:
     assert "PostgreSQL is the selected optional durable authority" in document
     assert "PostgreSQL-native paired journal rotation" in document
     assert "#479 / PR #499" in document
-    assert "external failover qualification remains #451" in document
+    assert "external failover qualification remains target-specific under #276" in document
     assert "multi-replica/active-active remains unqualified" in document
     assert "one active process per tenant storage root" in document
     assert "time-of-check/time-of-use race" in document
