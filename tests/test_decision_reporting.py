@@ -357,7 +357,10 @@ def test_decision_trace_and_scenario_references_are_bound_to_report_evidence():
         "evidence.sales.alt",
     ]
 
-    missing_trace_evidence = trace.model_copy(update={"evidence_ids": ("missing",)})
+    missing_claim = trace.claim_references[0].model_copy(update={"evidence_ids": ("missing",)})
+    missing_trace_evidence = trace.model_copy(
+        update={"evidence_ids": ("missing",), "claim_references": (missing_claim,)}
+    )
     with pytest.raises(ValidationError, match="decision trace evidence"):
         build_decision_report(
             report_id=report.report_id,
