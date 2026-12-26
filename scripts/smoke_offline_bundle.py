@@ -36,6 +36,33 @@ def run(
     return result.stdout
 
 
+def validate_workflow_identity(
+    metadata: dict[str, object],
+    *,
+    expected_run_id: str | None,
+    expected_source_commit: str | None,
+) -> None:
+    """Bind CI-only artifact consumption to this run and exact source commit.
+
+    The workflow attempt is intentionally not compared: a failed downstream
+    job must be able to consume the immutable artifact from an earlier attempt
+    of the same workflow run.
+    """
+    if expected_run_id is not None and metadata.get("workflow_run_id") != expected_run_id:
+        raise SystemExit(
+            "offline bundle belongs to a different workflow run: "
+            f"{metadata.get('workflow_run_id')!r} != {expected_run_id!r}"
+        )
+    if (
+        expected_source_commit is not None
+        and metadata.get("source_commit") != expected_source_commit
+    ):
+        raise SystemExit(
+            "offline bundle belongs to a different source commit: "
+            f"{metadata.get('source_commit')!r} != {expected_source_commit!r}"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--bundle", type=Path, default=Path(__file__).resolve().parent)
@@ -50,6 +77,11 @@ def main() -> None:
         raise SystemExit("offline bundle has no runtime dependency wheels")
 
     metadata = json.loads((bundle / "build-metadata.json").read_text(encoding="utf-8"))
+    validate_workflow_identity(
+        metadata,
+        expected_run_id=os.environ.get("D2D_EXPECTED_WORKFLOW_RUN_ID"),
+        expected_source_commit=os.environ.get("D2D_EXPECTED_SOURCE_COMMIT"),
+    )
     if metadata.get("os") != "Linux" or metadata.get("architecture") not in {"x86_64", "amd64"}:
         raise SystemExit(f"unexpected offline bundle platform: {metadata!r}")
     if str(metadata.get("python_version", "")).split(".")[:2] != ["3", "13"]:

@@ -204,9 +204,10 @@ jobs:
       - name: Upload immutable offline bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: d2d-offline-bundle-${{ github.run_id }}-${{ github.run_attempt }}
+          name: d2d-offline-bundle-${{ github.run_id }}
           path: deployment-bundle/
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
 
   offline-install:
@@ -222,9 +223,12 @@ jobs:
       - name: Download offline bundle (no source checkout)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: d2d-offline-bundle-${{ github.run_id }}-${{ github.run_attempt }}
+          name: d2d-offline-bundle-${{ github.run_id }}
           path: deployment-bundle/
       - name: Verify checksums and install/run with package indexes disabled
+        env:
+          D2D_EXPECTED_WORKFLOW_RUN_ID: ${{ github.run_id }}
+          D2D_EXPECTED_SOURCE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           python deployment-bundle/smoke_offline_bundle.py --bundle deployment-bundle/ | tee offline-smoke.log
