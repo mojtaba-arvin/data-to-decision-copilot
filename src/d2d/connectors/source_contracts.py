@@ -53,7 +53,7 @@ def _freeze_json_value(value: object) -> object:
     if isinstance(value, Mapping):
         if not all(isinstance(raw_key, str) and raw_key for raw_key in value):
             raise ValueError("source payload keys must be non-empty strings")
-        mapping_value = cast(dict[str, object], dict(value))
+        mapping_value = cast(Mapping[str, object], value)
         frozen = {key: _freeze_json_value(item) for key, item in mapping_value.items()}
         return MappingProxyType(frozen)
     if isinstance(value, (list, tuple)):
