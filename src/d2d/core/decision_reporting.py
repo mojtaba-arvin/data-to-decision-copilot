@@ -1073,7 +1073,9 @@ class DecisionReport(BaseModel):
                 item.metric_id,
                 item.metric_version,
                 item.metric_definition_sha256,
-                _canonical_json([dimension.model_dump(mode="json") for dimension in item.dimensions]),
+                _canonical_json(
+                    [dimension.model_dump(mode="json") for dimension in item.dimensions]
+                ),
             )
             for item in self.metrics
         }
