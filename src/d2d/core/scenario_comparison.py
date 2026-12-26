@@ -579,6 +579,100 @@ class ScenarioComparison(BaseModel):
                     or actual_metric_keys != expected_metric_keys
                 ):
                     raise ValueError("sensitivity metric values must match scenario metric outputs")
+        baseline = next(
+            item for item in self.request.scenarios if item.role == "baseline"
+        )
+        baseline_metric_map = {
+            _metric_key(item): item for item in baseline.metrics
+        }
+        for delta in self.metric_deltas:
+            key = _delta_key(delta)
+            baseline_observation = baseline_metric_map[key]
+            alternative_scenario = scenario_by_id[delta.alternative_scenario_id]
+            alternative_metric_map = {
+                _metric_key(item): item for item in alternative_scenario.metrics
+            }
+            alternative_observation = alternative_metric_map[key]
+            baseline_result = baseline_observation.metric_result
+            alternative_result = alternative_observation.metric_result
+            baseline_row = baseline_result.rows[baseline_observation.row_index]
+            alternative_row = alternative_result.rows[alternative_observation.row_index]
+            baseline_value = baseline_row.value
+            alternative_value = alternative_row.value
+            if baseline_value is None or alternative_value is None:
+                expected_absolute_delta = None
+                expected_relative_delta = None
+                expected_relative_status = "not_comparable"
+                expected_delta_status = "not_comparable"
+            else:
+                expected_absolute_delta = alternative_value - baseline_value
+                if baseline_value == 0:
+                    expected_relative_delta = None
+                    expected_relative_status = "baseline_zero"
+                else:
+                    expected_relative_delta = (
+                        expected_absolute_delta / abs(baseline_value)
+                    )
+                    expected_relative_status = "available"
+                expected_delta_status = (
+                    "partial"
+                    if (
+                        baseline_result.verification_state == "partial"
+                        or alternative_result.verification_state == "partial"
+                    )
+                    else "comparable"
+                )
+            if (
+                delta.baseline_metric_result_sha256 != baseline_result.result_sha256
+                or delta.alternative_metric_result_sha256 != alternative_result.result_sha256
+                or delta.baseline_metric_result_fingerprint
+                != metric_result_fingerprint(baseline_result)
+                or delta.alternative_metric_result_fingerprint
+                != metric_result_fingerprint(alternative_result)
+                or delta.baseline_dataset_fingerprint != baseline_result.dataset_fingerprint
+                or delta.alternative_dataset_fingerprint
+                != alternative_result.dataset_fingerprint
+                or delta.baseline_evidence_result_sha256
+                != baseline_result.evidence_result_sha256
+                or delta.alternative_evidence_result_sha256
+                != alternative_result.evidence_result_sha256
+                or delta.baseline_uncertainty != baseline_observation.uncertainty
+                or delta.alternative_uncertainty != alternative_observation.uncertainty
+                or delta.baseline_value != baseline_value
+                or delta.alternative_value != alternative_value
+                or delta.absolute_delta != expected_absolute_delta
+                or delta.relative_delta != expected_relative_delta
+                or delta.relative_delta_status != expected_relative_status
+                or delta.status != expected_delta_status
+                or delta.unit != baseline_result.unit
+                or delta.currency != baseline_result.currency
+                or delta.dimensions != baseline_row.dimensions
+            ):
+                raise ValueError(
+                    "metric delta lineage references or values do not match request metric results"
+                )
+        for summary in self.sensitivity_summaries:
+            for point in summary.points:
+                scenario = scenario_by_id[point.scenario_id]
+                scenario_metric_map = {
+                    _metric_key(item): item for item in scenario.metrics
+                }
+                for metric in point.metrics:
+                    observation = scenario_metric_map[_sensitivity_metric_key(metric)]
+                    result = observation.metric_result
+                    row = result.rows[observation.row_index]
+                    if (
+                        metric.metric_result_sha256 != result.result_sha256
+                        or metric.metric_result_fingerprint
+                        != metric_result_fingerprint(result)
+                        or metric.value != row.value
+                        or metric.unit != result.unit
+                        or metric.currency != result.currency
+                        or metric.uncertainty != observation.uncertainty
+                    ):
+                        raise ValueError(
+                            "sensitivity metric lineage references do not match scenario metric results"
+                        )
         if _comparison_digest(self) != self.comparison_sha256:
             raise ValueError("scenario comparison digest does not match its payload")
         return self
