@@ -125,7 +125,7 @@ Field-level lineage extends existing source/schema provenance. Raw records, priv
 
 ### 5.5 Connector and incremental sync boundary
 
-Define a provider-neutral protocol before provider-specific adapters. The protocol may cover:
+The provider-neutral v1 contract is defined in [Spec 0028](specs/0028-provider-neutral-incremental-source-contract.md) and implemented by `IncrementalSource`; it composes the existing metadata-only `DataSource` protocol with deterministic source snapshots and bounded async page reads. Define and validate this contract before any provider-specific adapter. The protocol covers:
 - Capability declaration and source identity.
 - Schema discovery and deterministic snapshots.
 - Full/incremental reads, cursor/checkpoint ownership, and replay semantics.

@@ -13,6 +13,7 @@ The public contracts are:
 | Protocol | Responsibility |
 |---|---|
 | `DataSource` | Bounded metadata discovery and deterministic schema snapshots |
+| `IncrementalSource` | Source identity/capabilities, deterministic source snapshots, bounded full/incremental pages, replay and record provenance |
 | `QueryPlanner` | QueryPlan generation bound to a schema fingerprint, with immutable planner identity |
 | `QueryExecutor` | Async, parameterized, read-only execution with bounded result metadata |
 | `EvidenceReader` | Read and verify persisted evidence |
@@ -43,13 +44,14 @@ The new EvidenceStore protocol is the write-capable append/get/verify contract. 
 `d2d.testing.conformance` provides dependency-light behavioral checks:
 
 - `assert_data_source_conforms`: stable fingerprint, deterministic discovery, snapshot/list agreement and describe/snapshot agreement.
+- `assert_incremental_source_conforms`: stable source/snapshot identity, full/incremental page bounds, cursor ownership, idempotent replay, change capabilities, timeout/cancellation, rate-limit metadata and record provenance.
 - `assert_query_planner_conforms`: planner identity/digests, typed QueryPlan and schema binding.
 - `assert_query_executor_conforms`: parameter binding, result accounting and rejection of mutating SQL.
 - `assert_evidence_store_conforms`: append/read-after-write and full journal verification.
 - `assert_trace_store_conforms`: append, read, evidence-aware replay and linked-evidence verification.
 - `assert_query_history_store_conforms`: retention-bound metadata, append and read-after-write.
 
-The testkit does not import pytest or any concrete database driver. Adapter authors can call these helpers from pytest, unittest or their own test runner. Built-in DuckDB/SQLite adapters are exercised in `tests/test_adapter_conformance.py`.
+The testkit does not import pytest or any concrete database driver. Adapter authors can call these helpers from pytest, unittest or their own test runner. Built-in DuckDB/SQLite adapters are exercised in `tests/test_adapter_conformance.py`; the provider-neutral incremental source contract is exercised with a deterministic synthetic adapter in `tests/test_source_contracts.py`.
 
 ## Remaining #249 acceptance slices
 

@@ -29,6 +29,7 @@
 | Consumer Gateway operation routing | `docs/gateway-operation-routing.md` and the locked Gateway Skill/configuration | Consumer `.github/agent-capabilities.md` and Gateway Issue Inbox | Bootstrap documents the boundary; Gateway owns privileged operation semantics. |
 | Scenario comparison input/output contract | `docs/specs/0026-scenario-comparison-contract.md` | `src/d2d/core/scenario_comparison.py`, canonical `MetricResult` digest/fingerprint helpers in `src/d2d/core/metric_evaluation.py`, scenario comparison consumers and tests | The spec owns versioning, comparability, uncertainty, lineage, deterministic hashing, and resource limits; comparison logic and metric-result identity each have one executable authority. |
 | Decision report export contract | `docs/specs/0027-decision-report-exports.md` | `src/d2d/core/decision_reporting.py` and the `d2d` package facade | The spec owns report schema v1, digest identity, evidence/trace/scenario references, classification-aware projection, redaction, JSON/CSV format versions, and output bounds. |
+| Provider-neutral incremental source contract | `docs/specs/0028-provider-neutral-incremental-source-contract.md` | `src/d2d/connectors/source_contracts.py`, `src/d2d/protocols.py`, and `src/d2d/testing/conformance.py` | The spec owns source identity/capabilities, deterministic snapshot identity, cursor/replay semantics, page/change/provenance models, timeout/rate-limit behavior, and conformance. It does not authorize concrete provider connectors. |
 
 ## Source-of-truth rules
 
