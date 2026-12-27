@@ -18,7 +18,10 @@ PENDING_ACTIONS_DIR = SCRIPTS_DIR / "github-repository-bootstrap"
 sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(PENDING_ACTIONS_DIR))
 
-from branch_name_policy import load_branch_name_policy  # noqa: E402
+from branch_name_policy import (  # noqa: E402
+    BranchPolicyError,
+    load_branch_name_policy,
+)
 from pending_actions import (  # noqa: E402
     BRANCH_TYPES,
     branch_type_for_issue_title,
@@ -137,7 +140,7 @@ def main() -> int:
                 )
             )
             return 0
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        except (urllib.error.URLError, TimeoutError, ValueError, BranchPolicyError) as exc:
             print(
                 f"Could not claim Issue branch; failing closed: {exc}",
                 file=sys.stderr,
@@ -149,6 +152,23 @@ def main() -> int:
         return 1
     if not args.branch:
         print("A branch name is required.", file=sys.stderr)
+        return 1
+
+    try:
+        policy = load_branch_name_policy(ROOT)
+        accepted = policy.accepts(args.branch)
+    except BranchPolicyError as exc:
+        print(
+            f"Could not safely load the target branch policy: {exc}",
+            file=sys.stderr,
+        )
+        return 2
+    if not accepted:
+        print(
+            f"Invalid branch name under {policy.source}. Follow the target "
+            "repository's issue-linked branch naming format.",
+            file=sys.stderr,
+        )
         return 1
     if args.branch == "main":
         print("Valid branch name: main")
@@ -166,15 +186,13 @@ def main() -> int:
         except (OSError, json.JSONDecodeError):
             legacy = False
 
-    match = re.fullmatch(
-        rf"(?P<type>{TYPE_PATTERN})/issue-(?P<number>[1-9][0-9]*)"
-        rf"(?:-recovery-(?P<recovery>[1-9][0-9]*))?",
+    match = re.match(
+        rf"(?P<type>{TYPE_PATTERN})/issue-(?P<number>[1-9][0-9]*)(?:-|$)",
         args.branch,
     )
     if match is None and not legacy:
         print(
-            "Invalid branch name. Use the target repository's "
-            "issue-linked branch naming format.",
+            "Branch name does not contain a valid issue/type prefix.",
             file=sys.stderr,
         )
         return 1
