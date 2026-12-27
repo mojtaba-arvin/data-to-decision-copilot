@@ -122,3 +122,18 @@ def test_recovery_branch_claim_retains_issue_slug() -> None:
         )
         == "chore/issue-560-update-shared-template-recovery-2"
     )
+
+
+def test_bootstrap_helper_cli_uses_consumer_branch_validator() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT.parent / "check_branch_name.py"),
+            "chore/issue-560-update-shared-template",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Valid branch name:" in result.stdout
