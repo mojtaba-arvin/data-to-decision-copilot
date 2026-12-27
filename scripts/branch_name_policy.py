@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Resolve the branch-name policy for Bootstrap and consuming repositories."""
+
 from __future__ import annotations
 
 import importlib.util
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 
 class BranchPolicyError(RuntimeError):
@@ -52,7 +53,9 @@ def _load_module(path: Path, module_name: str, root: Path):
     return module
 
 
-def load_branch_name_policy(repository_root: str | Path | None = None) -> BranchNamePolicy:
+def load_branch_name_policy(
+    repository_root: str | Path | None = None,
+) -> BranchNamePolicy:
     """Load a consumer validator when present, otherwise the Bootstrap default.
 
     Supported consumer contracts, in precedence order:
@@ -63,7 +66,9 @@ def load_branch_name_policy(repository_root: str | Path | None = None) -> Branch
     an error. Falling back to Bootstrap's no-slug rule in that case could reject
     a branch that is valid under the consumer's declared policy.
     """
-    root = Path(repository_root or Path(__file__).resolve().parents[1]).resolve()
+    root = Path(
+        repository_root or Path(__file__).resolve().parents[1]
+    ).resolve()
     if not root.is_dir():
         raise BranchPolicyError(f"repository root is not a directory: {root}")
 
@@ -91,7 +96,8 @@ def load_branch_name_policy(repository_root: str | Path | None = None) -> Branch
         root / "docs" / "governance" / "branch-and-commit-policy.md",
     )
     declared_local_policy = [
-        path for path in local_policy_documents
+        path
+        for path in local_policy_documents
         if path.exists() or path.is_symlink()
     ]
 
@@ -104,9 +110,12 @@ def load_branch_name_policy(repository_root: str | Path | None = None) -> Branch
         )
         validator = getattr(module, "validate_branch", None)
         if callable(validator):
+
             def accepts_from_error_list(name: str) -> bool:
                 errors = validator(name)
-                if type(errors) is not list or any(type(error) is not str for error in errors):
+                if type(errors) is not list or any(
+                    type(error) is not str for error in errors
+                ):
                     raise BranchPolicyError(
                         "scripts/policy.py::validate_branch must return list[str]"
                     )
@@ -118,7 +127,9 @@ def load_branch_name_policy(repository_root: str | Path | None = None) -> Branch
             )
 
     if declared_local_policy:
-        names = ", ".join(str(path.relative_to(root)) for path in declared_local_policy)
+        names = ", ".join(
+            str(path.relative_to(root)) for path in declared_local_policy
+        )
         raise BranchPolicyError(
             f"consumer branch policy document(s) exist ({names}) but neither "
             "scripts/validate_branch_name.py nor scripts/policy.py::validate_branch "
