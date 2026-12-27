@@ -20,6 +20,8 @@ The combined Preview includes Bootstrap-owned paths plus the Gateway child's qua
 
 The configured Gateway repository is resolved from the pinned Bootstrap configuration. Do not ask the user to supply `OWNER/REPOSITORY` again, infer a different repository, or use a floating branch/tag. If the pinned source config/lock is absent, inconsistent, unreachable, or invalid, Preview is `BLOCKED` and no destination writes occur.
 
+**Gateway v0.3.2 compatibility boundary:** Bootstrap v0.2.20's compatibility pair covers existing-consumer `template_update_preview` and `template_update_apply` operations; their `source_commit` is not restricted to the previous Bootstrap release. The separate Gateway Inbox initial-adoption `preview` operation in Gateway v0.3.2 still has an immutable `source_commit` allowlist for Bootstrap v0.2.19. That allowlist does not block the direct Connector adoption path, but Gateway Inbox initial adoption from Bootstrap v0.2.20 requires a later Gateway schema release. Do not misclassify this initial-adoption restriction as a blocker for updating existing consumer repositories.
+
 ## Routing
 
 1. **Direct GitHub Connector:** use when the connected identity can perform the required repository reads and PR-scoped writes. The agent calls the supported GitHub operations directly. This is an agent-side adapter, not a Bootstrap-hosted service.

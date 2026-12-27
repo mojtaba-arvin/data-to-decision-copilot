@@ -93,7 +93,7 @@ The adoption Apply transaction performs no default-branch writes, force pushes, 
 
 ### Bootstrap-to-sync handoff
 
-The adoption PR installs the managed artifact set needed for subsequent Bootstrap maintenance. After the destination merges that PR, its owner or authorized agent uses the configured Gateway's `template_update_preview` with a new pinned Bootstrap SHA, then submits `template_update_apply` only from a READY Preview using its exact destination base SHA, plan digest, and idempotency key. For an existing PR, bind the same PR number, tracking Issue, head branch, and head SHA in both requests. The retired consumer-side template-update workflow is a read-only deprecation shim, not the update mechanism. The adoption engine is not used for later updates and does not become a second source of truth.
+The adoption PR installs the managed artifact set needed for subsequent Bootstrap maintenance. After the destination merges that PR, the Gateway release reconciler discovers the valid manifest and automatically runs the configured Preview/Apply contract for eligible compatible releases. The explicit `template_update_preview` and `template_update_apply` requests remain available as a controlled recovery and operator-initiated path, always bound to the exact READY Preview, destination base SHA, plan digest, and idempotency key. For an existing PR, bind the same PR number, tracking Issue, head branch, and head SHA in both requests. The retired consumer-side template-update workflow is a read-only deprecation shim, not the update mechanism. The adoption engine is not used for later updates and does not become a second source of truth.
 
 Because a legacy destination does not yet contain the consumer update workflow, it cannot dispatch that workflow before adoption. The initial adoption operation is therefore executed by an agent-side direct GitHub Connector adapter, the optional local CLI adapter, or a dedicated central Gateway capability. These are execution adapters over one versioned contract; none is a separate adoption planner. The direct Connector path does not require a destination clone. The Gateway capability must be registered and live-verified before it is advertised as available. See [the shared adoption execution contract](adoption-execution-contract.md).
 
@@ -113,7 +113,7 @@ Manifest migration remains the responsibility of the existing ordered schema mig
 
 - Python standard library and the existing GitHub CLI/API patterns; no new mandatory dependency or hosted service.
 - Reuse the current manifest schema, compatibility matrix, source pinning, Git tree/commit/ref mechanics, issue-linked PR rules, and exact-head verification where possible.
-- Keep adoption inventory bounded and explicit. Do not introduce a fleet inventory, background drift polling, central database, or dashboard.
+- Keep the one-time adoption inventory bounded and explicit. Do not place fleet inventory, release scheduling, or cross-repository credentials in Bootstrap; Gateway owns consumer discovery and release reconciliation.
 - A deterministic preview is a first-class operation and must be safe to run repeatedly.
 
 ## Verification
@@ -141,7 +141,7 @@ The GH-022 qualification result proves that the configured Gateway App installat
 ## Explicit non-goals
 
 - A dedicated central Gateway API adoption operation; GH-022 is qualification only, while the required Gateway child Skill is invoked by the Bootstrap agent adapter.
-- Fleet management, continuous monitoring, automatic rollout, hosted control plane, dashboard, or database.
+- A general-purpose fleet-management product, fleet dashboard, hosted control plane, or database. Post-adoption compatible Bootstrap updates are coordinated by the Gateway release reconciler; this is separate from the one-time adoption planner.
 - Automatic rewriting of existing project files or repository settings.
 - Generic reset-to-template, destructive conflict resolution, or automatic ownership transfer.
 - Adding a new Gateway protocol.

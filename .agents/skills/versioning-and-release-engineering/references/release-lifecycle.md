@@ -28,24 +28,42 @@ The release transaction binds three distinct commit identities: the source snaps
 6. **Publish tag, build, and Release in one Gateway request.** After the release PR is merged and the final commit SHA/tree are verified, submit exactly one `rest.releases.publish_from_workflow` request to the configured Gateway. Supply the exact `vVERSION` tag, final commit SHA, annotated tag message, release notes containing the dated CHANGELOG.md heading, workflow path `.github/workflows/release-distribution.yml`, and artifact name `bootstrap-VERSION-distribution`. Gateway derives the idempotency key; do not calculate it or create separate requests. The operation creates the annotated tag only when absent, refuses a tag pointing elsewhere, waits for the exact tag/SHA-bound distribution workflow, derives and checksums the artifact inventory, creates or resumes the matching draft Release, uploads all assets, verifies remote digests, and publishes only after exact read-back. The existing v* tag ruleset remains authoritative: never weaken it, add bypass actors, move a tag, or reuse a tag with a different target.
 7. **Verify publication.** Read back the tag object and dereference it to the exact release commit. Verify the Release URL, `name == tag_name`, tag name, immutable flag, prerelease flag, notes, exact asset inventory, remote SHA-256 digests, and target SHA. A successful Gateway request or workflow run alone is not final evidence. No separate GH-007 tag Issue, build-dispatch Issue, draft-creation Issue, or per-asset Issues are needed for the normal Bootstrap path.
 8. **Recover safely.** If the single request fails before publication, reconcile the exact tag, workflow run, artifact, and draft state, then retry the same Gateway Issue/request identity. Do not create a new tag, request ID, idempotency key, or per-asset requests. The operation is designed to reuse an exact tag, successful workflow run, and metadata-identical draft; it must fail closed on conflicts.
-9. **Prove consumer acceptance.** Use GH-021 Template Update Preview before Apply. Preview must be read-only and bind the exact source commit, destination base SHA, changed path set, ownership map, per-path content SHA-256 and modes, and composite plan digest. Apply must reuse the exact Preview digest and idempotency key. For an existing PR, bind the exact PR number, tracking Issue, branch, and head SHA in both operations. Verify the resulting PR head and read back every changed path before relying on destination CI and merge governance.
+9. **Prove consumer acceptance after Gateway readiness.** Bootstrap source publication remains independent of Gateway availability, as decided in [Issue #960](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/960). A valid stable source release may therefore be published with compatibility recorded as `PENDING_GATEWAY`; this does not make the source consumer-previewable. After the exact compatible Gateway release/runtime is verified as READY, use GH-021 Template Update Preview. Preview must be read-only and bind the exact source commit, destination base SHA, changed path set, ownership map, per-path content SHA-256 and modes, and composite plan digest. Apply remains a separate, explicitly authorized per-consumer action and must reuse the exact Preview digest and idempotency key. For an existing PR, bind the exact PR number, tracking Issue, branch, and head SHA in both operations. Verify the resulting PR head and read back every changed path before relying on destination CI and merge governance. A release event must never Apply automatically.
 
 ## Compatibility rules
 
 Supported component pairs, contract tuples, deprecation windows, and manifest compatibility semantics are defined by [the versioning policy](versioning-policy.md) and `component-compatibility.json`. The release process must run the canonical compatibility validator and fail closed on unknown or unsupported combinations; it must not maintain a second allowlist or duplicate pair semantics here.
 
-## Stable-channel gate
+## Stable source-publication and consumer-rollout gates
 
-A development release is a pre-release, regardless of how complete its implementation or tests are. A stable Bootstrap release requires:
+A development release is a pre-release, regardless of how complete its implementation or tests are. Bootstrap has two distinct stable lifecycle gates; do not make source publication depend on Gateway availability or treat publication as consumer acceptance.
 
-- A stable Bootstrap version and immutable release tag.
-- A stable Gateway dependency pin and an explicitly supported stable component pair.
-- Full exact-head regression and compatibility checks.
-- A successful live consumer Preview/Apply and read-back acceptance for the relevant update contract.
-- An active tag ruleset that prevents release-tag mutation and deletion.
-- Dated release notes and verified publication evidence.
+### Stable source-publication gate
 
-Evaluate the stable-channel gate against the current `VERSION` markers and `component-compatibility.json`; do not copy current version pairs into this procedure.
+A stable Bootstrap source release may be published when all of the following hold:
+
+- A stable Bootstrap version and immutable release tag are explicit.
+- The source snapshot, reviewed PR head, final commit tree, version markers, release metadata, and exact-head regression/compatibility checks are verified.
+- The Gateway dependency pin is immutable and stable; its compatibility state is recorded truthfully and is not inferred from version numbers.
+- If Gateway has not yet accepted the exact functional source commit, the release descriptor explicitly records `PENDING_GATEWAY`. This runtime-source compatibility state is separate from the component compatibility matrix: the matrix remains authoritative for exact Bootstrap/Gateway component and contract pairs, and must not be used as evidence that the live Gateway runtime accepts the new Template Update source.
+- An active tag ruleset prevents release-tag mutation and deletion.
+- Dated release notes and exact publication/artifact evidence are verified.
+
+A `PENDING_GATEWAY` release is a valid immutable Bootstrap source publication, not a consumer-ready release. Gateway compatibility is reconciled independently through the reviewed Gateway PR/release process defined by the release-driven handshake architecture.
+
+### Stable consumer-rollout gate
+
+A consumer may enter stable rollout only when all of the following hold:
+
+- The exact Bootstrap source commit is accepted by a published compatible Gateway release and the live Gateway runtime is verified READY.
+- `component-compatibility.json` explicitly allows the exact stable component/contract pair.
+- A fresh read-only consumer Preview returns READY and binds the exact source commit, destination base SHA, path set, ownership map, content digests, and plan digest.
+- Any Apply is separately authorized for that exact consumer and reuses the Preview's exact base SHA, plan digest, and idempotency key.
+- The resulting target state is read back and validated under the target repository's normal CI and merge governance.
+
+A release tag, a Gateway compatibility PR, a queued workflow, or a published Gateway release alone does not prove consumer acceptance. Preview and Apply remain separate, and no release event may Apply to a consumer automatically.
+
+Evaluate both gates against the current `VERSION` markers, `component-compatibility.json`, the exact Gateway release/runtime evidence, and the target's authorization record; do not copy current version pairs into this procedure.
 
 ## Security and rollback
 

@@ -50,6 +50,7 @@ Repository guidance contains the minimum always-on GitHub routing invariants. Th
 
 | Skill | Trigger | Non-trigger |
 |---|---|---|
+| [Branch Naming](branch-naming/SKILL.md) | Before creating or pushing a human-authored task branch, derive and validate its exact canonical name from the linked Issue. | Reviewing an existing branch or reconciling its lifecycle without creating a ref. |
 | [Branch Lifecycle](branch-lifecycle/SKILL.md) | Reconcile branch refs, resolve every branch to merge/update/repair/close/preserve/archive/delete, complete PR stacks, or perform verified branch cleanup. | Routine single-branch operations with no lifecycle decision. |
 
 | Skill | Trigger | Non-trigger |

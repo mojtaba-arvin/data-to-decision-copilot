@@ -73,6 +73,9 @@
     },
     "repository_administration": {
       "$ref": "#/$defs/repository_administration"
+    },
+    "update_policy": {
+      "$ref": "#/$defs/update_policy"
     }
   },
   "$defs": {
@@ -131,6 +134,10 @@
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
         "source_path": {
           "type": "string",
           "minLength": 1
@@ -154,8 +161,12 @@
               "enum": [
                 "legacy-agent-policy-v1",
                 "legacy-agent-workflow-v1",
+                "legacy-inspect-v1",
                 "gateway-capabilities-v1",
-                "gateway-capabilities-v2"
+                "gateway-capabilities-v2",
+                "legacy-inspect-preserve-v1",
+                "update-policy-v1",
+                "template-update-three-way-v1"
               ]
             },
             "base_source_path": {
@@ -708,6 +719,48 @@
               }
             }
           }
+        }
+      }
+    },
+    "update_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "enabled",
+        "auto_merge",
+        "update_channels",
+        "require_required_checks",
+        "require_exact_preview_apply_binding"
+      ],
+      "properties": {
+        "contract_version": {
+          "const": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "auto_merge": {
+          "enum": [
+            "when_required_checks_pass",
+            "never"
+          ]
+        },
+        "update_channels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "compatible",
+              "registered_migration"
+            ]
+          }
+        },
+        "require_required_checks": {
+          "const": true
+        },
+        "require_exact_preview_apply_binding": {
+          "const": true
         }
       }
     }

@@ -1,0 +1,18 @@
+{
+  "description": "Bootstrap pre-tool branch-name validation for GitHub branch/ref creation and Git commands.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/agent_branch_name_hook.py\" --host codex",
+            "timeout": 5,
+            "statusMessage": "Validating branch name"
+          }
+        ]
+      }
+    ]
+  }
+}
