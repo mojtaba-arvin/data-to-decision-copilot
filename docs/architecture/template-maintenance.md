@@ -14,7 +14,7 @@ The engineering goal is that many independent repositories can adopt the templat
 
 A template is copied once, but its shared baseline can become stale. A one-time initializer is not enough for long-term maintenance. At the same time, a central fleet manager would introduce operational dependencies and complexity that are not required to solve the actual problem.
 
-The repository has Gateway-backed initialization, manifest schema v2, explicit path ownership, immutable observation, deterministic audit/plan, and local create-only materialization. The shared baseline updater implements the reviewable update path, and an adopting-repository Workflow exposes it to agents through the existing Gateway workflow-dispatch capability without adding a hosted service. Versioned public engineering policies—including the Issue Lifecycle Policy—and reusable Agent Skills are maintained here as canonical Bootstrap-managed artifacts. Downstream orchestration procedures consume these public contracts and must not fork their maintenance logic.
+The repository has Gateway-backed initialization, manifest schema v2, explicit path ownership, immutable observation, deterministic audit/plan, and local create-only materialization. The shared baseline updater implements the reviewable update path. A Gateway-owned release reconciler is the preferred automation path: it discovers verified Bootstrap releases, selects only enrolled and eligible consumers, and runs the same deterministic Preview/Apply contract without per-repository operator dispatch. Event notifications may accelerate reconciliation; scheduled polling repairs missed events. Versioned public engineering policies—including the Issue Lifecycle Policy—and reusable Agent Skills are maintained here as canonical Bootstrap-managed artifacts. Downstream orchestration procedures consume these public contracts and must not fork their maintenance logic.
 
 ## Boundaries and responsibilities
 
@@ -24,7 +24,7 @@ The repository has Gateway-backed initialization, manifest schema v2, explicit p
 | GitHub Agent Gateway | Optional, allowlisted orchestration and identity/permission verification; dispatches the adopting repository's bounded template-update Workflow | Not a runtime dependency; no arbitrary shell, destination secrets, or general repository administration |
 | Adopting repository | Owns its code, docs, configuration, CI, settings, credentials, and final merge decisions | Remains independently usable if the template or Gateway is unavailable |
 
-The destination repository must not need a live connection to this template to build or run its own application. Shared source revisions are inputs to explicit update operations only.
+The destination repository must not need a live connection to this template or Gateway to build or run its own application. Shared source revisions are inputs to explicit, deterministic update operations. Enrolled repositories may opt into unattended compatible updates; the automation proposes destination-owned PRs and never writes directly to a default branch.
 
 ## Ownership contract
 
@@ -48,13 +48,30 @@ The intended update flow is:
 3. Compare only explicitly bootstrap-managed paths and produce a deterministic plan.
 4. Treat unchanged files as no-ops, clean managed files as eligible updates, missing managed files as eligible additions, and local drift as a blocking conflict.
 5. Apply only the reviewed plan on a destination branch and open a pull request.
-6. Let the destination's own required checks and maintainers decide whether to merge.
-7. Read back the exact resulting head and verify expected content digests before reporting success.
+6. Read back the exact resulting head and verify expected content digests.
+7. Enable destination Auto-merge only when the enrolled update policy permits it and every existing required check, review, and branch-protection rule remains enforced. Otherwise leave the verified PR open with a machine-readable reason.
+8. Reconcile the PR to a terminal outcome, close its tracking Issue after verified merge, and remove its branch only after the merge and read-back are confirmed.
 
-The Apply transaction does not write directly to the destination default branch, bypass branch protection, force-push, resolve conflicts by discarding user changes, directly merge, or enable per-PR Auto-merge. After exact PR read-back, the invoking agent may enable Auto-merge on that exact PR under the separate Auto-merge policy, provided every destination-required gate remains enforced. If safe PR creation or exact-head verification is unavailable, the operation must stop with a deterministic plan and actionable diagnostics.
+The Apply transaction does not write directly to the destination default branch, bypass branch protection, force-push, resolve conflicts by discarding user changes, or bypass required checks. Auto-merge is not a gate bypass: it may be enabled automatically only when the destination's explicit update policy permits it and GitHub continues enforcing all required checks and reviews. If safe PR creation, exact-head verification, or policy qualification is unavailable, the operation stops with a deterministic plan and actionable diagnostics.
 
 Implemented by `scripts/github-repository-bootstrap/template_update.py`: the updater reads the destination manifest and managed files at one immutable default-branch SHA, reads source files at one exact Bootstrap commit, plans all changes before mutation, and creates a single Git tree/commit on a dedicated issue-linked branch. It updates the destination manifest digests and records `applied_state.source_repository`, `applied_state.source_commit`, and `applied_state.destination_base_sha` in that same commit, opens a PR, and verifies the exact PR head and every changed file by read-back. The Gateway-owned adapter checks out the immutable Bootstrap source commit approved by GH-021 and invokes `template_update_contract.py` with the exact target-scoped App-backed GitHub API client plus the verified read-only Gateway Child result. Bootstrap never mints credentials or reads an implicit token. The local `apply` command remains create-only and local; it is not the remote update mechanism.
 
+
+## Automatic rollout policy
+
+Automatic rollout is the default for newly initialized and adopted repositories when the required Gateway App installation and destination policy are present. It replaces repetitive per-repository Preview/Apply dispatch; it does not replace the Preview/Apply safety contract.
+
+- Bootstrap publishes a machine-readable change classification with each stable release: consumer-managed file changes, manifest/schema migrations, Gateway-only changes, or breaking/unknown changes.
+- Gateway's release reconciler is the sole rollout coordinator. It automatically enumerates repositories visible to the configured Gateway App installation and treats a valid Bootstrap manifest as enrollment evidence. App installation permissions authorize access; no separate per-repository enrollment file, manual dispatch, or repository-name heuristic is required. Repositories without a valid Bootstrap manifest are excluded. A rollout is initiated by one authenticated, full-scope Gateway Apply request for the enrolled set, not a separate operator dispatch for each repository. The coordinator still executes target-scoped Preview and Apply per consumer and verifies exact PR read-back. Scheduled release discovery remains read-only; a release event never writes to consumers. This keeps operator intent explicit while avoiding repetitive per-repository operations.
+- Gateway-only changes update Gateway and do not create consumer PRs.
+- Compatible consumer changes automatically run Preview and then Apply against the exact READY Preview. The existing immutable source, destination base SHA, plan digest, idempotency key, target identity, permission, and read-back checks remain mandatory. Non-READY Preview results carry bounded top-level error_code/error_codes and reason-only conflicts; aggregate workflow output exposes reason counts only, never consumer identities or raw file paths. Unclassified blocks are marked BLOCKED_UNCLASSIFIED_PLAN.
+- The destination policy determines whether a verified PR may auto-merge. The default policy may enable auto-merge for compatible, non-breaking Bootstrap-managed changes only when all required destination checks and reviews remain active. It never approves its own PR or weakens branch protection.
+- Registered, deterministic migrations may run automatically when their preconditions are met. Unknown schemas, local drift, ownership ambiguity, destructive changes, and incompatible application decisions are quarantined with structured diagnostics; they are not silently overwritten.
+- Every run is idempotent and resumable. Duplicate/out-of-order release events converge on one source version and one PR per consumer. Scheduled reconciliation is the recovery mechanism for missed notifications.
+- A repository without a valid Bootstrap manifest, or one that is ineligible or lacks the required narrowly scoped App permissions, is reported as deferred with a stable reason code; it does not block other consumers. Existing supported legacy manifests are migrated through an automatic destination PR before normal updates.
+- Bootstrap never receives Gateway credentials. Gateway owns discovery, qualification, token minting, rollout, and result reconciliation.
+
+Initialize/Adopt installs the default update policy alongside the manifest. Existing repositories with supported Bootstrap manifests are discovered automatically; legacy manifests receive a one-time automatic migration PR. A destination may explicitly opt out or narrow auto-merge, but no routine per-repository setup or dispatch is required. See Gateway rollout coordination issue [#14548](https://github.com/mojtaba-arvin/github-agent-gateway/issues/14548) and Bootstrap policy issue [#1005](https://github.com/mojtaba-arvin/github-repository-bootstrap/issues/1005).
 
 ## Operating the updater
 
@@ -66,7 +83,15 @@ The local maintainer alternative remains `make template-update TARGET_REPOSITORY
 
 Planning is all-or-nothing. For a tracked path, current content equal to the old manifest digest permits replacement; content already equal to the new source digest is a no-op; any third digest is a conflict. New managed paths are created only when absent, or adopted when already byte-for-byte identical to source. Existing untracked content is never overwritten. Source paths removed from the managed set are not deleted automatically and block the update for explicit review.
 
-The updater creates a destination tracking Issue because this template's branch policy requires an open linked Issue. The deterministic branch name includes that Issue number and source SHA. On retry, an existing branch is reused only if its first parent is the exact current destination base and its content matches the plan; an existing PR is reused only after the same checks. A partial branch with different content is never force-updated. The default branch is rechecked before branch creation and PR creation. A race after the final check can still make a PR require an update/re-run; the destination branch is never written directly.
+The updater creates a destination tracking Issue because this template's branch policy requires an open linked Issue. For a consumer, the deterministic branch is `chore/issue-N-bootstrap-update-SOURCE12`; the descriptive source suffix is deliberately consumer-facing and does not change Bootstrap's own no-slug issue-branch policy. Self-adoption remains on Bootstrap's canonical `chore/issue-N` branch. Generated PR bodies include one explicit `Issue: #N` field plus GitHub's `Closes #N` merge directive. The branch is derived from the tracking Issue number and immutable source SHA. On retry, an existing branch is reused only if its first parent is the exact current destination base and its content matches the plan; an existing PR is reused only after the same checks. A partial branch with different content is never force-updated. The default branch is rechecked before branch creation and PR creation. A race after the final check can still make a PR require an update/re-run; the destination branch is never written directly.
+
+## Safe reconciliation of previously applied drift
+
+For a previously applied destination, the exact `applied_state.source_commit` is the candidate three-way base. Preview verifies that commit is an ancestor of the new immutable source commit and that each base file's bytes match the destination manifest's recorded source digest. Legacy manifests may use the existing managed-file digest only when it exactly matches those base bytes. The destination's resulting content digest and the new pristine source digest are stored separately, so a prior disjoint merge does not erase the next release's merge baseline.
+
+Only disjoint UTF-8 line edits are combined. Overlapping edits, missing or unverifiable bases, binary/oversized files, unsafe modes, and unknown path ownership fail closed. No conflict markers or one-sided conflict resolution are written.
+
+An untracked destination file is never overwritten. Recognized branch-governance files are instead retained byte-for-byte and explicitly recorded as `repository-owned` in the proposed destination manifest and ownership evidence. All other untracked collisions remain blocking until their ownership is resolved.
 
 ## Compatibility and migration
 
@@ -98,15 +123,16 @@ Tests must prove ownership preservation, deterministic planning, conflict behavi
 
 - Central fleet inventory, dashboard, or continuous drift polling.
 - A hosted control plane, database, queue, or mandatory paid service.
-- Automatic updates pushed to every adopter.
+- Unreviewed direct writes to consumer default branches.
 - Forced uniform versions or silent synchronization.
+- Automatic rollout to repositories that have not explicitly enrolled.
 - Generic rollback of application code or repository-owned settings.
 - Arbitrary conflict resolution or destructive "reset to template" behavior.
 - A broad test fleet or speculative compatibility matrix for every conceivable repository.
 
 ## Consequences
 
-The design stays understandable and GitHub-native. Adopters retain control over review and merge policy; they may opt into GitHub Auto-merge only after the exact PR is verified and all required protections remain active. Conflicts still require human judgment. That is intentional: independent ownership is more valuable than unattended uniformity.
+The design stays understandable and GitHub-native. Adopters retain control through the default update policy, optional opt-out, and their existing repository protections. Valid enrolled repositories can receive compatible Bootstrap updates without manual per-repository dispatch; destination CI and configured review rules remain authoritative. Conflicts that cannot be resolved without guessing still require owner judgment. Independent ownership is preserved without imposing repetitive maintenance work.
 
 ## Supersession
 

@@ -1,6 +1,6 @@
 # actionlint compatibility for GitHub Actions concurrency queues
 
-GitHub Actions supports workflow-level `concurrency.queue` with `single` and `max`. Keep the Bootstrap pending-work workflows' `queue: single` semantics: removing the key changes the queue contract.
+The Bootstrap pending-work workflows intentionally use **job-level** `concurrency.queue: single` on the refresh writer. Keep that queue contract. Do not add a workflow-level concurrency group with `cancel-in-progress: true`: the event and manual workflows share the job queue, and workflow-level cancellation can terminate an active refresh before the queue protects it.
 
 The released actionlint versions used by current adopters may still report this exact false positive:
 

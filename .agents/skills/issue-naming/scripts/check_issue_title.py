@@ -8,7 +8,7 @@ import re
 import sys
 
 HEADER = re.compile(
-    r"^(?P<type>feat|fix|enhancement|refactor|security|perf|test|docs|ci|build|chore|research|release)"
+    r"^(?P<type>feat|fix|enhancement|refactor|security|perf|test|docs|ci|build|chore|research|release|audit|quality)"
     r"\((?P<scope>[a-z0-9]+(?:-[a-z0-9]+)*)\): "
     r"(?P<summary>[a-z0-9][a-z0-9 ,:'\"/()+=_-]*)$"
 )

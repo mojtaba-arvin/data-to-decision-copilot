@@ -18,6 +18,10 @@ Schema-v2 manifests may carry the optional `repository_administration` object (c
 - `reconciliation`: operation identity, terminal status, and independent read-back result.
 
 The default Bootstrap baseline is intentionally narrow:
+- `allow_auto_merge = true`.
+- `delete_branch_on_merge = true`.
+- Preserve the destination's existing enabled merge methods.
+- Preserve all existing rulesets and branch protection except the explicitly Bootstrap-managed rulesets named `canonical-branch-naming`, `protected-semver-tags`, and `standard-main-governance`; reconcile those idempotently and fail closed on conflicting definitions. Never weaken or replace unrelated rulesets.
 
 - `allow_auto_merge = true`.
 - `delete_branch_on_merge = true`.

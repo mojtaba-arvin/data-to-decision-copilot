@@ -30,7 +30,7 @@ This Skill is a retrofit and implementation specialist, not a mandate to impose 
 ## Non-negotiable invariants
 
 - A human-authored task branch must map to one real, relevant GitHub Issue in the same target repository. Create or reuse the Issue before creating the branch; never invent an Issue number.
-- The slug is lowercase ASCII kebab-case and describes the work, not an agent, command, session, date, or opaque identifier.
+- Bootstrap branch refs contain no slug: the primary is `<type>/issue-N` and Recovery is `<same-type>/issue-N-recovery-K`. Type comes from the Issue title and remains fixed. For another target repository, use only its explicitly approved local format.
 - The validator is the executable source of truth. Use a full-string match, not a substring or prefix check. Tests must prevent documentation and executable policy from drifting.
 - CI validates PR head names after the branch exists. A GitHub Actions PR check does **not** prevent arbitrary branch/ref creation. Never claim pre-creation enforcement unless a separately supported and actually configured GitHub control has been verified.
 - Keep the bot-generated branch exception separate from the human validator. Exempt a GitHub-generated bot (for example Dependabot) from the PR-name step only when the target actually uses such refs and the reason is documented. Never make `dependabot/*` valid in the human regex.
@@ -78,7 +78,7 @@ Create or update one canonical target document (prefer the existing governance/d
 
 - exact target-approved pattern and allowed prefixes/exceptions;
 - the target's actual default branch and its treatment by the validator; do not rename it unless explicitly requested;
-- real Issue linkage and slug rules;
+- real Issue linkage, deterministic Issue-number identity, and Recovery numbering rules;
 - compliant and non-compliant examples;
 - how to validate locally;
 - CI's PR-time enforcement boundary;
@@ -103,7 +103,9 @@ Tests must cover at least:
 - actual target default branch accepted;
 - every target-approved prefix and exception accepted;
 - missing Issue marker/number rejected;
-- missing slug rejected;
+- branch type inconsistent with the linked Issue title rejected;
+- any slug or arbitrary suffix rejected for new refs;
+- Recovery zero, leading zero, or mismatched type rejected;
 - unsupported prefixes rejected while legitimate legacy/automation prefixes remain handled according to the approved transition policy;
 - uppercase, underscores, spaces, trailing/leading separators, repeated separators, extra path segments, and newline input rejected;
 - bot-generated refs remain invalid in the validator even if CI has a documented bot exemption;

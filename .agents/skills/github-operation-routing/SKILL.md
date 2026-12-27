@@ -9,6 +9,10 @@ description: Choose an authorized GitHub execution path when an operation is pri
 
 Choose the narrowest authorized execution path when a GitHub operation needs route selection. Routing is capability-based and action-specific; routine operations already supported by the connected integration follow compact repository guidance and do not require loading this full procedure.
 
+## Gateway Issue Inbox transport invariant
+
+The central Gateway does **not** require a dedicated Gateway ChatGPT tool/action, MCP server, or standalone runtime. When the authenticated GitHub integration can create and read Issues, those ordinary Issue operations are the Gateway transport: create one typed request Issue in the exact configured Gateway repository, then read the correlated preview/result from that same Issue. GitHub Actions and the Gateway GitHub App execute the registered privileged operation. A missing direct connector action for a privileged mutation is therefore a routing signal to inspect and use the configured Gateway—not a tooling blocker and not a reason to invent a separate operational tool. Only a genuinely unavailable Issue create/read transport, failed privacy/authorization preflight, missing registered capability, or unmet target permission can block this route.
+
 ## Authority and boundaries
 
 - The user's current scope and the target repository's live governance are authoritative.
@@ -37,6 +41,8 @@ Do not route an entire multi-step task through one surface when its actions have
 
 
 ## Capability preflight
+
+**Capability-first routing invariant:** classify the requested action by meaning and side effects before inspecting the connected integration's action list. For privileged repository administration, a missing direct connector action is not evidence that the operation is unavailable; it is not a terminal blocker and is the trigger to resolve the exact configured Gateway and inspect its live capability catalog, operation registry, target eligibility, actor trust, and required App permissions. Do not claim an operation is impossible, stop at a connector limitation, or substitute raw REST/GraphQL/CLI until this Gateway evaluation is complete. If the operation is registered and the target is eligible, execute through the configured Gateway Issue Inbox and verify its terminal result plus target read-back. If it is genuinely absent or ineligible, report that precise evidence and follow the explicit fallback authorization rules below.
 
 Before execution:
 

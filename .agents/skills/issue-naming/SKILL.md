@@ -13,7 +13,7 @@ Load when creating a human-authored GitHub Issue, reviewing or correcting an Iss
 Use `type(scope): lowercase action-oriented summary`.
 
 ```regex
-^(feat|fix|enhancement|refactor|security|perf|test|docs|ci|build|chore|research|release)\([a-z0-9]+(-[a-z0-9]+)*\): [a-z0-9][a-z0-9 ,:'"/()+=_-]*$
+^(feat|fix|enhancement|refactor|security|perf|test|docs|ci|build|chore|research|release|audit|quality)\([a-z0-9]+(-[a-z0-9]+)*\): [a-z0-9][a-z0-9 ,:'"/()+=_-]*$
 ```
 
 - Type is required and identifies the nature of the work.
@@ -40,6 +40,8 @@ Use `type(scope): lowercase action-oriented summary`.
 | `chore` | Routine maintenance that fits no more specific type |
 | `research` | Investigate an option or produce an evidence-based evaluation |
 | `release` | Prepare or manage a release |
+| `audit` | Inspect and reconcile a control or policy |
+| `quality` | Improve quality gates and validation |
 
 Choose the most specific type. Do not use `chore` as a catch-all for feature work or bug fixes.
 

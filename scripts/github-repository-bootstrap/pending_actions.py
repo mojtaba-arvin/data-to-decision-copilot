@@ -20,16 +20,125 @@ STATE_MARKER = "<!-- bootstrap-pending-work-state:v2 -->"
 STALE_AFTER_DAYS = 14
 MAX_PAGES = 5
 MAX_BODY_BYTES = 60_000
-ISSUE_BRANCH = re.compile(r"(?:^|/)issue-([1-9][0-9]*)-")
+ISSUE_BRANCH = re.compile(r"(?:^|/)issue-([1-9][0-9]*)(?=$|-)")
 SCHEMA_VERSION = 2
 TRACKING_ONLY_MARKER = "<!-- bootstrap-tracking-only-coordinator:v1 -->"
 
 
-def canonical_issue_branch(issue_number: int) -> str:
-    """Return the one stable execution ref for an Issue, independent of title or agent."""
+BRANCH_TYPES = (
+    "feat", "fix", "test", "docs", "refactor", "perf",
+    "ci", "build", "chore", "audit", "quality",
+)
+ISSUE_TITLE_TYPE = re.compile(
+    r"^(feat|fix|enhancement|refactor|security|perf|test|docs|ci|build|"
+    r"chore|research|release|audit|quality)\("
+)
+LEGACY_AUTOMATION_CHORE_TITLE = re.compile(
+    r"^\[(?:Bootstrap migration|Bootstrap self-adoption|Template update)\]"
+)
+ISSUE_TYPE_MAP = {
+    "feat": "feat", "fix": "fix", "enhancement": "feat",
+    "refactor": "refactor", "security": "audit", "perf": "perf",
+    "test": "test", "docs": "docs", "ci": "ci", "build": "build",
+    "chore": "chore", "research": "audit", "release": "build",
+    "audit": "audit", "quality": "quality",
+}
+PRIMARY_BRANCH = re.compile(
+    r"^(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
+    r"issue-([1-9][0-9]*)$"
+)
+RECOVERY_BRANCH = re.compile(
+    r"^(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
+    r"issue-([1-9][0-9]*)-recovery-([1-9][0-9]*)$"
+)
+
+
+def branch_type_for_issue_title(title: str) -> str:
+    """Map a conventional Issue title to its stable branch type."""
+    if not isinstance(title, str):
+        raise ValueError("Issue title must be a string")
+    match = ISSUE_TITLE_TYPE.match(title)
+    if match is not None:
+        return ISSUE_TYPE_MAP[match.group(1)]
+    if LEGACY_AUTOMATION_CHORE_TITLE.match(title):
+        return "chore"
+    raise ValueError("Issue title must use type(scope): lowercase summary")
+
+
+def canonical_issue_branch(issue_number: int, branch_type: str) -> str:
+    """Return the one stable primary ref for this Issue's immutable type."""
     if type(issue_number) is not int or issue_number < 1:
         raise ValueError("Issue number must be a positive integer")
-    return f"work/issue-{issue_number}-execution"
+    if branch_type not in BRANCH_TYPES:
+        raise ValueError("branch type must be one of the canonical types")
+    return f"{branch_type}/issue-{issue_number}"
+
+
+def canonical_recovery_branch(
+    issue_number: int, branch_type: str, recovery_number: int
+) -> str:
+    """Return a numbered recovery ref without changing the Issue type."""
+    if type(recovery_number) is not int or recovery_number < 1:
+        raise ValueError("Recovery number must be a positive integer")
+    return f"{canonical_issue_branch(issue_number, branch_type)}-recovery-{recovery_number}"
+
+
+def canonical_branch_for_issue(
+    issue_number: int, title: str, recovery_number: int | None = None
+) -> str:
+    branch_type = branch_type_for_issue_title(title)
+    if recovery_number is None:
+        return canonical_issue_branch(issue_number, branch_type)
+    return canonical_recovery_branch(issue_number, branch_type, recovery_number)
+
+
+def canonical_chain_for_issue(
+    issue_number: int, branch_type: str, names: set[str]
+) -> bool:
+    """Return true only for unique primary/Recovery refs sharing one Issue type."""
+    ranks = []
+    for name in names:
+        primary = PRIMARY_BRANCH.fullmatch(name)
+        recovery = RECOVERY_BRANCH.fullmatch(name)
+        if (
+            primary and primary.group(1) == branch_type
+            and int(primary.group(2)) == issue_number
+        ):
+            ranks.append(0)
+        elif (
+            recovery and recovery.group(1) == branch_type
+            and int(recovery.group(2)) == issue_number
+        ):
+            ranks.append(int(recovery.group(3)))
+        else:
+            return False
+    return bool(ranks) and len(ranks) == len(set(ranks))
+
+
+def claim_branch_for_issue(
+    issue_number: int, title: str, names: set[str], issue_prs: list[dict[str, Any]]
+) -> str | None:
+    """Prefer one open PR head, else the highest unambiguous recovery, else primary."""
+    try:
+        branch_type = branch_type_for_issue_title(title)
+    except ValueError:
+        if len(names) == 1 and len(issue_prs) <= 1:
+            return next(iter(names))
+        return None
+    if len(issue_prs) == 1:
+        return issue_prs[0]["branch"]
+    if len(issue_prs) > 1:
+        return None
+    if not names:
+        return canonical_issue_branch(issue_number, branch_type)
+    if not canonical_chain_for_issue(issue_number, branch_type, names):
+        return next(iter(names)) if len(names) == 1 else None
+    ranked = []
+    for name in names:
+        recovery = RECOVERY_BRANCH.fullmatch(name)
+        rank = int(recovery.group(3)) if recovery else 0
+        ranked.append((rank, name))
+    return max(ranked)[1]
 
 
 REPO_QUERY = """
@@ -296,9 +405,20 @@ def build_snapshot(
             execution_branches = {item["name"] for item in branches}
             execution_branches.update(pr["branch"] for pr in issue_prs)
             has_conflicting_link = any(pr["link_conflict"] for pr in issue_prs)
+            try:
+                issue_branch_type = branch_type_for_issue_title(issue.get("title"))
+            except ValueError:
+                issue_branch_type = None
+            canonical_recovery_chain = (
+                issue_branch_type is not None
+                and canonical_chain_for_issue(number, issue_branch_type, execution_branches)
+            )
             if not coverage_complete:
                 relationship_status = "unknown"
-            elif has_conflicting_link or len(execution_branches) > 1 or len(issue_prs) > 1:
+            elif (
+                has_conflicting_link or len(issue_prs) > 1
+                or (len(execution_branches) > 1 and not canonical_recovery_chain)
+            ):
                 relationship_status = "ambiguous"
             elif execution_branches or issue_prs:
                 relationship_status = "matched"
@@ -314,10 +434,16 @@ def build_snapshot(
             else:
                 claim_status = "unclaimed"
 
+            claim_branch = claim_branch_for_issue(
+                number, issue.get("title", ""), execution_branches, issue_prs
+            )
+            if issue_branch_type is None and not has_execution_artifact:
+                claim_status = "unknown"
+
             active_issues.append({
                 "number": number,
                 "task_identity": f"{repository.casefold()}#issue-{number}",
-                "claim_branch": canonical_issue_branch(number),
+                "claim_branch": claim_branch,
                 "claim_status": claim_status,
                 "status": status,
                 "relationship_status": relationship_status,
