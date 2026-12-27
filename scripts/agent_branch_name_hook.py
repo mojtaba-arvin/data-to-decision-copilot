@@ -40,9 +40,9 @@ def validate_requested_branch(
     if accepted:
         return True, None
     return False, (
-        f"{name!r} is rejected by {policy.source}. Use <type>/issue-N or "
-        "<type>/issue-N-recovery-K; follow the target repository's branch naming "
-        "policy and executable validator, deriving the type from the linked Issue title."
+        f"{name!r} is rejected by {policy.source}. Follow the target repository's "
+        "branch naming policy and executable validator, deriving the type from the "
+        "linked Issue title."
     )
 
 
