@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -86,3 +87,38 @@ def test_cli_builtin_self_test() -> None:
     )
     assert result.returncode == 0
     assert "PASS: branch naming policy self-tests" in result.stdout
+
+
+
+def load_branch_claim_script():
+    spec = importlib.util.spec_from_file_location(
+        "consumer_branch_claim_script",
+        SCRIPT.parent / "check_branch_name.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_branch_claim_derives_slug_and_validates_consumer_policy() -> None:
+    module = load_branch_claim_script()
+    assert (
+        module.branch_name_for_issue(
+            560,
+            "chore(bootstrap): update shared template",
+        )
+        == "chore/issue-560-update-shared-template"
+    )
+
+
+def test_recovery_branch_claim_retains_issue_slug() -> None:
+    module = load_branch_claim_script()
+    assert (
+        module.branch_name_for_issue(
+            560,
+            "chore(bootstrap): update shared template",
+            recovery_number=2,
+        )
+        == "chore/issue-560-update-shared-template-recovery-2"
+    )
