@@ -12,9 +12,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-PENDING_ACTIONS_DIR = Path(__file__).resolve().parent / "github-repository-bootstrap"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = Path(__file__).resolve().parent
+PENDING_ACTIONS_DIR = SCRIPTS_DIR / "github-repository-bootstrap"
+sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(PENDING_ACTIONS_DIR))
 
+from branch_name_policy import load_branch_name_policy  # noqa: E402
 from pending_actions import (  # noqa: E402
     BRANCH_TYPES,
     branch_type_for_issue_title,
@@ -34,7 +38,41 @@ LEGACY_CUTOFF = "2026-12-24T05:00:00Z"
 
 
 def valid_name(name: str) -> bool:
+    """Bootstrap-only fallback validator when no consumer policy exists."""
     return bool(PATTERN.fullmatch(name))
+
+
+def branch_name_for_issue(
+    issue_number: int,
+    title: str,
+    recovery_number: int | None = None,
+    repository_root: str | Path | None = None,
+) -> str:
+    """Derive a candidate from the Issue title and require target-policy acceptance."""
+    if type(issue_number) is not int or issue_number < 1:
+        raise ValueError("Issue number must be a positive integer")
+    branch_type = branch_type_for_issue_title(title)
+    summary = title.split(":", 1)[1].strip().casefold()
+    slug = re.sub(r"[^a-z0-9]+", "-", summary).strip("-")
+    if not slug:
+        raise ValueError("Issue title does not contain a usable branch slug")
+    if recovery_number is not None:
+        if type(recovery_number) is not int or recovery_number < 1:
+            raise ValueError("Recovery number must be a positive integer")
+        slug = f"{slug}-recovery-{recovery_number}"
+
+    policy = load_branch_name_policy(repository_root or ROOT)
+    candidates = (
+        f"{branch_type}/issue-{issue_number}-{slug}",
+        canonical_branch_for_issue(issue_number, title, recovery_number),
+    )
+    for candidate in candidates:
+        if policy.accepts(candidate):
+            return candidate
+    raise ValueError(
+        f"Could not derive a branch name accepted by {policy.source}; "
+        "follow the target repository's branch naming policy."
+    )
 
 
 def fetch_issue(repository: str, number: str, token: str) -> dict:
@@ -91,8 +129,11 @@ def main() -> int:
         try:
             issue = fetch_issue(repository, str(args.claim_branch), token)
             print(
-                canonical_branch_for_issue(
-                    args.claim_branch, issue["title"], args.recovery_number
+                branch_name_for_issue(
+                    args.claim_branch,
+                    issue["title"],
+                    args.recovery_number,
+                    ROOT,
                 )
             )
             return 0
@@ -132,8 +173,8 @@ def main() -> int:
     )
     if match is None and not legacy:
         print(
-            "Invalid branch name. Use <type>/issue-N or "
-            "<type>/issue-N-recovery-K.",
+            "Invalid branch name. Use the target repository's "
+            "issue-linked branch naming format.",
             file=sys.stderr,
         )
         return 1
@@ -172,7 +213,7 @@ def main() -> int:
     ):
         print(
             f"PR body must reference the linked Issue #{number} "
-            f"(for example: Closes #{number}).",
+            "(for example: Closes #123).",
             file=sys.stderr,
         )
         return 1
