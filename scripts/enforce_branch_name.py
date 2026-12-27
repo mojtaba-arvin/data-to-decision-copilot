@@ -5,6 +5,7 @@ This workflow detects branch-creation and pull-request paths that bypass
 pre-tool validation. It never mutates refs. Any branch deletion must be
 performed through Gateway GH-005 using the exact ref and observed head SHA.
 """
+
 from __future__ import annotations
 
 import json
@@ -14,18 +15,26 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from branch_name_policy import BranchNamePolicy, BranchPolicyError, load_branch_name_policy  # noqa: E402
+
+from branch_name_policy import (  # noqa: E402
+    BranchNamePolicy,
+    BranchPolicyError,
+    load_branch_name_policy,
+)
 
 API = "https://api.github.com"
 FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
-def valid_branch_name(name: str, repository_root: str | Path | None = None) -> bool:
+def valid_branch_name(
+    name: str, repository_root: str | Path | None = None
+) -> bool:
     """Compatibility wrapper using the active repository policy."""
     return load_branch_name_policy(repository_root).accepts(name)
 
@@ -33,7 +42,9 @@ def valid_branch_name(name: str, repository_root: str | Path | None = None) -> b
 def github_request(method: str, path: str, repository: str, token: str) -> Any:
     """Read one Git ref. This helper deliberately refuses all write methods."""
     if method != "GET":
-        raise ValueError("Branch-name enforcement is read-only; use Gateway GH-005 for deletion.")
+        raise ValueError(
+            "Branch-name enforcement is read-only; use Gateway GH-005 for deletion."
+        )
     request = urllib.request.Request(
         f"{API}/repos/{repository}/{path}",
         method="GET",
@@ -80,9 +91,14 @@ def enforce_created_ref(
     event_name: str = "create",
 ) -> int:
     repo_info = event.get("repository")
-    default_branch = repo_info.get("default_branch") if isinstance(repo_info, dict) else None
+    default_branch = (
+        repo_info.get("default_branch") if isinstance(repo_info, dict) else None
+    )
     if not isinstance(default_branch, str) or not default_branch:
-        print("Event did not contain the repository default branch; failing closed.", file=sys.stderr)
+        print(
+            "Event did not contain the repository default branch; failing closed.",
+            file=sys.stderr,
+        )
         return 2
 
     if event_name == "pull_request":
@@ -91,35 +107,45 @@ def enforce_created_ref(
         branch = head.get("ref") if isinstance(head, dict) else None
         head_sha = head.get("sha") if isinstance(head, dict) else None
         if not isinstance(branch, str) or not branch:
-            print("Pull request event did not contain a head branch; failing closed.", file=sys.stderr)
+            print(
+                "Pull request event did not contain a head branch; failing closed.",
+                file=sys.stderr,
+            )
             return 2
         try:
-            active_policy = policy or load_branch_name_policy(repository_root or ROOT)
+            active_policy = policy or load_branch_name_policy(
+                repository_root or ROOT
+            )
             accepted = active_policy.accepts(branch)
         except BranchPolicyError as exc:
             print(
-                f"Could not safely load the target branch policy for {branch!r}: {exc}. "
-                "No ref mutation was attempted.",
+                f"Could not safely load the target branch policy for {branch!r}: "
+                f"{exc}. No ref mutation was attempted.",
                 file=sys.stderr,
             )
             return 2
         if branch == default_branch:
             if accepted:
-                print(f"Accepted repository default branch under {active_policy.source}: {branch}")
+                print(
+                    f"Accepted repository default branch under "
+                    f"{active_policy.source}: {branch}"
+                )
                 return 0
             print(
-                f"Repository default branch {branch!r} is rejected by {active_policy.source}; "
-                "no ref mutation was attempted.",
+                f"Repository default branch {branch!r} is rejected by "
+                f"{active_policy.source}; no ref mutation was attempted.",
                 file=sys.stderr,
             )
             return 2
         if accepted:
-            print(f"Accepted pull-request branch under {active_policy.source}: {branch}")
+            print(
+                f"Accepted pull-request branch under {active_policy.source}: {branch}"
+            )
             return 0
         if not isinstance(head_sha, str) or not FULL_SHA_RE.fullmatch(head_sha):
             print(
-                f"Rejected pull-request branch {branch!r}, but the event did not contain "
-                "a verified full head SHA; no ref mutation was attempted.",
+                f"Rejected pull-request branch {branch!r}, but the event did not "
+                "contain a verified full head SHA; no ref mutation was attempted.",
                 file=sys.stderr,
             )
             return 2
@@ -134,25 +160,31 @@ def enforce_created_ref(
 
     branch = event.get("ref")
     if not isinstance(branch, str) or not branch:
-        print("Create event did not contain a branch name; failing closed.", file=sys.stderr)
+        print(
+            "Create event did not contain a branch name; failing closed.",
+            file=sys.stderr,
+        )
         return 2
     try:
         active_policy = policy or load_branch_name_policy(repository_root or ROOT)
         accepted = active_policy.accepts(branch)
     except BranchPolicyError as exc:
         print(
-            f"Could not safely load the target branch policy for {branch!r}: {exc}. "
-            "No ref mutation was attempted.",
+            f"Could not safely load the target branch policy for {branch!r}: "
+            f"{exc}. No ref mutation was attempted.",
             file=sys.stderr,
         )
         return 2
     if branch == default_branch:
         if accepted:
-            print(f"Accepted repository default branch under {active_policy.source}: {branch}")
+            print(
+                f"Accepted repository default branch under {active_policy.source}: "
+                f"{branch}"
+            )
             return 0
         print(
-            f"Repository default branch {branch!r} is rejected by {active_policy.source}; "
-            "no ref mutation was attempted.",
+            f"Repository default branch {branch!r} is rejected by "
+            f"{active_policy.source}; no ref mutation was attempted.",
             file=sys.stderr,
         )
         return 2
@@ -200,12 +232,21 @@ def main() -> int:
     event_path = os.environ.get("GITHUB_EVENT_PATH", "")
     event_name = os.environ.get("GITHUB_EVENT_NAME", "create")
     if not repository or not token or not event_path:
-        print("GITHUB_REPOSITORY, read-only GITHUB_TOKEN, and GITHUB_EVENT_PATH are required.", file=sys.stderr)
+        print(
+            "GITHUB_REPOSITORY, read-only GITHUB_TOKEN, and GITHUB_EVENT_PATH "
+            "are required.",
+            file=sys.stderr,
+        )
         return 2
     try:
         with open(event_path, encoding="utf-8") as handle:
             event = json.load(handle)
-        return enforce_created_ref(event, repository, token, event_name=event_name)
+        return enforce_created_ref(
+            event,
+            repository,
+            token,
+            event_name=event_name,
+        )
     except (OSError, ValueError, urllib.error.URLError, TimeoutError) as exc:
         print(f"Branch-name detection failed closed: {exc}", file=sys.stderr)
         return 2
